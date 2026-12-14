@@ -1,0 +1,34 @@
+# Referências externas avaliadas (2026-12-14)
+
+Critérios: segurança é eliminatório; custo de tokens/complexidade conta; e nada
+aqui vira dependência do app entregue — o usuário final não depende de rede além
+das fontes oficiais de mídia. Tudo abaixo é ferramenta de desenvolvimento ou
+fonte de ideias. Nada foi instalado a partir desta avaliação.
+
+## Vereditos
+
+| Referência | O que é | Veredito |
+|---|---|---|
+| Impeccable (`pbakaus/impeccable`, Apache-2.0) | Vocabulário/comandos de design para agentes + detector determinístico de "AI slop" | **Referência principal de design.** O projeto já tem `.impeccable/`. Atenção: instalador via npx, hook a cada edição de UI e binário engine baixado; mitigar com commit fixado e sem atualização automática |
+| Ponytail (`DietrichGebert/ponytail`, MIT) | Skill "sênior preguiçoso": reusar antes de escrever, código mínimo | **Adaptar ideias.** Incorporar a escada de decisão às instruções do projeto, sem plugin/hooks (há cópias falsas com executáveis; só fonte oficial) |
+| Hallmark (`nutlope/hallmark`, MIT) | Skill de design anti-AI-slop | **Adaptar checklist.** Sobrepõe Impeccable/taste-skill; três skills de design geram instruções conflitantes |
+| taste-skill (`leonxlnx/taste-skill`, MIT) | Direção de arte para agentes | **Adaptar ideias, sem instalar** (traz `install.sh`). Referência visual + checagem no navegador já é nosso fluxo |
+| agent-skills (`addyosmani/agent-skills`, MIT) | 26 skills de engenharia por fase do ciclo | **Adaptar seletivamente:** security-and-hardening, code-review-and-quality, deprecation-and-migration, accessibility-engineering, code-simplification. Não instalar a coleção |
+| find-skills / skills.sh (`vercel-labs/skills`, MIT) | CLI e diretório para descobrir/instalar skills | **Processo com trava:** descobrir sim; instalar só após ler SKILL.md e scripts, com commit fixado. Nunca `npx skills add` no automático |
+| claude-code-setup (oficial Anthropic, Apache-2.0) | Varredura read-only que recomenda automações | **Adaptar ideias.** Útil se usar Claude Code no repo; redundante no fluxo atual |
+| Caveman (`JuliusBrussee/caveman`, Apache-2.0) | Respostas telegráficas para economizar tokens | **Só a disciplina, não a voz nem a CLI** (telemetria ligada por padrão, compressão envia arquivos a provedor). Clareza em português vale mais que os ~3% extras |
+| Graphify (`Graphify-Labs/graphify`, Apache-2.0) | Grafo de conhecimento do repo | **Ignorar por ora.** Repo conhecido e documentado; custo de gerar/manter supera o ganho. Reavaliar se a migração Rust crescer muito |
+| yt-dlp (Unlicense) | Baixador genérico de vídeo | **Ignorar.** Mídia oficial vem da API pub-media, caminho correto e estável; embutir criaria superfície de atualização e termos de uso |
+| Headroom (`headroomlabs-ai/headroom`, Apache-2.0) | Compressão de contexto via proxy/MCP | **Ignorar.** Proxy interceptando tráfego do agente é ponto sensível; nosso ambiente já compacta contexto |
+| gstack (`garrytan/gstack`, MIT) | Stack de processo para agentes | **Ignorar como pacote** (custo alto de tokens/cerimônia, como o Andrey suspeitou). Guarda contra comando destrutivo e evidência na entrega já existem no nosso fluxo |
+
+## Regras que ficam
+
+1. **Uma skill de design por vez:** Impeccable é a referência; Hallmark e
+   taste-skill são fonte de checklist.
+2. **Prompt sim, hook/proxy/CLI não:** Ponytail e Caveman entram como texto
+   adaptado; hooks, proxies e telemetria estão fora.
+3. **Descobrir ≠ instalar:** instalação exige leitura prévia e commit fixado.
+4. **Nada disso é dependência do app:** o painel entregue continua HTML/CSS/JS
+   puro + backend local.
+5. **yt-dlp fora:** download genérico não é função do painel.
