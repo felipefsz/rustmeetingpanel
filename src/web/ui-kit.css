@@ -1,0 +1,634 @@
+/*
+ * UI kit: tokens and primitives adapted from the Astryx design system (Meta, MIT license,
+ * see THIRD-PARTY-NOTICES.md) to this project's own palette. Colors always come from the
+ * panel variables (--surface, --line, --ink, --month-line...), so light and dark themes keep working.
+ */
+:root {
+    /* Astryx spacing scale (6px unit) */
+    --ui-space-0-5: 3px;
+    --ui-space-1: 6px;
+    --ui-space-1-5: 9px;
+    --ui-space-2: 12px;
+    --ui-space-3: 18px;
+    --ui-space-4: 24px;
+    /* Square-editorial structure, rounder touch/flotation (see DESIGN.md Shapes):
+       editorial 2px cards/scenes, inner 4px controls, element 8px floating/clickable,
+       container 12px dialogs/sheets only, full for pills/status. */
+    --ui-radius-editorial: 2px;
+    --ui-radius-inner: 4px;
+    --ui-radius-element: 8px;
+    --ui-radius-container: 12px;
+    --ui-radius-full: 999px;
+    /* Elevation */
+    --ui-shadow-popover: 0 12px 32px rgba(0, 0, 0, .24), 0 2px 6px rgba(0, 0, 0, .12);
+    /* Interaction layers live on body below, not here: a custom property resolves var()
+       where it is declared, so declaring them on :root froze --ink at the light theme and
+       made hover invisible on dark menus (dark veil over a dark surface). */
+    /* Motion: durations and springs are filled in by ui-kit.js (spring -> linear()) */
+    --ui-duration-press: 90ms;
+    --ui-duration-fast: 140ms;
+    --ui-duration-spin: 800ms;
+    --ui-duration-skeleton: 1400ms;
+    --ui-ease-press: cubic-bezier(.2, .8, .2, 1);
+    --ui-ease-menu-open: cubic-bezier(.2, .9, .3, 1);
+    --ui-ease-menu-close: cubic-bezier(.4, 0, .2, 1);
+}
+
+/* Interaction layers (translucent, resolved against the active theme on body).
+   Hover must read at a glance on white and on dark surfaces. */
+body {
+    --ui-hover: color-mix(in srgb, var(--ink, #292929) 11%, transparent);
+    --ui-hover-strong: color-mix(in srgb, var(--month-line, #577375) 22%, transparent);
+    --ui-pressed: color-mix(in srgb, var(--ink, #292929) 18%, transparent);
+    --ui-focus-ring: color-mix(in srgb, var(--month-line, #577375) 70%, transparent);
+}
+
+/* Popover / menu surface */
+.ui-popover-panel {
+    z-index: 40;
+    transform-origin: var(--ui-origin-x, 0%) var(--ui-origin-y, 0%);
+}
+.ui-popover-panel[hidden] { display: none !important; }
+.ui-popover-panel[data-ui-position="auto"] {
+    position: fixed;
+    min-width: 200px;
+    max-width: min(480px, calc(100vw - 16px));
+    max-height: min(70vh, 520px);
+    overflow: auto;
+    padding: var(--ui-space-1);
+    border: 1px solid var(--line);
+    border-radius: var(--ui-radius-element);
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: var(--ui-shadow-popover);
+}
+
+/* Menu */
+.ui-menu { display: flex; flex-direction: column; gap: 1px; outline: none; }
+.ui-menu-item {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--ui-space-1-5);
+    min-height: 34px;
+    padding: 0 var(--ui-space-1-5);
+    border: 0;
+    border-radius: var(--ui-radius-inner);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    /* Menu highlight is immediate (Astryx): a slow fade reads as "hover is broken". */
+    transition: background-color 60ms ease, scale var(--ui-duration-press) var(--ui-ease-press);
+}
+/* One highlight, three inputs: pointer hover, the JS-synced [data-highlighted] (mouse and
+   keyboard share it, Astryx/Radix style) and keyboard focus. Selected (aria-checked) is a
+   different, stronger state and keeps its own hover so it never looks dead under the pointer. */
+.ui-menu-item:hover, .ui-menu-item[data-highlighted], .ui-menu-item:focus-visible { background: var(--ui-hover); }
+.ui-menu-item[data-highlighted] { box-shadow: inset 3px 0 0 var(--month-line); }
+.ui-menu-item:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: -2px; }
+.ui-menu-item[aria-checked="true"]:hover, .ui-menu-item[aria-checked="true"][data-highlighted],
+.ui-menu-item[aria-checked="true"]:focus-visible { background: var(--ui-hover-strong); }
+@media (hover: none) {
+    .ui-menu-item:hover { background: transparent; }
+    .ui-menu-item[aria-checked="true"]:hover { background: color-mix(in srgb, var(--month-line) 13%, transparent); }
+}
+.ui-menu-item:active { background: var(--ui-pressed); scale: .985; }
+.ui-menu-item[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+.ui-menu-item[data-tone="danger"] { color: var(--wine); }
+.ui-menu-item-icon { display: grid; place-items: center; width: 18px; height: 18px; color: var(--ink-soft); }
+.ui-menu-item-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ui-menu-item-shortcut { color: var(--ink-soft); font-size: .72rem; font-variant-numeric: tabular-nums; }
+.ui-menu-item[aria-checked="true"] .ui-menu-item-icon::before { content: ""; width: 9px; height: 5px; border-left: 2px solid var(--month-line); border-bottom: 2px solid var(--month-line); transform: rotate(-45deg) translate(1px, -1px); }
+.ui-menu-separator { height: 1px; margin: var(--ui-space-1) calc(var(--ui-space-1) * -1); background: var(--line); }
+.ui-menu-label { padding: var(--ui-space-1) var(--ui-space-1-5) var(--ui-space-0-5); color: var(--ink-soft); font-size: .68rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+
+/* Triggers replaced <summary> elements: drop the browser's default button chrome. Zero specificity
+   (:where) so every existing panel rule for these classes still wins. */
+:where([data-ui-trigger]:not(.header-icon-button)) {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
+}
+
+/* Press feedback shared by header icon buttons and pill triggers */
+[data-ui-trigger]:active { scale: .97; }
+[data-ui-trigger] { transition: scale var(--ui-duration-press) var(--ui-ease-press); }
+
+body[data-motion="off"] .ui-menu-item,
+body[data-motion="off"] [data-ui-trigger] { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+    .ui-menu-item, [data-ui-trigger] { transition: none; }
+}
+
+/* Toast (Astryx Toast anatomy: tone icon, message, dismiss, countdown) */
+.toast-region .toast {
+    --toast-tone: var(--teal, var(--month-line));
+    position: relative;
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) 24px;
+    align-items: start;
+    gap: var(--ui-space-1-5);
+    max-height: none;
+    padding: var(--ui-space-1-5) var(--ui-space-1) var(--ui-space-1-5) var(--ui-space-2);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--toast-tone);
+    border-radius: var(--ui-radius-element);
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: var(--ui-shadow-popover);
+    font-size: .78rem;
+    font-weight: 600;
+    line-height: 1.4;
+    overflow: hidden;
+    pointer-events: auto;
+    animation: none;
+}
+.toast-region .toast.toast-error { --toast-tone: var(--wine); }
+.toast-region .toast.toast-success { --toast-tone: var(--green, #6f9a7a); }
+.toast-region .toast.toast-warning { --toast-tone: var(--amber, #b98a3e); }
+.toast-region .toast.is-closing { animation: toast-out var(--motion-duration-quick) var(--motion-ease-exit) both; }
+.toast-icon { display: grid; place-items: center; width: 18px; height: 20px; color: var(--toast-tone); }
+.toast-icon svg, .toast-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.toast-message { min-width: 0; padding: 1px 0; overflow-wrap: anywhere; }
+.toast-close {
+    display: grid; place-items: center; width: 24px; height: 24px; padding: 0;
+    border: 0; border-radius: var(--ui-radius-inner); background: transparent; color: var(--ink-soft); cursor: pointer;
+}
+.toast-close:hover { background: var(--ui-hover); color: var(--ink); }
+.toast-close:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
+.toast::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+    background: var(--toast-tone); opacity: .55; transform-origin: left center; transform: scaleX(0);
+}
+.toast.is-timing::after { animation: toast-countdown var(--toast-duration, 3600ms) linear forwards; }
+@keyframes toast-countdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+body[data-motion="off"] .toast::after, body[data-motion="reduced"] .toast::after { display: none; }
+@media (prefers-reduced-motion: reduce) { .toast::after { display: none; } }
+
+/* Press feedback for every plain button (zero specificity so existing button rules keep winning) */
+:where(button, [role="button"], summary):where(:not(:disabled):not([aria-disabled="true"])):active { scale: .975; }
+:where(button, [role="button"], summary) { transition-property: scale; transition-duration: var(--ui-duration-press); transition-timing-function: var(--ui-ease-press); }
+
+/* Switch (Astryx Switch): replaces true/false selects visually, the select stays as the source of truth */
+.ui-switch-source { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); opacity: 0; pointer-events: none; }
+.ui-switch {
+    position: relative;
+    flex: none;
+    width: 38px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--ui-radius-full);
+    background: var(--surface-soft, var(--line));
+    cursor: pointer;
+    justify-self: start;
+    transition: background-color var(--ui-duration-fast) ease, border-color var(--ui-duration-fast) ease, scale var(--ui-duration-press) var(--ui-ease-press);
+}
+.ui-switch-thumb {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--ink-soft, #777);
+    transition: translate var(--ui-duration-fast) var(--ui-ease-menu-open), background-color var(--ui-duration-fast) ease, width var(--ui-duration-press) var(--ui-ease-press);
+}
+.ui-switch[aria-checked="true"] { border-color: var(--month-line); background: var(--month-line); }
+.ui-switch[aria-checked="true"] .ui-switch-thumb { translate: 16px 0; background: var(--surface, #fff); }
+.ui-switch:active:not(:disabled) .ui-switch-thumb { width: 20px; }
+.ui-switch[aria-checked="true"]:active:not(:disabled) .ui-switch-thumb { translate: 12px 0; }
+.ui-switch:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 2px; }
+.ui-switch:disabled { opacity: .5; cursor: not-allowed; }
+body[data-motion="off"] .ui-switch, body[data-motion="off"] .ui-switch-thumb { transition: none; }
+@media (prefers-reduced-motion: reduce) { .ui-switch, .ui-switch-thumb { transition: none; } }
+
+/* Calendar (Astryx Calendar / DateInput): month grid with ISO week numbers and whole-week highlight */
+.ui-calendar { display: grid; gap: var(--ui-space-1); width: 100%; min-width: 252px; font-size: .78rem; }
+.ui-calendar-head { display: grid; grid-template-columns: 30px 1fr 30px; align-items: center; }
+.ui-calendar-title { display: block; text-align: center; font-size: .82rem; }
+.ui-calendar-title::first-letter { text-transform: uppercase; }
+.ui-calendar-nav { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--ui-radius-inner); background: transparent; color: var(--ink); cursor: pointer; }
+.ui-calendar-nav:hover { background: var(--ui-hover); }
+.ui-calendar-nav svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ui-calendar-grid { width: 100%; border-collapse: separate; border-spacing: 0 2px; table-layout: fixed; }
+.ui-calendar-grid th { padding: 2px 0; color: var(--ink-soft); font-size: .66rem; font-weight: 700; letter-spacing: .04em; text-align: center; text-transform: uppercase; }
+.ui-calendar-grid td { padding: 0; text-align: center; }
+.ui-calendar-weeknum { width: 30px; color: var(--ink-soft); font-size: .68rem; font-variant-numeric: tabular-nums; font-weight: 600; text-align: center; }
+.ui-calendar-grid tbody tr { border-radius: var(--ui-radius-inner); transition: background-color var(--ui-duration-fast) ease; }
+.ui-calendar-grid tbody tr:hover { background: var(--ui-hover); }
+.ui-calendar-grid tbody tr.is-selected-week { background: color-mix(in srgb, var(--month-line) 18%, transparent); }
+.ui-calendar-day { width: 100%; height: 30px; padding: 0; border: 0; border-radius: var(--ui-radius-inner); background: transparent; color: var(--ink); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+.ui-calendar-day.is-outside { color: var(--ink-soft); opacity: .55; }
+.ui-calendar-day.is-today { box-shadow: inset 0 0 0 1px var(--month-line); }
+.ui-calendar-day.is-selected { background: var(--month-line); color: var(--surface); font-weight: 700; opacity: 1; }
+.ui-calendar-day:focus-visible, .ui-calendar-nav:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
+.ui-calendar-day:active { background: var(--ui-pressed); }
+.ui-calendar-day.is-selected:active { background: var(--month-line); }
+
+/* ---- Selector / Typeahead / MultiSelector (native select stays the source of truth) ---- */
+.ui-selector { position: relative; display: block; width: 100%; min-width: 0; }
+.ui-selector-source { position: absolute !important; width: 1px !important; height: 1px !important; min-height: 0 !important; margin: -1px; padding: 0 !important; border: 0 !important; overflow: hidden; clip-path: inset(50%); opacity: 0; pointer-events: none; }
+.ui-selector-trigger {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--ui-space-1-5);
+    width: 100%; min-height: 39px; padding: 0 var(--ui-space-1-5) 0 var(--ui-space-2);
+    border: 1px solid var(--line); border-radius: var(--ui-radius-inner);
+    background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+    transition: border-color var(--ui-duration-fast) ease, background-color var(--ui-duration-fast) ease, scale var(--ui-duration-press) var(--ui-ease-press);
+}
+.ui-selector-trigger:hover:not(:disabled) { border-color: color-mix(in srgb, var(--month-line) 55%, var(--line)); background: color-mix(in srgb, var(--month-line) 5%, var(--surface)); }
+.ui-selector-trigger:focus-visible, .ui-selector[data-ui-menu][open] .ui-selector-trigger { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; border-color: var(--month-line); }
+.ui-selector-trigger:disabled { opacity: .55; cursor: not-allowed; }
+.ui-selector-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-selector-chevron { display: grid; place-items: center; color: var(--ink-soft); transition: rotate var(--ui-duration-fast) var(--ui-ease-menu-open); }
+.ui-selector-chevron svg { width: 13px; height: 9px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ui-selector[open] .ui-selector-chevron { rotate: 180deg; }
+.ui-selector-panel { padding: var(--ui-space-1); }
+.ui-selector-search { padding: 2px 2px var(--ui-space-1); }
+.ui-selector-search input {
+    width: 100%; min-height: 36px; padding: 0 var(--ui-space-2);
+    border: 1px solid var(--line); border-radius: var(--ui-radius-inner);
+    background: var(--surface-soft); color: var(--ink); font: inherit;
+}
+.ui-selector-search input:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
+.ui-selector-list { display: flex; flex-direction: column; gap: 1px; }
+.ui-selector-option { grid-template-columns: 18px minmax(0, 1fr); width: 100%; }
+.ui-selector-option[hidden] { display: none !important; }
+/* Long labels wrap to two lines instead of truncating every option at the same point. */
+.ui-selector-option { padding-top: 5px; padding-bottom: 5px; }
+.ui-selector-option-text {
+    min-width: 0; overflow: hidden; line-height: 1.3;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+}
+.ui-selector-option[aria-checked="true"] { background: color-mix(in srgb, var(--month-line) 13%, transparent); font-weight: 700; }
+.ui-selector-option[aria-checked="true"] .ui-menu-item-icon::before { content: ""; width: 9px; height: 5px; border-left: 2px solid var(--month-line); border-bottom: 2px solid var(--month-line); transform: rotate(-45deg) translate(1px, -1px); }
+.ui-selector-empty { margin: 0; }
+
+/* ---- Fields: TextInput / NumberInput / FieldStatus / InputGroup ---- */
+.ui-field-input, input[type="file"], textarea {
+    border-radius: var(--ui-radius-inner) !important;
+    transition: border-color var(--ui-duration-fast) ease, background-color var(--ui-duration-fast) ease;
+}
+.ui-field-input:hover:not(:disabled):not(:focus) { border-color: color-mix(in srgb, var(--month-line) 45%, var(--line)) !important; }
+.ui-field-input:focus-visible, textarea:focus-visible, input[type="file"]:focus-visible {
+    outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; border-color: var(--month-line) !important;
+}
+.ui-field-input[aria-invalid="true"] { border-color: var(--wine) !important; box-shadow: 0 0 0 1px color-mix(in srgb, var(--wine) 45%, transparent); }
+.ui-field-status { display: block; grid-column: 1 / -1; color: var(--wine); font-size: .72rem; font-weight: 650; line-height: 1.35; }
+.ui-field-status[hidden] { display: none !important; }
+.ui-number { display: grid; grid-template-columns: minmax(0, 1fr) 24px; width: 100%; min-width: 0; }
+.ui-number > input { min-width: 0; border-radius: var(--ui-radius-inner) 0 0 var(--ui-radius-inner) !important; }
+.ui-number > input::-webkit-outer-spin-button, .ui-number > input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.ui-number > input { -moz-appearance: textfield; appearance: textfield; }
+.ui-number-steppers { display: grid; grid-template-rows: 1fr 1fr; overflow: hidden; border: 1px solid var(--line); border-left: 0; border-radius: 0 var(--ui-radius-inner) var(--ui-radius-inner) 0; background: var(--surface-soft); }
+.ui-number-step { display: grid; place-items: center; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--ink-soft); cursor: pointer; }
+.ui-number-step + .ui-number-step { border-top: 1px solid var(--line); }
+.ui-number-step:hover:not(:disabled) { background: var(--ui-hover); color: var(--ink); }
+.ui-number-step:active:not(:disabled) { background: var(--ui-pressed); }
+.ui-number-step:disabled { opacity: .45; cursor: not-allowed; }
+.ui-number-step svg { width: 10px; height: 7px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.ui-search-field { position: relative; display: block; width: 100%; min-width: 0; }
+.ui-search-field > input { width: 100%; padding-right: 38px !important; }
+.ui-search-clear {
+    position: absolute; top: 50%; right: 6px; display: grid; place-items: center;
+    width: 26px; height: 26px; padding: 0; translate: 0 -50%;
+    border: 0; border-radius: var(--ui-radius-full); background: transparent; color: var(--ink-soft); cursor: pointer;
+}
+.ui-search-clear[hidden] { display: none !important; }
+.ui-search-clear:hover { background: var(--ui-hover); color: var(--ink); }
+.ui-search-clear:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
+.ui-search-clear svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+input[type="file"]::file-selector-button {
+    border-radius: var(--ui-radius-inner) !important;
+    transition: background-color var(--ui-duration-fast) ease, scale var(--ui-duration-press) var(--ui-ease-press);
+}
+input[type="file"]::file-selector-button:hover { background: var(--ui-hover); }
+input[type="checkbox"]:not(.switch-control input), input[type="radio"] {
+    width: 17px; height: 17px; flex: none; accent-color: var(--month-line); cursor: pointer;
+}
+input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 2px; }
+input[type="checkbox"]:disabled, input[type="radio"]:disabled { cursor: not-allowed; opacity: .5; }
+
+/* Slider (volume only gets the thumb treatment; seek bars keep their own geometry) */
+input[type="range"].mini-volume, input[type="range"].fs-volume { accent-color: var(--month-line); cursor: pointer; }
+input[type="range"]:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 3px; border-radius: var(--ui-radius-full); }
+
+/* ---- Tooltip / Kbd ---- */
+.ui-tooltip {
+    position: fixed; z-index: 120; display: flex; align-items: center; gap: var(--ui-space-1-5);
+    max-width: min(320px, calc(100vw - 16px)); padding: 6px 9px;
+    border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); border-radius: var(--ui-radius-element);
+    background: color-mix(in srgb, var(--ink) 92%, transparent); color: var(--surface);
+    box-shadow: var(--ui-shadow-popover); font-size: .72rem; font-weight: 650; line-height: 1.35;
+    pointer-events: none; transform-origin: var(--ui-origin-x, 50%) 100%;
+}
+.ui-tooltip[data-placement="bottom"] { transform-origin: var(--ui-origin-x, 50%) 0; }
+.ui-tooltip[hidden] { display: none !important; }
+.ui-kbd, kbd {
+    display: inline-grid; place-items: center; min-width: 22px; min-height: 20px; padding: 1px 6px;
+    border: 1px solid color-mix(in srgb, currentColor 28%, transparent); border-bottom-width: 2px;
+    border-radius: var(--ui-radius-inner); background: color-mix(in srgb, currentColor 10%, transparent);
+    color: inherit; font: 700 .68rem/1.2 var(--sans, system-ui, sans-serif); white-space: nowrap;
+}
+.shortcut-key { border-radius: var(--ui-radius-inner) !important; font-variant-numeric: tabular-nums; text-align: center; }
+
+/* ---- TabList / SideNav ---- */
+[role="tablist"] [role="tab"] { border-radius: var(--ui-radius-inner); }
+[role="tablist"] [role="tab"]:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
+[role="tablist"] [role="tab"][aria-selected="true"] { box-shadow: inset 3px 0 0 var(--month-line); }
+[role="tabpanel"]:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: -2px; }
+.section-rail-button { border-radius: var(--ui-radius-inner); transition: background-color var(--ui-duration-fast) ease, color var(--ui-duration-fast) ease, scale var(--ui-duration-press) var(--ui-ease-press); }
+.section-rail-button:hover { background: var(--ui-hover); }
+.section-rail-button:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
+.section-rail-button[aria-current="location"] { background: color-mix(in srgb, var(--month-line) 16%, transparent); }
+
+/* ---- SegmentedControl / ToggleButton / ButtonGroup ---- */
+.ui-segmented { position: relative; }
+.ui-segmented > button { position: relative; z-index: 1; transition: color var(--ui-duration-fast) ease, background-color var(--ui-duration-fast) ease, scale var(--ui-duration-press) var(--ui-ease-press); }
+.ui-segmented > button:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: -2px; }
+.meeting-type-options, .week-picker-modes, .media-overview-view { border-radius: var(--ui-radius-element); }
+.meeting-type-option:first-child, .week-mode:first-child { border-radius: var(--ui-radius-inner) 0 0 var(--ui-radius-inner); }
+.meeting-type-option:last-child, .week-mode:last-child { border-radius: 0 var(--ui-radius-inner) var(--ui-radius-inner) 0; }
+.speaker-batch-option { border-radius: var(--ui-radius-full); }
+.speaker-batch-option:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
+
+/* ---- ScrollableArea / OverflowList ---- */
+.ui-scrollable { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--month-line) 55%, transparent) transparent; overscroll-behavior: contain; }
+.ui-scrollable::-webkit-scrollbar { width: 8px; height: 8px; }
+.ui-scrollable::-webkit-scrollbar-thumb { border-radius: var(--ui-radius-full); background: color-mix(in srgb, var(--month-line) 45%, transparent); }
+.ui-scrollable::-webkit-scrollbar-track { background: transparent; }
+.timeline-track.ui-scrollable.can-scroll-end { box-shadow: inset -18px 0 18px -18px color-mix(in srgb, var(--ink) 45%, transparent); }
+.timeline-track.ui-scrollable.can-scroll-start { box-shadow: inset 18px 0 18px -18px color-mix(in srgb, var(--ink) 45%, transparent); }
+.timeline-track.ui-scrollable.can-scroll-start.can-scroll-end { box-shadow: inset 18px 0 18px -18px color-mix(in srgb, var(--ink) 45%, transparent), inset -18px 0 18px -18px color-mix(in srgb, var(--ink) 45%, transparent); }
+.timeline-segment:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: -2px; }
+
+/* ---- Card / ClickableCard / SelectableCard ---- */
+/* Structural/editorial cards stay square; only clickable cards get the rounder element radius. */
+.control-block, .operation-panel, .meeting-summary, .multiview-frame, .speaker-slot,
+.preflight-item, .shortcut-row, .playlist-review-item {
+    border-radius: var(--ui-radius-editorial);
+}
+.media-overview-item, .part-visual-option, .qr-part-option, .song-picker-row, .media-restore-item {
+    border-radius: var(--ui-radius-element);
+}
+.media-overview-item, .song-picker-row, .qr-part-option, .command-palette-result {
+    transition: background-color var(--ui-duration-fast) ease, border-color var(--ui-duration-fast) ease, translate var(--ui-duration-fast) var(--ui-ease-menu-open), scale var(--ui-duration-press) var(--ui-ease-press);
+}
+.media-overview-item:hover, .qr-part-option:hover {
+    border-color: color-mix(in srgb, var(--month-line) 55%, var(--line));
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .10);
+}
+.media-overview-item:has(input:checked), .qr-part-option:has(input:checked) {
+    border-color: var(--month-line);
+    box-shadow: inset 0 0 0 1px var(--month-line);
+    background: color-mix(in srgb, var(--month-line) 8%, var(--surface));
+}
+.media-overview-item:focus-within, .qr-part-option:focus-within { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
+.speaker-slot.is-active { box-shadow: inset 0 0 0 1px var(--month-line); }
+
+/* ---- Badge / StatusDot / MetadataList ---- */
+.history-count { border-radius: var(--ui-radius-full); }
+.connection-dot, .live-indicator-dot, .preflight-status-dot, .on-air-ribbon-dot { border-radius: 50%; }
+.operation-status, .waveform-marker { border-radius: var(--ui-radius-full); }
+.sync-status p, .media-overview-detail-row, .preview-detail-row {
+    display: grid; grid-template-columns: minmax(72px, auto) minmax(0, 1fr); gap: var(--ui-space-2);
+    align-items: baseline; margin: 0; padding: 5px 0;
+}
+.sync-status p + p { border-top: 1px solid color-mix(in srgb, var(--line) 65%, transparent); }
+.sync-status strong, .media-overview-detail-value { min-width: 0; overflow-wrap: anywhere; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---- ProgressBar / Spinner / Skeleton / EmptyState / Banner ---- */
+.startup-progress, .loading-progress, .media-download-bar { border-radius: var(--ui-radius-full); }
+.startup-progress span, .loading-progress span, .media-download-bar span { border-radius: inherit; }
+progress#mediaUploadProgress { width: 100%; height: 8px; appearance: none; }
+progress#mediaUploadProgress::-webkit-progress-bar { border-radius: var(--ui-radius-full); background: var(--line); }
+progress#mediaUploadProgress::-webkit-progress-value { border-radius: var(--ui-radius-full); background: var(--month-line); transition: width var(--ui-duration-fast) ease; }
+progress#mediaUploadProgress::-moz-progress-bar { border-radius: var(--ui-radius-full); background: var(--month-line); }
+.ui-spinner {
+    display: inline-block; width: 16px; height: 16px; flex: none;
+    border: 2px solid color-mix(in srgb, var(--month-line) 30%, transparent);
+    border-top-color: var(--month-line); border-radius: 50%;
+    animation: ui-spin var(--ui-duration-spin) linear infinite;
+}
+@keyframes ui-spin { to { rotate: 360deg; } }
+.ui-skeleton { position: relative; overflow: hidden; border-radius: var(--ui-radius-element); background: color-mix(in srgb, var(--ink) 9%, transparent); color: transparent !important; }
+.ui-skeleton::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--surface) 55%, transparent) 50%, transparent 80%);
+    animation: ui-skeleton-sweep var(--ui-duration-skeleton) ease-in-out infinite;
+}
+@keyframes ui-skeleton-sweep { from { translate: -100% 0; } to { translate: 100% 0; } }
+.ui-skeleton-row { min-height: 42px; margin: 6px 0; }
+.ui-empty-state, .notification-history-empty, .song-picker-empty, .command-palette-empty {
+    display: grid; place-items: center; gap: var(--ui-space-1);
+    padding: var(--ui-space-4) var(--ui-space-3); text-align: center;
+    border: 1px dashed color-mix(in srgb, var(--month-line) 45%, var(--line));
+    border-radius: var(--ui-radius-element);
+    background: color-mix(in srgb, var(--month-line) 5%, transparent);
+    color: var(--ink-soft); font-size: .8rem; line-height: 1.45;
+}
+.ui-empty-state[hidden], .command-palette-empty[hidden] { display: none !important; }
+.form-feedback, .settings-note, .startup-status.is-error {
+    border-radius: var(--ui-radius-element);
+    border: 1px solid color-mix(in srgb, var(--month-line) 45%, var(--line));
+    border-left: 3px solid var(--month-line);
+    background: color-mix(in srgb, var(--month-line) 8%, var(--surface));
+}
+.form-feedback[data-tone="error"], .startup-status.is-error {
+    border-color: color-mix(in srgb, var(--wine) 55%, var(--line));
+    border-left-color: var(--wine);
+    background: color-mix(in srgb, var(--wine) 8%, var(--surface));
+}
+.form-feedback[data-tone="success"] { border-left-color: var(--green, #6f9a7a); }
+
+/* ---- CommandPalette ---- */
+.command-palette-result { border-radius: var(--ui-radius-element); }
+.command-palette-result[aria-selected="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--month-line) 65%, var(--line)), 0 8px 18px rgba(0, 0, 0, .12); }
+.command-palette-result-category {
+    padding: 3px 7px; border-radius: var(--ui-radius-full);
+    background: color-mix(in srgb, var(--month-line) 13%, transparent);
+    text-align: center; white-space: nowrap;
+}
+.command-palette-footer .control-help { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+/* ---- Dialog / Drawer / BottomSheet ---- */
+dialog.modal { border-radius: var(--ui-radius-container); }
+dialog.modal::backdrop { transition: background-color var(--ui-duration-fast) ease, backdrop-filter var(--ui-duration-fast) ease; }
+@media (max-width: 760px) {
+    dialog.modal {
+        width: 100vw !important; max-width: 100vw !important;
+        max-height: min(92dvh, 100dvh) !important;
+        margin: auto 0 0 !important;
+        border-radius: 14px 14px 0 0;
+    }
+    dialog.modal > form { max-height: min(92dvh, 100dvh); }
+    dialog.modal.confirm-modal { width: calc(100vw - 24px) !important; margin: auto !important; border-radius: var(--ui-radius-container); }
+}
+
+/* ---- Reorderable ---- */
+.dock-section.is-dragging {
+    border-radius: var(--ui-radius-container);
+    box-shadow: 0 22px 48px rgba(0, 0, 0, .28), 0 4px 14px rgba(0, 0, 0, .16);
+    outline: 2px solid color-mix(in srgb, var(--month-line) 70%, transparent);
+    cursor: grabbing;
+}
+.dock-placeholder {
+    border: 2px dashed color-mix(in srgb, var(--month-line) 65%, var(--line)) !important;
+    border-radius: var(--ui-radius-container);
+    background: color-mix(in srgb, var(--month-line) 9%, transparent) !important;
+}
+body.is-reordering { cursor: grabbing; }
+.section-drag-handle { border-radius: var(--ui-radius-element); cursor: grab; touch-action: none; }
+.section-drag-handle:active { cursor: grabbing; }
+.section-drag-handle:focus-visible, .section-resize-handle:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
+
+/* ---- Download notice as a Toast with progress ---- */
+.media-download-toast {
+    border-radius: var(--ui-radius-container) !important;
+    box-shadow: var(--ui-shadow-popover) !important;
+}
+.media-download-toast .ui-spinner { width: 14px; height: 14px; vertical-align: -2px; margin-right: 7px; }
+.media-download-toast.is-done .ui-spinner, .media-download-toast.is-error .ui-spinner { display: none; }
+
+/* ---- Overlay surface: same tokens, no interactive chrome on broadcast output ---- */
+body[data-surface="overlay"] {
+    --surface: #ffffff; --surface-soft: #fbfaf8; --line: rgba(41, 41, 41, .16); --wine: #942924;
+}
+body[data-surface="overlay"] .speaker-card,
+body[data-surface="overlay"] .qr-card,
+body[data-surface="overlay"] .part-image-wrap,
+body[data-surface="overlay"] .media-title-lower-third {
+    border-radius: var(--ui-radius-element);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, .16), 0 3px 10px rgba(0, 0, 0, .10);
+}
+body[data-surface="overlay"] .part-duration { border-radius: var(--ui-radius-full); }
+
+/* ---- Reduced motion / motion off ---- */
+body[data-motion="off"] .ui-selector-trigger, body[data-motion="off"] .ui-selector-chevron,
+body[data-motion="off"] .ui-field-input, body[data-motion="off"] .media-overview-item,
+body[data-motion="off"] .song-picker-row, body[data-motion="off"] .command-palette-result,
+body[data-motion="off"] .ui-segmented > button, body[data-motion="off"] .section-rail-button { transition: none; }
+body[data-motion="off"] .ui-skeleton::after, body[data-motion="reduced"] .ui-skeleton::after { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+    .ui-selector-trigger, .ui-selector-chevron, .ui-field-input, .media-overview-item,
+    .song-picker-row, .command-palette-result, .ui-segmented > button, .section-rail-button { transition: none; }
+    .ui-skeleton::after { animation: none; }
+    .ui-spinner { animation-duration: calc(var(--ui-duration-spin) * 2); }
+}
+
+/* ---- audit round: layering, focus, contrast, rounded blend ---------------------------------- */
+/* Native top layer (Popover API): menus/tooltips float above cards and modal dialogs. */
+.ui-popover-panel[popover], .ui-tooltip[popover] { margin: 0; inset: auto; }
+.ui-popover-panel[popover]:not(:popover-open), .ui-tooltip[popover]:not(:popover-open) { display: none; }
+.ui-tooltip {
+    border-color: var(--line);
+    background: var(--surface);
+    color: var(--ink);
+}
+/* Focus must be unmistakable on switches and checkboxes too. */
+.ui-switch:focus-visible, input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible {
+    outline: 3px solid var(--month-line, var(--teal));
+    outline-offset: 3px;
+}
+/* Rounded blend: DESIGN.md is squarer (2px), Astryx/JW surfaces rounder; meet in the middle. */
+.button, .icon-button, .scene-button, .modal-close, .header-icon-button,
+.week-picker :is(summary, [data-ui-trigger]),
+.connection-menu :is(summary, [data-ui-trigger]) { border-radius: var(--ui-radius-inner); }
+.timeline-segment { border-radius: var(--ui-radius-editorial); }
+dialog.modal { border-radius: var(--ui-radius-container); }
+.toast-region .toast, .media-download-toast { border-radius: var(--ui-radius-element); }
+.notification-history, .sync-status { border-radius: var(--ui-radius-element); }
+.settings-nav-button { border-radius: var(--ui-radius-inner); }
+/* Dark theme: month-primary is a light tone, so filled buttons need dark text. */
+body[data-panel-theme="dark"] .button-secondary,
+body[data-panel-theme="dark"] .program-show,
+body[data-panel-theme="dark"] .button-modal-save,
+body[data-panel-theme="dark"] .scene-cover.is-active,
+body[data-panel-theme="dark"] .scene-part.is-active { color: #241a10; }
+/* Settings: no sideways scroll, scrollbars in theme. */
+.settings-pages { overflow-x: hidden; }
+.settings-pages, dialog.modal > form, .settings-nav { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--month-line) 45%, transparent) transparent; }
+.settings-pages::-webkit-scrollbar, dialog.modal > form::-webkit-scrollbar { width: 10px; height: 10px; }
+.settings-pages::-webkit-scrollbar-thumb, dialog.modal > form::-webkit-scrollbar-thumb {
+    border: 3px solid transparent; border-radius: var(--ui-radius-full);
+    background: color-mix(in srgb, var(--month-line) 45%, transparent); background-clip: padding-box;
+}
+/* Notification badge stays whole inside the sticky header. */
+.history-count { top: -2px; right: -2px; }
+/* Command palette: keyboard selection reads differently from hover. */
+.command-palette-result:hover { background: var(--ui-hover); }
+.command-palette-result[aria-selected="true"] {
+    background: color-mix(in srgb, var(--month-line) 18%, var(--surface));
+    box-shadow: inset 3px 0 0 var(--month-line);
+}
+/* Checklist: ready is a status too, not just attention. */
+.preflight-item .preflight-status-dot { background: var(--green, #6f9a7a); }
+
+/* ---- hover/keyboard round: one state hierarchy in both themes -------------------------------
+   hover (veil) < highlighted/focus (veil + bar/ring) < selected/checked (tint + check)
+   < active/on-air (filled). Tokens resolve on body, so dark hover lightens instead of
+   darkening into the menu surface. */
+@media (hover: hover) and (pointer: fine) {
+    .button:hover:not(:disabled), .scene-button:hover:not(:disabled) {
+        filter: brightness(.92) saturate(1.06);
+        box-shadow: 0 6px 16px rgba(0, 0, 0, .18);
+    }
+    .header-icon-button:hover, .connection-menu [data-ui-trigger]:hover {
+        color: var(--ink);
+        background: var(--ui-hover-strong);
+        border-color: var(--month-line);
+    }
+    .ui-switch:hover:not(:disabled) { border-color: var(--month-line); background: var(--ui-hover-strong); }
+    .ui-switch[aria-checked="true"]:hover:not(:disabled) { background: var(--month-line); filter: brightness(1.08); }
+    .ui-calendar-day:hover:not(.is-selected) { background: var(--ui-hover-strong); }
+    [role="tablist"] [role="tab"]:hover:not([aria-selected="true"]) { color: var(--ink); background: var(--ui-hover); }
+    .settings-nav-button:hover:not(.is-active) { color: var(--ink); background: var(--ui-hover); }
+    .meeting-type-option:hover:not(.is-active), .week-mode:hover:not(.is-active),
+    .media-view-option:hover:not(.is-active) { color: var(--ink); background: var(--ui-hover); }
+    .timeline-segment:hover:not([aria-current]) {
+        background: var(--ui-hover);
+        box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--month-line) 45%, transparent);
+    }
+}
+.button:active:not(:disabled), .scene-button:active:not(:disabled) { filter: brightness(.88); box-shadow: none; }
+.settings-nav-button.is-active { background: var(--ui-hover-strong); color: var(--ink); }
+[role="tablist"] [role="tab"][aria-selected="true"] { background: var(--ui-hover-strong); color: var(--ink); }
+/* Dark: filled segmented/selected states sit on a light month tone, so text goes dark
+   and hover can never outshine the active item. */
+body[data-panel-theme="dark"] .meeting-type-option.is-active,
+body[data-panel-theme="dark"] .week-mode.is-active,
+body[data-panel-theme="dark"] .speaker-batch-option.is-selected { color: #241a10; }
+.meeting-type-option.is-active:hover, .week-mode.is-active:hover { filter: brightness(1.05); }
+/* Segmented inner corners follow the container instead of staying square inside it. */
+.meeting-type-options, .week-picker-modes, .media-overview-view { border-radius: var(--ui-radius-element); }
+.meeting-type-option, .week-mode, .media-view-option { border-radius: var(--ui-radius-inner); }
+.week-picker-form, .section-rail, .ui-tooltip { border-radius: var(--ui-radius-element); }
+.section-rail-button { border-radius: var(--ui-radius-inner); }
+/* Top bar: the sticky header is the global bar (no second nav duplicating the rail).
+   The meeting toolbar below it is a contextual strip; the on-air ribbon is a status
+   surface, square-editorial with a live edge, never a floating pill over content. */
+.app-header { border-bottom: 1px solid var(--line); }
+.meeting-toolbar { border-bottom: 1px solid var(--line); }
+.on-air-ribbon { border-radius: var(--ui-radius-editorial); }
+.on-air-ribbon:hover { background: var(--ui-hover); }
+.section-rail-list { border-radius: var(--ui-radius-element); }
+.section-rail-marker { border-radius: var(--ui-radius-inner); }
+.section-rail-button > span { border-radius: var(--ui-radius-element); }
+/* Collapsible / Toolbar / MoreMenu primitives (Astryx), see docs/UI-KIT.md. */
+.ui-collapsible-panel[hidden] { display: none !important; }
+[data-ui-collapsible] .ui-collapsible-chevron { transition: rotate var(--ui-duration-fast) var(--ui-ease-menu-open); }
+[data-ui-collapsible][aria-expanded="true"] .ui-collapsible-chevron { rotate: 180deg; }
+.ui-toolbar { display: flex; align-items: center; gap: var(--ui-space-1); }
+.ui-more-menu-trigger { display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--line); border-radius: var(--ui-radius-inner); background: var(--surface); color: var(--ink-soft); cursor: pointer; }
+@media (hover: hover) and (pointer: fine) {
+    .ui-more-menu-trigger:hover { color: var(--ink); background: var(--ui-hover-strong); border-color: var(--month-line); }
+}
+.ui-more-menu-trigger:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) {
+    [data-ui-collapsible] .ui-collapsible-chevron { transition: none; }
+}
+body[data-motion="off"] [data-ui-collapsible] .ui-collapsible-chevron { transition: none; }
