@@ -3,13 +3,14 @@
 Critérios: segurança é eliminatório; custo de tokens/complexidade conta; e nada
 aqui vira dependência do app entregue — o usuário final não depende de rede além
 das fontes oficiais de mídia. Tudo abaixo é ferramenta de desenvolvimento ou
-fonte de ideias. Nada foi instalado a partir desta avaliação.
+fonte de ideias. Nada virou dependência do app; skills de desenvolvimento podem existir
+no ambiente do agente (ex.: `skills-lock.json`), fora do entregue.
 
 ## Vereditos
 
 | Referência | O que é | Veredito |
 |---|---|---|
-| Impeccable (`pbakaus/impeccable`, Apache-2.0) | Vocabulário/comandos de design para agentes + detector determinístico de "AI slop" | **Referência principal de design.** O projeto já tem `.impeccable/`. Atenção: instalador via npx, hook a cada edição de UI e binário engine baixado; mitigar com commit fixado e sem atualização automática |
+| Impeccable (`pbakaus/impeccable`, Apache-2.0) | Vocabulário/comandos de design para agentes + detector determinístico de "AI slop" | **Referência principal de design.** `.impeccable/` é ignorado pelo git (local). Atenção: instalador via npx, hook a cada edição de UI e binário engine baixado; mitigar com commit fixado e sem atualização automática |
 | Ponytail (`DietrichGebert/ponytail`, MIT) | Skill "sênior preguiçoso": reusar antes de escrever, código mínimo | **Adaptar ideias.** Incorporar a escada de decisão às instruções do projeto, sem plugin/hooks (há cópias falsas com executáveis; só fonte oficial) |
 | Hallmark (`nutlope/hallmark`, MIT) | Skill de design anti-AI-slop | **Adaptar checklist.** Sobrepõe Impeccable/taste-skill; três skills de design geram instruções conflitantes |
 | taste-skill (`leonxlnx/taste-skill`, MIT) | Direção de arte para agentes | **Adaptar ideias, sem instalar** (traz `install.sh`). Referência visual + checagem no navegador já é nosso fluxo |
@@ -32,3 +33,8 @@ fonte de ideias. Nada foi instalado a partir desta avaliação.
 4. **Nada disso é dependência do app:** o painel entregue continua HTML/CSS/JS
    puro + backend local.
 5. **yt-dlp fora:** download genérico não é função do painel.
+
+Backend Rust usa crates públicas fixadas em `Cargo.lock`
+(axum/tokio/reqwest/rusqlite etc.; ver `docs/DEPENDENCIES.md`) — isso é
+dependência de build do exe, não rede/serviço externo em runtime além das
+fontes oficiais e da checagem de update no GitHub acionada pelo operador.

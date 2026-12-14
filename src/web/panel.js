@@ -12,6 +12,7 @@ const elements = {
     startupStatusPercent: document.querySelector("#startupStatusPercent"),
     startupProgress: document.querySelector("#startupProgress"),
     startupProgressBar: document.querySelector("#startupProgressBar"),
+    startupRetry: document.querySelector("#startupRetry"),
     onlineStatusText: document.querySelector("#onlineStatusText"),
     lastOnlineUpdate: document.querySelector("#lastOnlineUpdate"),
     lastOperatorChange: document.querySelector("#lastOperatorChange"),
@@ -218,6 +219,8 @@ const elements = {
     wolCatalogStatus: document.querySelector("#wolCatalogStatus"),
     refreshWolCatalog: document.querySelector("#refreshWolCatalog"),
     quickAutoCoverDelay: document.querySelector("#quickAutoCoverDelay"),
+    coverSourceMidweek: document.querySelector("#coverSourceMidweek"),
+    coverSourceWeekend: document.querySelector("#coverSourceWeekend"),
     performanceAnimations: document.querySelector("#performanceAnimations"),
     performanceOnlineFonts: document.querySelector("#performanceOnlineFonts"),
     performanceFastUpdates: document.querySelector("#performanceFastUpdates"),
@@ -228,12 +231,6 @@ const elements = {
     timelineAutoPrepare: document.querySelector("#timelineAutoPrepare"),
     timelineAutoStartOnHide: document.querySelector("#timelineAutoStartOnHide"),
     mediaDownloadEnabled: document.querySelector("#mediaDownloadEnabled"),
-    mediaDownloadToast: document.querySelector("#mediaDownloadToast"),
-    mediaDownloadTitle: document.querySelector("#mediaDownloadTitle"),
-    mediaDownloadPercent: document.querySelector("#mediaDownloadPercent"),
-    mediaDownloadBar: document.querySelector("#mediaDownloadBar"),
-    mediaDownloadMeta: document.querySelector("#mediaDownloadMeta"),
-    mediaDownloadProgress: document.querySelector("#mediaDownloadProgress"),
     timelineSongCompletePercent: document.querySelector("#timelineSongCompletePercent"),
     timelinePrepareLeadSeconds: document.querySelector("#timelinePrepareLeadSeconds"),
     timelinePrepareAfterHideSeconds: document.querySelector("#timelinePrepareAfterHideSeconds"),
@@ -325,6 +322,9 @@ const priorityElements = {
 };
 let overviewActiveIdentity = "";
 const openDialogStack = [];
+// A dialog may consume the first Escape itself (e.g. media overview closes
+// expanded details); returning true keeps the dialog open.
+const dialogCancelInterceptors = new Map();
 const dialogCloseTimers = new WeakMap();
 const dialogTransitionTokens = new WeakMap();
 let priorityResizeObserver = null;
@@ -458,6 +458,15 @@ function localizeSourceDiagnostic(message) {
 
 let state = null;
 let pollTimer = null;
+let eventSource = null;
+let sseConnected = false;
+let sseEverOpened = false;
+let sseRetryTimer = null;
+let sseFallbackTimer = null;
+let sseWatchdogTimer = null;
+let sseFirstStatePending = false;
+let lowerRevisionPolls = 0;
+let fallbackPolling = false;
 let clockTimer = null;
 let lastKnownRevision = -1;
 let weekPickerMode = "number";
@@ -478,9 +487,22 @@ let renderedPartId = "";
 let programPreviewTimer = 0;
 let shortcutSignature = "";
 let programSignature = "";
+let timelineTrackSignature = "";
+let partPreviewDetailsSignature = "";
+let waveformMarkersSignature = "";
+let settingsGraphsSignature = "";
+let mediaDownloadSignature = "";
+let mediaDownloadAnnouncedAt = 0;
+let lastI18nAppliedLocale = "";
+let pollFailureCount = 0;
+let timelineElapsedFloor = { key: "", seconds: 0 };
+const recentToasts = new Map();
 let pendingDeleteId = "";
 let pendingSettingsReset = "";
 let pendingResourceDeleteId = "";
+let pendingDiscardAction = null;
+const dirtyDialogHandlers = new Map();
+const dirtyDialogSnapshots = new WeakMap();
 let settingsDraft = null;
 let settingsDraftDirty = false;
 let sourceLanguages = [];
@@ -509,6 +531,7 @@ let commandPaletteSearchTimer = 0;
 let commandPaletteIndexCache = { key: "", entries: [] };
 let multiviewTransitionToken = 0;
 let preflightRequest = null;
+let preflightPendingCount = 0;
 let touchGestureBindings = [];
 let timelineCollapseToken = 0;
 let timelineCollapseInitialized = false;
@@ -566,6 +589,8 @@ function defaultPanelSettings() {
         sourceLanguage: "pt",
         sourceOptions: { officialFirst: true, allowPlaylist: true, jwLibraryMode: "off", cacheRevalidateHours: 72, wolCatalogMode: "suggest", wolCatalogRefreshDays: 7 },
         autoCoverDelaySeconds: 5,
+        coverSourceMidweek: "publication",
+        coverSourceWeekend: "publication",
         gridColumns: 3,
         liveIndicatorStyle: "dot",
         liveIndicatorPosition: "top-right",
@@ -589,7 +614,7 @@ function defaultPanelSettings() {
         touchLongPressMs: 1000,
         touchSwipeThreshold: 72,
         waveformMarkers: "auto",
-        qrPanelEnabled: false,
+        qrPanelEnabled: true,
         qrSelectionMode: "all",
         qrDisplayMode: "detailed",
         qrInPartEnabled: true,
@@ -642,10 +667,39 @@ function setFormFeedback(form, message = "", tone = "error") {
 }
 
 const dialogReturnFocus = new WeakMap();
+const dialogReturnScroll = new WeakMap();
+
+function dialogFormSnapshot(dialog) {
+    return [...dialog.querySelectorAll("input, select, textarea")].map((field) => [
+        field.id || field.name || field.type,
+        field.type === "checkbox" || field.type === "radio" ? field.checked : field.value,
+        field.type === "file" ? [...field.files].map((file) => `${file.name}:${file.size}`).join(",") : ""
+    ].join("\u0001")).join("\u0002");
+}
+function dialogIsDirty(dialog) {
+    if (dialog === elements.settingsDialog) return settingsDraftDirty;
+    if (!dirtyDialogHandlers.has(dialog)) return false;
+    const snapshot = dirtyDialogSnapshots.get(dialog);
+    return snapshot !== undefined && snapshot !== dialogFormSnapshot(dialog);
+}
+const dirtyDialogTouched = new WeakSet();
+function registerDirtyDialog(dialog, discard) {
+    if (!dialog) return;
+    dirtyDialogHandlers.set(dialog, discard);
+    if (!dialog.dataset.dirtyGuardWired) {
+        dialog.dataset.dirtyGuardWired = "1";
+        dialog.addEventListener("input", () => dirtyDialogTouched.add(dialog), true);
+        dialog.addEventListener("change", () => dirtyDialogTouched.add(dialog), true);
+    }
+}
+window.PanelDialogGuard = { register: registerDirtyDialog, requestClose: (dialog) => requestDialogClose(dialog) };
 
 function showDialog(dialog, source = document.activeElement) {
     if (!dialog) return;
     if (source?.isConnected && !dialog.contains(source)) dialogReturnFocus.set(dialog, source);
+    // Closing must land exactly where the operator opened the dialog,
+    // even if re-renders/masonry moved the page behind it meanwhile.
+    if (!dialog.open) dialogReturnScroll.set(dialog, { x: window.scrollX, y: window.scrollY });
     const pageScroll = { x: window.scrollX, y: window.scrollY };
     const restorePageScroll = () => window.scrollTo(pageScroll.x, pageScroll.y);
     const pendingClose = dialogCloseTimers.get(dialog);
@@ -658,6 +712,19 @@ function showDialog(dialog, source = document.activeElement) {
     dialog.classList.remove("is-closing");
     dialog.classList.add("is-open");
     if (!openDialogStack.includes(dialog)) openDialogStack.push(dialog);
+    if (dirtyDialogHandlers.has(dialog)) {
+        dirtyDialogTouched.delete(dialog);
+        dirtyDialogSnapshots.set(dialog, dialogFormSnapshot(dialog));
+        // Editors populate fields right after opening (render/poll); that is
+        // not a user edit. Re-baseline until the operator actually types.
+        const rebaseline = () => {
+            if (dialog.open && !dirtyDialogTouched.has(dialog)) {
+                dirtyDialogSnapshots.set(dialog, dialogFormSnapshot(dialog));
+            }
+        };
+        window.requestAnimationFrame(rebaseline);
+        window.setTimeout(rebaseline, 350);
+    }
     bringPriorityHudToFront();
     window.PanelMotion?.openDialog(dialog, source);
     if (dialog.id === "settingsDialog") dialog.querySelector(".settings-pages")?.scrollTo({ top: 0 });
@@ -691,7 +758,15 @@ function closeDialog(dialog) {
         syncPriorityHud();
         const returnTo = dialogReturnFocus.get(dialog);
         dialogReturnFocus.delete(dialog);
-        if (returnTo?.isConnected && !document.querySelector("dialog[open]")) returnTo.focus?.({ preventScroll: true });
+        const returnScroll = dialogReturnScroll.get(dialog);
+        dialogReturnScroll.delete(dialog);
+        if (!document.querySelector("dialog[open]")) {
+            if (returnTo?.isConnected) returnTo.focus?.({ preventScroll: true });
+            if (returnScroll && (Math.abs(window.scrollY - returnScroll.y) > 1 || Math.abs(window.scrollX - returnScroll.x) > 1)) {
+                window.scrollTo(returnScroll.x, returnScroll.y);
+                window.requestAnimationFrame(() => window.scrollTo(returnScroll.x, returnScroll.y));
+            }
+        }
     }, closeDelay);
     dialogCloseTimers.set(dialog, timer);
 }
@@ -791,7 +866,8 @@ function friendlyError(error, fallback = uiText("unableAction", "Não foi possí
 function setConnection(status, label) {
     elements.connectionStatus.classList.toggle("is-online", status === "online");
     elements.connectionStatus.classList.toggle("is-error", status === "error");
-    elements.connectionLabel.textContent = status === "error" ? uiText("operationFailed", "Falha na operação") : label;
+    const text = label || (status === "error" ? uiText("serverUnavailable", "Servidor indisponível") : "");
+    if (text && elements.connectionLabel.textContent !== text) elements.connectionLabel.textContent = text;
 }
 
 function renderNotificationHistory(entries = notificationHistory) {
@@ -843,19 +919,47 @@ function recordNotification(entry) {
     }).catch(() => {});
 }
 
-function dismissToast(toast) {
+const keyedToasts = new Map();
+const toastState = new WeakMap();
+const recordedToastHistoryKeys = new Set();
+
+function dismissToast(toast, { user = false } = {}) {
     if (!toast || !toast.isConnected || toast.dataset.closing === "true") return;
+    const entry = toastState.get(toast);
     const timer = toastTimers.get(toast);
     if (timer) window.clearTimeout(timer);
     toastTimers.delete(toast);
     toast.dataset.closing = "true";
     toast.classList.add("is-closing");
+    toast.classList.remove("is-timing");
+    if (user) entry?.onDismiss?.();
     const reduced = document.body?.dataset.motion === "reduced"
         || document.body?.dataset.motion === "off"
         || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    window.setTimeout(() => {
-        if (toast.dataset.closing === "true") toast.remove();
+    // A keyed toast stays registered while it animates out: a notify() with
+    // the same key in that window reopens this element (cancelling the
+    // removal below) instead of stacking a second toast with the same id.
+    const removeTimer = window.setTimeout(() => {
+        if (toast.dataset.closing !== "true") return;
+        const key = toast.dataset.toastKey || "";
+        if (key && keyedToasts.get(key) === toast) keyedToasts.delete(key);
+        toast.remove();
     }, reduced ? 0 : Math.round((window.PanelMotion?.policy?.quick || 0.15) * 1000));
+    if (entry) entry.removeTimer = removeTimer;
+}
+
+function armToast(toast, duration) {
+    const entry = toastState.get(toast);
+    if (!entry) return;
+    entry.duration = duration;
+    window.clearTimeout(toastTimers.get(toast));
+    toastTimers.delete(toast);
+    toast.classList.remove("is-timing");
+    if (!duration || entry.paused) return;
+    toast.style.setProperty("--toast-duration", `${duration}ms`);
+    void toast.offsetWidth;
+    toast.classList.add("is-timing");
+    toastTimers.set(toast, window.setTimeout(() => dismissToast(toast), duration));
 }
 
 const TOAST_ICONS = {
@@ -865,56 +969,146 @@ const TOAST_ICONS = {
     error: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5"/><path d="M10 6v4.6M10 13.4v.1"/></svg>'
 };
 
-function notify(message, tone = "info") {
+// One toast system for every notice. A keyed toast (options.key) is updated
+// in place instead of stacking duplicates: progress notices pass
+// duration: 0 + progress + record: false while running, then a final
+// tone/duration with record: true so the result lands in the history once.
+function notify(message, tone = "info", options = {}) {
     const originalMessage = String(message?.message || message);
     const messageCode = message?.code || inferErrorCode(originalMessage, tone);
     const rawMessage = tone === "error" ? friendlyError(message) : originalMessage;
     const displayMessage = messageCode
         ? uiTextFormat(messageCode, rawMessage, message?.params || {})
         : (window.PanelI18n?.translateValue(rawMessage) || rawMessage);
-    while (elements.toastRegion.children.length >= 5) elements.toastRegion.firstElementChild?.remove();
-    const toast = document.createElement("div");
-    toast.className = `toast toast-${tone}`;
+    const key = options.key || "";
+    let toast = key ? keyedToasts.get(key) : null;
+    const isNew = !toast?.isConnected;
+    if (!isNew && toast.dataset.closing === "true") {
+        // Reopen the toast that is still animating out: same element, same
+        // id/progress ids, no duplicate in the region.
+        const entry = toastState.get(toast);
+        if (entry?.removeTimer) window.clearTimeout(entry.removeTimer);
+        if (entry) entry.removeTimer = 0;
+        delete toast.dataset.closing;
+        toast.classList.remove("is-closing");
+        window.UIKit?.toastIn(toast);
+    }
+    if (!key) {
+        const toastKey = `${tone}|${displayMessage}`;
+        const nowMs = Date.now();
+        if (nowMs - (recentToasts.get(toastKey) || 0) < 10000) return null;
+        recentToasts.set(toastKey, nowMs);
+    }
+    if (isNew) {
+        while (elements.toastRegion.children.length >= 5) {
+            const victim = [...elements.toastRegion.children].find((child) => !child.dataset.toastKey)
+                || elements.toastRegion.firstElementChild;
+            if (!victim) break;
+            if (victim.dataset.toastKey && keyedToasts.get(victim.dataset.toastKey) === victim) {
+                keyedToasts.delete(victim.dataset.toastKey);
+            }
+            victim.remove();
+        }
+        toast = document.createElement("div");
+        const icon = document.createElement("span");
+        icon.className = "toast-icon";
+        icon.setAttribute("aria-hidden", "true");
+        const content = document.createElement("div");
+        content.className = "toast-content";
+        const text = document.createElement("span");
+        text.className = "toast-message";
+        const detail = document.createElement("div");
+        detail.className = "toast-detail";
+        detail.hidden = true;
+        const progress = document.createElement("div");
+        progress.className = "toast-progress";
+        progress.setAttribute("role", "progressbar");
+        progress.setAttribute("aria-valuemin", "0");
+        progress.setAttribute("aria-valuemax", "100");
+        progress.hidden = true;
+        progress.append(document.createElement("span"));
+        const action = document.createElement("button");
+        action.type = "button";
+        action.className = "toast-action";
+        action.hidden = true;
+        content.append(text, detail, progress, action);
+        const close = document.createElement("button");
+        close.type = "button";
+        close.className = "toast-close";
+        close.setAttribute("aria-label", uiText("toastClose", "Fechar"));
+        close.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg>';
+        close.addEventListener("click", () => dismissToast(toast, { user: true }));
+        toast.append(icon, content, close);
+        toastState.set(toast, { duration: 0, paused: false, onDismiss: null, removeTimer: 0 });
+        // Hovering or focusing a toast pauses its timer so it can be read.
+        const pauseToast = () => {
+            const entry = toastState.get(toast);
+            if (!entry) return;
+            entry.paused = true;
+            window.clearTimeout(toastTimers.get(toast));
+            toast.classList.remove("is-timing");
+        };
+        const resumeToast = () => {
+            const entry = toastState.get(toast);
+            if (!entry) return;
+            entry.paused = false;
+            if (entry.duration) armToast(toast, Math.min(entry.duration, 1800));
+        };
+        toast.addEventListener("pointerenter", pauseToast);
+        toast.addEventListener("focusin", pauseToast);
+        toast.addEventListener("pointerleave", resumeToast);
+        toast.addEventListener("focusout", resumeToast);
+        if (key) keyedToasts.set(key, toast);
+        elements.toastRegion.append(toast);
+        window.UIKit?.toastIn(toast);
+    }
+    if (options.id) toast.id = options.id;
+    toast.className = `toast toast-${tone}${options.className ? ` ${options.className}` : ""}`;
+    toast.dataset.toastKey = key;
     toast.setAttribute("role", tone === "error" ? "alert" : "status");
-    const icon = document.createElement("span");
-    icon.className = "toast-icon";
-    icon.setAttribute("aria-hidden", "true");
-    icon.innerHTML = TOAST_ICONS[tone] || TOAST_ICONS.info;
-    const text = document.createElement("span");
-    text.className = "toast-message";
-    text.textContent = displayMessage;
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "toast-close";
-    close.setAttribute("aria-label", uiText("toastClose", "Fechar"));
-    close.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg>';
-    close.addEventListener("click", () => dismissToast(toast));
-    toast.append(icon, text, close);
-    elements.toastRegion.append(toast);
-    window.UIKit?.toastIn(toast);
-    const armToast = (duration) => {
-        window.clearTimeout(toastTimers.get(toast));
-        toast.style.setProperty("--toast-duration", `${duration}ms`);
-        toast.classList.remove("is-timing");
-        void toast.offsetWidth;
-        toast.classList.add("is-timing");
-        toastTimers.set(toast, window.setTimeout(() => dismissToast(toast), duration));
-    };
-    // Hovering or focusing a toast pauses its timer so it can be read.
-    const pauseToast = () => { window.clearTimeout(toastTimers.get(toast)); toast.classList.remove("is-timing"); };
-    toast.addEventListener("pointerenter", pauseToast);
-    toast.addEventListener("focusin", pauseToast);
-    toast.addEventListener("pointerleave", () => armToast(1800));
-    toast.addEventListener("focusout", () => armToast(1800));
-    armToast(3600);
-    recordNotification({
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        timestamp: new Date().toISOString(),
-        message: originalMessage,
-        code: messageCode,
-        params: message?.params || {},
-        tone
-    });
+    const entry = toastState.get(toast);
+    entry.onDismiss = options.onDismiss || null;
+    const icon = toast.querySelector(".toast-icon");
+    icon.innerHTML = options.spinner
+        ? '<span class="ui-spinner" aria-hidden="true"></span>'
+        : (TOAST_ICONS[tone] || TOAST_ICONS.info);
+    toast.querySelector(".toast-message").textContent = displayMessage;
+    const detail = toast.querySelector(".toast-detail");
+    detail.textContent = options.detail || "";
+    detail.hidden = !options.detail;
+    const actionButton = toast.querySelector(".toast-action");
+    if (actionButton) {
+        const action = options.action;
+        actionButton.hidden = !action?.label;
+        actionButton.textContent = action?.label || "";
+        actionButton.onclick = action?.onClick ? () => { dismissToast(toast, { user: true }); action.onClick(); } : null;
+    }
+    const progress = toast.querySelector(".toast-progress");
+    const hasProgress = Number.isFinite(Number(options.progress)) && options.progress != null;
+    progress.hidden = !hasProgress;
+    if (hasProgress) {
+        const percent = Math.max(0, Math.min(100, Number(options.progress) || 0));
+        if (options.progressId) progress.id = options.progressId;
+        progress.setAttribute("aria-label", options.progressLabel || displayMessage);
+        progress.setAttribute("aria-valuenow", String(Math.round(percent)));
+        progress.firstElementChild.style.width = `${percent}%`;
+    }
+    armToast(toast, options.duration ?? 3600);
+    if (options.record !== false) {
+        const historyKey = options.historyKey || "";
+        if (!historyKey || !recordedToastHistoryKeys.has(historyKey)) {
+            if (historyKey) recordedToastHistoryKeys.add(historyKey);
+            recordNotification({
+                id: historyKey ? `toast-${historyKey}` : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                timestamp: new Date().toISOString(),
+                message: options.historyMessage || originalMessage,
+                code: options.historyCode ?? messageCode,
+                params: message?.params || {},
+                tone
+            });
+        }
+    }
+    return toast;
 }
 
 function notifyKey(key, fallback, tone = "info", params = {}) {
@@ -947,6 +1141,17 @@ function formatTimestamp(value, empty = uiText("notRecorded", "Ainda não regist
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return empty;
     return date.toLocaleString(interfaceLocale(), { dateStyle: "short", timeStyle: "short" });
+}
+
+function formatCacheAge(value) {
+    const time = value ? new Date(value).getTime() : NaN;
+    if (!Number.isFinite(time)) return "";
+    const minutes = Math.max(0, Math.round((Date.now() - time) / 60000));
+    if (minutes < 2) return uiText("cacheAgeNow", "atualizada agora");
+    if (minutes < 60) return uiTextFormat("cacheAgeMinutes", "há {count} min", { count: minutes });
+    const hours = Math.round(minutes / 60);
+    if (hours < 48) return uiTextFormat("cacheAgeHours", "há {count} h", { count: hours });
+    return uiTextFormat("cacheAgeDays", "há {count} dias", { count: Math.round(hours / 24) });
 }
 
 function setCssColor(name, value) {
@@ -1199,6 +1404,11 @@ function renderPartPreviewDetails(part) {
     const details = elements.partPreviewDetails;
     const toggle = elements.partPreviewToggle;
     if (!details || !toggle) return;
+    const signature = JSON.stringify([interfaceLocale(), part?.id, part?.section, part?.title,
+        part?.publicationTitle || part?.study?.book, part?.reference || part?.scripture || part?.detail,
+        Array.isArray(part?.study?.materials) ? part.study.materials.length : 0]);
+    if (signature === partPreviewDetailsSignature) return;
+    partPreviewDetailsSignature = signature;
     details.replaceChildren();
     if (!part) {
         details.hidden = true;
@@ -1219,7 +1429,8 @@ function togglePartPreviewDetails() {
     if (!details || !toggle || !getSelectedPart()) return;
     const expanded = toggle.getAttribute("aria-expanded") === "true";
     toggle.setAttribute("aria-expanded", String(!expanded));
-    toggle.textContent = uiText(expanded ? "expandPreview" : "collapsePreview", expanded ? "Details" : "Hide details");
+    const toggleLabel = toggle.querySelector(".preview-expand-label");
+    if (toggleLabel) toggleLabel.textContent = uiText(expanded ? "expandPreview" : "collapsePreview", expanded ? "Details" : "Hide details");
     if (expanded) {
         const duration = window.PanelMotion?.collapseCard(details) || 0;
         if (!duration) details.hidden = true;
@@ -1430,9 +1641,14 @@ async function toggleResourceContent() {
     } });
 }
 
+// QR card: qrPanelEnabled and sectionVisibility.resource are two controls
+// for the same card; either one showing it wins, and changing one syncs both.
+function qrCardVisible(settings = state?.settings || {}) {
+    return settings.qrPanelEnabled !== false || settings.sectionVisibility?.resource !== false;
+}
 function renderResourcePanel() {
     const section = elements.resourceSource.closest(".resource-block");
-    section.hidden = state?.settings?.qrPanelEnabled !== true;
+    section.hidden = !qrCardVisible();
     if (section.hidden) return;
     const previous = elements.resourceSource.value;
     elements.resourceSource.replaceChildren();
@@ -1602,7 +1818,7 @@ function renderWeekendSongList() {
         fragment.append(button);
     }
     list.replaceChildren(fragment);
-    list.setAttribute("aria-busy", "false");
+    list.setAttribute("aria-busy", String(weekendSongCatalogStatus === "loading" && !filtered.length));
 }
 
 async function openWeekendSongPicker(source = document.activeElement) {
@@ -1688,6 +1904,10 @@ function renderQrPartSettings() {
         input.name = "qrPartIds";
         input.checked = selected.has(resource.id) || selected.has(resource.partId);
         input.disabled = settingsDraft.settings.qrSelectionMode !== "selected";
+        // Multi-selection keeps the styled native checkbox (no switch).
+        input.setAttribute("data-ui-native", "");
+        input.setAttribute("aria-label", uiTextFormat("selectQrPart",
+            `Selecionar ${resource.title} para o QR`, { title: resource.title }));
         input.addEventListener("change", () => {
             const ids = new Set(settingsDraft.settings.qrPartIds || []);
             const selectionId = resource.partId || resource.id;
@@ -1958,8 +2178,8 @@ function renderOnAirRibbon(visible, mode, activeIndices) {
     elements.onAirRibbonTitle.textContent = output.title || uiText("activeContent", "Conteúdo ativo");
 }
 
-let mediaDownloadHideTimer = 0;
 let mediaDownloadSeenKey = "";
+let mediaDownloadDismissedKey = "";
 
 function formatDownloadEta(seconds) {
     const value = Number(seconds);
@@ -1968,46 +2188,84 @@ function formatDownloadEta(seconds) {
     return uiTextFormat("mediaDownloadEtaMinutes", "cerca de {count} min restantes", { count: Math.max(1, Math.round(value / 60)) });
 }
 
-// Background download of the meeting videos: a notification-style card with percentage and
-// estimated time, shown only while something is actually being downloaded.
+// Background download of the meeting videos, through the same notify()
+// toast as every other notice: one keyed toast updated in place while
+// running (spinner, percent, progress bar, X), then the final result
+// with its tone, auto-dismiss and a single history entry.
 function renderMediaDownload(download) {
-    const toast = elements.mediaDownloadToast;
-    if (!toast) return;
     const status = download?.status || "idle";
-    if (status === "idle") { window.clearTimeout(mediaDownloadHideTimer); toast.hidden = true; mediaDownloadSeenKey = ""; return; }
-    if (status === "done" || status === "error") {
-        // A finished download is announced once. The result stays in the state until the server
-        // resets it, and every state refresh used to show the card again and restart its timer.
-        const key = `${status}|${download.updatedAt || ""}`;
-        const age = Date.now() - Date.parse(download.updatedAt || "");
-        if (key === mediaDownloadSeenKey || (Number.isFinite(age) && age > 20000)) return;
-        mediaDownloadSeenKey = key;
+    if (status === "idle") {
+        const toast = keyedToasts.get("media-download");
+        if (toast) dismissToast(toast);
+        mediaDownloadSignature = "";
+        mediaDownloadDismissedKey = "";
+        return;
     }
-    else { mediaDownloadSeenKey = ""; }
-    window.clearTimeout(mediaDownloadHideTimer);
     const percent = Math.max(0, Math.min(100, Number(download.percent) || 0));
-    const wasHidden = toast.hidden;
-    toast.hidden = false;
-    if (wasHidden) window.UIKit?.toastIn?.(toast);
-    toast.classList.toggle("is-error", status === "error");
-    toast.classList.toggle("is-done", status === "done");
-    elements.mediaDownloadPercent.textContent = status === "done" ? "100%" : `${percent}%`;
-    elements.mediaDownloadBar.style.setProperty("--download-level", `${status === "done" ? 100 : percent}%`);
-    elements.mediaDownloadProgress?.setAttribute("aria-valuenow", String(status === "done" ? 100 : Math.round(percent)));
+    const signature = JSON.stringify([status, percent, download.fileIndex, download.fileCount,
+        download.title, download.etaSeconds, download.message, download.updatedAt, interfaceLocale()]);
+    if (signature === mediaDownloadSignature) return;
     if (status === "running") {
-        elements.mediaDownloadTitle.textContent = uiText("mediaDownloadTitle", "Baixando mídias");
+        const runKey = `running|${download.fileCount || 0}`;
+        // The operator closed the progress toast: stay quiet until the
+        // result, which is announced as a fresh toast.
+        if (mediaDownloadDismissedKey === runKey) { mediaDownloadSignature = signature; return; }
+        mediaDownloadSignature = signature;
         const counter = download.fileCount > 0
             ? uiTextFormat("mediaDownloadCounter", "{index} de {count}", { index: Math.max(1, download.fileIndex || 1), count: download.fileCount })
             : "";
-        elements.mediaDownloadMeta.textContent = [counter, download.title, formatDownloadEta(download.etaSeconds)].filter(Boolean).join(" · ");
+        notify({ code: "mediaDownloadTitle", message: "Baixando mídias" }, "info", {
+            key: "media-download",
+            id: "mediaDownloadToast",
+            className: "toast-download",
+            spinner: true,
+            duration: 0,
+            record: false,
+            progress: percent,
+            progressId: "mediaDownloadProgress",
+            progressLabel: uiText("mediaDownloadTitle", "Baixando mídias"),
+            detail: [`${Math.round(percent)}%`, counter, download.title, formatDownloadEta(download.etaSeconds)].filter(Boolean).join(" · "),
+            onDismiss: () => { mediaDownloadDismissedKey = runKey; }
+        });
+        return;
     }
-    else {
-        elements.mediaDownloadTitle.textContent = status === "done"
-            ? uiText("mediaDownloadDone", "Mídias salvas neste computador")
-            : uiText("mediaDownloadFailed", "Download das mídias incompleto");
-        elements.mediaDownloadMeta.textContent = status === "error" ? String(download.message || "") : "";
-        mediaDownloadHideTimer = window.setTimeout(() => { toast.hidden = true; }, status === "done" ? 6000 : 12000);
+    if (status !== "done" && status !== "error") return;
+    // A finished download is announced once. The result stays in the state
+    // until the server resets it, and every state refresh used to show the
+    // card again and restart its timer. A result that is already old when
+    // the panel opens is not news either.
+    const key = `${status}|${download.fileCount || 0}|${download.title || ""}|${download.message || ""}|${download.updatedAt || ""}`;
+    const age = Date.now() - Date.parse(download.updatedAt || "");
+    const existingToast = keyedToasts.get("media-download");
+    const runningToast = existingToast && !existingToast.dataset.closing ? existingToast : null;
+    if ((key === mediaDownloadSeenKey && Date.now() - mediaDownloadAnnouncedAt < 60000)
+        || (!runningToast && Number.isFinite(age) && age > 20000)) {
+        mediaDownloadSignature = signature;
+        return;
     }
+    mediaDownloadSeenKey = key;
+    mediaDownloadAnnouncedAt = Date.now();
+    mediaDownloadSignature = signature;
+    mediaDownloadDismissedKey = "";
+    const done = status === "done";
+    const title = done
+        ? uiText("mediaDownloadDone", "Mídias salvas neste computador")
+        : uiText("mediaDownloadFailed", "Download das mídias incompleto");
+    const detail = done ? "" : String(download.message || "");
+    notify({ code: done ? "mediaDownloadDone" : "mediaDownloadFailed", message: title },
+        done ? "success" : "error", {
+            key: "media-download",
+            id: "mediaDownloadToast",
+            className: "toast-download",
+            duration: done ? 6000 : 12000,
+            progress: 100,
+            progressId: "mediaDownloadProgress",
+            progressLabel: title,
+            detail,
+            historyKey: `media-download|${key}`,
+            historyMessage: detail ? `${title} — ${detail}` : title,
+            historyCode: detail ? "" : undefined
+        });
 }
 
 function renderStartupStatus(startup = {}) {
@@ -2022,6 +2280,9 @@ function renderStartupStatus(startup = {}) {
     elements.startupProgress?.setAttribute("aria-valuenow", String(Math.round(progress)));
     if (!elements.loadingLayer.hidden && status === "preparing") updateLoadingProgress(progress, startup.message);
     elements.startupStatus.classList.toggle("is-error", status === "error");
+    if (elements.startupRetry) elements.startupRetry.hidden = status !== "error";
+    elements.startupStatusPercent.hidden = status === "error";
+    elements.startupStatus.setAttribute("role", status === "error" ? "alert" : "status");
 }
 
 function searchNormalize(value) {
@@ -2590,6 +2851,13 @@ function renderTimelineTrack() {
     const selectedId = String(state?.overlay?.selectedPartId || "");
     const activeId = String(state?.operation?.timeline?.activeItemId || "");
     const expectedId = String(state?.operation?.timeline?.expectedItemId || "");
+    const signature = JSON.stringify([interfaceLocale(), selectedId, activeId, expectedId,
+        items.map((item) => [item.id, item.kind, item.title, item.duration, item.known, item.sectionKey || item.part?.sectionKey])]);
+    if (signature === timelineTrackSignature && track.children.length) {
+        track.hidden = !items.some((item) => item.kind === "part" || item.kind === "song");
+        return;
+    }
+    timelineTrackSignature = signature;
     track.replaceChildren();
     const fragment = document.createDocumentFragment();
     items.forEach((item) => {
@@ -2641,8 +2909,10 @@ function updateTimelinePacing() {
     if (!elements.timelinePacing || !elements.timelineStatus) return;
     if (!settings.timelineEnabled) {
         elements.timelinePacing.className = "operation-status is-unknown";
-        elements.timelinePacing.textContent = uiText("disabled", "Desativada");
-        elements.timelineStatus.textContent = uiText("timelineDisabled", "A linha do tempo esta desativada nas configuracoes.");
+        const text = uiText("disabled", "Desativada");
+        if (elements.timelinePacing.textContent !== text) elements.timelinePacing.textContent = text;
+        const status = uiText("timelineDisabled", "A linha do tempo esta desativada nas configuracoes.");
+        if (elements.timelineStatus.textContent !== status) elements.timelineStatus.textContent = status;
         elements.timelineReset.disabled = true;
         return;
     }
@@ -2651,15 +2921,19 @@ function updateTimelinePacing() {
     const hasSession = Boolean(String(timeline.sessionId || "").trim()) && phase !== "idle";
     if (!settings.timelineAutomatic) {
         elements.timelinePacing.className = "operation-status is-unknown";
-        elements.timelinePacing.textContent = uiText("timelineAutomaticDisabled", "Ritmo automático desativado");
-        elements.timelineStatus.textContent = uiText("timelineAutoHint", "O ritmo começa quando o primeiro temporizador é iniciado.");
+        const text = uiText("timelineAutomaticDisabled", "Ritmo automático desativado");
+        if (elements.timelinePacing.textContent !== text) elements.timelinePacing.textContent = text;
+        const status = uiText("timelineAutoHint", "O ritmo começa quando o primeiro temporizador é iniciado.");
+        if (elements.timelineStatus.textContent !== status) elements.timelineStatus.textContent = status;
         elements.timelineReset.disabled = true;
         return;
     }
     if (!hasSession) {
         elements.timelinePacing.className = "operation-status";
-        elements.timelinePacing.textContent = uiText("timelineNotStarted", "Nao iniciada");
-        elements.timelineStatus.textContent = uiText("timelineWaitingForTimer", "Aguardando o primeiro temporizador.");
+        const text = uiText("timelineNotStarted", "Nao iniciada");
+        if (elements.timelinePacing.textContent !== text) elements.timelinePacing.textContent = text;
+        const status = uiText("timelineWaitingForTimer", "Aguardando o primeiro temporizador.");
+        if (elements.timelineStatus.textContent !== status) elements.timelineStatus.textContent = status;
         elements.timelineReset.disabled = true;
         return;
     }
@@ -2676,6 +2950,13 @@ function updateTimelinePacing() {
         if (Number.isFinite(started) && Date.now() - started < 8 * 3600 * 1000) segmentElapsed += Math.max(0, (Date.now() - started) / 1000);
     }
     segmentElapsed = Math.max(0, Math.floor(segmentElapsed));
+    // Never let a jumping activeStartedAt make elapsed/pacing alternate backwards.
+    const floorKey = `${timeline.sessionId || ""}|${timeline.activeItemId || ""}|${phase}`;
+    if (floorKey !== timelineElapsedFloor.key) timelineElapsedFloor = { key: floorKey, seconds: 0 };
+    if (["running", "media"].includes(phase)) {
+        timelineElapsedFloor.seconds = Math.max(timelineElapsedFloor.seconds, segmentElapsed);
+        segmentElapsed = timelineElapsedFloor.seconds;
+    }
     const actualCompleted = baseActual + segmentElapsed;
     const plannedCompleted = basePlanned + (active?.known ? Math.min(segmentElapsed, active.duration) : 0);
     const canPace = Boolean(active?.known) || (phase === "ready" && basePlanned > 0);
@@ -2700,20 +2981,25 @@ function updateTimelinePacing() {
             : delta > tolerance
                 ? "is-attention"
                 : delta < -tolerance ? "is-early" : "is-on-time";
-    elements.timelinePacing.className = `operation-status ${paceClass}`;
-    elements.timelinePacing.textContent = canPaceSafely
+    const pacingClass = `operation-status ${paceClass}`;
+    if (elements.timelinePacing.className !== pacingClass) elements.timelinePacing.className = pacingClass;
+    const pacingText = canPaceSafely
         ? delta > tolerance
             ? uiTextFormat("timelineLate", "Atrasada {offset}", { offset: timelineOffsetLabel(delta) })
             : delta < -tolerance
                 ? uiTextFormat("timelineEarly", "Adiantada {offset}", { offset: timelineOffsetLabel(delta) })
                 : uiText("timelineOnTime", "No ritmo")
         : uiText("timelineNoDurations", "Ritmo indeterminado");
-    elements.timelinePacing.setAttribute("aria-label", elements.timelinePacing.textContent);
-    elements.timelineStatus.textContent = uiTextFormat("timelineActiveExpected", "{phase} - Atual: {active} - Proximo: {expected}", {
+    if (elements.timelinePacing.textContent !== pacingText) {
+        elements.timelinePacing.textContent = pacingText;
+        elements.timelinePacing.setAttribute("aria-label", pacingText);
+    }
+    const statusText = uiTextFormat("timelineActiveExpected", "{phase} - Atual: {active} - Proximo: {expected}", {
         phase: phaseLabels[phase] || uiText("timelineRunningStatus", "Em andamento"),
         active: active?.title || uiText("timelineActiveLabel", "Nenhum bloco ativo"),
         expected: expected?.title || uiText("timelineExpectedLabel", "Fim da sequencia")
     }) + (active?.known ? ` · ${formatTime(segmentElapsed)}/${formatTime(active.duration)}` : "");
+    if (elements.timelineStatus.textContent !== statusText) elements.timelineStatus.textContent = statusText;
     const activeIndex = active ? items.indexOf(active) : -1;
     elements.timelineTrack?.querySelectorAll("[data-timeline-id]").forEach((segment) => {
         const itemIndex = items.findIndex((item) => item.id === String(segment.dataset.timelineId));
@@ -2721,8 +3007,12 @@ function updateTimelinePacing() {
         const progress = itemIndex === activeIndex
             ? (item?.known ? Math.min(100, (segmentElapsed / Math.max(1, item.duration)) * 100) : 0)
             : itemIndex >= 0 && activeIndex >= 0 && itemIndex < activeIndex && item?.known ? 100 : 0;
-        segment.style.setProperty("--segment-progress", String(Math.max(0, Math.min(100, progress)) / 100));
-        segment.dataset.pace = itemIndex === activeIndex ? paceClass.replace("is-", "") : "";
+        const progressValue = String(Math.round(Math.max(0, Math.min(100, progress))) / 100);
+        if (segment.style.getPropertyValue("--segment-progress") !== progressValue) {
+            segment.style.setProperty("--segment-progress", progressValue);
+        }
+        const pace = itemIndex === activeIndex ? paceClass.replace("is-", "") : "";
+        if (segment.dataset.pace !== pace) segment.dataset.pace = pace;
     });
 }
 
@@ -2734,6 +3024,9 @@ function renderWaveformMarkers() {
     const usable = settings.waveformMarkers !== "off" && Array.isArray(markers)
         ? markers.filter((marker) => marker && Number.isFinite(Number(marker.time)) && String(marker.label || "").trim()).slice(0, 32)
         : [];
+    const signature = JSON.stringify(usable.map((marker) => [marker.time, marker.label]));
+    if (signature === waveformMarkersSignature) { container.hidden = usable.length === 0; return; }
+    waveformMarkersSignature = signature;
     container.replaceChildren();
     container.hidden = usable.length === 0;
     usable.forEach((marker) => {
@@ -2867,6 +3160,13 @@ function renderOperationUi() {
     const settings = operationSettings();
     const parts = Array.isArray(meeting.program) ? meeting.program : [];
     elements.smartNextCue.disabled = parts.length < 2;
+    const cueIndex = Math.max(0, parts.findIndex((part) => part.id === state.overlay?.selectedPartId));
+    const cuePart = parts[cueIndex + 1] || null;
+    const cueLabel = cuePart
+        ? uiTextFormat("nextCueNamed", "Próxima deixa: {title}", { title: cuePart.title || "" })
+        : uiText("nextCueLast", "Última parte do programa");
+    elements.smartNextCue.title = parts.length < 2 ? uiText("nextCueUnavailable", "Sem próxima parte") : cueLabel;
+    elements.smartNextCue.setAttribute("aria-label", elements.smartNextCue.title);
     elements.meetingTimeline.hidden = !settings.timelineEnabled;
     elements.timelineReset.hidden = !settings.timelineEnabled;
     renderTimelineNextPart(settings.timelineEnabled);
@@ -2962,6 +3262,30 @@ function renderPreflightReport(report) {
         fragment.append(empty);
     }
     list.append(fragment);
+    const items = Array.isArray(report?.items) ? report.items : [];
+    if (items.length) {
+        const heading = document.createElement("h3");
+        heading.className = "preflight-items-heading";
+        heading.textContent = uiText("readinessByItem", "Prontidão por item");
+        list.append(heading);
+        items.forEach((entry) => {
+            const item = document.createElement("article");
+            const dot = document.createElement("span");
+            dot.className = "preflight-status-dot";
+            const copy = document.createElement("div");
+            const title = document.createElement("strong");
+            title.textContent = entry.title || uiText("untitled", "Sem título");
+            const detail = document.createElement("p");
+            detail.textContent = entry.detail || "";
+            copy.append(title, detail);
+            const status = document.createElement("span");
+            status.className = "preflight-status-label";
+            status.textContent = preflightStatusLabel(entry.status);
+            item.className = `preflight-item is-${["ok", "warning", "error", "unknown"].includes(entry.status) ? entry.status : "unknown"}`;
+            item.append(dot, copy, status);
+            list.append(item);
+        });
+    }
     elements.preflightCheckedAt.textContent = report?.checkedAt ? uiTextFormat("checkedAt", "Verificado às {time}", { time: formatTimestamp(report.checkedAt) }) : "";
 }
 
@@ -2984,6 +3308,20 @@ async function refreshPreflight() {
             preflightRequest = null;
         });
     return preflightRequest;
+}
+
+async function refreshPreflightBadge() {
+    if (!elements.openPreflight || !operationSettings().preflightEnabled) return;
+    try {
+        const report = await request("/api/preflight");
+        const pending = [...(report.checks || []), ...(report.items || [])]
+            .filter((entry) => entry.status === "warning" || entry.status === "error").length;
+        preflightPendingCount = pending;
+        elements.openPreflight.textContent = pending
+            ? `${uiText("preflight", "Checklist")} (${pending})`
+            : uiText("preflight", "Checklist");
+        elements.openPreflight.classList.toggle("has-pending", pending > 0);
+    } catch { /* badge is advisory only */ }
 }
 
 function openPreflightDialog(source = document.activeElement) {
@@ -3194,18 +3532,20 @@ function syncSettingsDraftForm() {
     elements.wolCatalogMode.value = sourceOptions.wolCatalogMode === "off" ? "off" : "suggest";
     elements.wolCatalogRefreshDays.value = String(Math.max(1, Math.min(30, Number(sourceOptions.wolCatalogRefreshDays) || 7)));
     elements.quickAutoCoverDelay.value = String(Math.max(0, Math.min(120, Number(settings.autoCoverDelaySeconds) || 0)));
+    elements.coverSourceMidweek.value = (settings.coverSourceMidweek ?? settings.coverSource) === "banner" ? "banner" : "publication";
+    elements.coverSourceWeekend.value = (settings.coverSourceWeekend ?? settings.coverSource) === "banner" ? "banner" : "publication";
     const performanceOptions = performanceOptionsFor(settingsDraft.performanceMode, settings);
     elements.performanceAnimations.value = performanceOptions.animations;
     elements.performanceOnlineFonts.value = String(performanceOptions.onlineFonts);
     elements.performanceFastUpdates.value = String(performanceOptions.fastUpdates);
-    elements.qrPanelEnabled.value = String(settings.qrPanelEnabled === true);
+    elements.qrPanelEnabled.value = String(qrCardVisible(settings));
     elements.qrSelectionMode.value = settings.qrSelectionMode === "selected" ? "selected" : "all";
     elements.qrDisplayMode.value = settings.qrDisplayMode === "simple" ? "simple" : "detailed";
     elements.qrInPartEnabled.value = String(settings.qrInPartEnabled !== false);
     elements.studyMaterialRotationMode.value = settings.studyMaterialRotationMode === "auto" ? "auto" : "manual";
     elements.studyMaterialRotationSeconds.value = String(Math.max(2, Math.min(120, Number(settings.studyMaterialRotationSeconds) || 5)));
     elements.sectionVisibilityFields.forEach((field) => {
-        field.value = String(settings.sectionVisibility?.[field.dataset.sectionVisibility] !== false);
+        field.value = String(field.dataset.sectionVisibility === "resource" ? qrCardVisible(settings) : settings.sectionVisibility?.[field.dataset.sectionVisibility] !== false);
     });
     elements.gridColumns.value = String(settings.gridColumns || 3);
     elements.liveIndicatorStyle.value = settings.liveIndicatorStyle || "vivo";
@@ -3419,7 +3759,7 @@ function renderShortcutRows(shortcuts = []) {
         const remove = document.createElement("button");
         remove.type = "button";
         remove.className = "shortcut-remove";
-        remove.textContent = "×";
+        remove.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg>';
         remove.setAttribute("aria-label", uiText("removeShortcut", "Remover atalho"));
         action.addEventListener("change", () => updateShortcut(shortcut.id, { action: action.value }));
         key.addEventListener("keydown", (event) => {
@@ -3505,16 +3845,23 @@ function animateDockChange(before, sections, options = {}) {
 }
 
 function measureSectionContentHeight(section) {
-    const sectionRect = section.getBoundingClientRect();
-    const paddingBottom = Number.parseFloat(getComputedStyle(section).paddingBottom) || 0;
-    let contentBottom = sectionRect.top;
+    // Layout offsets only: getBoundingClientRect/scrollHeight include the
+    // FLIP scale and the stretched grid area, so whitespace was measured as
+    // content and cards grew on every resize cycle.
+    const style = getComputedStyle(section);
+    const paddingBottom = Number.parseFloat(style.paddingBottom) || 0;
+    const paddingTop = Number.parseFloat(style.paddingTop) || 0;
+    let contentBottom = paddingTop;
     for (const child of section.children) {
         if (child.classList.contains("section-resize-handle")) continue;
-        const position = getComputedStyle(child).position;
-        if (position === "absolute" || position === "fixed") continue;
-        contentBottom = Math.max(contentBottom, child.getBoundingClientRect().bottom);
+        const childStyle = getComputedStyle(child);
+        if (childStyle.position === "absolute" || childStyle.position === "fixed") continue;
+        if (childStyle.display === "none") continue;
+        const marginBottom = Number.parseFloat(childStyle.marginBottom) || 0;
+        contentBottom = Math.max(contentBottom,
+            child.offsetTop + Math.max(child.offsetHeight, child.scrollHeight || 0) + marginBottom);
     }
-    return Math.ceil(contentBottom - sectionRect.top + paddingBottom);
+    return Math.ceil(contentBottom + paddingBottom);
 }
 
 function applyDockRowSpan(section, span) {
@@ -3567,6 +3914,8 @@ function layoutDockMasonry(before = null) {
             scheduleSectionNavigationUpdate();
             return;
         }
+        const anchorSection = sections.find((section) => section.getBoundingClientRect().bottom > 80);
+        const anchorTop = anchorSection?.getBoundingClientRect().top;
         const style = getComputedStyle(elements.dockSections);
         const row = Number.parseFloat(style.gridAutoRows) || 8;
         const gap = Number.parseFloat(style.rowGap) || 18;
@@ -3579,7 +3928,7 @@ function layoutDockMasonry(before = null) {
         });
         void elements.dockSections.offsetHeight;
         sections.forEach((section) => {
-            const naturalHeight = Math.max(section.scrollHeight, measureSectionContentHeight(section));
+            const naturalHeight = measureSectionContentHeight(section);
             const minimumHeight = section.dataset.heightSize === "auto"
                 ? 0
                 : (Number(section.dataset.heightSize) || 1) * 180;
@@ -3589,6 +3938,10 @@ function layoutDockMasonry(before = null) {
         });
         void elements.dockSections.offsetHeight;
         equalizeDockRows(sections);
+        if (anchorSection && anchorTop !== undefined && !before) {
+            const delta = anchorSection.getBoundingClientRect().top - anchorTop;
+            if (Math.abs(delta) > 1) window.scrollBy(0, delta);
+        }
         if (before) window.requestAnimationFrame(() => animateDockChange(before, sections));
         scheduleSectionNavigationUpdate();
     });
@@ -3721,7 +4074,7 @@ function setupSectionNavigation() {
 
 function applySettings(settings = {}) {
     const resourceSection = elements.dockSections.querySelector('[data-section-id="resource"]');
-    if (resourceSection) resourceSection.hidden = settings.qrPanelEnabled !== true || settings.sectionVisibility?.resource === false;
+    if (resourceSection) resourceSection.hidden = !qrCardVisible(settings);
     const panelScale = ["small", "normal", "large"].includes(settings.panelScale) ? settings.panelScale : "normal";
     const overlayScale = ["small", "normal", "large"].includes(settings.overlayScale) ? settings.overlayScale : "normal";
     document.body.dataset.panelScale = panelScale;
@@ -3823,6 +4176,9 @@ function renderSettingsGraphs() {
         [uiText("lowerThirds", "Lower thirds"), uiTextFormat("activeCount", "{count} ativos", { count: (state.overlay?.activeSpeakerIndices || []).length })],
         [uiText("profile", "Perfil"), ({ low: uiText("lightPerformance", "Leve"), normal: uiText("normal", "Normal"), full: uiText("full", "Completo"), custom: uiText("custom", "Personalizado") })[normalizePerformance(state.overlay?.performanceMode)] || uiText("full", "Completo")]
     ];
+    const graphsSignature = JSON.stringify([metricItems, options.animations, options.onlineFonts, options.fastUpdates]);
+    if (graphsSignature === settingsGraphsSignature) return;
+    settingsGraphsSignature = graphsSignature;
     elements.settingsMetrics.replaceChildren(...metricItems.map(([label, value]) => {
         const item = document.createElement("div");
         const labelElement = document.createElement("span");
@@ -3842,8 +4198,40 @@ function renderSettingsGraphs() {
     elements.graphUpdates.style.setProperty("--graph-level", `${levels.updates}%`);
 }
 
+
+// Actions re-render from server state; the operator must stay exactly where
+// they were — same page scroll, same inner lists, same focused control.
+function captureViewAnchor() {
+    const containers = new Map();
+    document.querySelectorAll(".settings-pages, .media-overview-list, .song-picker-list, .command-palette-results, .playlist-review-list")
+        .forEach((el) => { if (el.scrollTop) containers.set(el, el.scrollTop); });
+    const active = document.activeElement;
+    return {
+        x: window.scrollX, y: window.scrollY, containers,
+        activeId: active && active !== document.body ? active.id || "" : ""
+    };
+}
+function restoreViewAnchor(anchor) {
+    if (!anchor) return;
+    anchor.containers.forEach((top, el) => {
+        if (el.isConnected && Math.abs(el.scrollTop - top) > 1) el.scrollTop = top;
+    });
+    if (Math.abs(window.scrollY - anchor.y) > 1 || Math.abs(window.scrollX - anchor.x) > 1) {
+        window.scrollTo(anchor.x, anchor.y);
+    }
+    if (anchor.activeId && (document.activeElement === document.body || !document.activeElement)) {
+        const target = document.getElementById(anchor.activeId);
+        if (target && !target.disabled) target.focus({ preventScroll: true });
+    }
+}
+
 function renderState(nextState) {
     if (!isStateObject(nextState) || !nextState.overlay || typeof nextState.overlay !== "object") return state;
+    // A slow response (e.g. media reconcile on overview open) must never
+    // rewind the panel to an older snapshot and flip what looks on air.
+    const nextRevision = Number(nextState.revision);
+    if (Number.isFinite(nextRevision) && lastKnownRevision >= 0 && nextRevision < lastKnownRevision) return state;
+    const viewAnchor = captureViewAnchor();
     state = nextState;
     const settings = state.settings && typeof state.settings === "object" ? state.settings : {};
     lastKnownRevision = Number(state.revision || 0);
@@ -3853,7 +4241,10 @@ function renderState(nextState) {
     if (meeting) {
         elements.meetingTitle.textContent = meeting.dateRange;
         elements.meetingScripture.textContent = meeting.bibleReading;
-        elements.meetingPublication.textContent = `${meeting.publication?.symbol || ""} · ${meeting.publication?.period || ""}`;
+        elements.meetingPublication.textContent = [meeting.publication?.symbol, meeting.publication?.period]
+            .filter(Boolean).join(" · ")
+            || meeting.publication?.title
+            || (meeting.type === "weekend" ? uiText("watchtowerStudy", "ESTUDO DE A SENTINELA") : "");
         elements.sourceLink.href = meeting.sourceUrl || "#";
         elements.sourceLink.hidden = !meeting.sourceUrl;
         elements.weekYear.value = meeting.year;
@@ -3899,7 +4290,8 @@ function renderState(nextState) {
                 weekendLabel: uiText("weekendMeeting", "Reunião do fim de semana"),
                 bibleReading: uiText("bibleReading", "Leitura bíblica"),
                 studyText: uiText("studyText", "Texto de estudo"),
-                meetingWorkbook: uiText("meetingWorkbook", "Apostila da Reunião")
+                meetingWorkbook: uiText("meetingWorkbook", "Apostila da Reunião"),
+                watchtowerStudy: uiText("watchtowerStudy", "ESTUDO DE A SENTINELA")
             };
             if (window.MeetingCoverRenderer) window.MeetingCoverRenderer.render(elements.meetingCoverPreview, meeting, labels);
             else {
@@ -3908,7 +4300,7 @@ function renderState(nextState) {
                 root.querySelector("[data-cover-reading-label]").textContent = meeting.type === "weekend" ? labels.studyText : labels.bibleReading;
                 root.querySelector("[data-cover-date]").textContent = meeting.dateRange || "";
                 root.querySelector("[data-cover-scripture]").textContent = meeting.bibleReading || "";
-                root.querySelector("[data-cover-publication]").textContent = meeting.publication?.period || labels.meetingWorkbook;
+                root.querySelector("[data-cover-publication]").textContent = meeting.publication?.period || (meeting.type === "weekend" ? uiText("watchtowerStudy", "ESTUDO DE A SENTINELA") : labels.meetingWorkbook);
                 const image = root.querySelector("[data-cover-image]");
                 const source = String(meeting.publication?.coverPath || "").trim();
                 image.hidden = !source;
@@ -3927,7 +4319,8 @@ function renderState(nextState) {
         cached: uiText("localCopy", "Cópia local em uso"),
         offline: uiText("noOnlineSource", "Sem fonte online")
     };
-    elements.onlineStatusText.textContent = sourceLabels[onlineStatus] || uiText("statusUnknown", "Estado ainda não verificado");
+    const cacheAge = onlineStatus === "online" ? "" : formatCacheAge(state.meeting?.fetchedAt || activity.lastOnlineSuccess);
+    elements.onlineStatusText.textContent = (sourceLabels[onlineStatus] || uiText("statusUnknown", "Estado ainda não verificado")) + (cacheAge ? ` · ${cacheAge}` : "");
     elements.lastOnlineUpdate.textContent = formatTimestamp(activity.lastOnlineSuccess, uiText("neverOnline", "Ainda não houve sincronização online"));
     elements.lastOperatorChange.textContent = activity.lastOperatorAction
         ? `${formatTimestamp(activity.lastOperatorChange)} · ${window.PanelI18n?.translateValue(activity.lastOperatorAction) || activity.lastOperatorAction}`
@@ -3936,18 +4329,33 @@ function renderState(nextState) {
     const connectionLabel = onlineStatus === "online"
         ? uiText("panelOnline", "Painel local · fonte online")
         : onlineStatus === "cached"
-            ? uiText("panelCached", "Painel local · cópia salva")
+            ? uiText("panelCached", "Painel local · cópia salva") + (cacheAge ? ` (${cacheAge})` : "")
             : uiText("panelOffline", "Painel local · sem fonte online");
     setConnection(onlineStatus === "offline" ? "error" : "online", connectionLabel);
-    window.PanelI18n?.apply(document);
+    // Walking/rewriting every text node on each poll (260-650ms) flickers the
+    // screen; dynamic strings already go through uiText, so only re-apply
+    // the static catalog when the interface locale actually changes.
+    const locale = interfaceLocale();
+    if (locale !== lastI18nAppliedLocale) {
+        lastI18nAppliedLocale = locale;
+        window.PanelI18n?.apply(document);
+        if (preflightPendingCount > 0 && elements.openPreflight) {
+            elements.openPreflight.textContent = `${uiText("preflight", "Checklist")} (${preflightPendingCount})`;
+        }
+    }
+    restoreViewAnchor(viewAnchor);
 }
 
 async function request(url, options = {}) {
     const controller = new AbortController();
-    const timeoutMs = url === "/api/refresh" ? 60000 : ["/api/program", "/api/video", "/api/import-playlist"].includes(url) ? 90000 : 12000;
+    const timeoutMs = url === "/api/update/apply" ? 180000 : url === "/api/refresh" ? 60000 : ["/api/program", "/api/video", "/api/import-playlist"].includes(url) ? 90000 : 12000;
     const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
         const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+        // Destructive local endpoints require this custom header (CSRF guard).
+        if (url === "/api/update/apply" || url === "/api/shutdown") {
+            headers["X-MeetingPanel-Action"] = "1";
+        }
         if (url === "/api/state" && (!options.method || options.method === "GET") && lastKnownRevision >= 0 && options.cache !== "reload") {
             headers["If-None-Match"] = `"state-${lastKnownRevision}"`;
         }
@@ -4024,6 +4432,7 @@ async function loadVideoState() {
             };
         }
         renderVideoHud();
+        syncPanelPreview();
         if (typeof renderMediaTitleToggle === "function") renderMediaTitleToggle();
         renderMultiview();
     }
@@ -4043,14 +4452,27 @@ async function loadAppInfo() {
     catch { /* the static fallback in panel.html stays */ }
 }
 
-async function loadState({ force = false } = {}) {
+async function loadState({ force = false, polling = false } = {}) {
     try {
         const nextState = await request("/api/state", { cache: force ? "reload" : "no-store" });
+        pollFailureCount = 0;
         if (!nextState) {
             await loadVideoState();
             return state;
         }
         const nextRevision = Number(nextState.revision || 0);
+        if (!force && nextRevision < lastKnownRevision) {
+            // One lower revision is a stale response; three sequential
+            // fallback polls agreeing the server is behind means it
+            // restarted/reset while SSE was down — accept its snapshot.
+            if (polling && ++lowerRevisionPolls >= 3) {
+                lowerRevisionPolls = 0;
+                lastKnownRevision = -1;
+                renderState(nextState);
+            }
+            return nextState;
+        }
+        lowerRevisionPolls = 0;
         // A GET started before a local POST may finish afterwards. Never let
         // that stale response roll the controls back to an older revision.
         if (force || nextRevision > lastKnownRevision) {
@@ -4066,16 +4488,155 @@ async function loadState({ force = false } = {}) {
         } else if (nextRevision === lastKnownRevision && nextState?.overlay?.video) {
             videoState = adoptVideoState(nextState.overlay.video);
             renderVideoHud();
+            syncPanelPreview();
             renderMultiview();
         }
         return nextState;
     }
     catch (error) {
-        setConnection("error", uiText("serverUnavailable", "Servidor indisponível"));
+        // One transient poll failure must not flip the header to an error and
+        // back on the next poll; only report after consecutive failures.
+        pollFailureCount += 1;
+        if (force || pollFailureCount >= 3) {
+            setConnection("error", uiText("serverUnavailable", "Servidor indisponível"));
+        }
         return null;
     }
 }
 
+
+
+// Live updates ride one SSE connection (/api/events); polling /api/state is
+// only a fallback for backends without SSE (PowerShell) or a dropped stream,
+// so the network tab stays quiet like a normal web app.
+function applyStreamedState(nextState, { authoritative = false } = {}) {
+    if (!isStateObject(nextState)) return;
+    pollFailureCount = 0;
+    const nextRevision = Number(nextState.revision || 0);
+    // The first snapshot on a fresh (re)connection is authoritative: after
+    // a server restart/reset its revision may regress (or repeat with new
+    // content), and it must replace what we have. Later events and plain
+    // responses keep the stale guard below.
+    if (authoritative && nextRevision <= lastKnownRevision) lastKnownRevision = -1;
+    if (nextRevision < lastKnownRevision) return;
+    lowerRevisionPolls = 0;
+    if (nextRevision === lastKnownRevision) {
+        // Same revision: only video telemetry moved (quiet update server-side).
+        if (nextState.overlay?.video) {
+            videoState = adoptVideoState(nextState.overlay.video);
+            if (state?.overlay) state = { ...state, overlay: { ...state.overlay, video: { ...nextState.overlay.video } } };
+            renderVideoHud();
+            syncPanelPreview();
+            renderMultiview();
+        }
+        return;
+    }
+    const previousVideo = state?.overlay?.video;
+    const nextVideo = nextState.overlay?.video;
+    if (previousVideo?.sessionId !== nextVideo?.sessionId || previousVideo?.sourceId !== nextVideo?.sourceId) {
+        videoStateEtag = "";
+    }
+    if (overlayWritesPending > 0 && state?.overlay) {
+        nextState.overlay = { ...nextState.overlay, ...state.overlay };
+    }
+    renderState(nextState);
+}
+
+function startFallbackPolling() {
+    if (fallbackPolling) return;
+    fallbackPolling = true;
+    const poll = async () => {
+        if (!fallbackPolling) return;
+        await loadState({ polling: true });
+        if (!fallbackPolling) return;
+        const features = performanceOptionsFor(normalizePerformance(state?.overlay?.performanceMode), state?.settings);
+        const delay = document.hidden ? 2500 : features.fastUpdates ? 260 : 650;
+        pollTimer = window.setTimeout(poll, delay);
+    };
+    pollTimer = window.setTimeout(poll, 250);
+}
+
+function stopFallbackPolling() {
+    fallbackPolling = false;
+    window.clearTimeout(pollTimer);
+    pollTimer = null;
+}
+
+// The server sends a named `ping` every 15 s; 35 s without any event
+// means the stream is frozen half-open (no error fires), so drop to
+// polling and reconnect from scratch.
+function armSseWatchdog(source) {
+    window.clearTimeout(sseWatchdogTimer);
+    sseWatchdogTimer = window.setTimeout(() => {
+        if (eventSource !== source) return;
+        sseConnected = false;
+        sseFirstStatePending = false;
+        source.close();
+        eventSource = null;
+        startFallbackPolling();
+        window.clearTimeout(sseRetryTimer);
+        sseRetryTimer = window.setTimeout(connectEventStream, 2000);
+    }, 35000);
+}
+function noteSseActivity(source) {
+    if (eventSource !== source) return;
+    sseConnected = true;
+    window.clearTimeout(sseFallbackTimer);
+    stopFallbackPolling();
+    armSseWatchdog(source);
+}
+
+function connectEventStream() {
+    if (typeof window.EventSource !== "function") { startFallbackPolling(); return; }
+    window.clearTimeout(sseRetryTimer);
+    eventSource?.close();
+    const source = new window.EventSource("/api/events");
+    eventSource = source;
+    armSseWatchdog(source);
+    source.addEventListener("open", () => {
+        sseConnected = true;
+        sseEverOpened = true;
+        sseFirstStatePending = true;
+        window.clearTimeout(sseFallbackTimer);
+        armSseWatchdog(source);
+        // Polling stops on the first event, not on open: a stream that
+        // opens then freezes must not silence the fallback.
+    });
+    source.addEventListener("state", (event) => {
+        noteSseActivity(source);
+        const authoritative = sseFirstStatePending;
+        sseFirstStatePending = false;
+        try { applyStreamedState(JSON.parse(event.data), { authoritative }); } catch (_) { /* next snapshot heals */ }
+    });
+    source.addEventListener("video", (event) => {
+        noteSseActivity(source);
+        try {
+            const payload = JSON.parse(event.data);
+            applyStreamedState({ revision: payload.revision, overlay: { video: payload.video } });
+        } catch (_) { /* next snapshot heals */ }
+    });
+    source.addEventListener("ping", () => noteSseActivity(source));
+    source.addEventListener("error", () => {
+        sseConnected = false;
+        if (!sseEverOpened) {
+            window.clearTimeout(sseWatchdogTimer);
+            // Backend without SSE (PowerShell 404s): stop hammering the route,
+            // poll as before, and probe again in a minute (e.g. Rust took over).
+            source.close();
+            if (eventSource === source) eventSource = null;
+            startFallbackPolling();
+            sseRetryTimer = window.setTimeout(connectEventStream, 60000);
+            return;
+        }
+        // Stream dropped: EventSource reconnects by itself; only fall back to
+        // polling if it stays down, and stop again as soon as it reopens.
+        window.clearTimeout(sseFallbackTimer);
+        sseFallbackTimer = window.setTimeout(() => { if (!sseConnected) startFallbackPolling(); }, 4000);
+        if (source.readyState === window.EventSource.CLOSED) {
+            sseRetryTimer = window.setTimeout(connectEventStream, 10000);
+        }
+    });
+}
 
 async function saveOverlay(patch) {
     if (!state) return null;
@@ -4328,7 +4889,7 @@ async function refreshWeek(payload = {}) {
     }
     catch (error) {
         setConnection("error", error.message);
-        notify(error, "error");
+        notify(error, "error", { duration: 12000, action: { label: uiText("retry", "Tentar novamente"), onClick: () => refreshWeek(payload) } });
         showLoadingError(loading, error);
     }
     finally {
@@ -4347,6 +4908,10 @@ async function waitForPreparation(loading, initialState) {
         if (startup.status === "ready") return currentState;
         if (startup.status === "error") throw new Error(startup.message || uiText("weekLoadFailed", "Não foi possível carregar a semana."));
         await new Promise((resolve) => window.setTimeout(resolve, 260));
+        if (sseConnected && isStateObject(state) && Number(state.revision || 0) >= Number(currentState.revision || 0)) {
+            currentState = state;
+            continue;
+        }
         const nextState = await request("/api/state", { cache: "reload" });
         if (isStateObject(nextState)) {
             currentState = nextState;
@@ -4684,6 +5249,13 @@ function applySettingsResetToDraft(target) {
 
 async function confirmDelete(event) {
     event.preventDefault();
+    if (pendingDiscardAction) {
+        const discard = pendingDiscardAction;
+        pendingDiscardAction = null;
+        closeDialog(elements.confirmDialog);
+        discard();
+        return;
+    }
     if (pendingSettingsReset) {
         const target = pendingSettingsReset;
         pendingSettingsReset = "";
@@ -4790,8 +5362,13 @@ function setupDragOrdering() {
         const after = useHorizontalAxis
             ? clientX >= target.rect.left + target.rect.width / 2
             : clientY >= target.rect.top + target.rect.height / 2;
-        const targetIndex = candidates.indexOf(target.section);
-        const anchor = after ? candidates[targetIndex + 1] || null : target.section;
+        let anchor = target.section;
+        if (after) {
+            anchor = target.section.nextElementSibling;
+            while (anchor && (anchor === current.placeholder || anchor === current.section)) {
+                anchor = anchor.nextElementSibling;
+            }
+        }
         const dropKey = `${target.section.dataset.sectionId}:${after ? "after" : "before"}`;
         if (dropKey === current.dropKey) return;
         const before = captureDockPositions(candidates);
@@ -4846,6 +5423,7 @@ function setupDragOrdering() {
         const sectionOrder = orderedSections().map(item => item.dataset.sectionId);
         const changed = commit && current.active && sectionOrder.join("|") !== current.originalOrder.join("|");
         reorderState = null;
+        current.handle.focus({ preventScroll: true });
         if (current.active) {
             syncSectionNavigation();
             layoutDockMasonry(before);
@@ -4862,6 +5440,7 @@ function setupDragOrdering() {
         const section = handle.closest(".dock-section");
         if (!section) return;
         event.preventDefault();
+        handle.focus({ preventScroll: true });
         const originalOrder = orderedSections().map(item => item.dataset.sectionId);
         reorderState = {
             section,
@@ -4888,6 +5467,7 @@ function setupDragOrdering() {
         const index = sections.indexOf(section);
         if (!section || index < 0) return;
         event.preventDefault();
+        event.stopPropagation();
         const before = captureDockPositions(sections);
         if (event.key === "Home") elements.dockSections.insertBefore(section, sections[0]);
         else if (event.key === "End") elements.dockSections.append(section);
@@ -4924,8 +5504,7 @@ function setupDragOrdering() {
             placeholder.className = "dock-placeholder";
             placeholder.dataset.size = current.section.dataset.size || "1";
             placeholder.style.setProperty("--section-span", current.section.style.getPropertyValue("--section-span") || "1");
-            placeholder.style.gridRowEnd = current.section.style.gridRowEnd;
-            placeholder.style.minHeight = `${sectionBox.height}px`;
+            placeholder.style.gridRowEnd = `span ${Math.max(1, Number(current.section.dataset.heightRows) || 1)}`;
             current.placeholder = placeholder;
             elements.dockSections.insertBefore(placeholder, current.section);
             current.section.classList.add("is-dragging");
@@ -4950,8 +5529,12 @@ function setupDragOrdering() {
         scheduleAutoScroll();
     });
 
-    window.addEventListener("pointerup", () => finishReorder(true));
-    window.addEventListener("pointercancel", () => finishReorder(false));
+    window.addEventListener("pointerup", (event) => {
+        if (reorderState && event.pointerId === reorderState.pointerId) finishReorder(true);
+    });
+    window.addEventListener("pointercancel", (event) => {
+        if (reorderState && event.pointerId === reorderState.pointerId) finishReorder(false);
+    });
     window.addEventListener("keydown", (event) => {
         if (event.key === "Escape" && reorderState?.active) { event.preventDefault(); finishReorder(false); }
     });
@@ -4971,7 +5554,7 @@ function setupSectionResizing() {
         const sections = [...elements.dockSections.querySelectorAll(":scope > .dock-section")];
         const before = captureDockPositions(sections);
         current.handle.classList.remove("is-resizing");
-        const requestedColumns = Math.max(2, Number(state?.settings?.gridColumns) || 3);
+        const requestedColumns = Math.max(1, Number(elements.dockSections.dataset.effectiveColumns) || 1);
         let finalSize = current.section.dataset.size;
         if (!current.didDrag) {
             const currentSpan = current.initial === "full" ? requestedColumns : Number(current.initial) || 1;
@@ -4993,11 +5576,31 @@ function setupSectionResizing() {
         handle.className = "section-resize-handle";
         handle.title = uiText("resizeHint", "Arraste ou clique para alternar o tamanho");
         handle.setAttribute("aria-label", uiText("resizeSection", "Redimensionar seção"));
-        handle.textContent = "↔";
+        handle.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 4 2 8l3 4M11 4l3 4-3 4"/></svg>';
         section.append(handle);
+        handle.dataset.uiShortcut = "← → Home End";
+        handle.addEventListener("keydown", (event) => {
+            if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const columns = Math.max(1, Number(elements.dockSections.dataset.effectiveColumns) || 1);
+            const currentSpan = section.dataset.size === "full" ? columns : Number(section.dataset.size) || 1;
+            const nextSpan = event.key === "Home" ? 1
+                : event.key === "End" ? columns
+                : Math.max(1, Math.min(columns, currentSpan + (["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1)));
+            if (nextSpan === currentSpan && section.dataset.size !== "full") return;
+            const before = captureDockPositions([...elements.dockSections.querySelectorAll(":scope > .dock-section")]);
+            applyPreviewSize(section, String(nextSpan));
+            layoutDockMasonry(before);
+            const sectionLayout = { ...(state?.settings?.sectionLayout || {}), [section.dataset.sectionId]: String(nextSpan) };
+            saveSettings({ sectionLayout });
+            notify(`${uiText("sectionWith", "Seção com")} ${nextSpan} ${uiText(nextSpan === 1 ? "division" : "divisions", nextSpan === 1 ? "divisão" : "divisões")}`);
+            handle.focus({ preventScroll: true });
+        });
         handle.addEventListener("pointerdown", (event) => {
             event.preventDefault();
             event.stopPropagation();
+            handle.focus({ preventScroll: true });
             const initial = section.dataset.size || "1";
             const columns = Math.max(1, Number(elements.dockSections.dataset.effectiveColumns) || 1);
             const gridStyle = getComputedStyle(elements.dockSections);
@@ -5022,7 +5625,7 @@ function setupSectionResizing() {
         if (!current || event.pointerId !== current.pointerId) return;
         const delta = event.clientX - current.startX;
         current.didDrag = current.didDrag || Math.abs(delta) > 8;
-        const requestedColumns = Math.max(2, Number(state?.settings?.gridColumns) || 3);
+        const requestedColumns = Math.max(1, Number(elements.dockSections.dataset.effectiveColumns) || 1);
         const initialSpan = current.initial === "full" ? requestedColumns : Number(current.initial) || 1;
         const columnDelta = current.didDrag ? Math.round(delta / Math.max(60, current.columnStep)) : 0;
         const nextSpan = Math.max(1, Math.min(requestedColumns, initialSpan + columnDelta));
@@ -5046,6 +5649,7 @@ function setupSectionResizing() {
 }
 
 elements.refreshCurrent.addEventListener("click", () => refreshWeek());
+elements.startupRetry?.addEventListener("click", () => refreshWeek());
 elements.openSearch?.addEventListener("click", (event) => openCommandPalette(event.currentTarget));
 elements.openSearchRail?.addEventListener("click", (event) => openCommandPalette(event.currentTarget));
 elements.commandPaletteInput?.addEventListener("input", scheduleCommandPaletteSearch);
@@ -5074,11 +5678,9 @@ elements.commandPaletteForm?.addEventListener("submit", (event) => {
 elements.commandPaletteClose?.addEventListener("click", () => closeDialog(elements.commandPaletteDialog));
 elements.commandPaletteCancel?.addEventListener("click", () => closeDialog(elements.commandPaletteDialog));
 elements.commandPaletteDialog?.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-        event.preventDefault();
-        closeDialog(elements.commandPaletteDialog);
-        return;
-    }
+    // Chrome consumes the first Escape to clear a search input; the palette
+    // convention is Escape closes, like every other modal.
+    if (event.key === "Escape") { event.preventDefault(); requestDialogClose(elements.commandPaletteDialog); return; }
     if (!commandPaletteResults.length || !["ArrowDown", "ArrowUp", "Home", "End", "PageDown", "PageUp"].includes(event.key)) return;
     event.preventDefault();
     const last = commandPaletteResults.length - 1;
@@ -5095,6 +5697,9 @@ elements.commandPaletteDialog?.addEventListener("keydown", (event) => {
 elements.smartNextCue?.addEventListener("click", performNextCue);
 elements.toggleMultiview?.addEventListener("click", toggleMultiviewPanel);
 elements.openPreflight?.addEventListener("click", (event) => openPreflightDialog(event.currentTarget));
+elements.timelineToggle?.addEventListener("click", () => {
+    setTimelineCollapsed(elements.meetingTimeline?.dataset.collapsed !== "true");
+});
 elements.timelineReset?.addEventListener("click", () => sendOperationAction("timelineReset"));
 elements.timelineNextPart?.addEventListener("click", () => togglePresentation("part"));
 elements.multiviewTake?.addEventListener("click", () => {
@@ -5198,8 +5803,8 @@ elements.lowerThirdLongName.addEventListener("change", () => saveSettings({ lowe
 elements.themeToggle.addEventListener("click", () => saveSettings({ panelTheme: elements.themeToggle.dataset.nextTheme || "dark" }));
 elements.openSettings.addEventListener("click", openSettingsDialog);
 elements.openSettingsPanel.addEventListener("click", openSettingsDialog);
-elements.closeSettings.addEventListener("click", discardSettingsDialog);
-elements.cancelSettings.addEventListener("click", discardSettingsDialog);
+elements.closeSettings.addEventListener("click", () => requestDialogClose(elements.settingsDialog));
+elements.cancelSettings.addEventListener("click", () => requestDialogClose(elements.settingsDialog));
 elements.settingsForm.addEventListener("submit", applySettingsDialog);
 elements.settingsNavButtons.forEach((button) => button.addEventListener("click", () => setSettingsPage(button.dataset.settingsPage)));
 elements.quickPerformanceMode.addEventListener("change", () => {
@@ -5264,6 +5869,8 @@ elements.quickOverlayScale.addEventListener("change", () => { if (settingsDraft)
 elements.quickPanelTheme.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.panelTheme = elements.quickPanelTheme.value; markSettingsDraft(); } });
 elements.quickCacheWeeks.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.cacheWeeks = Number(elements.quickCacheWeeks.value); markSettingsDraft(); } });
 elements.videoQuality.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.videoQuality = elements.videoQuality.value; markSettingsDraft(); } });
+elements.coverSourceMidweek.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.coverSourceMidweek = elements.coverSourceMidweek.value === "banner" ? "banner" : "publication"; markSettingsDraft(); } });
+elements.coverSourceWeekend.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.coverSourceWeekend = elements.coverSourceWeekend.value === "banner" ? "banner" : "publication"; markSettingsDraft(); } });
 elements.outputResolution.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.outputResolution = elements.outputResolution.value; markSettingsDraft(); } });
 elements.panelVideoEngine.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.panelVideoEngine = elements.panelVideoEngine.value; markSettingsDraft(); } });
 elements.overlayVideoEngine.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.overlayVideoEngine = elements.overlayVideoEngine.value; markSettingsDraft(); } });
@@ -5280,7 +5887,7 @@ elements.quickAutoCoverDelay.addEventListener("input", () => {
     settingsDraft.settings.autoCoverDelaySeconds = Math.max(0, Math.min(120, Number(elements.quickAutoCoverDelay.value) || 0));
     markSettingsDraft();
 });
-elements.qrPanelEnabled.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.qrPanelEnabled = elements.qrPanelEnabled.value === "true"; markSettingsDraft(); } });
+elements.qrPanelEnabled.addEventListener("change", () => { if (settingsDraft) { const on = elements.qrPanelEnabled.value === "true"; settingsDraft.settings.qrPanelEnabled = on; settingsDraft.settings.sectionVisibility = { ...(settingsDraft.settings.sectionVisibility || {}), resource: on }; elements.sectionVisibilityFields.forEach((f) => { if (f.dataset.sectionVisibility === "resource") f.value = String(on); }); markSettingsDraft(); } });
 elements.qrSelectionMode.addEventListener("change", () => {
     if (!settingsDraft) return;
     settingsDraft.settings.qrSelectionMode = elements.qrSelectionMode.value;
@@ -5299,6 +5906,7 @@ elements.studyMaterialRotationSeconds.addEventListener("change", () => {
 elements.sectionVisibilityFields.forEach((field) => field.addEventListener("change", () => {
     if (!settingsDraft) return;
     settingsDraft.settings.sectionVisibility = { ...(settingsDraft.settings.sectionVisibility || {}), [field.dataset.sectionVisibility]: field.value === "true" };
+    if (field.dataset.sectionVisibility === "resource") { settingsDraft.settings.qrPanelEnabled = field.value === "true"; elements.qrPanelEnabled.value = field.value; }
     markSettingsDraft();
 }));
 elements.quickSpeakerSlotCount.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.speakerSlotCount = Number(elements.quickSpeakerSlotCount.value); markSettingsDraft(); } });
@@ -5388,9 +5996,9 @@ elements.timerAutoCover.addEventListener("change", () => timerAction("autoCover"
 elements.programForm.addEventListener("submit", submitProgramDialog);
 elements.resourceForm.addEventListener("submit", submitResourceDialog);
 elements.confirmDialog.querySelector("form").addEventListener("submit", confirmDelete);
-elements.programDialog.querySelectorAll('button[value="cancel"]').forEach((button) => button.addEventListener("click", () => closeDialog(elements.programDialog)));
-elements.resourceDialog.querySelectorAll('button[value="cancel"]').forEach((button) => button.addEventListener("click", () => closeDialog(elements.resourceDialog)));
-elements.confirmDialog.querySelectorAll('button[value="cancel"]').forEach((button) => button.addEventListener("click", () => { pendingSettingsReset = ""; pendingResourceDeleteId = ""; closeDialog(elements.confirmDialog); }));
+elements.programDialog.querySelectorAll('button[value="cancel"]').forEach((button) => button.addEventListener("click", () => requestDialogClose(elements.programDialog)));
+elements.resourceDialog.querySelectorAll('button[value="cancel"]').forEach((button) => button.addEventListener("click", () => requestDialogClose(elements.resourceDialog)));
+elements.confirmDialog.querySelectorAll('button[value="cancel"]').forEach((button) => button.addEventListener("click", () => { pendingSettingsReset = ""; pendingResourceDeleteId = ""; pendingDiscardAction = null; closeDialog(elements.confirmDialog); }));
 elements.sourceLink.addEventListener("click", (event) => {
     if (!elements.sourceLink.href || elements.sourceLink.getAttribute("href") === "#") event.preventDefault();
 });
@@ -5402,7 +6010,11 @@ document.addEventListener("keydown", (event) => {
         if (!elements.commandPaletteDialog?.open) openCommandPalette(event.target);
         return;
     }
-    if (document.querySelector("dialog[open]") || event.target.closest("input, select, textarea, [contenteditable]")) return;
+    if (event.defaultPrevented) return;
+    if (document.querySelector("dialog[open]") || event.target.closest("input, select, textarea, [contenteditable], .section-drag-handle, .section-resize-handle")) return;
+    // Enter/Space on a focused control activates that control; the global
+    // next-cue / timer shortcuts must not steal it.
+    if ((event.key === "Enter" || event.key === " ") && event.target.closest("button, a, [role='button'], [role='tab'], [role='menuitem'], [role='switch']")) return;
     const pressed = shortcutKeyForEvent(event);
     const shortcut = (state?.settings?.shortcuts || []).find((item) => item.key && String(item.key).toLowerCase() === pressed);
     if (!shortcut) return;
@@ -5412,6 +6024,7 @@ document.addEventListener("keydown", (event) => {
 });
 
 document.addEventListener("pointerup", (event) => {
+    if (event.target.closest(".section-drag-handle, .section-resize-handle")) return;
     event.target.closest("button")?.blur();
 });
 
@@ -5422,6 +6035,30 @@ const panelDialogs = [...new Set([
     elements.settingsDialog,
     ...document.querySelectorAll("dialog.modal")
 ].filter(Boolean))];
+// Shared modal convention: every dialog has an X, Escape/backdrop close
+// only the top dialog, and cleanup runs on close however it was closed.
+function topOpenDialog() {
+    return [...openDialogStack].reverse().find((dialog) => dialog.open) || null;
+}
+
+registerDirtyDialog(elements.settingsDialog, discardSettingsDialog);
+registerDirtyDialog(elements.programDialog, () => closeDialog(elements.programDialog));
+registerDirtyDialog(elements.resourceDialog, () => closeDialog(elements.resourceDialog));
+
+function requestDialogClose(dialog) {
+    if (!dialog?.open || dialog !== topOpenDialog()) return;
+    if (dialogIsDirty(dialog)) {
+        // Backdrop/Escape/X never silently discard a dirty draft: confirm on top,
+        // cancelling the confirmation returns to the editor untouched.
+        pendingDiscardAction = () => (dirtyDialogHandlers.get(dialog) || (() => closeDialog(dialog)))();
+        elements.confirmTitle.textContent = uiText("discardChangesTitle", "Descartar alterações?");
+        elements.confirmMessage.textContent = uiText("discardChangesMessage", "Há alterações não salvas. Fechar agora descarta o rascunho.");
+        showDialog(elements.confirmDialog);
+        return;
+    }
+    (dirtyDialogHandlers.get(dialog) || (() => closeDialog(dialog)))();
+}
+
 panelDialogs.forEach((dialog) => {
     dialog.addEventListener("close", () => {
         const pendingClose = dialogCloseTimers.get(dialog);
@@ -5432,17 +6069,30 @@ panelDialogs.forEach((dialog) => {
         dialog.classList.remove("is-open", "is-closing");
         const index = openDialogStack.indexOf(dialog);
         if (index >= 0) openDialogStack.splice(index, 1);
+        if (dialog === elements.confirmDialog) {
+            pendingDiscardAction = null;
+            pendingDeleteId = "";
+            pendingSettingsReset = "";
+            pendingResourceDeleteId = "";
+        }
         bringPriorityHudToFront();
     });
+    let backdropPointerDown = false;
     dialog.addEventListener("pointerdown", (event) => {
-        if (event.target !== dialog) return;
-        if (dialog === elements.settingsDialog) discardSettingsDialog();
-        else closeDialog(dialog);
+        backdropPointerDown = event.target === dialog;
+    });
+    dialog.addEventListener("pointerup", (event) => {
+        // Dragging a text selection out of the dialog must not close it:
+        // only a press that starts and ends on the backdrop counts.
+        if (backdropPointerDown && event.target === dialog) requestDialogClose(dialog);
+        backdropPointerDown = false;
     });
     dialog.addEventListener("cancel", (event) => {
         event.preventDefault();
-        if (dialog === elements.settingsDialog) discardSettingsDialog();
-        else closeDialog(dialog);
+        if (dialog !== topOpenDialog()) return;
+        // First Escape may be consumed inside the dialog (expanded details).
+        if (dialogCancelInterceptors.get(dialog)?.()) return;
+        requestDialogClose(dialog);
     });
 });
 
@@ -5451,6 +6101,7 @@ async function start() {
     loadProjectNotice();
     void loadAppInfo();
     const initialState = await loadState({ force: true });
+    connectEventStream();
     await window.PanelI18n?.sync(initialState?.settings?.sourceLanguage || "pt");
     await loadSourceLanguages();
     if (initialState?.startup?.status === "preparing") {
@@ -5469,20 +6120,20 @@ async function start() {
             if (completed) hideLoading(loading);
         }
     }
+    void showCalendarNotice();
+    void refreshPreflightBadge();
     clockTimer = window.setInterval(() => {
         if (state?.timer?.displayMode === "clock") elements.timerDisplay.textContent = formatClock();
     }, 1000);
     timelineClockTimer = window.setInterval(() => updateTimelinePacing(), 1000);
-    const poll = async () => {
-        await loadState();
-        const features = performanceOptionsFor(normalizePerformance(state?.overlay?.performanceMode), state?.settings);
-        pollTimer = window.setTimeout(poll, features.fastUpdates ? 260 : 650);
-    };
-    pollTimer = window.setTimeout(poll, 550);
 }
 
 window.addEventListener("beforeunload", () => {
     window.clearTimeout(pollTimer);
+    window.clearTimeout(sseRetryTimer);
+    window.clearTimeout(sseFallbackTimer);
+    window.clearTimeout(sseWatchdogTimer);
+    eventSource?.close();
     window.clearInterval(clockTimer);
     window.clearInterval(timelineClockTimer);
     window.clearTimeout(commandPaletteSearchTimer);
@@ -5508,6 +6159,38 @@ window.addEventListener("resize", () => {
     layoutDockMasonry();
 });
 
+
+// Wheel deltas arrive as pixels, lines (Firefox) or pages depending on the
+// device/browser, and high-resolution mice can fire huge pixel deltas in
+// inner lists. Normalize to pixels with a per-notch cap so every scrollable
+// region moves at the same, predictable speed. Trackpads (many small
+// events) and touch scrolling stay native.
+function setupScrollNormalization() {
+    const selector = ".media-overview-list, .settings-pages, .song-picker-list, .command-palette-results, .playlist-review-list, .notification-history-list, [data-ui-scrollable]";
+    document.addEventListener("wheel", (event) => {
+        if (event.ctrlKey || event.defaultPrevented) return;
+        const target = event.target.closest?.(selector);
+        if (!target) return;
+        const lineHeight = 16;
+        const unit = event.deltaMode === 1 ? lineHeight
+            : event.deltaMode === 2 ? target.clientHeight * 0.9 : 1;
+        const cap = 120;
+        const deltaY = Math.max(-cap, Math.min(cap, event.deltaY * unit));
+        const deltaX = Math.max(-cap, Math.min(cap, event.deltaX * unit));
+        if (deltaY === event.deltaY && deltaX === event.deltaX) return;
+        const canScrollY = target.scrollHeight > target.clientHeight
+            && ((deltaY > 0 && target.scrollTop < target.scrollHeight - target.clientHeight - 1)
+                || (deltaY < 0 && target.scrollTop > 0));
+        const canScrollX = target.scrollWidth > target.clientWidth
+            && ((deltaX > 0 && target.scrollLeft < target.scrollWidth - target.clientWidth - 1)
+                || (deltaX < 0 && target.scrollLeft > 0));
+        if (!canScrollY && !canScrollX) return;
+        event.preventDefault();
+        target.scrollBy({ left: canScrollX ? deltaX : 0, top: canScrollY ? deltaY : 0, behavior: "auto" });
+    }, { passive: false });
+}
+
+setupScrollNormalization();
 setupDragOrdering();
 setupSectionResizing();
 setupDockHeightTracking();
@@ -5548,11 +6231,15 @@ function ensurePanelPlayerEngine(settings = {}) {
     video.dataset.engine = nextEngine;
     if (nextEngine === "plyr" && typeof window.Plyr === "function") {
         panelPlyr = new window.Plyr(video, {
-            controls: [], autoplay: false, clickToPlay: false,
+            controls: [], autoplay: false, clickToPlay: false, muted: true, volume: 0,
             fullscreen: { enabled: false }, keyboard: { focused: false, global: false },
             storage: { enabled: false }, loadSprite: false, iconUrl: "/vendor/plyr/plyr.svg", blankVideo: ""
         });
     }
+    video.muted = true;
+    video.defaultMuted = true;
+    video.volume = 0;
+    if (panelPlyr) { panelPlyr.muted = true; panelPlyr.volume = 0; }
     if (position > 0) { try { video.currentTime = position; } catch (_) {} }
     if (wasPlaying && videoState.playing) video.play().catch(() => {});
 }
@@ -5626,6 +6313,7 @@ function syncPanelPreview() {
         panelVideo.muted = true;
         panelVideo.defaultMuted = true;
         panelVideo.volume = 0;
+        if (panelPlyr) { panelPlyr.muted = true; panelPlyr.volume = 0; }
         if (panelVideo.src !== new URL(videoState.url, window.location.href).href) {
             panelVideo.src = videoState.url;
             if (videoState.poster) panelVideo.poster = videoState.poster;
@@ -5642,10 +6330,7 @@ function syncPanelPreview() {
         } else if (!Number.isFinite(panelVideo.duration) && Math.abs((panelVideo.currentTime || 0) - target) > 0.75) {
             try { panelVideo.currentTime = target; } catch (_) {}
         }
-        if (modal.hidden) {
-            panelVideo.pause();
-        }
-        else if (videoState.playing) {
+        if (videoState.playing) {
             const promise = panelVideo.play();
             if (promise?.catch) promise.catch(() => {});
         } else if (!panelVideo.paused) {
@@ -5892,11 +6577,58 @@ function openFullscreenModal() {
 }
 
 function closeFullscreenModal() {
-    const modal = document.getElementById("videoFullscreenModal");
     deactivateFullscreenShell();
-    const panelVideo = getPanelVideo();
-    if (panelVideo) panelVideo.pause();
-    const image = document.getElementById("panelImage");
-    if (image) { image.hidden = true; image.removeAttribute("src"); }
+    // Keep the muted preview running in sync while minimized.
     renderVideoHud();
+    syncPanelPreview();
 }
+
+// Domain calendar notice (Memorial, year text, daily text) once per panel load.
+async function showCalendarNotice() {
+    try {
+        const response = await fetch("/api/calendar");
+        const { calendar } = await response.json();
+        if (!calendar) return;
+        if (calendar.memorialDate && calendar.memorialDays >= 0 && calendar.memorialDays <= 60) {
+            const date = new Date(`${calendar.memorialDate}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+            notify(calendar.memorialDays === 0
+                ? `Hoje é a Celebração da morte de Jesus (${date}). Não há reunião.`
+                : `Celebração da morte de Jesus: ${date} (em ${calendar.memorialDays} dia(s)). Nesse dia não há reunião.`, "warning");
+        }
+        const lines = [calendar.yearText && `Texto do ano: ${calendar.yearText}`, calendar.dailyText && `Texto diário: ${calendar.dailyText}`].filter(Boolean);
+        if (lines.length) notify(lines.join(" · "), "info");
+    } catch { /* calendar is optional; panel works offline */ }
+}
+
+// Self-update (GitHub Releases): check is read-only; apply only on click.
+document.getElementById("updateCheck")?.addEventListener("click", async () => {
+    const status = document.getElementById("updateStatus");
+    const apply = document.getElementById("updateApply");
+    status.textContent = "Verificando…";
+    try {
+        const result = await request("/api/update/check", { cache: "no-store" });
+        document.getElementById("updateCurrentVersion").textContent = `v${result.currentVersion}`;
+        if (result.updateAvailable) {
+            status.textContent = `Nova versão disponível: v${result.latestVersion}`;
+            apply.hidden = false;
+        } else {
+            status.textContent = "Você já está na versão mais recente.";
+            apply.hidden = true;
+        }
+    } catch (error) {
+        status.textContent = error?.message || "Não foi possível verificar agora.";
+    }
+});
+document.getElementById("updateApply")?.addEventListener("click", async (event) => {
+    const status = document.getElementById("updateStatus");
+    event.currentTarget.disabled = true;
+    status.textContent = "Baixando e instalando… o painel reinicia sozinho.";
+    try {
+        await request("/api/update/apply", { method: "POST" });
+        status.textContent = "Atualizado. Recarregando…";
+        setTimeout(() => location.reload(), 2500);
+    } catch (error) {
+        status.textContent = error?.message || "A atualização falhou; nada foi alterado.";
+        event.currentTarget.disabled = false;
+    }
+});

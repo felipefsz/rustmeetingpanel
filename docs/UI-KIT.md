@@ -1,4 +1,4 @@
-# UI Kit — biblioteca de interface do Painel OBS Reunião
+# UI Kit — biblioteca de interface do Meeting Panel
 
 Guia para humanos e agentes de IA usarem a biblioteca sem ler o painel inteiro.
 Implementação: `src/web/ui-kit.css` + `src/web/ui-kit.js` (sem framework, sem build).
@@ -187,6 +187,7 @@ API: `UIKit.enhanceTooltip(el)`, `UIKit.hideTooltip()`.
 
 Toast é do painel (`notify` em `panel.js`): ícone por tom, fechar, contagem
 regressiva com pausa no hover, entrada com a mola `settle`, `role=alert` em erro.
+Ação opcional (retry/desfazer): `notify(msg, "error", { duration: 12000, action: { label, onClick } })` — botão `.toast-action`, clicar fecha e executa. Erro de abertura também vira banner persistente com retry (`#startupRetry`).
 Anatomia/tons em `ui-kit.css` (`.toast-region .toast`, `toast-error/success/warning`).
 Banner: `.form-feedback[data-tone]`. Badge: `.history-count`. Ponto de status:
 `.connection-dot`, `.live-indicator-dot`, `.preflight-status-dot`. Progresso:
@@ -292,3 +293,19 @@ npm run check:motion       # política de movimento
 `test:kit-browser` cobre hover nos dois temas, destaque único, teclado de menu,
 seletor longo com busca, collapsible/toolbar, tooltip, busca global, altura de
 Configurações, mobile 390px e overlay (crossfade, dip, QR/timer, graça de polling).
+
+## Páginas além do painel (estado real)
+
+- `app.html` (janela do exe/status, só localhost): tokens/raios do kit em
+  CSS próprio, sem `ui-kit.js`; status, pareamento QR/dispositivos,
+  update, OBS e log via `/api/app/status`.
+- `remote.html` (`/remote`, PWA): carrega só `ui-kit.css` (tokens),
+  controle mobile view/operate, selos de conexão/no-ar, barra de polegar;
+  `manifest.webmanifest` + ícones `/icons/*.png` gerados pelo backend.
+- `pair.html` (`/pair`): idem, formulário mínimo de pareamento.
+- `sw.js`: cache só do shell (remote/pair/ui-kit.css/manifest/ícones);
+  `/api/*` e `/cache/*` sempre rede. Em LAN HTTP não é secure context e
+  o registro simplesmente não acontece.
+- Painel/overlay ao vivo por SSE (`/api/events`, watchdog de 35 s sobre o
+  `ping` de 15 s) com fallback para polling de `/api/state`; rascunho
+  sujo em diálogo pede confirmação antes de descartar (backdrop/Esc/X).

@@ -1,0 +1,80 @@
+# Regras de domínio (Andrey, 2026-12-14)
+
+## Reuniões
+- Comentários iniciais: 1 minuto, no meio de semana e no fim de semana.
+- Celebração da morte de Jesus (Memorial): no dia da Celebração não há reunião,
+  seja ela de meio de semana ou de fim de semana.
+
+## Texto do ano e texto diário
+- Texto do ano: rota `wol.jw.org/wol/api/v1/availability/document/yeartext`
+  (ver JW-LIBRARY-NOTES.md) e também no livro *Examine as Escrituras*.
+- *Examine as Escrituras* traz os textos diários e informa o dia da Celebração.
+  Biblioteca WOL: `wol.jw.org/pt/wol/library/r5/lp-t/todas-as-publicações/brochuras-e-livretos/examine-as-escrituras`.
+  Exemplos finder: docid 1102026212 par 3; docid 1102026203 par 6.
+- No JW Library, com o *Examine* baixado, o texto do dia aparece na tela inicial.
+- `jw.org/pt/testemunhas-de-jeova/celebracao/` informa a data da Celebração dos
+  próximos anos no fim da página.
+
+## Assembleias, congressos e congregações (hub.jw.org/meetings)
+- `hub.jw.org/meetings/pt` com filtro de assembleias mostra datas de assembleias,
+  congressos e dias de reunião de cada congregação.
+- Congresso: o circuito aparece no cabeçalho do cartão de detalhe.
+- Assembleia: circuitos geralmente têm duas partes, A e B (ex.: `CE-021 A`),
+  visível no cartão de resultado e no detalhe.
+- Congregação: alternar a busca entre endereço e congregação; pesquisar pelo nome
+  e pelo ID entre parênteses. O ID pode permitir descobrir o circuito via API,
+  se houver.
+
+## Visita do superintendente de circuito
+- Semana da visita do viajante: referência finder docid 1201038
+  (`jw.org/finder?wtlocale=T&docid=1201038&srctype=wol&srcid=share`).
+
+## Implicações para o painel
+- Calendário precisa conhecer: dia da Celebração (suprime a reunião), semana da
+  visita do viajante, assembleia/congresso do circuito (sem reunião local no fim
+  de semana correspondente) e texto do ano/diário como conteúdo exibível.
+- Fontes candidatas: rota yeartext, *Examine* via WOL/finder, página da
+  Celebração e hub.jw.org/meetings (circuito/congregação configuráveis).
+
+## Rotas verificadas (2026-12-14, públicas, sem login)
+
+### hub.jw.org/meetings/api/
+- `congregations?congregationName=<nome>` (mín. 3 letras): nome, guid e ID entre
+  parênteses. Ex. Pacajus: Banguê (104836), Sul (98863), Central (10132), Leste (74799).
+- `meeting-search` com `eventTypes` (congregation, assemblyWithCircuitOverseer,
+  assemblyWithBranchRepresentative, convention, memorial) + bounds geográficos:
+  dias/horários de reunião (inclusive futuros), assembleias com
+  `circuitSectionName` (ex. "CE-016 A"), data/tema/local, congressos e memoriais.
+  Sem bounds retorna 500; filtrar circuito no cliente; cachear (consultar raramente).
+- `memorial`: data oficial da próxima Celebração (2027-03-22) e janela de exibição.
+
+### Celebração (jw.org/pt/testemunhas-de-jeova/celebracao)
+Datas no HTML: 2027 seg 22/mar, 2028 dom 9/abr, 2029 qui 29/mar. Backup de
+conferência; preferir `api/memorial` + cache.
+
+### Texto do ano / Examine
+- `wol.jw.org/wol/api/v1/availability/document/yeartext` lista idiomas com
+  finderUrl (docid atual 1102026800 = texto do ano 2026). Filtrar language "T".
+- Examine 2026: docids mensais `11020262xx`; texto diário direto em
+  `wol.jw.org/pt/wol/dt/r5/lp-t/AAAA/MM/DD`; JWPUB via
+  `GETPUBMEDIALINKS?pub=es26&fileformat=JWPUB&langwritten=T`.
+- `jw.org/finder` pode dar 404 fora do navegador; usar `wol.jw.org/wol/finder`.
+
+### Plano de uso no painel
+1. Configuração: buscar congregação por nome/id, guardar guid/circuito e
+   dias/horários oficiais como padrão editável.
+2. Calendário: Celebração (api/memorial) suprime reunião; assembleia/congresso
+   do circuito marca o fim de semana; visita do viajante é marcação manual
+   assistida (referência docid 1201038).
+3. Conteúdo: texto do ano/diário exibíveis com atribuição, cache local,
+   sem redistribuir. Consultas raras e cacheadas; painel funciona offline
+   com o último dado bom.
+
+## Estado de implementação
+
+Implementado: comentários iniciais de 1 min nas duas reuniões (timeline),
+aviso de Celebração/texto do ano/diário no painel via `GET /api/calendar`
+(memorial + yeartext + diário pt, cache local, offline com último dado).
+Não implementado: suprimir reunião automaticamente no dia da Celebração,
+busca de congregação/circuito no hub, assembleia/congresso no calendário
+e marcação de visita do viajante — seguem como plano acima.

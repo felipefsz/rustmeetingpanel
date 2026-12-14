@@ -1,0 +1,450 @@
+package com.example.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.FlashlightOff
+import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.R
+import com.example.network.TargetResolver
+import com.example.ui.theme.LocalMeetingPanelColors
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
+import java.util.concurrent.Executors
+
+/**
+ * Leitor de QR Code nativo 100% on-device (CameraX + ML Kit barcode-scanning embutido).
+ * Nenhuma imagem, quadro de câmera ou conteúdo lido é enviado para a nuvem.
+ */
+@Composable
+fun QrScannerScreen(
+  onQrScanned: (String) -> Unit,
+  onClose: () -> Unit,
+) {
+  BackHandler(onBack = onClose)
+
+  val context = LocalContext.current
+  val haptics = LocalHapticFeedback.current
+  val ext = LocalMeetingPanelColors.current
+
+  var hasPermission by remember {
+    mutableStateOf(
+      ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+        PackageManager.PERMISSION_GRANTED
+    )
+  }
+  var torchEnabled by remember { mutableStateOf(false) }
+  var invalidQrMessage by remember { mutableStateOf<String?>(null) }
+  var cameraRef by remember { mutableStateOf<Camera?>(null) }
+
+  val permissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      hasPermission = granted
+    }
+
+  LaunchedEffect(Unit) {
+    if (!hasPermission) {
+      permissionLauncher.launch(Manifest.permission.CAMERA)
+    }
+  }
+
+  LaunchedEffect(torchEnabled, cameraRef) {
+    cameraRef?.cameraControl?.enableTorch(torchEnabled)
+  }
+
+  Box(
+    modifier =
+      Modifier
+        .fillMaxSize()
+        .background(Color(0xFF171512))
+  ) {
+    if (hasPermission) {
+      OnDeviceCameraPreview(
+        onQrValue = { rawValue ->
+          if (TargetResolver.parseTarget(rawValue) != null) {
+            invalidQrMessage = null
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            onQrScanned(rawValue)
+            true
+          } else {
+            invalidQrMessage = context.getString(R.string.err_qr_invalid)
+            false
+          }
+        },
+        onCameraReady = { cameraRef = it },
+      )
+
+      // Viewfinder mask
+      val frameColor = ext.tealAccent
+      Canvas(
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+      ) {
+        drawRect(color = Color(0x88000000))
+        val boxSize = (minOf(size.width, size.height) * 0.66f).coerceIn(220f, 720f)
+        val left = (size.width - boxSize) / 2f
+        val top = (size.height - boxSize) / 2f
+        drawRoundRect(
+          color = Color.Transparent,
+          topLeft = Offset(left, top),
+          size = Size(boxSize, boxSize),
+          cornerRadius = CornerRadius(24f, 24f),
+          blendMode = BlendMode.Clear,
+        )
+        drawRoundRect(
+          color = frameColor,
+          topLeft = Offset(left, top),
+          size = Size(boxSize, boxSize),
+          cornerRadius = CornerRadius(24f, 24f),
+          style = Stroke(width = 6f),
+        )
+      }
+    } else {
+      // Camera permission denied or awaiting grant
+      Box(
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        Surface(
+          modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+          shape = MaterialTheme.shapes.medium,
+          color = MaterialTheme.colorScheme.surface,
+          tonalElevation = 1.dp,
+        ) {
+          Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.QrCodeScanner,
+              contentDescription = null,
+              tint = ext.tealAccent,
+              modifier = Modifier.size(40.dp),
+            )
+            Text(
+              text = stringResource(R.string.qr_permission_title),
+              style = MaterialTheme.typography.titleMedium,
+              textAlign = TextAlign.Center,
+            )
+            Text(
+              text = stringResource(R.string.qr_permission_body),
+              style = MaterialTheme.typography.bodyMedium,
+              color = ext.muted,
+              textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Button(
+              onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .minimumInteractiveComponentSize()
+                  .testTag("qr_allow_camera_button"),
+              shape = MaterialTheme.shapes.small,
+              colors =
+                ButtonDefaults.buttonColors(
+                  containerColor = MaterialTheme.colorScheme.primary,
+                  contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+            ) {
+              Text(stringResource(R.string.qr_allow_camera))
+            }
+            OutlinedButton(
+              onClick = onClose,
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .minimumInteractiveComponentSize()
+                  .testTag("qr_cancel_button"),
+              shape = MaterialTheme.shapes.small,
+            ) {
+              Text(stringResource(R.string.qr_back_cd))
+            }
+          }
+        }
+      }
+    }
+
+    // Top bar (safe-area aware)
+    Row(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .windowInsetsPadding(WindowInsets.safeDrawing)
+          .padding(horizontal = 12.dp, vertical = 12.dp)
+          .align(Alignment.TopCenter),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        IconButton(
+          onClick = onClose,
+          modifier =
+            Modifier
+              .minimumInteractiveComponentSize()
+              .background(Color(0x99171512), RoundedCornerShape(999.dp))
+              .testTag("qr_back_button"),
+        ) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = stringResource(R.string.qr_back_cd),
+            tint = Color(0xFFF0EFE9),
+          )
+        }
+        Text(
+          text = stringResource(R.string.qr_title),
+          style = MaterialTheme.typography.titleMedium,
+          color = Color(0xFFF0EFE9),
+          modifier = Modifier.padding(start = 6.dp),
+        )
+      }
+
+      if (hasPermission && cameraRef?.cameraInfo?.hasFlashUnit() == true) {
+        IconButton(
+          onClick = { torchEnabled = !torchEnabled },
+          modifier =
+            Modifier
+              .minimumInteractiveComponentSize()
+              .background(Color(0x99171512), RoundedCornerShape(999.dp))
+              .testTag("qr_torch_button"),
+        ) {
+          Icon(
+            imageVector =
+              if (torchEnabled) Icons.Rounded.FlashlightOff else Icons.Rounded.FlashlightOn,
+            contentDescription =
+              stringResource(if (torchEnabled) R.string.qr_torch_off else R.string.qr_torch_on),
+            tint = Color(0xFFF0EFE9),
+          )
+        }
+      }
+    }
+
+    // Bottom hint / invalid QR banner
+    if (hasPermission) {
+      Column(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .align(Alignment.BottomCenter)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 18.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        invalidQrMessage?.let { err ->
+          Surface(
+            color = ext.wine,
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+          ) {
+            Text(
+              text = err,
+              color = Color.White,
+              style = MaterialTheme.typography.bodyMedium,
+              fontWeight = FontWeight.SemiBold,
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+              textAlign = TextAlign.Center,
+            )
+          }
+        }
+        Surface(
+          color = Color(0xCC171512),
+          shape = MaterialTheme.shapes.medium,
+          modifier =
+            Modifier
+              .widthIn(max = 440.dp)
+              .fillMaxWidth()
+              .border(1.dp, Color(0x29F0EFE9), MaterialTheme.shapes.medium),
+        ) {
+          Text(
+            text = stringResource(R.string.qr_hint),
+            color = Color(0xFFF0EFE9),
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(14.dp),
+          )
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalGetImage::class)
+@Composable
+private fun OnDeviceCameraPreview(
+  onQrValue: (String) -> Boolean,
+  onCameraReady: (Camera?) -> Unit,
+) {
+  val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
+  val executor = remember { Executors.newSingleThreadExecutor() }
+  val scanner = remember {
+    val options =
+      BarcodeScannerOptions.Builder()
+        .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+        .build()
+    BarcodeScanning.getClient(options)
+  }
+  val previewView = remember {
+    PreviewView(context).apply {
+      implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+      scaleType = PreviewView.ScaleType.FILL_CENTER
+    }
+  }
+  var consumed by remember { mutableStateOf(false) }
+
+  DisposableEffect(Unit) {
+    onDispose {
+      scanner.close()
+      executor.shutdown()
+    }
+  }
+
+  DisposableEffect(lifecycleOwner) {
+    val providerFuture = ProcessCameraProvider.getInstance(context)
+    val mainExecutor = ContextCompat.getMainExecutor(context)
+    var boundProvider: ProcessCameraProvider? = null
+
+    providerFuture.addListener(
+      {
+        val cameraProvider = runCatching { providerFuture.get() }.getOrNull() ?: return@addListener
+        boundProvider = cameraProvider
+
+        val preview =
+          Preview.Builder().build().also {
+            it.surfaceProvider = previewView.surfaceProvider
+          }
+
+        val analysis =
+          ImageAnalysis.Builder()
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .build()
+            .also { imageAnalysis ->
+              imageAnalysis.setAnalyzer(executor) { imageProxy ->
+                val mediaImage = imageProxy.image
+                if (mediaImage == null || consumed) {
+                  imageProxy.close()
+                  return@setAnalyzer
+                }
+                val inputImage =
+                  InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+                scanner
+                  .process(inputImage)
+                  .addOnSuccessListener(mainExecutor) { barcodes ->
+                    if (consumed) return@addOnSuccessListener
+                    val value =
+                      barcodes.firstNotNullOfOrNull { it.rawValue?.trim()?.takeIf(String::isNotEmpty) }
+                    if (value != null && onQrValue(value)) {
+                      consumed = true
+                    }
+                  }
+                  .addOnCompleteListener { imageProxy.close() }
+              }
+            }
+
+        runCatching {
+          cameraProvider.unbindAll()
+          val camera =
+            cameraProvider.bindToLifecycle(
+              lifecycleOwner,
+              CameraSelector.DEFAULT_BACK_CAMERA,
+              preview,
+              analysis,
+            )
+          onCameraReady(camera)
+        }
+      },
+      mainExecutor,
+    )
+
+    onDispose {
+      onCameraReady(null)
+      boundProvider?.unbindAll()
+    }
+  }
+
+  AndroidView(
+    factory = { previewView },
+    modifier = Modifier.fillMaxSize(),
+  )
+}

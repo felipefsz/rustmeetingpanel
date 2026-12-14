@@ -1,0 +1,6 @@
+{
+  "name": "Meeting Panel",
+  "description": "Controle remoto em rede local para operar o Meeting Panel no OBS Studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

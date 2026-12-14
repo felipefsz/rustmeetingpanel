@@ -1,0 +1,183 @@
+<resources>
+    <string name="app_name">Meeting Panel</string>
+    <string name="app_subtitle">Controle remoto da reunião</string>
+
+    <!-- Carrossel de boas-vindas / tutorial -->
+    <string name="onboarding_skip">Pular</string>
+    <string name="onboarding_close">Fechar</string>
+    <string name="onboarding_prev">Voltar</string>
+    <string name="onboarding_next">Próximo</string>
+    <string name="onboarding_start">Começar</string>
+    <string name="onboarding_slide_indicator_cd">Etapa %1$d de %2$d</string>
+
+    <string name="onboarding_1_eyebrow">PASSO 1 · MESMA REDE</string>
+    <string name="onboarding_1_title">Conecte o PC e o celular no mesmo Wi-Fi</string>
+    <string name="onboarding_1_body">No Meeting Panel do computador, abra as Configurações, ligue o acesso na rede local e reinicie o programa.</string>
+    <string name="onboarding_1_badge">Rede local ligada no PC (:9387)</string>
+
+    <string name="onboarding_2_eyebrow">PASSO 2 · LEITURA LOCAL</string>
+    <string name="onboarding_2_title">Escaneie o QR e opere direto pelo polegar</string>
+    <string name="onboarding_2_body">A câmera lê o código apenas dentro do aparelho. Depois do pareamento, o controle abre o cronômetro, o selo No ar e os botões ao vivo.</string>
+    <string name="onboarding_2_badge">Leitura QR 100% local · Sem nuvem</string>
+    <string name="onboarding_preview_live">NO AR</string>
+    <string name="onboarding_preview_part">Tesouros · Ministério · Vida</string>
+
+    <string name="onboarding_3_eyebrow">PASSO 3 · PAPÉIS E SEGURANÇA</string>
+    <string name="onboarding_3_title">Escolha o nível de acesso ao gerar o QR</string>
+    <string name="onboarding_3_body">O código de Operar ou Só ver é definido no PC. Como a rede local usa HTTP sem criptografia, use apenas no Wi-Fi de confiança da reunião.</string>
+
+    <!-- Tela de conexão -->
+    <string name="help_how_to_pair">Como parear</string>
+    <string name="wifi_status_active">Wi-Fi ativo</string>
+    <string name="wifi_status_offline">Sem Wi-Fi</string>
+    <string name="quick_reconnect_eyebrow">PRONTO NA REDE</string>
+    <string name="quick_reconnect_button">Reconectar em 1 toque</string>
+
+    <string name="step_1_bold">1.</string>
+    <string name="step_1_text">No PC, ligue a rede local e gere o QR de pareamento.</string>
+    <string name="step_2_bold">2.</string>
+    <string name="step_2_text">Escaneie o QR aqui, busque na rede ou digite o IP do PC.</string>
+    <string name="step_3_bold">3.</string>
+    <string name="step_3_text">Mesmo Wi-Fi nos dois aparelhos.</string>
+
+    <string name="roles_guide_title">Papéis de acesso e segurança na LAN</string>
+    <string name="role_operate_title">Operar · 12 horas</string>
+    <string name="role_operate_body">Controla cronômetro, itens e exibição ao vivo.</string>
+    <string name="role_view_title">Só ver · 30 dias</string>
+    <string name="role_view_body">Acompanha o andamento e o relógio sem alterar o PC.</string>
+    <string name="lan_warning_title">Wi-Fi de confiança</string>
+    <string name="lan_warning_body">Na rede local a conexão é HTTP, sem criptografia. Use apenas no Wi-Fi da reunião.</string>
+
+    <string name="scan_qr_button">Escanear QR do PC</string>
+    <string name="paste_link_button">Colar link</string>
+    <string name="discover_lan_button">Procurar PC na rede</string>
+    <string name="discover_lan_scanning">Buscando PCs…</string>
+    <string name="discover_lan_results_title">PCs encontrados agora</string>
+    <string name="discover_lan_use_hint">Toque para selecionar; se ainda não pareou, use o QR.</string>
+    <string name="discover_lan_none">Nenhum PC respondeu na porta 9387 deste Wi-Fi. Confira se a rede local está ligada no programa do PC.</string>
+
+    <string name="target_label">Link do QR ou IP do PC</string>
+    <string name="target_placeholder">192.168.0.10 ou link do QR</string>
+    <string name="connect_button">Conectar</string>
+    <string name="connecting_button">Conectando…</string>
+
+    <!-- Teste de conexão em 1 toque -->
+    <string name="conn_test_title">Diagnóstico da conexão</string>
+    <string name="conn_test_button">Testar conexão</string>
+    <string name="conn_test_running">Testando…</string>
+    <string name="conn_test_step_wifi">1. Wi-Fi conectado</string>
+    <string name="conn_test_step_pc">2. PC responde (:9387)</string>
+    <string name="conn_test_step_session">3. Sessão pareada válida</string>
+    <string name="conn_test_session_ok">Sessão ativa neste aparelho</string>
+    <string name="conn_test_session_needed">Precisa parear com novo QR</string>
+    <string name="conn_test_need_ip">Informe o IP do PC ou escaneie o QR primeiro.</string>
+
+    <!-- Computadores salvos -->
+    <string name="saved_pcs_title">Computadores salvos</string>
+    <string name="show_ip_toggle">Mostrar IP</string>
+    <string name="hide_ip_toggle">Ocultar IP</string>
+    <string name="edit_alias_cd">Editar apelido do PC</string>
+    <string name="edit_alias_title">Apelido deste PC</string>
+    <string name="edit_alias_hint">Ex.: Salão, Notebook</string>
+    <string name="edit_alias_save">Salvar</string>
+    <string name="edit_alias_cancel">Cancelar</string>
+    <string name="unpair_pc">Desparear</string>
+    <string name="forget_pc">Esquecer</string>
+    <string name="last_used_prefix">último uso %1$s</string>
+    <string name="saved_on_device">salvo neste celular</string>
+    <string name="pc_status_online">Disponível na rede</string>
+    <string name="pc_status_offline">Sem resposta agora</string>
+    <string name="clear_input_cd">Limpar endereço</string>
+
+    <!-- Mensagens de validação e rede -->
+    <string name="err_invalid_target">Endereço inválido. Use o QR ou um IP privado na rede local (ex.: 192.168.0.10).</string>
+    <string name="err_clipboard_empty">A área de transferência está vazia ou sem texto.</string>
+    <string name="status_probing">Procurando o PC na rede…</string>
+    <string name="status_connecting">Conectando…</string>
+    <string name="err_pc_unreachable">PC não respondeu. Confira: mesmo Wi-Fi, rede local ligada no app do PC e programa aberto. Toque em Conectar para tentar de novo.</string>
+    <string name="err_no_wifi">Sem rede no celular. Conecte no Wi-Fi da reunião e tente de novo.</string>
+    <string name="status_wifi_lost">Wi-Fi caiu. Ao voltar, toque em Conectar.</string>
+    <string name="status_wifi_back">Rede de volta. Toque em Conectar.</string>
+    <string name="err_qr_invalid">QR lido não pertence ao Meeting Panel na rede local.</string>
+    <string name="err_qr_camera">Não consegui ler o QR. Permita a câmera ou cole o link do QR.</string>
+
+    <!-- Leitor de QR -->
+    <string name="qr_title">Escanear QR do PC</string>
+    <string name="qr_hint">Aponte a câmera para o QR Code na tela do Meeting Panel no PC. A leitura é feita localmente no aparelho.</string>
+    <string name="qr_permission_title">Permissão de câmera necessária</string>
+    <string name="qr_permission_body">A câmera é usada apenas para ler o QR Code de pareamento localmente, sem enviar imagens.</string>
+    <string name="qr_allow_camera">Permitir câmera</string>
+    <string name="qr_torch_on">Ligar lanterna</string>
+    <string name="qr_torch_off">Desligar lanterna</string>
+    <string name="qr_back_cd">Voltar para conexão</string>
+
+    <!-- Controle remoto (WebView shell) -->
+    <string name="remote_keep_screen_on">Tela acesa</string>
+    <string name="remote_keep_screen_on_cd">Manter tela acesa durante a operação</string>
+    <string name="remote_reconnect">Reconectar</string>
+    <string name="remote_change_pc">Trocar PC</string>
+    <string name="remote_exit_title">Sair do controle remoto?</string>
+    <string name="remote_exit_body">A sessão pareada continua salva neste aparelho, mas você sairá da tela de operação ao vivo.</string>
+    <string name="remote_exit_stay">Continuar operando</string>
+    <string name="remote_exit_switch">Trocar de PC</string>
+    <string name="remote_exit_close">Sair do app</string>
+    <string name="remote_unreachable_title">PC não respondeu em %1$s</string>
+    <string name="remote_unreachable_body">O endereço pode ter mudado no Wi-Fi ou o servidor no PC foi fechado. Confira se o programa está aberto com a rede local ligada.</string>
+    <string name="remote_retry">Tentar novamente</string>
+    <string name="remote_scan_new">Escanear novo QR</string>
+    <string name="remote_blocked_nav">Navegação bloqueada por segurança: apenas o servidor local na porta 9387 é permitido.</string>
+    <string name="remote_session_expired_title">Sessão encerrada ou expirada</string>
+    <string name="remote_session_expired_body">A sessão de operação dura 12 horas (ou foi revogada no PC). Gere um novo QR no computador para continuar.</string>
+
+    <!-- Navegação adaptativa e Pré-Reunião -->
+    <string name="nav_tab_connection">Conexão</string>
+    <string name="nav_tab_preflight">Pré-reunião</string>
+    <string name="preflight_eyebrow">PRÉ-REUNIÃO · PRONTIDÃO DO PC</string>
+    <string name="preflight_refresh_button">Atualizar relatório</string>
+    <string name="preflight_refreshing">Atualizando…</string>
+    <string name="preflight_no_pc">Conecte ou selecione um PC pareado para acompanhar o checklist e o calendário antes da reunião.</string>
+    <string name="preflight_needs_pairing">Pareie este aparelho com um QR do PC para consultar o relatório de pré-reunião.</string>
+    <string name="preflight_unreachable">PC em %1$s não respondeu agora. Confira o Wi-Fi e se o programa está aberto.</string>
+    <string name="preflight_checks_title">Verificações do painel</string>
+    <string name="preflight_media_title">Mídias e cânticos (%1$d)</string>
+    <string name="preflight_media_empty">Nenhuma mídia listada para esta semana.</string>
+    <string name="calendar_section_title">Calendário e texto</string>
+    <string name="calendar_memorial_days">Celebração em %1$d dia(s) · %2$s</string>
+    <string name="calendar_memorial_today">Celebração hoje · %1$s</string>
+    <string name="calendar_year_text_label">Texto do ano</string>
+    <string name="calendar_daily_text_label">Texto diário</string>
+    <string name="calendar_empty">Calendário ainda não disponível.</string>
+
+    <!-- Mesa de som, Biometria, Atalhos e Tile -->
+    <string name="security_section_title">Mesa de som e sistema</string>
+    <string name="biometric_lock_title">Trava biométrica do celular</string>
+    <string name="biometric_lock_body">Pede digital ou PIN antes de abrir o controle ou desparear (ideal para aparelho compartilhado).</string>
+    <string name="biometric_prompt_title">Confirmar acesso ao controle</string>
+    <string name="biometric_prompt_subtitle">Proteção para aparelho compartilhado da mesa de som</string>
+    <string name="biometric_prompt_unpair_title">Confirmar despareamento</string>
+    <string name="biometric_unavailable_msg">Biometria ou PIN do aparelho não estão configurados neste celular.</string>
+    <string name="tile_default_label">Conectar ao Salão</string>
+    <string name="tile_connect_prefix">Conectar ao %1$s</string>
+    <string name="tile_pin_button">Adicionar atalho rápido</string>
+    <string name="tile_pin_hint">Fixa o botão rápido na cortina do Android para abrir o PC em 1 toque.</string>
+    <string name="tile_pin_added">Botão adicionado às Configurações Rápidas.</string>
+    <string name="tile_pin_already">Esse botão já está nas Configurações Rápidas.</string>
+    <string name="shortcut_scan_qr_short">Escanear QR</string>
+    <string name="shortcut_scan_qr_long">Escanear QR do Meeting Panel</string>
+    <string name="shortcut_connect_long">Conectar ao %1$s</string>
+
+    <!-- Notificação persistente durante a reunião -->
+    <string name="remote_live_notif">Notificação</string>
+    <string name="remote_live_notif_cd">Exibir cronômetro ao vivo na notificação somente durante a reunião</string>
+    <string name="notif_channel_name">Cronômetro da reunião</string>
+    <string name="notif_channel_desc">Mostra o cronômetro e o estado ao vivo apenas enquanto o controle está aberto.</string>
+    <string name="notif_title_running">Em andamento · %1$s</string>
+    <string name="notif_title_paused">Pausado · %1$s</string>
+    <string name="notif_title_idle">Conectado · %1$s</string>
+    <string name="notif_role_view_only">Modo Só ver · somente leitura</string>
+    <string name="notif_action_pause">Pausar</string>
+    <string name="notif_action_start">Iniciar</string>
+    <string name="notif_action_open">Abrir</string>
+    <string name="notif_action_stop">Fechar aviso</string>
+    <string name="notif_connecting_title">Sincronizando cronômetro…</string>
+</resources>

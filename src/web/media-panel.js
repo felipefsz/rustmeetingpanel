@@ -1,7 +1,7 @@
 const mediaElements = Object.fromEntries([
     "mediaSource","mediaTitle","mediaUrl","mediaPoster","mediaDialog","mediaForm","mediaSave",
     "mediaPrevious","mediaNext","mediaEdit","mediaDelete","mediaOverview","mediaPlayBtn","mediaTitleToggle","mediaTitleLabel","mediaPreview","mediaPreviewTitle","mediaPreviewSource","mediaPreviewToggle","mediaPreviewDetails",
-    "mediaEditorPreview","mediaEditorImagePreview","mediaType","mediaCommonFields","mediaPlaylistFields","mediaRestoreFields","mediaRestoreList","playlistFileInput","mediaImportFileBtn","mediaImportPath","mediaImportBtn","mediaUploadProgress","mediaUploadStatus","mediaOverviewDialog","mediaOverviewForm","mediaOverviewList","mediaOverviewSummary","mediaOverviewView","mediaOverviewListView","mediaOverviewGridView","mediaOverviewPagination","mediaOverviewPrevious","mediaOverviewNext","mediaOverviewPageLabel","mediaOverviewRefresh","mediaOverviewSelectDelete","mediaOverviewDeleteCancel","mediaOverviewDelete","mediaOverviewCancel","mediaDeleteConfirm","mediaDeleteConfirmForm","mediaDeleteConfirmSummary","mediaDeleteConfirmCancel","mediaDeleteConfirmClose"
+    "mediaEditorPreview","mediaEditorImagePreview","mediaType","mediaCommonFields","mediaPlaylistFields","mediaRestoreFields","mediaRestoreList","playlistFileInput","mediaImportFileBtn","mediaImportPath","mediaImportBtn","mediaUploadProgress","mediaUploadStatus","mediaOverviewDialog","mediaOverviewForm","mediaOverviewList","mediaOverviewSearch","mediaOverviewSummary","mediaOverviewView","mediaOverviewListView","mediaOverviewGridView","mediaOverviewPagination","mediaOverviewPrevious","mediaOverviewNext","mediaOverviewPageLabel","mediaOverviewRefresh","mediaOverviewSelectDelete","mediaOverviewDeleteCancel","mediaOverviewDelete","mediaOverviewCancel","mediaDeleteConfirm","mediaDeleteConfirmForm","mediaDeleteConfirmSummary","mediaDeleteConfirmCancel","mediaDeleteConfirmClose"
 ].map(id => [id, document.getElementById(id)]));
 let editingMedia = null;
 let mediaPreviewTimer;
@@ -21,6 +21,11 @@ let mediaOverviewViewMode = "list";
 let mediaOverviewViewBeforeDelete = "list";
 let mediaOverviewExpandedId = null;
 let mediaOverviewRenderSignature = "";
+let mediaOverviewQuery = "";
+let mediaOverviewTypeFilter = "all";
+let mediaOverviewLoadError = false;
+let mediaOverviewSession = 0;
+let mediaPreviewDetailsSignature = "";
 
 function mediaPart(item) {
     const program = state?.meeting?.program || [];
@@ -121,6 +126,15 @@ function overviewCardById(id) {
         .find(card => card.dataset.mediaId === String(id)) || null;
 }
 
+const CHEVRON_SVG = '<svg class="ui-collapsible-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>';
+
+function setPreviewToggleLabel(toggle, expanded) {
+    const label = toggle?.querySelector(".preview-expand-label");
+    const text = expanded ? uiText("collapsePreview", "Hide details") : uiText("expandPreview", "Details");
+    if (label) label.textContent = text;
+    else if (toggle) toggle.textContent = text;
+}
+
 function setOverviewCardExpanded(card, expanded) {
     if (!card) return;
     const trigger = card.querySelector("[data-media-card-trigger]");
@@ -204,6 +218,30 @@ function availableMedia({ includeUnavailable = false } = {}) {
     const custom = sortMediaItems(mediaItemsForActiveWeek(state?.mediaItems, state?.meeting));
     const overridden = new Set(custom.map(item => item.sourceId).filter(Boolean));
     const derived = Array.isArray(state?.meeting?.mediaLibrary) ? state.meeting.mediaLibrary : [];
+    // Chosen opening song: older saved states may have it only in
+    // meeting.openingSong, not yet in mediaLibrary — surface it anyway.
+    // Same id/sourceId as the library item, so it dedupes when present.
+    const opening = state?.meeting?.openingSong;
+    const openingUrl = opening?.videoUrl || opening?.url || "";
+    const openingItem = opening && Number(opening.number) > 0 && openingUrl ? [{
+        id: `official-song:0:${Number(opening.number)}`,
+        sourceId: `song:0:${Number(opening.number)}`,
+        title: opening.title || `Cântico ${Number(opening.number)}`,
+        url: openingUrl,
+        poster: opening.videoPoster || opening.poster || "",
+        type: "video",
+        source: "official",
+        role: "song",
+        partId: "songs",
+        groupId: "songs",
+        groupTitle: "Cânticos",
+        occurrence: 0,
+        duration: Number(opening.duration) || 0,
+        editorialOrder: -100,
+        sourceOrder: -100,
+        sortOrder: -1,
+        available: true
+    }] : [];
     const fallback = (state?.meeting?.program || []).flatMap((part, index) => {
         const records = Array.isArray(part.media) && part.media.length
             ? part.media
@@ -232,11 +270,19 @@ function availableMedia({ includeUnavailable = false } = {}) {
     });
     const official = [];
     const known = new Set();
-    for (const item of [...derived, ...fallback]) {
+    const knownIds = new Set();
+    for (const item of [...derived, ...openingItem, ...fallback]) {
         if (!item || (!item.id && !item.url) || overridden.has(item.sourceId)) continue;
+        // The opening song now syncs into mediaLibrary (same id/sourceId);
+        // older library rows may lack sourceId, so dedupe by id and by the
+        // occurrence-0 song slot too — never list it twice.
         const key = mediaIdentity(item);
-        if (known.has(key)) continue;
+        const idKey = item.id ? String(item.id) : "";
+        const openingSlot = item.role === "song" && Number(item.occurrence) === 0;
+        if (known.has(key) || (idKey && knownIds.has(idKey)) || (openingSlot && known.has("opening-song"))) continue;
         known.add(key);
+        if (idKey) knownIds.add(idKey);
+        if (openingSlot) known.add("opening-song");
         official.push({ ...item, official: true, available: item.available !== false && Boolean(item.url) });
     }
     const officialFirst = state?.settings?.sourceOptions?.officialFirst !== false;
@@ -342,27 +388,34 @@ function renderMediaPreviewDetails(item, context, selectionChanged) {
     const details = mediaElements.mediaPreviewDetails;
     const toggle = mediaElements.mediaPreviewToggle;
     if (!details || !toggle) return;
+    const detailsSignature = item ? JSON.stringify([item.id, item.description, item.title, item.type, item.warning, item.available, context?.book, context?.reference, item.sourceUrl, item.canonicalUrl, item.url]) : "";
+    if (detailsSignature === mediaPreviewDetailsSignature && !selectionChanged) {
+        setPreviewToggleLabel(toggle, toggle.getAttribute("aria-expanded") === "true");
+        return;
+    }
+    mediaPreviewDetailsSignature = detailsSignature;
     details.replaceChildren();
     if (!item) {
         details.hidden = true;
         toggle.setAttribute("aria-expanded", "false");
-        toggle.textContent = uiText("expandPreview", "Details");
+        mediaElements.mediaPreview?.classList.remove("is-expanded");
+        setPreviewToggleLabel(toggle, false);
         return;
     }
+    // Same rows, same order as the overview card details.
     appendOverviewDetail(details, uiText("mediaDetails", "Media details"), item.description || item.title);
+    appendOverviewDetail(details, uiText("mediaAvailability", "Availability"), item.available === false ? uiText("unavailable", "Unavailable") : item.warning || uiText("available", "Available"));
     appendOverviewDetail(details, uiText("mediaTypeLabel", "Type"), item.type === "image" ? uiText("image", "Image") : uiText("video", "Video"));
     appendOverviewDetail(details, uiText("mediaPublication", "Publication"), context?.book || item.publicationTitle);
     appendOverviewDetail(details, uiText("mediaReference", "Reference"), context?.reference);
-    appendOverviewDetail(details, uiText("mediaAvailability", "Availability"), item.available === false ? uiText("unavailable", "Unavailable") : item.warning || uiText("available", "Available"));
     appendOverviewDetail(details, uiText("mediaOrigin", "Origin"), item.sourceUrl || item.canonicalUrl || item.url);
     if (selectionChanged) {
         window.PanelMotion?.cancel(details);
         details.hidden = true;
         toggle.setAttribute("aria-expanded", "false");
+        mediaElements.mediaPreview?.classList.remove("is-expanded");
     }
-    toggle.textContent = toggle.getAttribute("aria-expanded") === "true"
-        ? uiText("collapsePreview", "Hide details")
-        : uiText("expandPreview", "Details");
+    setPreviewToggleLabel(toggle, toggle.getAttribute("aria-expanded") === "true");
 }
 
 function toggleMediaPreviewDetails() {
@@ -372,7 +425,8 @@ function toggleMediaPreviewDetails() {
     if (!details || !toggle || !item) return;
     const expanded = toggle.getAttribute("aria-expanded") === "true";
     toggle.setAttribute("aria-expanded", String(!expanded));
-    toggle.textContent = uiText(expanded ? "expandPreview" : "collapsePreview", expanded ? "Details" : "Hide details");
+    mediaElements.mediaPreview?.classList.toggle("is-expanded", !expanded);
+    setPreviewToggleLabel(toggle, !expanded);
     if (expanded) {
         const duration = window.PanelMotion?.collapseCard(details) || 0;
         if (!duration) details.hidden = true;
@@ -382,6 +436,16 @@ function toggleMediaPreviewDetails() {
     if (!window.PanelMotion?.expandCard(details, true)) details.classList.add("is-expanded");
 }
 
+function mediaOverviewFilteredItems() {
+    const query = mediaOverviewQuery.trim().toLocaleLowerCase();
+    return availableMedia().filter(item => {
+        if (mediaOverviewTypeFilter !== "all" && item.type !== mediaOverviewTypeFilter) return false;
+        if (!query) return true;
+        const context = mediaContext(item);
+        return [item.title, item.description, context.label, context.reference].join(" ").toLocaleLowerCase().includes(query);
+    });
+}
+
 function renderMediaOverview() {
     const list = mediaElements.mediaOverviewList;
     if (!list) return;
@@ -389,8 +453,12 @@ function renderMediaOverview() {
     mediaElements.mediaOverviewDialog.dataset.mode = mediaOverviewDeleteMode ? "delete" : "browse";
     if (!mediaOverviewDeleteMode && mediaOverviewViewMode !== "grid") mediaOverviewViewMode = "list";
     syncMediaViewControls();
-    const items = availableMedia();
+    const allItems = availableMedia();
+    const items = mediaOverviewFilteredItems();
     const removableIds = new Set(items.filter(item => !item.official && item.available !== false && item.url).map(item => item.id));
+    // Selection only ever covers what the current filter shows: hidden
+    // selections are dropped so counter, button and deletion agree.
+    for (const id of [...selectedIds]) if (!removableIds.has(id)) selectedIds.delete(id);
     const selectedRemovableCount = [...selectedIds].filter(id => removableIds.has(id)).length;
     const summaryKey = mediaOverviewDeleteMode ? "mediaOverviewDeleteMode" : "mediaOverviewSummary";
     const summaryFallback = mediaOverviewDeleteMode ? "Selecione somente mídias externas para excluir." : "{count} mídia(s) disponível(is). Abra a exclusão para selecionar itens externos.";
@@ -409,7 +477,9 @@ function renderMediaOverview() {
         mediaElements.mediaOverviewNext.disabled = mediaOverviewPage >= pageCount - 1;
         mediaElements.mediaOverviewPageLabel.textContent = uiTextFormat("pageOf", `Página ${mediaOverviewPage + 1} de ${pageCount}`, { page: mediaOverviewPage + 1, pages: pageCount });
     }
-    const collapsedGroups = readCollapsedMediaGroups();
+    // Search/filter ignores collapsed groups so matches are never hidden.
+    const collapsedGroups = (mediaOverviewQuery || mediaOverviewTypeFilter !== "all")
+        ? {} : readCollapsedMediaGroups();
     if (mediaOverviewExpandedId) {
         const expandedItem = pageItems.find(item => String(item.id) === String(mediaOverviewExpandedId));
         if (!expandedItem || collapsedGroups[mediaGroupKey(expandedItem)] === true || mediaOverviewDeleteMode) mediaOverviewExpandedId = null;
@@ -420,6 +490,10 @@ function renderMediaOverview() {
         page: mediaOverviewPage,
         expanded: mediaOverviewExpandedId,
         selected: [...selectedIds].sort(),
+        query: mediaOverviewQuery,
+        typeFilter: mediaOverviewTypeFilter,
+        loadError: mediaOverviewLoadError,
+        total: allItems.length,
         collapsed: collapsedGroups,
         items: pageItems.map(item => [
             item.id,
@@ -428,11 +502,48 @@ function renderMediaOverview() {
             item.poster,
             item.title,
             item.available,
+            item.warning,
+            item.official,
             isMediaItemActive(item),
             item.type === "image" && isMediaItemActive(item) ? state?.overlay?.video?.showTitle === true : false
         ])
     });
     if (renderSignature === mediaOverviewRenderSignature) return;
+    // Rebuilding the list (e.g. after "Exibir no OBS") must not throw the
+    // operator back to the top or drop focus from the button they pressed.
+    const preservedScrollTop = list.scrollTop;
+    const preservedFocusId = list.contains(document.activeElement) ? document.activeElement.id || "" : "";
+    const firstRender = !mediaOverviewRenderSignature;
+    const restoreListPosition = () => {
+        if (preservedScrollTop && Math.abs(list.scrollTop - preservedScrollTop) > 1) {
+            list.scrollTop = preservedScrollTop;
+        }
+        if (preservedFocusId && (document.activeElement === document.body || !document.activeElement)) {
+            document.getElementById(preservedFocusId)?.focus({ preventScroll: true });
+        }
+    };
+    if (!pageItems.length) {
+        const empty = document.createElement("div");
+        empty.className = "ui-empty-state media-overview-empty";
+        empty.setAttribute("role", mediaOverviewLoadError ? "alert" : "status");
+        const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        icon.setAttribute("viewBox", "0 0 16 16");
+        icon.setAttribute("aria-hidden", "true");
+        icon.innerHTML = mediaOverviewLoadError
+            ? '<circle cx="8" cy="8" r="6"/><path d="M8 5v3.5M8 11h.01"/>'
+            : '<rect x="2" y="3" width="12" height="10" rx="1"/><circle cx="5.5" cy="6.5" r="1.2"/><path d="m3 12 3.5-3.5 2.5 2.5 2-2L14 12"/>';
+        const text = document.createElement("p");
+        text.textContent = mediaOverviewLoadError
+            ? uiText("mediaOverviewError", "Não foi possível verificar os arquivos. Tente novamente.")
+            : allItems.length
+                ? uiText("mediaOverviewNoResults", "Nenhuma mídia encontrada para essa busca.")
+                : uiText("mediaOverviewEmpty", "Nenhuma mídia nesta reunião ainda.");
+        empty.append(icon, text);
+        list.replaceChildren(empty);
+        mediaOverviewRenderSignature = renderSignature;
+        restoreListPosition();
+        return;
+    }
     const fragment = document.createDocumentFragment();
     const renderedGroupHeadings = new Set();
     const groupsBeforePage = new Set(items.slice(0, pageStart).map(mediaGroupKey));
@@ -454,16 +565,9 @@ function renderMediaOverview() {
             groupItems.className = "media-overview-group-items";
             groupItems.id = `media-overview-group-items-${mediaControlToken(groupKey)}-${groupRun}`;
             const continuation = groupsBeforePage.has(groupKey) && !renderedGroupHeadings.has(groupKey);
-            if (isSong) {
-                const heading = document.createElement("div");
-                heading.className = "media-overview-group";
-                heading.dataset.section = sectionKey;
-                heading.dataset.mediaGroup = groupKey;
-                heading.textContent = [context.group || uiText("songs", "Cânticos"), continuation ? uiText("continued", "continuação") : ""].filter(Boolean).join(" · ");
-                if (continuation) heading.classList.add("is-continuation");
-                groupBlock.append(heading);
-            }
-            else if (!renderedGroupHeadings.has(groupKey)) {
+            if (!renderedGroupHeadings.has(groupKey)) {
+                // Astryx Collapsible header for every group (songs included):
+                // label + centered chevron SVG, aria-expanded/controls, persisted.
                 const heading = document.createElement("button");
                 heading.className = "media-overview-group";
                 heading.dataset.section = sectionKey;
@@ -474,18 +578,32 @@ function renderMediaOverview() {
                 heading.setAttribute("aria-controls", groupItems.id);
                 heading.title = uiText("toggleMediaGroup", "Expandir ou recolher seção");
                 if (continuation) heading.classList.add("is-continuation");
-                heading.textContent = [context.section || context.group || uiText("section", "Seção"), continuation ? uiText("continued", "continuação") : ""].filter(Boolean).join(" · ");
+                const headingLabel = document.createElement("span");
+                headingLabel.className = "media-overview-group-label";
+                headingLabel.textContent = [isSong ? (context.group || uiText("songs", "Cânticos")) : (context.section || context.group || uiText("section", "Seção")), continuation ? uiText("continued", "continuação") : ""].filter(Boolean).join(" · ");
+                heading.append(headingLabel);
+                heading.insertAdjacentHTML("beforeend", CHEVRON_SVG);
                 renderedGroupHeadings.add(groupKey);
                 heading.addEventListener("click", event => {
                     event.stopPropagation();
                     const nextGroups = readCollapsedMediaGroups();
-                    nextGroups[groupKey] = nextGroups[groupKey] !== true;
+                    const collapsing = nextGroups[groupKey] !== true;
+                    nextGroups[groupKey] = collapsing;
                     writeCollapsedMediaGroups(nextGroups);
-                    renderMediaOverview();
+                    heading.setAttribute("aria-expanded", String(!collapsing));
+                    if (collapsing) {
+                        const duration = window.PanelMotion?.collapseCard(groupItems) || 0;
+                        window.setTimeout(() => renderMediaOverview(), duration);
+                    } else {
+                        renderMediaOverview();
+                        mediaElements.mediaOverviewList
+                            ?.querySelectorAll(`[data-media-group="${CSS.escape(groupKey)}"] .media-overview-group-items`)
+                            .forEach(block => window.PanelMotion?.expandCard(block, true));
+                    }
                 });
                 groupBlock.append(heading);
             }
-            groupItems.hidden = !isSong && collapsedGroups[groupKey] === true;
+            groupItems.hidden = collapsedGroups[groupKey] === true;
             groupBlock.append(groupItems);
             fragment.append(groupBlock);
             currentGroupBlock = groupBlock;
@@ -497,7 +615,7 @@ function renderMediaOverview() {
         row.dataset.mediaId = String(item.id);
         row.dataset.section = sectionKey;
         row.dataset.mediaGroup = groupKey;
-        const collapsed = !isSong && collapsedGroups[groupKey] === true;
+        const collapsed = collapsedGroups[groupKey] === true;
         row.hidden = collapsed;
         row.classList.toggle("is-collapsed", collapsed);
         row.classList.toggle("is-active", isMediaItemActive(item));
@@ -509,7 +627,11 @@ function renderMediaOverview() {
         check.hidden = !mediaOverviewDeleteMode;
         check.disabled = !mediaOverviewDeleteMode || Boolean(item.official || item.available === false || !item.url);
         check.checked = mediaOverviewDeleteMode && !check.disabled && selectedIds.has(item.id);
-        check.setAttribute("aria-label", item.title || uiText("untitled", "Sem título"));
+        // Multi-selection keeps the styled native checkbox (no switch).
+        check.setAttribute("data-ui-native", "");
+        check.setAttribute("aria-label", uiTextFormat("selectMediaForDeletion",
+            `Selecionar ${item.title || uiText("untitled", "Sem título")} para exclusão`,
+            { title: item.title || uiText("untitled", "Sem título") }));
         check.addEventListener("click", event => event.stopPropagation());
         check.addEventListener("change", event => {
             if (event.currentTarget.checked) selectedIds.add(item.id);
@@ -526,11 +648,19 @@ function renderMediaOverview() {
             preview.addEventListener("error", () => {
                 const fallback = document.createElement("span");
                 fallback.className = "media-overview-preview";
-                fallback.textContent = item.type === "video" ? uiText("videoNoPoster", "Vídeo sem miniatura") : uiText("unavailable", "Indisponível");
+                fallback.classList.add("is-placeholder");
+                fallback.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1"/><path d="m4 12 8-8"/></svg>';
+                fallback.title = uiText("unavailable", "Indisponível");
                 preview.replaceWith(fallback);
             }, { once: true });
         }
-        else preview.textContent = item.type === "video" ? uiText("videoNoPoster", "Vídeo sem miniatura") : uiText("unavailable", "Indisponível");
+        else {
+            preview.classList.add("is-placeholder");
+            preview.innerHTML = item.type === "video"
+                ? '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3.5" width="12" height="9" rx="1"/><path d="m6.8 6 3.4 2-3.4 2Z"/></svg>'
+                : '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1"/><circle cx="5.5" cy="6.5" r="1.2"/><path d="m3 12 3.5-3.5 2.5 2.5 2-2L14 12"/></svg>';
+            preview.title = item.type === "video" ? uiText("videoNoPoster", "Vídeo sem miniatura") : uiText("unavailable", "Indisponível");
+        }
         const copy = document.createElement("span");
         copy.className = "media-overview-copy";
         if (context.section || context.partLabel || context.book) {
@@ -563,6 +693,21 @@ function renderMediaOverview() {
             copy.append(reference);
         }
         copy.append(detail);
+        const badges = document.createElement("span");
+        badges.className = "media-overview-badges";
+        const badgeTexts = [
+            isMediaItemActive(item) ? uiText("mediaBadgeActive", "No ar") : "",
+            item.official ? uiText("mediaBadgeOfficial", "Oficial") : uiText("mediaBadgeExternal", "Externa"),
+            item.available === false ? uiText("unavailable", "Indisponível") : ""
+        ].filter(Boolean);
+        for (const badgeText of badgeTexts) {
+            const badge = document.createElement("span");
+            badge.className = "media-overview-badge";
+            if (badgeText === uiText("mediaBadgeActive", "No ar")) badge.classList.add("is-active");
+            badge.textContent = badgeText;
+            badges.append(badge);
+        }
+        copy.append(badges);
         const expanded = !mediaOverviewDeleteMode && String(mediaOverviewExpandedId) === String(item.id) && !collapsed;
         const detailsId = `media-overview-details-${mediaControlToken(item.id)}`;
         const trigger = document.createElement("button");
@@ -572,9 +717,10 @@ function renderMediaOverview() {
         trigger.dataset.mediaCardTrigger = "true";
         trigger.setAttribute("aria-expanded", String(expanded));
         trigger.setAttribute("aria-controls", detailsId);
-        trigger.setAttribute("aria-label", `${uiText("expandMediaDetails", "View details")}: ${item.title || uiText("untitled", "Untitled")}`);
+        trigger.setAttribute("aria-label", `${expanded ? uiText("collapsePreview", "Hide details") : uiText("expandMediaDetails", "View details")}: ${item.title || uiText("untitled", "Untitled")}`);
         if (mediaOverviewDeleteMode) trigger.tabIndex = -1;
         trigger.append(preview, copy);
+        trigger.insertAdjacentHTML("beforeend", CHEVRON_SVG.replace("ui-collapsible-chevron", "ui-collapsible-chevron media-overview-card-chevron"));
         trigger.addEventListener("click", event => {
             event.stopPropagation();
             toggleOverviewCard(item.id);
@@ -645,10 +791,13 @@ function renderMediaOverview() {
     }
     list.replaceChildren(fragment);
     mediaOverviewRenderSignature = renderSignature;
-    window.PanelMotion?.revealList(list);
+    restoreListPosition();
+    // Stagger only on open; re-renders after an action stay put and still.
+    if (firstRender) window.PanelMotion?.revealList(list);
 }
 
 async function openMediaOverview(deleteMode = false, source = document.activeElement) {
+    const session = ++mediaOverviewSession;
     if (deleteMode) {
         mediaOverviewViewBeforeDelete = mediaOverviewViewMode;
         mediaOverviewViewMode = "list";
@@ -659,17 +808,41 @@ async function openMediaOverview(deleteMode = false, source = document.activeEle
     mediaOverviewSelectedIds = new Set();
     mediaOverviewExpandedId = null;
     mediaOverviewRenderSignature = "";
+    mediaOverviewQuery = "";
+    mediaOverviewTypeFilter = "all";
+    mediaOverviewLoadError = false;
+    if (mediaElements.mediaOverviewSearch) mediaElements.mediaOverviewSearch.value = "";
+    document.querySelectorAll("[data-media-filter]").forEach(button => {
+        const active = button.dataset.mediaFilter === "all";
+        button.classList.toggle("is-active", active);
+        button.setAttribute("aria-pressed", String(active));
+    });
+    mediaElements.mediaOverviewDialog.classList.remove("is-compact");
+    mediaElements.mediaOverviewList.scrollTop = 0;
+    showDialog(mediaElements.mediaOverviewDialog, source);
+    mediaElements.mediaOverviewList.setAttribute("aria-busy", "true");
+    mediaElements.mediaOverviewList.replaceChildren(...Array.from({ length: 4 }, () => {
+        const row = document.createElement("div");
+        row.className = "ui-skeleton ui-skeleton-row media-overview-skeleton";
+        row.setAttribute("aria-hidden", "true");
+        return row;
+    }));
     try {
         const result = await request("/api/media", { method: "POST", body: JSON.stringify({ action: "reconcile" }) });
+        if (session !== mediaOverviewSession || !mediaElements.mediaOverviewDialog.open) return;
         renderState(result.state);
-    } catch (error) { notify(error, "error"); }
+    } catch (error) {
+        if (session !== mediaOverviewSession || !mediaElements.mediaOverviewDialog.open) return;
+        mediaOverviewLoadError = true; notify(error, "error");
+    }
+    if (session !== mediaOverviewSession) return;
+    mediaElements.mediaOverviewList.removeAttribute("aria-busy");
     if (!deleteMode) {
         const activeId = String(state?.overlay?.video?.sourceId || "");
         const activeIndex = activeId ? availableMedia().findIndex(item => String(item?.id || "") === activeId) : -1;
         mediaOverviewPage = activeIndex >= 0 ? Math.floor(activeIndex / mediaOverviewPageSize) : 0;
     }
     renderMediaOverview();
-    showDialog(mediaElements.mediaOverviewDialog, source);
 }
 
 function openMediaEditor(item = null, source = document.activeElement) {
@@ -770,13 +943,9 @@ async function changeMedia(offset) {
 
 document.getElementById("mediaAdd").addEventListener("click", event => openMediaEditor(null, event.currentTarget));
 mediaElements.mediaEdit.addEventListener("click", event => openMediaEditor(selectedMedia(), event.currentTarget));
-document.getElementById("mediaDialogClose").addEventListener("click", closeMediaEditor);
-document.getElementById("mediaDialogCancel").addEventListener("click", closeMediaEditor);
-mediaElements.mediaDialog.addEventListener("click", event => {
-    if (event.target !== mediaElements.mediaDialog) return;
-    const r = mediaElements.mediaDialog.getBoundingClientRect();
-    if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) closeMediaEditor();
-});
+window.PanelDialogGuard?.register(mediaElements.mediaDialog, closeMediaEditor);
+document.getElementById("mediaDialogClose").addEventListener("click", () => window.PanelDialogGuard ? window.PanelDialogGuard.requestClose(mediaElements.mediaDialog) : closeMediaEditor());
+document.getElementById("mediaDialogCancel").addEventListener("click", () => window.PanelDialogGuard ? window.PanelDialogGuard.requestClose(mediaElements.mediaDialog) : closeMediaEditor());
 mediaElements.mediaDialog.addEventListener("close", () => {
     if (!mediaElements.mediaDialog.open) resetMediaEditorSession();
 });
@@ -827,6 +996,28 @@ mediaElements.mediaForm.addEventListener("submit", async event => {
     finally { if (session === mediaEditorSession) setFormBusy(mediaElements.mediaForm, false); }
 });
 mediaElements.mediaDelete.addEventListener("click", event => openMediaOverview(true, event.currentTarget));
+mediaElements.mediaOverviewSearch?.addEventListener("keydown", event => {
+    if (event.key === "Enter") event.preventDefault();
+});
+mediaElements.mediaOverviewSearch?.addEventListener("input", event => {
+    mediaOverviewQuery = event.currentTarget.value;
+    mediaOverviewPage = 0;
+    mediaOverviewSelectedIds.clear();
+    renderMediaOverview();
+});
+document.querySelectorAll("[data-media-filter]").forEach(button => {
+    button.addEventListener("click", () => {
+        mediaOverviewTypeFilter = button.dataset.mediaFilter || "all";
+        mediaOverviewPage = 0;
+        mediaOverviewSelectedIds.clear();
+        document.querySelectorAll("[data-media-filter]").forEach(other => {
+            const active = other === button;
+            other.classList.toggle("is-active", active);
+            other.setAttribute("aria-pressed", String(active));
+        });
+        renderMediaOverview();
+    });
+});
 mediaElements.mediaOverview.addEventListener("click", event => openMediaOverview(false, event.currentTarget));
 mediaElements.mediaOverviewListView?.addEventListener("click", () => {
     if (mediaOverviewDeleteMode || mediaOverviewViewMode === "list") return;
@@ -853,20 +1044,21 @@ mediaElements.mediaOverviewCancel.addEventListener("click", () => {
     mediaOverviewRenderSignature = "";
     closeDialog(mediaElements.mediaOverviewDialog);
 });
-mediaElements.mediaOverviewDialog.addEventListener("click", event => {
-    if (event.target === mediaElements.mediaOverviewDialog) closeDialog(mediaElements.mediaOverviewDialog);
-});
-mediaElements.mediaOverviewDialog.addEventListener("keydown", event => {
-    if (event.key !== "Escape" || !mediaOverviewExpandedId) return;
-    event.preventDefault();
+mediaElements.mediaOverviewDialog.addEventListener("close", () => { mediaOverviewSession += 1; });
+// Compact header while scrolling the list (hysteresis avoids flicker).
+mediaElements.mediaOverviewList.addEventListener("scroll", () => {
+    const dialog = mediaElements.mediaOverviewDialog;
+    const top = mediaElements.mediaOverviewList.scrollTop;
+    if (top > 96) dialog.classList.add("is-compact");
+    else if (top < 24) dialog.classList.remove("is-compact");
+}, { passive: true });
+// Shared modal convention: the first Escape closes expanded details only;
+// with nothing expanded it falls through and closes the dialog (top only).
+dialogCancelInterceptors.set(mediaElements.mediaOverviewDialog, () => {
+    if (!mediaOverviewExpandedId) return false;
     setOverviewCardExpanded(overviewCardById(mediaOverviewExpandedId), false);
     mediaOverviewExpandedId = null;
-});
-mediaElements.mediaOverviewDialog.addEventListener("cancel", event => {
-    if (!mediaOverviewExpandedId) return;
-    event.preventDefault();
-    setOverviewCardExpanded(overviewCardById(mediaOverviewExpandedId), false);
-    mediaOverviewExpandedId = null;
+    return true;
 });
 mediaElements.mediaOverviewRefresh.addEventListener("click", async () => {
     try {
@@ -895,16 +1087,20 @@ mediaElements.mediaOverviewPrevious.addEventListener("click", () => { mediaOverv
 mediaElements.mediaOverviewNext.addEventListener("click", () => { mediaOverviewPage += 1; mediaOverviewExpandedId = null; mediaOverviewRenderSignature = ""; renderMediaOverview(); });
 mediaElements.mediaOverviewForm.addEventListener("submit", async event => {
     event.preventDefault();
-    const removableIds = new Set(availableMedia().filter(item => !item.official && item.available !== false && item.url).map(item => item.id));
+    // Only the explicit delete button may start deletion (Enter in search
+    // or implicit submission must never reach the confirm dialog).
+    if (event.submitter !== mediaElements.mediaOverviewDelete) return;
+    const removableIds = new Set(mediaOverviewFilteredItems().filter(item => !item.official && item.available !== false && item.url).map(item => item.id));
     const ids = [...mediaOverviewSelectedIds].filter(id => removableIds.has(id));
     if (!ids.length) return notifyKey("selectMediaToDelete", "Selecione pelo menos uma mídia externa.", "error");
     pendingMediaDeleteIds = ids;
     mediaElements.mediaDeleteConfirmSummary.textContent = uiTextFormat("mediaDeleteConfirmSummary", `Excluir ${ids.length} mídia(s) externa(s)?`, { count: ids.length });
     showDialog(mediaElements.mediaDeleteConfirm);
 });
+// Cleanup on close covers X, Cancel, Escape and backdrop alike.
+mediaElements.mediaDeleteConfirm.addEventListener("close", () => { pendingMediaDeleteIds = []; });
 mediaElements.mediaDeleteConfirmCancel.addEventListener("click", () => { pendingMediaDeleteIds = []; closeDialog(mediaElements.mediaDeleteConfirm); });
 mediaElements.mediaDeleteConfirmClose.addEventListener("click", () => { pendingMediaDeleteIds = []; closeDialog(mediaElements.mediaDeleteConfirm); });
-mediaElements.mediaDeleteConfirm.addEventListener("click", event => { if (event.target === mediaElements.mediaDeleteConfirm) closeDialog(mediaElements.mediaDeleteConfirm); });
 mediaElements.mediaDeleteConfirmForm.addEventListener("submit", async event => {
     event.preventDefault();
     const ids = pendingMediaDeleteIds;
@@ -1035,9 +1231,15 @@ function showPlaylistReview(result) {
         checkbox.value = String(index);
         checkbox.checked = Boolean(item.available);
         checkbox.disabled = !item.available;
-        const preview = item.type === "image" && item.url ? document.createElement("img") : document.createElement("span");
+        // Multi-selection keeps the styled native checkbox (no switch).
+        checkbox.setAttribute("data-ui-native", "");
+        checkbox.setAttribute("aria-label", uiTextFormat("selectPlaylistItem",
+            `Selecionar ${item.title || uiText("untitled", "Sem título")} para adicionar à biblioteca`,
+            { title: item.title || uiText("untitled", "Sem título") }));
+        const previewSrc = item.type === "image" ? item.url || item.poster : item.poster;
+        const preview = previewSrc ? document.createElement("img") : document.createElement("span");
         preview.className = "playlist-review-preview";
-        if (preview instanceof HTMLImageElement) { preview.src = item.url; preview.alt = ""; }
+        if (preview instanceof HTMLImageElement) { preview.src = previewSrc; preview.alt = ""; preview.loading = "lazy"; }
         else preview.textContent = item.type === "video" ? uiText("playlistVideo", "VÍDEO") : uiText("warning", "AVISO");
         const copy = document.createElement("span");
         copy.className = "playlist-review-copy";
@@ -1066,9 +1268,6 @@ async function importPlaylistFile(file) {
 document.getElementById("mediaImportFileBtn").addEventListener("click", () => importPlaylistFile(document.getElementById("playlistFileInput").files?.[0]));
 document.getElementById("playlistReviewClose").addEventListener("click", () => closeDialog(document.getElementById("playlistReviewDialog")));
 document.getElementById("playlistReviewCancel").addEventListener("click", () => closeDialog(document.getElementById("playlistReviewDialog")));
-document.getElementById("playlistReviewDialog").addEventListener("click", event => {
-    if (event.target === document.getElementById("playlistReviewDialog")) closeDialog(event.target);
-});
 document.getElementById("playlistReviewForm").addEventListener("submit", async event => {
     event.preventDefault();
     const selected = [...document.querySelectorAll("#playlistReviewList input:checked")].map(input => playlistReviewItems[Number(input.value)]).filter(Boolean);

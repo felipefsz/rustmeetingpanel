@@ -1,0 +1,10 @@
+{
+  "method": "GET",
+  "route": "/api/sources/status",
+  "status": 400,
+  "body": {
+    "ok": false,
+    "error": "The term 'Get-AppxPackage' is not recognized as a name of a cmdlet, function, script file, or executable program.\nCheck the spelling of the name, or if a path was included, veri...",
+    "errorCode": ""
+  }
+}

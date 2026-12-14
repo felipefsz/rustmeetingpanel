@@ -1,9 +1,9 @@
 {
-  "id": "painel-obs-reuniao",
+  "id": "meetingpanel",
   "name": "Reunião",
-  "displayName": "Painel OBS Reunião",
-  "version": "1.1.0",
+  "displayName": "Meeting Panel",
+  "version": "2.0.0",
   "apiVersion": 3,
-  "userAgentToken": "PainelReuniaoOBS",
+  "userAgentToken": "MeetingPanel",
   "repository": "meetingpanel"
 }

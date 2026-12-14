@@ -1,0 +1,5 @@
+name: "lean_panel_work"
+title: "Trabalho enxuto no Painel OBS"
+description: "Economizar tokens e código no Painel OBS Reunião: reusar antes de escrever, respostas curtas, subagentes com relatório enxuto."
+category: "Work and knowledge"
+include_in_prompt: true

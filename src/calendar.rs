@@ -1,0 +1,257 @@
+//! GET /api/calendar — Memorial date, year text and daily text.
+//! Port of src/server/Calendar.ps1: public official routes only, disk cache
+//! in storage/runtime/calendar.json, offline fallback with last good data.
+//!
+//! Left out / notes for integration:
+//! - Daily-text URL stays hardcoded to Portuguese, exactly like PowerShell.
+//! - writtenLanguage maps pt->T / en->E inline (config/source-languages.json
+//!   is not read yet; unknown languages fall back to T).
+//! - Get-RemoteText host allowlist/fallback candidates are not ported; URLs
+//!   here are fixed official hosts with a 10 s timeout.
+
+use crate::AppState;
+use axum::{extract::State, response::{IntoResponse, Response}, Json};
+use serde_json::{json, Value};
+use std::{path::PathBuf, sync::Arc, time::Duration};
+
+fn cache_path(app: &AppState) -> PathBuf {
+    app.root.join("storage").join("runtime").join("calendar.json")
+}
+
+fn html_text(html: &str) -> String {
+    // Strip script/style blocks, then tags; decode common entities; collapse space.
+    let mut text = String::with_capacity(html.len());
+    let lower = html.to_lowercase();
+    let mut rest = html;
+    let mut rest_lower = lower.as_str();
+    loop {
+        let script = rest_lower.find("<script");
+        let style = rest_lower.find("<style");
+        let (start, close) = match (script, style) {
+            (Some(a), Some(b)) if a <= b => (a, "</script>"),
+            (Some(a), None) => (a, "</script>"),
+            (_, Some(b)) => (b, "</style>"),
+            (None, None) => break,
+        };
+        text.push_str(&rest[..start]);
+        text.push(' ');
+        match rest_lower[start..].find(close) {
+            Some(end) => {
+                let cut = start + end + close.len();
+                rest = &rest[cut..];
+                rest_lower = &rest_lower[cut..];
+            }
+            None => {
+                rest = "";
+                break;
+            }
+        }
+    }
+    text.push_str(rest);
+
+    let mut out = String::with_capacity(text.len());
+    let mut in_tag = false;
+    for ch in text.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => {
+                in_tag = false;
+                out.push(' ');
+            }
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    let decoded = out
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&mdash;", "—")
+        .replace("&ndash;", "–")
+        .replace("&hellip;", "…");
+    decoded.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+async fn fetch_text(client: &reqwest::Client, url: &str) -> Option<String> {
+    // Byte cap: calendar pages are small; never buffer an unbounded body.
+    let mut response = client
+        .get(url)
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?;
+    let mut body: Vec<u8> = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        body.extend_from_slice(&chunk);
+        if body.len() > 2 * 1024 * 1024 {
+            return None;
+        }
+    }
+    Some(String::from_utf8_lossy(&body).into_owned())
+}
+
+/// "Examine as Escrituras Diariamente … 2026 <texto>— <ref> N:N." → <texto…>
+fn extract_daily_text(page_text: &str) -> Option<String> {
+    let marker = "Examine as Escrituras Diariamente";
+    let start = page_text.find(marker)? + marker.len();
+    let tail = &page_text[start..];
+    // Find a 4-digit year, then capture until "— … d:d." like the PS regex.
+    let bytes = tail.as_bytes();
+    let mut year_end = None;
+    for i in 0..bytes.len().saturating_sub(4) {
+        if bytes[i..i + 4].iter().all(u8::is_ascii_digit)
+            && (i == 0 || !bytes[i - 1].is_ascii_digit())
+            && !bytes[i + 4].is_ascii_digit()
+        {
+            year_end = Some(i + 4);
+            break;
+        }
+    }
+    let capture = tail[year_end?..].trim_start();
+    let dash = capture.find('—')?;
+    let after = &capture[dash..];
+    // Reference tail: up to 24 chars, then digits:digits and a period.
+    let colon = after.find(':')?;
+    if colon > 24 + '—'.len_utf8() {
+        return None;
+    }
+    let mut end = colon + 1;
+    while end < after.len() && after.as_bytes()[end].is_ascii_digit() {
+        end += 1;
+    }
+    // Optional spaces then '.'
+    let mut dot = end;
+    while dot < after.len() && after.as_bytes()[dot] == b' ' {
+        dot += 1;
+    }
+    if after.as_bytes().get(dot) != Some(&b'.') {
+        return None;
+    }
+    Some(capture[..dash + dot + 1].trim().to_string())
+}
+
+pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
+    // Single-flight: concurrent callers share one refresh round; the rest
+    // then read the fresh cache written by the first.
+    static GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _gate = GATE.lock().await;
+    let path = cache_path(&app);
+    let cache: Option<Value> = tokio::fs::read_to_string(&path)
+        .await
+        .ok()
+        .and_then(|text| serde_json::from_str(text.trim_start_matches('\u{feff}')).ok());
+    let today = crate::clock::now().strftime("%Y-%m-%d").to_string();
+
+    if let Some(cache) = &cache {
+        let fresh = cache["fetchedOn"].as_str() == Some(today.as_str())
+            && cache["memorialDate"].as_str().is_some_and(|d| !d.is_empty());
+        if fresh {
+            return Json(json!({"ok": true, "calendar": cache})).into_response();
+        }
+    }
+
+    let cached_str = |key: &str| {
+        cache
+            .as_ref()
+            .and_then(|c| c[key].as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    let mut info = json!({
+        "fetchedOn": today,
+        "memorialDate": cached_str("memorialDate"),
+        "memorialDays": Value::Null,
+        "yearText": cached_str("yearText"),
+        "dailyText": "",
+        "dailyDate": today,
+        "source": "cache",
+    });
+
+    let client = reqwest::Client::builder()
+        .user_agent("MeetingPanel")
+        .build()
+        .unwrap_or_default();
+
+    if let Some(text) = fetch_text(&client, "https://hub.jw.org/meetings/api/memorial").await {
+        if let Ok(value) = serde_json::from_str::<Value>(&text) {
+            if let Some(date) = value["memorialDate"].as_str().filter(|d| !d.is_empty()) {
+                info["memorialDate"] = json!(date);
+            }
+        }
+    }
+
+    // Year text: availability -> finder page -> <title> minus library suffix.
+    let language = {
+        let state = app.store.snapshot().await;
+        match state["settings"]["sourceLanguage"].as_str() {
+            Some("en") => "E",
+            _ => "T",
+        }
+    };
+    if let Some(text) = fetch_text(
+        &client,
+        "https://wol.jw.org/wol/api/v1/availability/document/yeartext",
+    )
+    .await
+    {
+        if let Ok(value) = serde_json::from_str::<Value>(&text) {
+            let finder = value["items"].as_array().and_then(|items| {
+                items
+                    .iter()
+                    .find(|item| item["language"].as_str() == Some(language))
+                    .and_then(|item| item["finderUrl"].as_str())
+                    .map(str::to_string)
+            });
+            if let Some(finder) = finder.filter(|f| f.starts_with("/wol/") && !f.contains('@')) {
+                if let Some(page) = fetch_text(&client, &format!("https://wol.jw.org{finder}")).await {
+                    let lower = page.to_lowercase();
+                    if let (Some(a), Some(b)) = (lower.find("<title>"), lower.find("</title>")) {
+                        if b > a {
+                            let title = html_text(&page[a + 7..b]);
+                            let cut = title
+                                .find("— BIBLIOTECA")
+                                .or_else(|| title.find("- BIBLIOTECA"))
+                                .unwrap_or(title.len());
+                            info["yearText"] = json!(title[..cut].trim());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let now = crate::clock::now();
+    let daily_url = format!(
+        "https://wol.jw.org/pt/wol/dt/r5/lp-t/{}/{}/{}",
+        now.year(),
+        now.month(),
+        now.day()
+    );
+    if let Some(page) = fetch_text(&client, &daily_url).await {
+        if let Some(daily) = extract_daily_text(&html_text(&page)) {
+            info["dailyText"] = json!(daily);
+        }
+    }
+
+    if let Some(date) = info["memorialDate"].as_str().filter(|d| !d.is_empty()) {
+        if let Ok(memorial) = date.parse::<jiff::civil::Date>() {
+            let days = memorial.duration_since(crate::clock::now().date()).as_secs() / 86400;
+            info["memorialDays"] = json!(days);
+            info["source"] = json!("official");
+        }
+    }
+
+    if let Some(parent) = path.parent() {
+        let _ = tokio::fs::create_dir_all(parent).await;
+    }
+    if let Ok(text) = serde_json::to_string_pretty(&info) {
+        let _ = tokio::fs::write(&path, text).await;
+    }
+    Json(json!({"ok": true, "calendar": info})).into_response()
+}

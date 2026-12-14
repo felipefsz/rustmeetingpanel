@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
-const requiredDirectories = ["src/server", "src/web", "tests", "config", "seed", "docs"];
+const requiredDirectories = ["src", "src/web", "legacy/ps1", "packages/releases", "tests", "config", "seed", "docs"];
 const requiredFiles = [
   "README.md",
   "AGENTS.md",
@@ -15,6 +15,8 @@ const requiredFiles = [
   ".env.example",
   "package.json",
   "package-lock.json",
+  "Cargo.toml",
+  "Cargo.lock",
   "skills-lock.json",
 ];
 
@@ -25,7 +27,7 @@ for (const relativePath of requiredFiles) {
   assert.ok(fs.statSync(path.join(root, relativePath)).isFile(), `Missing file: ${relativePath}`);
 }
 
-for (const name of ["app", "apps"]) {
+for (const name of ["app", "rust"]) {
   assert.equal(fs.existsSync(path.join(root, name)), false, `Unexpected root directory: ${name}`);
 }
 for (const oldDocument of ["PROJECT.md", "REUNIOES.md", "TECHNICAL-DOCUMENTATION.md"]) {

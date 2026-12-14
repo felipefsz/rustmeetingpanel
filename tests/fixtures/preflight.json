@@ -1,0 +1,47 @@
+{
+  "method": "GET",
+  "route": "/api/preflight",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "checkedAt": "<volatile>",
+    "checks": [
+      {
+        "id": "<volatile>",
+        "status": "error",
+        "label": "Dados da reunião",
+        "detail": "Nenhuma semana carregada"
+      },
+      {
+        "id": "<volatile>",
+        "status": "unknown",
+        "label": "Mídias oficiais",
+        "detail": "0 mídia(s) disponível(is)"
+      },
+      {
+        "id": "<volatile>",
+        "status": "unknown",
+        "label": "Fonte e cache",
+        "detail": "Estado da fonte ainda não confirmado"
+      },
+      {
+        "id": "<volatile>",
+        "status": "warning",
+        "label": "Oradores",
+        "detail": "Nenhuma pessoa cadastrada"
+      },
+      {
+        "id": "<volatile>",
+        "status": "ok",
+        "label": "Servidor local",
+        "detail": "Painel e API disponíveis"
+      },
+      {
+        "id": "<volatile>",
+        "status": "unknown",
+        "label": "OBS Studio",
+        "detail": "A conexão do OBS não é verificável por esta instalação"
+      }
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copiar p/ gen/android/app/src/main/res/xml/ apos `tauri android init` e
+     referenciar no <application android:networkSecurityConfig="@xml/network_security_config">.
+
+     LIMITE REAL do Android: network security config NAO restringe cleartext
+     por faixa de IP. <domain-config> casa hostname ou IP literal exato
+     (sem CIDR, sem wildcard de faixa: nao existe "192.168.0.0/16" aqui) e
+     o IP do PC e dinamico/desconhecido no build, entao nao da p/ enumerar
+     os IPs privados. Com base-config true, o SO permite HTTP para
+     qualquer host; quem restringe de verdade e o app:
+       1) tela de conexao so aceita IP privado/loopback:9387;
+       2) guard de navegacao no Rust (lib.rs::navigation_allowed) bloqueia
+          redirect/deep link p/ dominio, IP publico, outra porta/esquema;
+       3) servidor exige sessao pareada e Host IP privado.
+     Risco residual: cleartext continua permitido no nivel do SO p/ outro
+     codigo futuro na webview/deps — nao adicionar fetch/navegacao nova sem
+     passar pelo mesmo guard. Se um dia houver HTTPS local, apagar este
+     arquivo e o usesCleartextTraffic. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

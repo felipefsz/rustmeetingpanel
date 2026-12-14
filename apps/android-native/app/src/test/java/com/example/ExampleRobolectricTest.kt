@@ -1,0 +1,215 @@
+package com.example
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.DevicePrefsRepository
+import com.example.data.SavedPc
+import com.example.network.LanProber
+import com.example.network.SessionCheckResult
+import com.example.network.SessionCookieStore
+import com.example.ui.ConnectionScreen
+import com.example.ui.OnboardingScreen
+import com.example.ui.theme.MeetingPanelTheme
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ExampleRobolectricTest {
+
+  @get:Rule val composeTestRule = createComposeRule()
+
+  private class FakePrefsRepository(initialOnboardingSeen: Boolean = true) : DevicePrefsRepository {
+    private val pcsFlow = MutableStateFlow<List<SavedPc>>(emptyList())
+    private val keepScreenFlow = MutableStateFlow(false)
+    private val onboardingFlow = MutableStateFlow(initialOnboardingSeen)
+    private val biometricFlow = MutableStateFlow(false)
+    private val liveNotificationFlow = MutableStateFlow(false)
+
+    override val savedPcs: Flow<List<SavedPc>> = pcsFlow
+    override val keepScreenOn: Flow<Boolean> = keepScreenFlow
+    override val onboardingSeen: Flow<Boolean> = onboardingFlow
+    override val biometricLockEnabled: Flow<Boolean> = biometricFlow
+    override val liveNotificationEnabled: Flow<Boolean> = liveNotificationFlow
+
+    override suspend fun savePc(host: String, nowEpochMs: Long) {
+      val prev = pcsFlow.value.firstOrNull { it.host == host }
+      val next =
+        SavedPc(
+          host = host,
+          lastUsedEpochMs = nowEpochMs,
+          alias = prev?.alias.orEmpty(),
+          lastMeetingLabel = prev?.lastMeetingLabel.orEmpty(),
+        )
+      pcsFlow.value = (listOf(next) + pcsFlow.value.filterNot { it.host == host }).take(5)
+    }
+
+    override suspend fun updatePcAlias(host: String, alias: String) {
+      pcsFlow.value = pcsFlow.value.map { if (it.host == host) it.copy(alias = alias) else it }
+    }
+
+    override suspend fun updatePcMeetingLabel(host: String, meetingLabel: String) {
+      pcsFlow.value =
+        pcsFlow.value.map { if (it.host == host) it.copy(lastMeetingLabel = meetingLabel) else it }
+    }
+
+    override suspend fun forgetPc(host: String) {
+      pcsFlow.value = pcsFlow.value.filterNot { it.host == host }
+    }
+
+    override suspend fun setKeepScreenOn(enabled: Boolean) {
+      keepScreenFlow.value = enabled
+    }
+
+    override suspend fun setOnboardingSeen(seen: Boolean) {
+      onboardingFlow.value = seen
+    }
+
+    override suspend fun setBiometricLockEnabled(enabled: Boolean) {
+      biometricFlow.value = enabled
+    }
+
+    override suspend fun setLiveNotificationEnabled(enabled: Boolean) {
+      liveNotificationFlow.value = enabled
+    }
+  }
+
+  private class FakeLanProber(
+    private val reachableHosts: Set<String> = emptySet(),
+    private val activeNetwork: Boolean = true,
+  ) : LanProber {
+    val probedHosts = mutableListOf<String>()
+    override val hasWifiFlow: Flow<Boolean> = MutableStateFlow(activeNetwork)
+
+    override suspend fun isServerReachable(host: String, timeoutMs: Long): Boolean {
+      probedHosts += host
+      return host in reachableHosts
+    }
+
+    override fun hasActiveNetwork(): Boolean = activeNetwork
+
+    override suspend fun checkSessionAndMeeting(
+      host: String,
+      cookieHeader: String?,
+    ): SessionCheckResult =
+      if (host in reachableHosts) SessionCheckResult.Unauthorized else SessionCheckResult.Unreachable
+
+    override suspend fun discoverLanPcs(onFound: (String) -> Unit): List<String> = emptyList()
+  }
+
+  private class FakeCookieStore : SessionCookieStore {
+    override fun getCookieHeader(host: String): String? = null
+    override fun clearSessionCookies(host: String) = Unit
+  }
+
+  @Test
+  fun appNameIsMeetingPanel() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val appName = context.getString(R.string.app_name)
+    assertEquals("Meeting Panel", appName)
+  }
+
+  @Test
+  fun onboardingSkipNavigatesOutOfTutorial() {
+    var finished = false
+    composeTestRule.setContent {
+      MeetingPanelTheme {
+        OnboardingScreen(reopenedFromHelp = false, onFinish = { finished = true })
+      }
+    }
+    composeTestRule.onNodeWithTag("onboarding_skip_button").assertIsDisplayed().performClick()
+    assertTrue(finished)
+  }
+
+  @Test
+  fun invalidPublicAddressShowsPortugueseErrorOnlyAfterClickWithoutProbing() {
+    val prefs = FakePrefsRepository()
+    val prober = FakeLanProber(reachableHosts = setOf("192.168.0.10"))
+    val viewModel = MainViewModel(prefs, prober, FakeCookieStore())
+
+    composeTestRule.setContent {
+      MeetingPanelTheme {
+        val state = viewModel.uiState.collectAsStateWithLifecycle().value
+        ConnectionScreen(
+          uiState = state,
+          onTargetChange = viewModel::onTargetInputChange,
+          onScanQrClick = viewModel::openQrScanner,
+          onPasteLinkClick = viewModel::pasteFromClipboard,
+          onDiscoverLanClick = viewModel::discoverLanPcs,
+          onDiscoveredHostClick = viewModel::selectDiscoveredHost,
+          onConnectClick = { viewModel.connect() },
+          onQuickReconnectClick = { viewModel.connect(it) },
+          onRunConnectionTestClick = viewModel::runConnectionTest,
+          onSavedPcClick = { viewModel.connect(it) },
+          onRenamePc = viewModel::renamePc,
+          onUnpairPcClick = viewModel::unpairPc,
+          onToggleShowIp = viewModel::toggleShowIpInSavedList,
+          onHelpClick = viewModel::openOnboardingFromHelp,
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("scan_qr_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("target_input").performTextReplacement("8.8.8.8")
+    composeTestRule.onNodeWithTag("connection_message").assertDoesNotExist()
+
+    composeTestRule.onNodeWithTag("connect_button").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("connection_message").assertIsDisplayed()
+    composeTestRule
+      .onNodeWithText("Endereço inválido. Use o QR ou um IP privado na rede local (ex.: 192.168.0.10).")
+      .assertIsDisplayed()
+    assertTrue(prober.probedHosts.isEmpty())
+  }
+
+  @Test
+  fun deepLinkPairingConnectsAndDoesNotStorePairingToken() {
+    val prefs = FakePrefsRepository(initialOnboardingSeen = false)
+    val prober = FakeLanProber(reachableHosts = setOf("192.168.0.10"))
+    val viewModel = MainViewModel(prefs, prober, FakeCookieStore())
+
+    viewModel.handleDeepLink("meetingpanel://pair?host=192.168.0.10&token=secret_one_time_token")
+    composeTestRule.waitForIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(
+      ShellRoute.RemoteSession(
+        url = "http://192.168.0.10:9387/pair?token=secret_one_time_token",
+        host = "192.168.0.10",
+        isPairing = true,
+      ),
+      state.route,
+    )
+    assertEquals(listOf("192.168.0.10"), state.savedPcs.map { it.host })
+    assertEquals("192.168.0.10", state.targetInput)
+    assertFalse(state.targetInput.contains("secret_one_time_token"))
+  }
+
+  @Test
+  fun wakeLockTogglePersistsPreference() {
+    val prefs = FakePrefsRepository()
+    val viewModel = MainViewModel(prefs, FakeLanProber(), FakeCookieStore())
+
+    assertFalse(viewModel.uiState.value.keepScreenOn)
+    viewModel.setKeepScreenOn(true)
+    composeTestRule.waitForIdle()
+    assertTrue(viewModel.uiState.value.keepScreenOn)
+  }
+}

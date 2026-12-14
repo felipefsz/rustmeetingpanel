@@ -1,15 +1,21 @@
-# Documentacao tecnica - Painel OBS Reuniao
+# Documentacao tecnica - Meeting Panel
 
 Este documento descreve a arquitetura local, os contratos entre arquivos e as convencoes de nomes. Ele complementa o `README.md`, que e o guia de uso no dia da reuniao.
 
+> Estado (2026-12-14): o backend **Rust** (`src/`, 28 modulos,
+> 95/95 testes) esta completo no branch `rust-migration` e aguarda
+> validacao no Windows/OBS e aprovacao do corte; ate la o PowerShell
+> (`src/server/`) segue oficial em `main`. O contrato HTTP/JSON e o
+> mesmo nos dois. Estado vivo: docs/PORTING-STATUS.md.
+
 ## Principios
 
-- O projeto roda somente em `127.0.0.1:9387`; `PANEL_HOST` e reservado para futura rede autenticada, mas qualquer valor fora do loopback ainda e recusado.
-- HTML, CSS, JavaScript e PowerShell nativos sao a base. Nao ha React, jQuery, banco de dados, plugin ou dependencia de Node em tempo de execucao.
+- Padrao: somente `127.0.0.1:9387`. No Rust, LAN e opt-in (`settings.lanEnabled`, desligado por padrao, vale ao reiniciar) com pareamento QR e papeis ver/operar; settings/upload/update/shutdown e o overlay sao sempre localhost.
+- HTML, CSS e JavaScript puros no frontend; backend PowerShell (oficial) e Rust/axum (branch `rust-migration`, frontend embutido via rust-embed). Sem React, jQuery ou Node em tempo de execucao; SQLite so para ler `userData.db` da playlist.
 - Os perfis `low`, `normal` e `full` aplicam presets de animacao, fontes e polling. `custom` usa `settings.performanceOptions`; alterar uma opcao individual no painel seleciona esse perfil automaticamente.
 - O painel e a saida do OBS leem o mesmo estado JSON. O painel envia comandos; a saida nunca controla o programa. `BroadcastChannel` e apenas uma otimizacao; o servidor continua sendo a fonte de verdade.
 - Conteudo principal e lower thirds sao modos exclusivos: ativar um LT oculta capa, parte ou relogio; ativar uma apresentacao remove todos os LT.
-- A versao publica segue semver e hoje e `1.1.0`. O campo interno `version` do JSON e apenas a versao do esquema persistido e pode crescer independentemente.
+- A versao publica segue semver e hoje e `2.0.0`. O campo interno `version` do JSON e apenas a versao do esquema persistido e pode crescer independentemente.
 
 ## Arquivos e responsabilidades
 
@@ -26,7 +32,9 @@ Este documento descreve a arquitetura local, os contratos entre arquivos e as co
 | `src/web/panel.js` | Renderizacao do estado, botoes, formularios, avisos e reordenacao das secoes. |
 | `src/web/overlay.html` | Estrutura 1920 x 1080 consumida pela fonte Navegador do OBS. |
 | `src/web/overlay.css` | Telas de capa, parte, relogio e lower thirds; animacoes e adaptacao do texto. |
-| `src/web/overlay.js` | Poll local, atualizacao da saida e calculo de encaixe do texto na tela. |
+| `src/web/overlay.js` | SSE/poll local, atualizacao da saida e calculo de encaixe do texto na tela. |
+| `src/` | Backend Rust (axum/tokio): rotas, estado, refresh, midia, playlist, timeline, auth LAN, obs-websocket opcional. |
+| `src/web/remote.html` / `pair.html` / `app.html` | Controle remoto mobile, pareamento QR e pagina do exe (janela wry/tray no Windows). |
 | `src/web/jw-remote.css` | Fontes publicas oficiais, usadas apenas pelo perfil Completo. |
 | `.env.example` | Modelo opcional para porta e futura configuração externa; nunca contém segredos. |
 | `storage/state.json` | Estado de execucao. E criado e migrado automaticamente; nao e codigo-fonte. |
@@ -121,8 +129,7 @@ O indicador verde do cabecalho confirma a comunicacao com o servidor local. Ele 
 
 ## Rotas HTTP
 
-As rotas `/api/*` retornam JSON e aceitam somente `127.0.0.1`. As rotas de
-interface e arquivos estáticos retornam HTML, texto ou mídia conforme o caso.
+As rotas `/api/*` retornam JSON. No PowerShell aceitam somente `127.0.0.1`; no Rust, clientes remotos na LAN exigem sessao pareada e papel compativel (ver `src/auth.rs`). As rotas de interface e arquivos estáticos retornam HTML, texto ou mídia conforme o caso.
 
 | Rota | Metodo | Corpo | Uso |
 | --- | --- | --- | --- |
@@ -141,10 +148,18 @@ interface e arquivos estáticos retornam HTML, texto ou mídia conforme o caso.
 | `/api/shutdown` | POST | `{}` | Encerra o servidor local de forma controlada; usado pelo menu `[0]`. |
 | `/api/video` | POST | `{ "action": "play", "id": "<media-id>" }` | Controla mídia e retorna o estado. Comandos sobre a mídia ativa incluem `sessionId`; telemetria inclui também `commandRevision`. |
 | `/api/video/state` | GET | - | Estado observado da mídia ativa. |
-| `/api/video/upload` | POST | FormData | Recebe arquivo de vídeo local validado. |
+| `/api/video/upload` e `/api/media/upload` | POST | Corpo cru + header `X-Filename` (streaming p/ `.part`, ate 2 GiB) | Recebe arquivo local validado. |
+| `/api/events` | GET | - | SSE de estado/video (Rust; polling e fallback). |
+| `/api/calendar` | GET | - | Celebracao, texto do ano e texto diario. |
+| `/api/media` | POST | `{ "action": "save|delete|deleteMany|reconcile|restoreOfficial", ... }` | Biblioteca de midia manual. |
+| `/api/sources/status`, `/api/catalog/status`, `/api/catalog/refresh`, `/api/song-catalog` | GET/POST | - | Fontes oficiais e catalogos WOL/canticos. |
+| `/api/weekend-opening-song` | POST | `{ ... }` | Cantico de abertura do fim de semana. |
+| `/api/app/status`, `/api/update/check`, `/api/update/apply` | GET/POST | - | Pagina do exe e self-update pelo GitHub (localhost). |
+| `/api/pair/token`, `/api/pair/claim`, `/api/pair/devices` | POST/GET/DELETE | - | Pareamento QR e dispositivos (admin so localhost). |
+| `/api/obs/password` | POST | `{ "password": "..." }` | Senha do obs-websocket opcional (localhost + CSRF; fora do state.json). |
 | `/api/meeting-type` | POST | `{ "meetingType": "midweek|weekend" }` | Troca o tipo de reunião selecionado. |
-| `/api/import-playlist` | POST | FormData com arquivo `.jwlplaylist` | Importa playlist do JW Library. Extrai itens, imagens e metadados para o painel. |
-| `/api/import-playlist/upload` | POST | FormData com arquivo `.jwlplaylist` | Analisa um arquivo escolhido no painel e cria uma revisão. |
+| `/api/import-playlist` | POST | Corpo cru + `X-Filename` (`.jwlplaylist`) | Importa playlist do JW Library. Extrai itens, imagens e metadados para o painel. |
+| `/api/import-playlist/upload` | POST | Corpo cru + `X-Filename` (`.jwlplaylist`) | Analisa um arquivo escolhido no painel e cria uma revisão. |
 | `/api/import-playlist/commit` | POST | `{ "reviewToken": "...", "selectedIds": [] }` | Grava somente os itens selecionados após validação. |
 
 Rotas de interface e arquivos estáticos:
@@ -152,6 +167,8 @@ Rotas de interface e arquivos estáticos:
 | Rota | Resposta | Uso |
 | --- | --- | --- |
 | `/` e `/panel.html` | HTML | Painel de controle. |
+| `/app.html` | HTML | Pagina do exe (status, pareamento, atualizacao; localhost). |
+| `/remote` e `/pair` | HTML | Controle remoto mobile e pareamento QR. |
 | `/overlay.html` | HTML | Saída transparente para Browser Source do OBS. |
 | `/robots.txt` | texto | Bloqueia indexação por padrão. |
 | `/favicon.ico` | ícone ou `204` | Evita 404 próprio do navegador. |
@@ -296,7 +313,7 @@ A funcao `Save-HighResCover` complementa `Save-PublicationCover`: ela tenta uma 
 2. Atualize o registro `elements` ou `nodes` do JavaScript no mesmo commit.
 3. Prefira criar um token CSS quando uma cor ou espacamento e reutilizado em mais de uma regra.
 4. Toda nova opcao persistente precisa de tres pontos: valor padrao em `New-DefaultState`, migracao em `Initialize-State` e validacao no endpoint correspondente.
-5. Para nova acao externa, valide no PowerShell antes de gravar e documente o JSON nesta pagina e no README.
+5. Para nova acao externa, valide no backend (PowerShell e Rust, enquanto os dois existirem) antes de gravar e documente o JSON nesta pagina e no README.
 6. Teste em pelo menos duas larguras: navegador normal e dock estreito do OBS. Depois teste a fonte Browser em 1920 x 1080 com um titulo longo e quatro LT ativos.
 7. Teste as tres redefinicoes, tema escuro e `cacheWeeks`; confirme que semanas excedentes e capas sem referencia sao removidas, mas a fonte `jw-icons` permanece.
 
@@ -309,7 +326,7 @@ Versoes aprovadas ficam na pasta `releases/` do repositorio pai:
 ```
 releases/
 ├── v1.0.0/
-│   └── Painel-OBS-Reuniao-v1.0.0.zip
+│   └── MeetingPanel-v1.0.0.zip
 └── ...
 ```
 
@@ -358,6 +375,12 @@ O runtime nao acessa, copia ou exige Watchtower Library nem arquivos locais prop
 | `SourceRegistry`, `WolCatalog`, `JwLibrary`, `Media`, `Playlist` | Fontes oficiais, catálogo WOL, JW Library, biblioteca de mídia e importação de playlists. |
 
 `Start-Panel.ps1` contém apenas o bootstrap (caminhos e configuração) e o laço principal; todas as funções vivem nos módulos acima. Para testar uma função isolada, use `tests/import-server-functions.ps1`.
+
+No Rust os modulos espelham o dominio em `src/` (`main`, `store`,
+`ops`, `action`, `refresh`, `sources`, `calendar`, `media`, `download`,
+`upload`, `playlist`, `timeline`, `events`, `auth`, `pairing`, `obs`,
+`selfupdate`, `tray`, `clock` via jiff, entre outros); testes com
+`cargo test` na raiz (95/95 em 2026-12-14).
 
 ## Interface
 

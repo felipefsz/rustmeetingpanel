@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "description": "Permissoes minimas SO da tela local de conexao: QR (mobile), deep link e eventos. Sem campo remote: pagina servida pelo PC (origem remota) nao recebe IPC. Nenhuma API de arquivo/shell.",
+  "identifier": "default",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "core:event:default",
+    "deep-link:default",
+    {
+      "identifier": "barcode-scanner:allow-scan",
+      "allow": [],
+      "deny": []
+    }
+  ]
+}

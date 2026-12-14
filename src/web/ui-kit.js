@@ -252,11 +252,16 @@
                 opening ? { duration: Math.min(duration, 320), easing } : { duration: Math.min(duration, 150), easing: "cubic-bezier(.4, 0, .2, 1)" }
             );
             if (opening && this.menu) {
-                // Items settle in with a short stagger; capped so long selectors stay instant.
-                this.items().slice(0, 12).forEach((item, index) => {
+                // Visible items settle in (multi-selectors too); off-screen
+                // items in long selectors are not animated at all.
+                const panelBox = this.panel.getBoundingClientRect();
+                this.items().filter((item) => {
+                    const rect = item.getBoundingClientRect();
+                    return rect.bottom > panelBox.top && rect.top < panelBox.bottom;
+                }).slice(0, 32).forEach((item, index) => {
                     item.animate(
                         [{ opacity: 0, transform: "translateY(3px)" }, { opacity: 1, transform: "translateY(0)" }],
-                        { duration: 180, delay: 24 + index * 16, easing: "cubic-bezier(.2, .9, .3, 1)", fill: "backwards" }
+                        { duration: 180, delay: 24 + Math.min(index, 12) * 16, easing: "cubic-bezier(.2, .9, .3, 1)", fill: "backwards" }
                     );
                 });
             }
@@ -421,25 +426,52 @@
     }
 
     // ---- switch ---------------------------------------------------------------------------------
-    // Progressive enhancement: a true/false <select> keeps working for all existing code (value,
-    // change events, disabled) and is shown as an Astryx-style switch.
+    // One switch system for every on/off control. Progressive enhancement: the native control
+    // stays the source of truth (value/checked, change events, disabled) and is shown as an
+    // Astryx-style switch. Covers boolean <select>s (true/false and show/hide pairs, including
+    // ones rendered dynamically per part) and state-toggle checkboxes (legacy .switch-control
+    // toggles, raw native toggles). Multi-selection lists (delete media, playlist review, QR
+    // parts) are not state toggles: they keep the styled native checkbox via data-ui-native,
+    // so role, checked state and accessible name stay the platform ones.
     const nativeSelectValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+    const nativeChecked = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked");
+    const SWITCH_PAIRS = { "false,true": ["true", "false"], "hide,show": ["show", "hide"] };
 
-    function enhanceSwitch(select) {
-        if (select._uiSwitch || select.multiple || select.hasAttribute("data-ui-native")) return;
-        if ([...select.options].map((option) => option.value).sort().join() !== "false,true") return;
+    // [onValue, offValue] when the select is a boolean pair, else null.
+    function switchPair(select) {
+        if (select.multiple) return null;
+        return SWITCH_PAIRS[[...select.options].map((option) => option.value).sort().join()] || null;
+    }
+
+    function makeSwitchButton(source) {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "ui-switch";
         button.setAttribute("role", "switch");
         button.innerHTML = '<span class="ui-switch-thumb"></span>';
-        select.before(button);
-        select.classList.add("ui-switch-source");
-        select.tabIndex = -1;
-        select.setAttribute("aria-hidden", "true");
+        source.before(button);
+        source.classList.add("ui-switch-source");
+        source.tabIndex = -1;
+        source.setAttribute("aria-hidden", "true");
+        const caption = source.closest("label")?.querySelector(":scope > span:not(.switch-track)");
+        const name = source.getAttribute("aria-label") || source.closest("label")?.title || source.title;
+        if (name) button.setAttribute("aria-label", name);
+        else if (caption) {
+            if (!caption.id) caption.id = `ui-switch-label-${++uid}`;
+            button.setAttribute("aria-labelledby", caption.id);
+        }
+        return button;
+    }
+
+    function enhanceSwitch(select) {
+        if (select._uiSwitch || select.hasAttribute("data-ui-native")) return;
+        let pair = switchPair(select);
+        if (!pair) return;
+        const button = makeSwitchButton(select);
         const sync = () => {
-            button.setAttribute("aria-checked", String(nativeSelectValue.get.call(select) === "true"));
+            button.setAttribute("aria-checked", String(nativeSelectValue.get.call(select) === pair[0]));
             button.disabled = select.disabled;
+            button.hidden = select.hidden;
         };
         // Code that assigns select.value (rendering settings) keeps the switch in step.
         Object.defineProperty(select, "value", {
@@ -448,20 +480,65 @@
             set(next) { nativeSelectValue.set.call(this, next); sync(); }
         });
         button.addEventListener("click", () => {
-            nativeSelectValue.set.call(select, nativeSelectValue.get.call(select) === "true" ? "false" : "true");
+            nativeSelectValue.set.call(select, nativeSelectValue.get.call(select) === pair[0] ? pair[1] : pair[0]);
             sync();
+            select.dispatchEvent(new Event("input", { bubbles: true }));
             select.dispatchEvent(new Event("change", { bubbles: true }));
         });
-        new MutationObserver(sync).observe(select, { attributes: true, attributeFilter: ["disabled"] });
-        const caption = select.closest("label")?.querySelector(":scope > span");
-        if (caption) {
-            if (!caption.id) caption.id = `ui-switch-label-${++uid}`;
-            button.setAttribute("aria-labelledby", caption.id);
-        }
+        select.addEventListener("change", sync);
+        // Classification is not frozen at init: options added/changed later re-pair the switch,
+        // and a select that stops being boolean becomes a selector again.
+        const observer = new MutationObserver(() => {
+            const next = switchPair(select);
+            if (!next) {
+                observer.disconnect();
+                button.remove();
+                select.classList.remove("ui-switch-source");
+                select.removeAttribute("aria-hidden");
+                select.tabIndex = 0;
+                delete select._uiSwitch;
+                enhanceSelector(select);
+                return;
+            }
+            pair = next;
+            sync();
+        });
+        observer.observe(select, { childList: true, attributes: true, attributeFilter: ["disabled", "hidden"] });
         select._uiSwitch = button;
         sync();
     }
 
+    function enhanceCheckbox(input) {
+        if (input._uiSwitch || input.type !== "checkbox" || input.hasAttribute("data-ui-native")) return;
+        // Legacy manual switch: its hand-drawn track is replaced by the ui-switch button.
+        input.closest("label")?.querySelector(":scope > .switch-track")?.remove();
+        const button = makeSwitchButton(input);
+        const sync = () => {
+            button.setAttribute("aria-checked", String(nativeChecked.get.call(input)));
+            button.disabled = input.disabled;
+            button.hidden = input.hidden;
+        };
+        // Code that assigns input.checked (rendering state) keeps the switch in step.
+        Object.defineProperty(input, "checked", {
+            configurable: true,
+            get() { return nativeChecked.get.call(this); },
+            set(next) { nativeChecked.set.call(this, next); sync(); }
+        });
+        button.addEventListener("click", (event) => {
+            event.stopPropagation();
+            if (input.disabled) return;
+            nativeChecked.set.call(input, !nativeChecked.get.call(input));
+            sync();
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            input.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        // Clicking the surrounding label text still toggles the native input; stay in step.
+        input.addEventListener("change", sync);
+        input.form?.addEventListener("reset", () => window.setTimeout(sync, 0));
+        new MutationObserver(sync).observe(input, { attributes: true, attributeFilter: ["disabled", "hidden"] });
+        input._uiSwitch = button;
+        sync();
+    }
 
     // ---- shared helpers for the remaining Astryx primitives -------------------------------------
     function uiText(key, fallback) {
@@ -503,7 +580,7 @@
     // disabled, change events); the Astryx-style trigger + menu is only how it is shown. Long lists
     // get a search field (Typeahead); multiple selects keep the menu open (MultiSelector).
     function isBooleanSelect(select) {
-        return !select.multiple && [...select.options].map((option) => option.value).sort().join() === "false,true";
+        return Boolean(switchPair(select));
     }
 
     function enhanceSelector(select) {
@@ -516,13 +593,13 @@
         trigger.type = "button";
         trigger.className = "ui-selector-trigger";
         trigger.dataset.uiTrigger = "";
-        trigger.innerHTML = '<span class="ui-selector-value"></span><span class="ui-selector-chevron" aria-hidden="true"><svg viewBox="0 0 16 10"><path d="m2 2 6 6 6-6"/></svg></span>';
+        trigger.innerHTML = '<span class="ui-selector-value"></span><span class="ui-selector-chevron" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg></span>';
         const panel = document.createElement("div");
         panel.className = "ui-selector-panel";
         panel.dataset.uiPanel = "";
         panel.dataset.uiMatchTrigger = "";
         panel.hidden = true;
-        panel.innerHTML = `<div class="ui-selector-search" hidden><input type="search" data-ui-search autocomplete="off" spellcheck="false"></div>
+        panel.innerHTML = `<div class="ui-selector-search" hidden><input type="search" name="ui-selector-search" data-ui-search autocomplete="off" spellcheck="false"></div>
             <div class="ui-selector-list"></div>
             <p class="ui-selector-empty ui-empty-state" hidden></p>`;
         root.append(trigger, panel);
@@ -650,11 +727,28 @@
         select.addEventListener("change", sync);
         select.form?.addEventListener("reset", () => window.setTimeout(() => { rebuild(); sync(); }, 0));
         let queued = false;
-        new MutationObserver(() => {
+        const observer = new MutationObserver(() => {
             if (queued) return;
             queued = true;
-            queueMicrotask(() => { queued = false; rebuild(); });
-        }).observe(select, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["disabled", "label"] });
+            queueMicrotask(() => {
+                queued = false;
+                // Options arriving after init can turn this into a boolean select: reclassify
+                // as a switch instead of staying a dropdown (show/hide part controls).
+                if (switchPair(select)) {
+                    observer.disconnect();
+                    popover?.close?.();
+                    root.remove();
+                    select.classList.remove("ui-selector-source");
+                    select.removeAttribute("aria-hidden");
+                    select.tabIndex = 0;
+                    delete select._uiSelector;
+                    enhanceSwitch(select);
+                    return;
+                }
+                rebuild();
+            });
+        });
+        observer.observe(select, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["disabled", "label"] });
         select._uiSelector = { root, trigger, panel, sync, rebuild };
         rebuild();
     }
@@ -1043,6 +1137,7 @@
             if (isBooleanSelect(select)) enhanceSwitch(select);
             else enhanceSelector(select);
         }
+        for (const checkbox of collect(root, 'input[type="checkbox"]')) enhanceCheckbox(checkbox);
         for (const field of collect(root, "input, textarea")) enhanceField(field);
         for (const element of collect(root, "[data-ui-popover], [data-ui-menu]")) {
             if (element._uiPopover) continue;
@@ -1113,7 +1208,7 @@
 
     window.UIKit = {
         spring, motionAllowed, Popover, Calendar, isoWeek, init, alertIn, toastIn,
-        enhanceSelector, enhanceSwitch, enhanceField, enhanceTooltip, enhanceTabs,
+        enhanceSelector, enhanceSwitch, enhanceCheckbox, enhanceField, enhanceTooltip, enhanceTabs,
         enhanceSegmented, enhanceScrollable, enhanceCollapsible, enhanceToolbar, hideTooltip
     };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { init(); observeDynamic(); });

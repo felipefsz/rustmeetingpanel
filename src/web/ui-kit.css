@@ -161,12 +161,22 @@ body[data-motion="off"] [data-ui-trigger] { transition: none; }
 .toast-region .toast.is-closing { animation: toast-out var(--motion-duration-quick) var(--motion-ease-exit) both; }
 .toast-icon { display: grid; place-items: center; width: 18px; height: 20px; color: var(--toast-tone); }
 .toast-icon svg, .toast-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.toast-content { min-width: 0; }
 .toast-message { min-width: 0; padding: 1px 0; overflow-wrap: anywhere; }
+.toast-detail { margin-top: 2px; color: var(--ink-soft); font-size: .72rem; font-weight: 600; overflow-wrap: anywhere; }
+.toast-progress { height: 4px; margin-top: 7px; border-radius: var(--ui-radius-full); background: var(--line); overflow: hidden; }
+.toast-progress span { display: block; height: 100%; width: 0; background: var(--toast-tone); transition: width .35s ease; }
+.toast-icon .ui-spinner { width: 16px; height: 16px; }
+body[data-motion="off"] .toast-progress span { transition: none; }
+@media (prefers-reduced-motion: reduce) { .toast-progress span { transition: none; } }
 .toast-close {
     display: grid; place-items: center; width: 24px; height: 24px; padding: 0;
     border: 0; border-radius: var(--ui-radius-inner); background: transparent; color: var(--ink-soft); cursor: pointer;
 }
 .toast-close:hover { background: var(--ui-hover); color: var(--ink); }
+.toast-action { margin-top: 6px; padding: 4px 10px; border: 1px solid var(--toast-tone); border-radius: var(--ui-radius-full); background: transparent; color: var(--toast-tone); font: inherit; font-size: .72rem; font-weight: 800; cursor: pointer; }
+.toast-action:hover { background: var(--ui-hover); }
+.toast-action:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
 .toast-close:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
 .toast::after {
     content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
@@ -182,7 +192,7 @@ body[data-motion="off"] .toast::after, body[data-motion="reduced"] .toast::after
 :where(button, [role="button"], summary) { transition-property: scale; transition-duration: var(--ui-duration-press); transition-timing-function: var(--ui-ease-press); }
 
 /* Switch (Astryx Switch): replaces true/false selects visually, the select stays as the source of truth */
-.ui-switch-source { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); opacity: 0; pointer-events: none; }
+.ui-switch-source { position: absolute !important; width: 1px !important; height: 1px !important; min-height: 0 !important; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); opacity: 0; pointer-events: none; }
 .ui-switch {
     position: relative;
     flex: none;
@@ -315,7 +325,7 @@ input[type="file"]::file-selector-button {
     transition: background-color var(--ui-duration-fast) ease, scale var(--ui-duration-press) var(--ui-ease-press);
 }
 input[type="file"]::file-selector-button:hover { background: var(--ui-hover); }
-input[type="checkbox"]:not(.switch-control input), input[type="radio"] {
+input[type="checkbox"]:not(.ui-switch-source), input[type="radio"] {
     width: 17px; height: 17px; flex: none; accent-color: var(--month-line); cursor: pointer;
 }
 input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 2px; }
@@ -382,6 +392,23 @@ input[type="range"]:focus-visible { outline: 2px solid var(--ui-focus-ring); out
 .preflight-item, .shortcut-row, .playlist-review-item {
     border-radius: var(--ui-radius-editorial);
 }
+/* Panel cards follow the Astryx Card pattern on the project palette:
+   hairline edge, soft elevation, accent top rule, clear focus-within state.
+   Drag/resize handles are the card's reorderable affordances. */
+.dock-section {
+    border-color: var(--ui-hairline);
+    box-shadow: var(--ui-shadow-sm, 0 4px 14px rgba(0, 0, 0, .12));
+}
+.dock-section:focus-within {
+    border-color: color-mix(in srgb, var(--dock-accent, var(--month-line)) 55%, var(--line));
+}
+.section-drag-handle, .section-resize-handle {
+    border-radius: var(--ui-radius-element);
+    transition: background-color var(--ui-duration-fast) ease, color var(--ui-duration-fast) ease, opacity var(--ui-duration-fast) ease;
+}
+.section-drag-handle:hover, .section-resize-handle:hover { background: var(--ui-hover); }
+.section-resize-handle { cursor: ew-resize; touch-action: none; }
+.dock-section.is-dragging .section-drag-handle { cursor: grabbing; }
 .media-overview-item, .part-visual-option, .qr-part-option, .song-picker-row, .media-restore-item {
     border-radius: var(--ui-radius-element);
 }
@@ -412,8 +439,8 @@ input[type="range"]:focus-visible { outline: 2px solid var(--ui-focus-ring); out
 .sync-status strong, .media-overview-detail-value { min-width: 0; overflow-wrap: anywhere; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ---- ProgressBar / Spinner / Skeleton / EmptyState / Banner ---- */
-.startup-progress, .loading-progress, .media-download-bar { border-radius: var(--ui-radius-full); }
-.startup-progress span, .loading-progress span, .media-download-bar span { border-radius: inherit; }
+.startup-progress, .loading-progress, .toast-progress { border-radius: var(--ui-radius-full); }
+.startup-progress span, .loading-progress span, .toast-progress span { border-radius: inherit; }
 progress#mediaUploadProgress { width: 100%; height: 8px; appearance: none; }
 progress#mediaUploadProgress::-webkit-progress-bar { border-radius: var(--ui-radius-full); background: var(--line); }
 progress#mediaUploadProgress::-webkit-progress-value { border-radius: var(--ui-radius-full); background: var(--month-line); transition: width var(--ui-duration-fast) ease; }
@@ -425,7 +452,7 @@ progress#mediaUploadProgress::-moz-progress-bar { border-radius: var(--ui-radius
     animation: ui-spin var(--ui-duration-spin) linear infinite;
 }
 @keyframes ui-spin { to { rotate: 360deg; } }
-.ui-skeleton { position: relative; overflow: hidden; border-radius: var(--ui-radius-element); background: color-mix(in srgb, var(--ink) 9%, transparent); color: transparent !important; }
+.ui-skeleton { position: relative; overflow: hidden; max-width: 100%; min-width: 0; border-radius: var(--ui-radius-element); background: color-mix(in srgb, var(--ink) 9%, transparent); color: transparent !important; }
 .ui-skeleton::after {
     content: ""; position: absolute; inset: 0;
     background: linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--surface) 55%, transparent) 50%, transparent 80%);
@@ -496,14 +523,6 @@ body.is-reordering { cursor: grabbing; }
 .section-drag-handle:active { cursor: grabbing; }
 .section-drag-handle:focus-visible, .section-resize-handle:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
 
-/* ---- Download notice as a Toast with progress ---- */
-.media-download-toast {
-    border-radius: var(--ui-radius-container) !important;
-    box-shadow: var(--ui-shadow-popover) !important;
-}
-.media-download-toast .ui-spinner { width: 14px; height: 14px; vertical-align: -2px; margin-right: 7px; }
-.media-download-toast.is-done .ui-spinner, .media-download-toast.is-error .ui-spinner { display: none; }
-
 /* ---- Overlay surface: same tokens, no interactive chrome on broadcast output ---- */
 body[data-surface="overlay"] {
     --surface: #ffffff; --surface-soft: #fbfaf8; --line: rgba(41, 41, 41, .16); --wine: #942924;
@@ -550,7 +569,7 @@ body[data-motion="off"] .ui-skeleton::after, body[data-motion="reduced"] .ui-ske
 .connection-menu :is(summary, [data-ui-trigger]) { border-radius: var(--ui-radius-inner); }
 .timeline-segment { border-radius: var(--ui-radius-editorial); }
 dialog.modal { border-radius: var(--ui-radius-container); }
-.toast-region .toast, .media-download-toast { border-radius: var(--ui-radius-element); }
+.toast-region .toast { border-radius: var(--ui-radius-element); }
 .notification-history, .sync-status { border-radius: var(--ui-radius-element); }
 .settings-nav-button { border-radius: var(--ui-radius-inner); }
 /* Dark theme: month-primary is a light tone, so filled buttons need dark text. */
@@ -648,3 +667,204 @@ body[data-motion="off"] [data-ui-collapsible] .ui-collapsible-chevron { transiti
 body[data-panel-theme="dark"] {
     --ui-shadow-popover: 0 16px 40px rgba(0, 0, 0, .5), 0 2px 8px rgba(0, 0, 0, .35);
 }
+
+/* ---- Loading (Astryx Spinner / ProgressBar / Skeleton) + settings organization ----
+   Springs: the same response/damping feel ui-kit.js samples for menus, as a CSS
+   overshoot curve for width/translate transitions that JS drives by value. */
+:root {
+    --ui-ease-spring: cubic-bezier(.22, 1.25, .36, 1);
+    --ui-ease-spring-soft: cubic-bezier(.22, 1.08, .36, 1);
+    --ui-duration-progress: 520ms;
+    --ui-duration-shimmer: 1600ms;
+}
+/* Spinner: conic arc with a fading tail (Astryx), masked to a ring. */
+.ui-spinner {
+    border: 0;
+    background: conic-gradient(from 0deg, transparent 0 22%, color-mix(in srgb, var(--month-line) 35%, transparent) 55%, var(--month-line) 100%);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+    mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+}
+.ui-spinner-sm { width: 12px; height: 12px; }
+.ui-spinner-lg { width: 24px; height: 24px; }
+/* ProgressBar: spring-settled fill with a shimmer sweep; at 0% (unknown yet)
+   it reads as indeterminate instead of an empty, dead track. */
+.startup-progress, .loading-progress, .toast-progress {
+    height: 6px;
+    background: color-mix(in oklch, var(--ink) 10%, transparent);
+}
+.startup-progress span, .loading-progress span, .toast-progress span {
+    position: relative;
+    overflow: hidden;
+    transition: width var(--ui-duration-progress) var(--ui-ease-spring-soft);
+}
+.startup-progress span::after, .loading-progress span::after, .toast-progress span::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(100deg, transparent 25%, rgba(255, 255, 255, .38) 50%, transparent 75%);
+    background-size: 200% 100%;
+    animation: ui-progress-shimmer var(--ui-duration-shimmer) ease-in-out infinite;
+}
+@keyframes ui-progress-shimmer { from { background-position: 120% 0; } to { background-position: -80% 0; } }
+.startup-progress[aria-valuenow="0"] span, .loading-progress[aria-valuenow="0"] span,
+.toast-progress[aria-valuenow="0"] span {
+    width: 38% !important;
+    animation: ui-progress-indeterminate 1400ms ease-in-out infinite alternate;
+}
+.startup-status.is-error .startup-progress span { animation: none; width: 100% !important; }
+@keyframes ui-progress-indeterminate { from { translate: -10% 0; } to { translate: 175% 0; } }
+progress#mediaUploadProgress { height: 6px; }
+progress#mediaUploadProgress::-webkit-progress-value { transition: width var(--ui-duration-progress) var(--ui-ease-spring-soft); }
+/* Skeleton: sweep + gentle pulse, staggered rows, text/circle/card shapes. */
+.ui-skeleton { animation: ui-skeleton-pulse var(--ui-duration-skeleton) ease-in-out infinite; }
+.ui-skeleton:nth-child(2) { animation-delay: 90ms; }
+.ui-skeleton:nth-child(3) { animation-delay: 180ms; }
+.ui-skeleton:nth-child(4) { animation-delay: 270ms; }
+.ui-skeleton:nth-child(n+5) { animation-delay: 360ms; }
+@keyframes ui-skeleton-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .62; } }
+.ui-skeleton-text { height: 12px; min-height: 0; border-radius: var(--ui-radius-full); }
+.ui-skeleton-text-short { width: 55%; }
+.ui-skeleton-circle { width: 36px; height: 36px; min-height: 0; border-radius: 50%; }
+.ui-skeleton-card { min-height: 84px; border-radius: var(--ui-radius-element); }
+/* Loading dialog: settles in on the spring; the diamond breathes instead of blinking. */
+.loading-card {
+    border-radius: var(--ui-radius-container);
+    transform: translateY(14px) scale(.97);
+    transition: transform 480ms var(--ui-ease-spring), opacity var(--ui-duration-fast) ease;
+}
+.loading-layer.is-visible .loading-card { transform: translateY(0) scale(1); }
+.loading-symbol { animation: loading-symbol-breathe var(--motion-duration-loading, 1.35s) ease-in-out infinite; }
+@keyframes loading-symbol-breathe {
+    0%, 100% { transform: rotate(45deg) scale(.94); }
+    50% { transform: rotate(45deg) scale(1.04); }
+}
+/* Switch thumb travels on the spring (slight overshoot, Astryx feel). */
+.ui-switch-thumb { transition: translate 320ms var(--ui-ease-spring), background-color var(--ui-duration-fast) ease, width var(--ui-duration-press) var(--ui-ease-press); }
+
+/* Settings: grouped by theme, switch on the same row as its label. */
+.settings-dialog-grid { gap: 10px 14px; align-items: start; }
+.settings-group-heading {
+    grid-column: 1 / -1;
+    margin: 12px 0 0;
+    padding-top: 13px;
+    border-top: 1px solid var(--ui-hairline);
+    color: var(--ink-soft);
+    font-size: .66rem; font-weight: 750; letter-spacing: .09em; text-transform: uppercase;
+}
+.settings-group-heading:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.settings-dialog-grid label:has(> .ui-switch) {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+    min-height: 42px; padding: 7px 10px;
+    border: 1px solid var(--ui-hairline); border-radius: var(--ui-radius-element);
+    background: color-mix(in oklch, var(--ink) 3.5%, transparent);
+    cursor: pointer;
+    transition: border-color var(--ui-duration-fast) ease, background-color var(--ui-duration-fast) ease;
+}
+.settings-dialog-grid label:has(> .ui-switch):hover { border-color: color-mix(in srgb, var(--month-line) 55%, var(--line)); }
+.settings-dialog-grid label:has(> .ui-switch):focus-within { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
+.settings-dialog-grid label:has(> .ui-switch) > span:first-child {
+    flex: 1 1 auto; min-width: 0; color: var(--ink); font-size: .76rem; line-height: 1.35;
+}
+.settings-dialog-grid label:has(> .ui-switch) .ui-switch { order: 2; margin-left: auto; }
+.settings-dialog-grid label:has(> .ui-switch) small { order: 3; flex-basis: 100%; }
+.settings-nav-button { border-radius: var(--ui-radius-element); }
+
+/* Reduced motion: no shimmer, pulse, indeterminate travel or spring overshoot;
+   the spinner keeps turning, slower, so "working" still reads. */
+body[data-motion="reduced"] .startup-progress span::after,
+body[data-motion="reduced"] .loading-progress span::after,
+body[data-motion="reduced"] .toast-progress span::after { animation: none; background: none; }
+body[data-motion="reduced"] .startup-progress[aria-valuenow="0"] span,
+body[data-motion="reduced"] .loading-progress[aria-valuenow="0"] span,
+body[data-motion="reduced"] .toast-progress[aria-valuenow="0"] span { animation: none; translate: 80% 0; }
+body[data-motion="reduced"] .ui-skeleton, body[data-motion="reduced"] .loading-symbol { animation: none; }
+body[data-motion="reduced"] .startup-progress span, body[data-motion="reduced"] .loading-progress span,
+body[data-motion="reduced"] .toast-progress span, body[data-motion="reduced"] .ui-switch-thumb,
+body[data-motion="reduced"] .loading-card { transition-duration: 160ms; transition-timing-function: ease; }
+body[data-motion="off"] .ui-skeleton, body[data-motion="off"] .loading-symbol { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+    .startup-progress span::after, .loading-progress span::after, .toast-progress span::after { animation: none; background: none; }
+    .startup-progress[aria-valuenow="0"] span, .loading-progress[aria-valuenow="0"] span,
+    .toast-progress[aria-valuenow="0"] span { animation: none; translate: 80% 0; }
+    .ui-skeleton, .loading-symbol { animation: none; }
+    .startup-progress span, .loading-progress span, .toast-progress span,
+    .ui-switch-thumb, .loading-card { transition-duration: 160ms; transition-timing-function: ease; }
+}
+
+/* ---- Consistency round: one focus, one disabled, one badge, one close ----
+   ui-kit.css loads last, so these equal-specificity rules are the single
+   source for states that panel.css defined differently per screen. */
+:root {
+    --ui-disabled-opacity: .5;
+    --ui-shadow-sm: 0 4px 14px rgba(0, 0, 0, .12);
+    --ui-shadow-dialog: 0 18px 50px rgba(0, 0, 0, .28), 0 3px 10px rgba(0, 0, 0, .14);
+}
+/* Focus: 2px token ring everywhere (was 3px rgba / 3px teal / none by screen). */
+.button:focus-visible, .scene-button:focus-visible, .icon-button:focus-visible,
+input:focus-visible, select:focus-visible, summary:focus-visible,
+.fullscreen-back:focus-visible, .section-rail-button:focus-visible,
+.song-picker-row:focus-visible, .media-filter-option:focus-visible,
+.ui-switch:focus-visible, input[type="checkbox"]:focus-visible,
+input[type="radio"]:focus-visible, input[type="range"]:focus-visible {
+    outline: 2px solid var(--ui-focus-ring);
+    outline-offset: 1px;
+}
+.song-picker-row:focus-visible { outline-offset: -2px; }
+.media-overview-search:focus-within { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
+/* Disabled: one opacity, one cursor (containers with disabled input match too). */
+.ui-menu-item[aria-disabled="true"], .ui-switch:disabled, .ui-selector-trigger:disabled,
+.ui-number-step:disabled, input[type="checkbox"]:disabled, input[type="radio"]:disabled,
+.button:disabled, .scene-button:disabled, .icon-button:disabled,
+.playlist-review-item:has(input:disabled), .media-overview-item:has(input:disabled:not([hidden])),
+.media-title-control:has(input:disabled) {
+    opacity: var(--ui-disabled-opacity);
+    cursor: not-allowed;
+}
+/* Hover never applies to disabled, and never sticks on touch. */
+@media (hover: none) {
+    .button:hover, .scene-button:hover, .icon-button:hover, .modal-close:hover,
+    .media-overview-item:hover, .qr-part-option:hover, .timeline-segment:hover,
+    .settings-nav-button:hover, .section-rail-button:hover {
+        filter: none; transform: none; translate: none; scale: none;
+    }
+    .modal-close:hover { background: var(--surface-soft); }
+}
+.button:hover:disabled, .scene-button:hover:disabled, .icon-button:hover:disabled {
+    filter: none; box-shadow: none;
+}
+/* Badge/pill: one metric (min-height + padding), tones only change color. */
+.operation-status, .waveform-marker, .media-overview-badge,
+.command-palette-result-category, .history-count {
+    display: inline-grid; place-items: center;
+    min-height: 20px; padding: 2px 8px;
+    border-radius: var(--ui-radius-full);
+    font-size: .64rem; font-weight: 800; letter-spacing: .04em; line-height: 1.2;
+    text-transform: uppercase; white-space: nowrap;
+}
+.history-count { min-width: 20px; padding: 0 5px; }
+/* Modal close: same 32px target, radius and icon on every dialog. */
+.modal-close {
+    display: inline-grid; place-items: center;
+    width: 32px; height: 32px; padding: 0;
+    border: 1px solid var(--line); border-radius: var(--ui-radius-inner);
+    background: var(--surface-soft); color: var(--ink-soft); cursor: pointer;
+}
+.modal-close svg { width: 16px; height: 16px; }
+@media (hover: hover) and (pointer: fine) {
+    .modal-close:hover { color: var(--ink); background: var(--ui-hover); transform: none; }
+}
+/* Chevron: one geometry/size/stroke for selector, week, connection, collapsible. */
+.ui-selector-chevron svg, .week-picker-chevron svg, .connection-chevron svg,
+.ui-collapsible-chevron {
+    display: block; width: 16px; height: 16px;
+    fill: none; stroke: currentColor; stroke-width: 1.8;
+    stroke-linecap: round; stroke-linejoin: round;
+}
+/* Radii outliers back on scale: search/filter/week containers, download toast. */
+.media-overview-search, .media-overview-filter, .week-picker { border-radius: var(--ui-radius-element); }
+.media-filter-option { border-radius: var(--ui-radius-concentric); }
+@media (max-width: 760px) {
+    dialog.modal { border-radius: var(--ui-radius-container) var(--ui-radius-container) 0 0; }
+}
+/* Dialog/popover elevation from tokens, one backdrop. */
+dialog.modal { box-shadow: var(--ui-shadow-dialog); }
+dialog.modal::backdrop { background: rgba(20, 18, 16, .44); backdrop-filter: blur(3px); }
+.notification-history, .connection-menu .sync-status, .week-picker-form { box-shadow: var(--ui-shadow-popover); }

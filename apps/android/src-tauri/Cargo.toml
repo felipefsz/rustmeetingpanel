@@ -1,0 +1,25 @@
+[package]
+name = "meetingpanel-android"
+version = "2.0.0"
+edition = "2021"
+description = "Meeting Panel — controle remoto Android (casca Tauri sobre /remote)"
+
+# Scaffold isolado: fora do workspace/build do servidor (rust/).
+# Nao adicionar como dependencia do crate principal.
+
+[lib]
+name = "meetingpanel_android_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-deep-link = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Leitor de QR oficial do Tauri: so mobile (desktop nem compila o plugin).
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+tauri-plugin-barcode-scanner = "2"

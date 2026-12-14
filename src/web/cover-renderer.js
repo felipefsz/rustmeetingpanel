@@ -84,7 +84,7 @@
         setText(root, "[data-cover-reading-label]", weekend ? labels.studyText : labels.bibleReading);
         setText(root, "[data-cover-date]", meeting.dateRange);
         setText(root, "[data-cover-scripture]", meeting.bibleReading);
-        setText(root, "[data-cover-publication]", meeting.publication?.period || labels.meetingWorkbook);
+        setText(root, "[data-cover-publication]", meeting.publication?.period || (meeting.type === "weekend" ? (labels.watchtowerStudy || "ESTUDO DE A SENTINELA") : labels.meetingWorkbook));
 
         const image = root.querySelector("[data-cover-image]");
         if (image) {

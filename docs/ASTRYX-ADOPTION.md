@@ -22,7 +22,7 @@ por um observador do kit, sem o código do painel precisar chamar nada.
 | Toast: ícone por tom, mensagem, fechar, contagem regressiva, pausa ao passar o mouse, entrada com a mola `settle`, `role=alert` nos erros | `panel.js` (`notify`), `ui-kit.css` | `Toast` |
 | Aviso de download de mídias como toast com progresso, spinner e entrada com mola (resultado continua aparecendo uma vez só) | `panel.js` (`renderMediaDownload`) | `Toast`, `ProgressBar`, `Spinner` |
 | Confirmações como `alertdialog`: surgem de 1,2x com a mola do alerta e saem só com fade | `motion.js`, `panel.html` | `AlertDialog`, `alert-dialog-cases` |
-| Diálogos (os 11): entrada crescendo do gatilho com a mola `menuOpen`, foco devolvido a quem abriu, clique fora e Esc fecham; no celular viram **bottom sheet** (largura toda, sobem com a mola `settle`) | `motion.js`, `panel.js`, `ui-kit.css` | `Dialog`, `BottomSheet` |
+| Diálogos do painel: entrada crescendo do gatilho com a mola `menuOpen`, foco devolvido a quem abriu, clique fora e Esc fecham; no celular viram **bottom sheet** (largura toda, sobem com a mola `settle`) | `motion.js`, `panel.js`, `ui-kit.css` | `Dialog`, `BottomSheet` |
 | Feedback de pressão (`scale`) em todos os botões, somado ao `transform` que o elemento já tenha | `ui-kit.css` | `Button`, `IconButton`, `menu-press-cases` |
 | Segmentado Meio/Fim/Auto, modos do seletor de semana e Lista/Grade da visão geral: setas/Home/End movem o foco e Enter/Espaço confirma (trocar de reunião recarrega o programa, então nada é confirmado só ao navegar) | `data-ui-segmented`, `data-ui-toggle-group` | `SegmentedControl`, `ToggleButton`, `ButtonGroup` |
 | Selects "Ativado/Desativado" como interruptores, sem mudar a lógica | `UIKit.enhanceSwitch` | `Switch` |
@@ -78,3 +78,10 @@ Reprodução, seek, volume, polling e sincronização de vídeo nunca são anima
   escuro. Tokens de interação agora vivem em `body` e resolvem no tema ativo (regressão em
   `tests/kit-browser.cjs`). O mesmo defeito de foco (busca oculta de seletor curto recebendo
   foco) fazia as setas rolarem a página; só busca visível recebe foco.
+
+## Superfícies novas
+
+`app.html`, `remote.html` e `pair.html` reusam tokens/raios/sombras do kit
+(paleta do projeto), sem React e sem `ui-kit.js` — são páginas enxutas de
+status/controle/pareamento, não novas telas do painel. Ícones PWA são
+desenhados pelo backend (`src/icons.rs`) nas cores das seções.

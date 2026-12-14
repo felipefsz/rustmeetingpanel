@@ -234,14 +234,29 @@
 
     function revealList(container) {
         if (!container || !canAnimate()) return false;
-        const elements = Array.from(container.children)
-            .filter((element) => !element.hidden)
-            .slice(0, POLICY.maxStagger);
+        // Selectable cards may be nested inside group blocks (media overview):
+        // animate the visible cards, not just the direct children.
+        const cards = Array.from(container.querySelectorAll("[data-media-card]"))
+            .filter((element) => !element.hidden && !element.closest("[hidden]"));
+        const all = cards.length
+            ? cards
+            : Array.from(container.children).filter((element) => !element.hidden);
+        // Cap by what is actually on screen: animating hundreds of off-screen
+        // cards is pure jank on the operator PC. Visible ones all animate.
+        const box = container.getBoundingClientRect();
+        const view = {
+            top: Math.max(box.top, 0), bottom: Math.min(box.bottom, window.innerHeight),
+            left: Math.max(box.left, 0), right: Math.min(box.right, window.innerWidth)
+        };
+        const elements = all.filter((element) => {
+            const rect = element.getBoundingClientRect();
+            return rect.bottom > view.top && rect.top < view.bottom && rect.right > view.left && rect.left < view.right;
+        }).slice(0, 32);
         if (!elements.length) return false;
         const animated = elements.map((element, index) => animate(element, {
             opacity: [0, 1],
             transform: ["translateY(4px)", "translateY(0)"]
-        }, { duration: POLICY.standard, delay: Math.min(index * 0.02, 0.30) })).filter(Boolean);
+        }, { duration: POLICY.standard, delay: Math.min(index, POLICY.maxStagger) * 0.02 })).filter(Boolean);
         return animated.length > 0;
     }
 

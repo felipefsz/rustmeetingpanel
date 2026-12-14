@@ -1,0 +1,17 @@
+{
+  "method": "GET",
+  "route": "/api/calendar",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "calendar": {
+      "fetchedOn": "<volatile>",
+      "memorialDate": "2027-03-22",
+      "memorialDays": "<volatile>",
+      "yearText": "<volatile>",
+      "dailyText": "<volatile>",
+      "dailyDate": "<volatile>",
+      "source": "official"
+    }
+  }
+}

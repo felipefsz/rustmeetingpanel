@@ -1,0 +1,566 @@
+//! POST /api/state and POST /api/settings, mirroring
+//! Update-StateFromRequest / Update-SettingsFromRequest (StateUpdates.ps1).
+//! Left out (noted for later phases): reset 'all' cache deletion,
+//! Sync-TimelineSchedule, language-change rebuild
+//! (Start-ManualMeetingPreparation) and Set-SourceLanguageProfile.
+
+use crate::AppState;
+use axum::{body::Bytes, extract::State, http::StatusCode, response::{IntoResponse, Response}, Json};
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+fn error(message: &str) -> Response {
+    (StatusCode::BAD_REQUEST, Json(json!({"ok": false, "error": message, "errorCode": crate::error_code(message)}))).into_response()
+}
+
+fn parse(raw: &Bytes) -> Result<Value, Response> {
+    serde_json::from_slice(raw).map_err(|_| error("Corpo da solicitação inválido."))
+}
+
+fn has(v: &Value, key: &str) -> bool { v.get(key).is_some() }
+fn s(v: &Value) -> String {
+    match v { Value::String(x) => x.clone(), Value::Null => String::new(), other => other.to_string() }
+}
+fn b(v: &Value) -> bool {
+    match v { Value::Bool(x) => *x, Value::Null => false, Value::Number(n) => n.as_f64() != Some(0.0),
+              Value::String(x) => !x.is_empty(), _ => true }
+}
+fn i(v: &Value) -> i64 {
+    match v { Value::Number(n) => n.as_f64().map(|f| f.round() as i64).unwrap_or(0),
+              Value::String(x) => x.trim().parse::<f64>().map(|f| f.round() as i64).unwrap_or(0),
+              Value::Bool(x) => i64::from(*x), _ => 0 }
+}
+fn clamp(v: i64, lo: i64, hi: i64) -> i64 { v.max(lo).min(hi) }
+fn trunc(text: &str, limit: usize) -> String { text.chars().take(limit).collect() }
+fn guid10() -> String {
+    let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos()).unwrap_or(0);
+    format!("{:010x}", (n ^ (std::process::id() as u128) << 64) & 0xffffffffff)
+}
+fn enum_field(settings: &Value, state: &mut Value, key: &str, allowed: &[&str]) {
+    if let Some(v) = settings.get(key).and_then(Value::as_str) {
+        if allowed.contains(&v) { state["settings"][key] = json!(v); }
+    }
+}
+fn int_field(settings: &Value, state: &mut Value, key: &str, lo: i64, hi: i64) {
+    if has(settings, key) { state["settings"][key] = json!(clamp(i(&settings[key]), lo, hi)); }
+}
+fn part_ids(state: &Value) -> Option<Vec<String>> {
+    state["meeting"]["program"].as_array()
+        .map(|p| p.iter().map(|x| s(&x["id"])).collect())
+}
+fn filter_part_ids(settings: &Value, state: &mut Value, key: &str) {
+    if has(settings, key) {
+        if let Some(valid) = part_ids(state) {
+            let mut seen = Vec::new();
+            if let Some(items) = settings[key].as_array() {
+                for item in items {
+                    let id = s(item);
+                    if valid.contains(&id) && !seen.contains(&id) { seen.push(id); }
+                }
+            }
+            state["settings"][key] = json!(seen);
+        }
+    }
+}
+
+fn default_settings() -> Value {
+    json!({
+        "sourceLanguage": "pt", "panelScale": "normal", "overlayScale": "normal",
+        "sectionOrder": ["presentation","program","timer","media","resource","speakers","settings"],
+        "lowerThirdLayout": "split", "speakerPositions": ["left","center","right","right"],
+        "speakerSlotCount": 2, "lowerThirdLongName": "shrink", "panelTheme": "dark",
+        "cacheWeeks": 3, "videoQuality": "1080p", "outputResolution": "auto",
+        "panelVideoEngine": "plyr", "overlayVideoEngine": "plyr",
+        "sourceOptions": {"officialFirst": true, "allowPlaylist": true, "jwLibraryMode": "off",
+            "cacheRevalidateHours": 72, "wolCatalogMode": "suggest", "wolCatalogRefreshDays": 7},
+        "meetingMode": "auto", "coverSourceMidweek": "publication", "coverSourceWeekend": "publication", "weekendOpeningSongs": {}, "nextCueBehavior": "preview",
+        "timelineEnabled": true, "timelineAutomatic": true, "timelineOpeningSeconds": 300,
+        "timelineAutoPrepare": true, "timelineAutoStartOnHide": true, "mediaDownloadEnabled": true,
+        "timelinePrepareLeadSeconds": 15, "timelineSongCompletePercent": 90,
+        "timelinePrepareAfterHideSeconds": 300, "timelineUnknownPolicy": "exclude",
+        "timelinePacingToleranceSeconds": 30, "timelinePacingWarningSeconds": 120,
+        "multiviewEnabled": true, "preflightEnabled": true, "touchGestures": false,
+        "touchLongPressMs": 1000, "touchSwipeThreshold": 72, "waveformMarkers": "auto",
+        "autoCoverDelaySeconds": 5, "gridColumns": 3, "liveIndicatorStyle": "dot",
+        "liveIndicatorPosition": "top-right",
+        "performanceOptions": {"animations": "full", "onlineFonts": true, "fastUpdates": true},
+        "qrPanelEnabled": true, "qrSelectionMode": "all", "qrDisplayMode": "detailed",
+        "qrCustomItems": [], "qrPartIds": [], "qrInPartEnabled": true,
+        "studyMaterialRotationMode": "manual", "studyMaterialRotationSeconds": 5, "lanEnabled": false,
+        "obsEnabled": false, "obsHost": "127.0.0.1", "obsPort": 4455,
+        "obsSceneCover": "", "obsScenePart": "", "obsSceneHidden": "",
+        "partQrIds": [], "partImageHiddenIds": [], "partStudyDetailsIds": [],
+        "sectionVisibility": {"presentation": true, "timer": true, "program": true, "media": true,
+            "resource": true, "speakers": true, "settings": true},
+        "sectionLayout": {"presentation": "1", "timer": "1", "program": "1", "media": "1",
+            "speakers": "2", "settings": "1", "resource": "1"},
+        "sectionHeight": {"presentation": "auto", "timer": "auto", "program": "auto", "media": "auto",
+            "speakers": "auto", "settings": "auto", "resource": "auto"},
+        "shortcuts": [
+            {"id":"cover","action":"cover","key":"C"},{"id":"part","action":"part","key":"P"},
+            {"id":"previous-part","action":"previousPart","key":"ArrowLeft"},
+            {"id":"next-part","action":"nextPart","key":"ArrowRight"},
+            {"id":"timer","action":"timer","key":"T"},
+            {"id":"timer-play","action":"timerPlayPause","key":"Space"},
+            {"id":"speaker-1","action":"speaker1","key":"1"},{"id":"speaker-2","action":"speaker2","key":"2"},
+            {"id":"speaker-3","action":"speaker3","key":"3"},{"id":"speaker-4","action":"speaker4","key":"4"},
+            {"id":"hide","action":"hide","key":"Escape"},{"id":"next-cue","action":"nextCue","key":"Enter"},
+            {"id":"open-search","action":"openSearch","key":"Ctrl+K"},
+            {"id":"timeline-reset","action":"timelineReset","key":"Ctrl+Alt+R"},
+            {"id":"open-preflight","action":"openPreflight","key":"Ctrl+Alt+P"},
+            {"id":"toggle-multiview","action":"toggleMultiview","key":"Ctrl+Alt+M"},
+            {"id":"media-play-pause","action":"mediaPlayPause","key":""},
+            {"id":"media-rewind-10","action":"mediaRewind10","key":""},
+            {"id":"media-forward-15","action":"mediaForward15","key":""},
+            {"id":"media-stop","action":"mediaStop","key":""},
+            {"id":"media-title","action":"mediaTitle","key":""}]
+    })
+}
+
+pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
+    let body = match parse(&raw) { Ok(v) => v, Err(r) => return r };
+    if !has(&body, "settings") { return error("O corpo da solicitação precisa conter settings."); }
+    let settings = body["settings"].clone();
+    if has(&settings, "reset") && !matches!(s(&settings["reset"]).as_str(), "shortcuts" | "layout" | "all") {
+        return error("Tipo de redefinição inválido.");
+    }
+    if has(&settings, "sourceLanguage") {
+        let lang = s(&settings["sourceLanguage"]).to_lowercase();
+        if !["pt", "en"].contains(&lang.as_str()) { return error("Idioma de fonte inválido."); }
+    }
+    // PS1: language change keeps week/type and rebuilds source data.
+    let before = app.store.snapshot().await;
+    let previous_language = before["settings"]["sourceLanguage"].as_str()
+        .unwrap_or("pt").to_lowercase();
+    let requested_language = if has(&settings, "sourceLanguage") && !has(&settings, "reset") {
+        s(&settings["sourceLanguage"]).to_lowercase()
+    } else { previous_language.clone() };
+    let rebuild = if requested_language != previous_language && !before["meeting"].is_null() {
+        let meeting = &before["meeting"];
+        let midweek_sections = meeting["program"].as_array().map(|parts| parts.iter().any(|part| {
+            matches!(part["sectionKey"].as_str(), Some("treasures" | "ministry" | "life"))
+        })).unwrap_or(false);
+        let weekend = !midweek_sections && meeting["type"].as_str() == Some("weekend");
+        match (meeting["year"].as_i64(), meeting["week"].as_i64()) {
+            (Some(year), Some(week)) if (2000..=2100).contains(&year) && (1..=53).contains(&week) =>
+                Some((year, week, weekend)),
+            _ => None,
+        }
+    } else { None };
+    let performance = body.get("performanceMode").and_then(Value::as_str)
+        .filter(|v| ["low", "normal", "full", "custom"].contains(v)).map(str::to_string);
+    let state = app.store.update(|state| {
+        if let Some(mode) = &performance { state["overlay"]["performanceMode"] = json!(mode); }
+        if has(&settings, "reset") {
+            let defaults = default_settings();
+            match s(&settings["reset"]).as_str() {
+                "shortcuts" => state["settings"]["shortcuts"] = defaults["shortcuts"].clone(),
+                "layout" => for key in ["sectionOrder", "sectionLayout", "gridColumns"] {
+                    state["settings"][key] = defaults[key].clone();
+                },
+                "all" => {
+                    state["settings"] = defaults;
+                    state["overlay"]["performanceMode"] = json!("full");
+                    state["overlay"]["activeSpeakerIndices"] = json!([]);
+                    // Cache folders deletion intentionally left out (see header).
+                    state["meeting"] = Value::Null;
+                    state["overlay"]["resource"] = json!({"label":"","title":"","subtitle":"","url":"",
+                        "caption":"Leia no site","items":[]});
+                    state["overlay"]["selectedPartId"] = json!("");
+                    state["overlay"]["activePartId"] = json!("");
+                    state["overlay"]["studyMaterialIndex"] = json!(0);
+                }
+                _ => {}
+            }
+            return;
+        }
+        enum_field(&settings, state, "panelScale", &["small", "normal", "large"]);
+        enum_field(&settings, state, "overlayScale", &["small", "normal", "large"]);
+        enum_field(&settings, state, "panelTheme", &["light", "dark"]);
+        if has(&settings, "sourceLanguage") {
+            state["settings"]["sourceLanguage"] = json!(s(&settings["sourceLanguage"]).to_lowercase());
+        }
+        int_field(&settings, state, "cacheWeeks", 1, 52);
+        enum_field(&settings, state, "videoQuality", &["1080p", "720p", "480p", "360p", "240p"]);
+        enum_field(&settings, state, "outputResolution", &["auto", "720p", "1080p", "4k"]);
+        enum_field(&settings, state, "panelVideoEngine", &["native", "plyr"]);
+        enum_field(&settings, state, "overlayVideoEngine", &["native", "plyr"]);
+        enum_field(&settings, state, "nextCueBehavior", &["preview", "air"]);
+        enum_field(&settings, state, "coverSourceMidweek", &["publication", "banner"]);
+        enum_field(&settings, state, "coverSourceWeekend", &["publication", "banner"]);
+        for key in ["timelineEnabled","timelineAutomatic","timelineAutoPrepare","timelineAutoStartOnHide",
+                    "mediaDownloadEnabled","multiviewEnabled","preflightEnabled","touchGestures","lanEnabled","obsEnabled"] {
+            if has(&settings, key) { state["settings"][key] = json!(b(&settings[key])); }
+        }
+        for key in ["obsHost", "obsSceneCover", "obsScenePart", "obsSceneHidden"] {
+            if let Some(value) = settings[key].as_str() {
+                state["settings"][key] = json!(value.trim().chars().take(120).collect::<String>());
+            }
+        }
+        int_field(&settings, state, "obsPort", 1, 65535);
+        int_field(&settings, state, "timelineOpeningSeconds", 30, 3600);
+        int_field(&settings, state, "timelinePrepareLeadSeconds", 0, 300);
+        int_field(&settings, state, "timelineSongCompletePercent", 50, 100);
+        int_field(&settings, state, "timelinePrepareAfterHideSeconds", 0, 3600);
+        enum_field(&settings, state, "timelineUnknownPolicy", &["exclude", "indeterminate"]);
+        int_field(&settings, state, "timelinePacingToleranceSeconds", 5, 300);
+        if has(&settings, "timelinePacingWarningSeconds") {
+            let lo = i(&state["settings"]["timelinePacingToleranceSeconds"]);
+            state["settings"]["timelinePacingWarningSeconds"] =
+                json!(clamp(i(&settings["timelinePacingWarningSeconds"]), lo, 1800));
+        }
+        int_field(&settings, state, "touchLongPressMs", 500, 3000);
+        int_field(&settings, state, "touchSwipeThreshold", 48, 180);
+        enum_field(&settings, state, "waveformMarkers", &["auto", "off"]);
+        if has(&settings, "sourceOptions") {
+            let src = &settings["sourceOptions"];
+            for key in ["officialFirst", "allowPlaylist"] {
+                if has(src, key) { state["settings"]["sourceOptions"][key] = json!(b(&src[key])); }
+            }
+            if let Some(v) = src.get("jwLibraryMode").and_then(Value::as_str) {
+                if ["off", "fallback"].contains(&v) { state["settings"]["sourceOptions"]["jwLibraryMode"] = json!(v); }
+            }
+            if has(src, "cacheRevalidateHours") {
+                state["settings"]["sourceOptions"]["cacheRevalidateHours"] = json!(clamp(i(&src["cacheRevalidateHours"]), 1, 720));
+            }
+            if let Some(v) = src.get("wolCatalogMode").and_then(Value::as_str) {
+                if ["off", "suggest"].contains(&v) { state["settings"]["sourceOptions"]["wolCatalogMode"] = json!(v); }
+            }
+            if has(src, "wolCatalogRefreshDays") {
+                state["settings"]["sourceOptions"]["wolCatalogRefreshDays"] = json!(clamp(i(&src["wolCatalogRefreshDays"]), 1, 30));
+            }
+        }
+        int_field(&settings, state, "autoCoverDelaySeconds", 0, 120);
+        int_field(&settings, state, "gridColumns", 2, 6);
+        enum_field(&settings, state, "liveIndicatorStyle", &["dot", "vivo", "live"]);
+        enum_field(&settings, state, "liveIndicatorPosition",
+                   &["top-right", "top-left", "bottom-right", "bottom-left"]);
+        if has(&settings, "performanceOptions") {
+            let perf = &settings["performanceOptions"];
+            if let Some(v) = perf.get("animations").and_then(Value::as_str) {
+                if ["off", "reduced", "full"].contains(&v) {
+                    state["settings"]["performanceOptions"]["animations"] = json!(v);
+                }
+            }
+            for key in ["onlineFonts", "fastUpdates"] {
+                if has(perf, key) { state["settings"]["performanceOptions"][key] = json!(b(&perf[key])); }
+            }
+        }
+        if has(&settings, "qrPanelEnabled") { state["settings"]["qrPanelEnabled"] = json!(b(&settings["qrPanelEnabled"])); }
+        enum_field(&settings, state, "qrSelectionMode", &["all", "selected"]);
+        enum_field(&settings, state, "qrDisplayMode", &["simple", "detailed"]);
+        if has(&settings, "qrCustomItems") {
+            let mut items = Vec::new();
+            if let Some(list) = settings["qrCustomItems"].as_array() {
+                for item in list {
+                    if item.is_null() { continue; }
+                    let title = s(&item["title"]).trim().to_string();
+                    let url = s(&item["url"]).trim().to_string();
+                    if title.is_empty() || !(url.starts_with("http://") || url.starts_with("https://")) { continue; }
+                    let raw_id = s(&item["id"]).trim().to_string();
+                    let valid_id = raw_id.strip_prefix("custom-")
+                        .is_some_and(|rest| !rest.is_empty()
+                            && rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
+                    let label = if has(item, "label") { s(&item["label"]).trim().to_string() } else { "Material para leitura".into() };
+                    let caption = if has(item, "caption") { s(&item["caption"]).trim().to_string() } else { "Leia no site".into() };
+                    items.push(json!({
+                        "id": if valid_id { raw_id } else { format!("custom-{}", guid10()) },
+                        "label": trunc(&label, 100), "title": trunc(&title, 180),
+                        "subtitle": trunc(s(&item["subtitle"]).trim(), 180),
+                        "url": trunc(&url, 900), "caption": trunc(&caption, 100)}));
+                    if items.len() >= 30 { break; }
+                }
+            }
+            state["settings"]["qrCustomItems"] = json!(items);
+        }
+        filter_part_ids(&settings, state, "qrPartIds");
+        if has(&settings, "qrInPartEnabled") { state["settings"]["qrInPartEnabled"] = json!(b(&settings["qrInPartEnabled"])); }
+        enum_field(&settings, state, "studyMaterialRotationMode", &["manual", "auto"]);
+        int_field(&settings, state, "studyMaterialRotationSeconds", 2, 120);
+        filter_part_ids(&settings, state, "partQrIds");
+        filter_part_ids(&settings, state, "partImageHiddenIds");
+        filter_part_ids(&settings, state, "partStudyDetailsIds");
+        if has(&settings, "sectionOrder") {
+            let allowed = ["presentation","timer","program","media","resource","speakers","settings"];
+            let mut order: Vec<String> = Vec::new();
+            if let Some(list) = settings["sectionOrder"].as_array() {
+                for item in list {
+                    let v = s(item);
+                    if allowed.contains(&v.as_str()) && !order.contains(&v) { order.push(v); }
+                }
+            }
+            for item in allowed { if !order.iter().any(|x| x == item) { order.push(item.into()); } }
+            state["settings"]["sectionOrder"] = json!(order);
+        }
+        enum_field(&settings, state, "lowerThirdLayout", &["split", "manual"]);
+        if has(&settings, "speakerPositions") {
+            let positions = settings["speakerPositions"].as_array().cloned().unwrap_or_default();
+            let normalized: Vec<&str> = (0..4).map(|idx| {
+                positions.get(idx).and_then(Value::as_str).unwrap_or("center")
+            }).collect();
+            state["settings"]["speakerPositions"] = json!(normalized);
+        }
+        if has(&settings, "speakerSlotCount") && [2, 4].contains(&i(&settings["speakerSlotCount"])) {
+            let count = i(&settings["speakerSlotCount"]);
+            state["settings"]["speakerSlotCount"] = json!(count);
+            if let Some(active) = state["overlay"]["activeSpeakerIndices"].as_array() {
+                let kept: Vec<Value> = active.iter().filter(|v| i(v) < count).cloned().collect();
+                state["overlay"]["activeSpeakerIndices"] = json!(kept);
+            }
+        }
+        enum_field(&settings, state, "lowerThirdLongName", &["shrink", "grow"]);
+        const SECTIONS: [&str; 7] = ["presentation","timer","program","media","resource","speakers","settings"];
+        if has(&settings, "sectionLayout") {
+            for section in SECTIONS {
+                let v = s(&settings["sectionLayout"][section]);
+                if v == "full" || (v.len() == 1 && ('1'..='6').contains(&v.chars().next().unwrap())) {
+                    state["settings"]["sectionLayout"][section] = json!(v);
+                }
+            }
+        }
+        if has(&settings, "sectionHeight") {
+            for section in SECTIONS {
+                let v = s(&settings["sectionHeight"][section]);
+                if v == "auto" || (v.len() == 1 && ('1'..='4').contains(&v.chars().next().unwrap())) {
+                    state["settings"]["sectionHeight"][section] = json!(v);
+                }
+            }
+        }
+        if has(&settings, "sectionVisibility") {
+            for section in SECTIONS {
+                if has(&settings["sectionVisibility"], section) {
+                    state["settings"]["sectionVisibility"][section] =
+                        json!(b(&settings["sectionVisibility"][section]));
+                }
+            }
+        }
+        if has(&settings, "shortcuts") {
+            let allowed = ["cover","part","previousPart","nextPart","timer","timerPlayPause","speaker1",
+                "speaker2","speaker3","speaker4","hide","nextCue","openSearch","timelineStart",
+                "timelineReset","openPreflight","toggleMultiview","mediaPlayPause","mediaRewind10",
+                "mediaForward15","mediaStop","mediaTitle"];
+            let mut shortcuts = Vec::new();
+            if let Some(list) = settings["shortcuts"].as_array() {
+                for item in list.iter().take(24) {
+                    if item.is_null() || !has(item, "action") { continue; }
+                    let action = s(&item["action"]);
+                    if !allowed.contains(&action.as_str()) { continue; }
+                    let key = trunc(s(&item["key"]).trim(), 40);
+                    let id: String = s(&item["id"]).chars()
+                        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                        .collect::<String>().trim().to_string();
+                    shortcuts.push(json!({"id": if id.is_empty() { guid10() + &guid10() + &guid10() } else { id },
+                                          "action": action, "key": key}));
+                }
+            }
+            state["settings"]["shortcuts"] = json!(shortcuts);
+        }
+    }).await;
+    // Remove-OldWeekCache after every settings save (cacheWeeks retention).
+    let expired = crate::weekcache::prune_for_state(&app.root, &state);
+    let state = if expired.is_empty() {
+        state
+    } else {
+        app.store.update(|state| crate::weekcache::drop_media_items(state, &expired)).await
+    };
+    let state = match rebuild {
+        Some((year, week, weekend)) =>
+            crate::refresh::start(app.clone(), year, week, weekend).await,
+        None => state,
+    };
+    Json(json!({"ok": true, "state": state})).into_response()
+}
+
+fn set_resource(state: &mut Value, resource: &Value) -> Result<(), Response> {
+    for (field, limit) in [("label", 100), ("title", 180), ("subtitle", 180), ("url", 900), ("caption", 100)] {
+        let value = s(&resource[field]).trim().to_string();
+        if field == "url" && !value.is_empty()
+            && !(value.starts_with("http://") || value.starts_with("https://")) {
+            return Err(error("O link do código QR deve começar com http:// ou https://."));
+        }
+        state["overlay"]["resource"][field] = json!(trunc(&value, limit));
+    }
+    Ok(())
+}
+
+fn program_resource(part: &Value, written: &str) -> Value {
+    let url = s(&part["resourceUrl"]);
+    if url.starts_with("http://") || url.starts_with("https://") {
+        return json!({
+            "label": if has(part, "resourceLabel") { part["resourceLabel"].clone() } else { json!("Material para leitura") },
+            "title": if has(part, "resourceTitle") { part["resourceTitle"].clone() } else { part["title"].clone() },
+            "subtitle": if has(part, "resourceSubtitle") { part["resourceSubtitle"].clone() } else { json!("") },
+            "url": url,
+            "caption": if has(part, "resourceCaption") { part["resourceCaption"].clone() } else { json!("Leia no site") }});
+    }
+    let study = &part["study"];
+    let doc = s(&study["documentId"]);
+    if !doc.is_empty() && doc.chars().all(|c| c.is_ascii_digit()) {
+        let book = s(&study["book"]);
+        let subtitle = ["chapter", "subject", "title"].iter()
+            .map(|k| s(&study[*k])).filter(|v| !v.trim().is_empty())
+            .collect::<Vec<_>>().join(" · ");
+        return json!({"label": "Material para leitura",
+            "title": if book.trim().is_empty() { part["title"].clone() } else { json!(book) },
+            "subtitle": subtitle,
+            "url": format!("https://www.jw.org/finder?srcid=jwlshare&wtlocale={written}&prefer=lang&docid={doc}"),
+            "caption": "Leia no site"});
+    }
+    Value::Null
+}
+
+/// Lower thirds need 4 speaker slots; a fresh/legacy state may carry
+/// `overlay.speakers: null` (or a short array), and numeric IndexMut on
+/// null panics in serde_json. Normalize before any `[idx]` write.
+fn ensure_speakers(state: &mut Value) {
+    if !state["overlay"].is_object() { state["overlay"] = json!({}); }
+    if !state["overlay"]["speaker"].is_object() {
+        state["overlay"]["speaker"] = json!({"name": "", "description": "", "showDescription": true});
+    }
+    let mut speakers = state["overlay"]["speakers"].as_array().cloned().unwrap_or_default();
+    speakers.truncate(4);
+    while speakers.len() < 4 {
+        speakers.push(json!({"name": "", "description": "", "showDescription": true}));
+    }
+    for slot in speakers.iter_mut() {
+        if !slot.is_object() {
+            *slot = json!({"name": "", "description": "", "showDescription": true});
+        }
+    }
+    state["overlay"]["speakers"] = Value::Array(speakers);
+}
+
+pub async fn state_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
+    let body = match parse(&raw) { Ok(v) => v, Err(r) => return r };
+    if !has(&body, "overlay") { return error("O corpo da solicitação precisa conter overlay."); }
+    let overlay = body["overlay"].clone();
+    // Validate QR url before mutating (PowerShell throws mid-apply).
+    if has(&overlay, "resource") {
+        let url = s(&overlay["resource"]["url"]).trim().to_string();
+        if !url.is_empty() && !(url.starts_with("http://") || url.starts_with("https://")) {
+            return error("O link do código QR deve começar com http:// ou https://.");
+        }
+    }
+    let state = app.store.update(|state| {
+        ensure_speakers(state);
+        let ov = &mut state["overlay"];
+        if has(&overlay, "visible") { ov["visible"] = json!(b(&overlay["visible"])); }
+        if let Some(v) = overlay.get("mode").and_then(Value::as_str) {
+            if ["cover","part","timer","qr","speaker"].contains(&v) { ov["mode"] = json!(v); }
+        }
+        if let Some(v) = overlay.get("performanceMode").and_then(Value::as_str) {
+            if ["low","normal","full","custom"].contains(&v) { ov["performanceMode"] = json!(v); }
+        }
+        let program = state["meeting"]["program"].as_array().cloned();
+        if has(&overlay, "activePartId") {
+            if let Some(part) = program.as_ref().and_then(|p| p.iter().find(|x| s(&x["id"]) == s(&overlay["activePartId"]))) {
+                state["overlay"]["activePartId"] = part["id"].clone();
+            }
+        }
+        if has(&overlay, "selectedPartId") {
+            if let Some(part) = program.as_ref().and_then(|p| p.iter().find(|x| s(&x["id"]) == s(&overlay["selectedPartId"]))).cloned() {
+                state["overlay"]["selectedPartId"] = part["id"].clone();
+                let timeline = &mut state["operation"]["timeline"];
+                timeline["pendingPartId"] = json!("");
+                timeline["pendingPrepareAt"] = json!("");
+                if timeline["phase"] == "waiting" { timeline["phase"] = json!("ready"); }
+                if !has(&overlay, "resource") {
+                    let show_qr = state["settings"]["qrInPartEnabled"] != json!(false)
+                        && state["settings"]["partQrIds"].as_array()
+                            .is_some_and(|ids| ids.iter().any(|x| s(x) == s(&part["id"])));
+                    let written = if state["settings"]["sourceLanguage"].as_str() == Some("en") { "E" } else { "T" };
+                    let resource = if show_qr { program_resource(&part, written) } else { Value::Null };
+                    let _ = set_resource(state, &resource);
+                }
+            }
+        }
+        if has(&overlay, "studyMaterialIndex") {
+            state["overlay"]["studyMaterialIndex"] = json!(i(&overlay["studyMaterialIndex"]).max(0));
+        }
+        if has(&overlay, "activeSpeakerIndex") {
+            let idx = i(&overlay["activeSpeakerIndex"]);
+            if (0..=3).contains(&idx) { state["overlay"]["activeSpeakerIndex"] = json!(idx); }
+        }
+        if has(&overlay, "activeSpeakerIndices") {
+            let mut indices: Vec<i64> = Vec::new();
+            if let Some(list) = overlay["activeSpeakerIndices"].as_array() {
+                for item in list {
+                    let idx = i(item);
+                    if (0..=3).contains(&idx) && !indices.contains(&idx) { indices.push(idx); }
+                }
+            }
+            if let Some(first) = indices.first() {
+                state["overlay"]["activeSpeakerIndex"] = json!(first);
+            }
+            state["overlay"]["activeSpeakerIndices"] = json!(indices);
+        }
+        if has(&overlay, "speakers") {
+            if let Some(list) = overlay["speakers"].as_array() {
+                for (idx, speaker) in list.iter().take(4).enumerate() {
+                    if speaker.is_null() { continue; }
+                    if has(speaker, "name") {
+                        state["overlay"]["speakers"][idx]["name"] = json!(trunc(s(&speaker["name"]).trim(), 90));
+                    }
+                    if has(speaker, "description") {
+                        state["overlay"]["speakers"][idx]["description"] =
+                            json!(trunc(s(&speaker["description"]).trim(), 160));
+                    }
+                    if has(speaker, "showDescription") {
+                        state["overlay"]["speakers"][idx]["showDescription"] = json!(b(&speaker["showDescription"]));
+                    }
+                }
+            }
+        }
+        if has(&overlay, "resource") {
+            let _ = set_resource(state, &overlay["resource"]);
+        }
+        if has(&overlay, "speaker") && !has(&overlay, "speakers") {
+            let speaker = &overlay["speaker"];
+            if has(speaker, "name") {
+                state["overlay"]["speaker"]["name"] = json!(trunc(s(&speaker["name"]).trim(), 90));
+            }
+            if has(speaker, "description") {
+                state["overlay"]["speaker"]["description"] = json!(trunc(s(&speaker["description"]).trim(), 160));
+            }
+            if has(speaker, "showDescription") {
+                state["overlay"]["speaker"]["showDescription"] = json!(b(&speaker["showDescription"]));
+            }
+            for field in ["name", "description", "showDescription"] {
+                state["overlay"]["speakers"][0][field] = state["overlay"]["speaker"][field].clone();
+            }
+        }
+        let active = i(&state["overlay"]["activeSpeakerIndex"]).clamp(0, 3) as usize;
+        for field in ["name", "description", "showDescription"] {
+            state["overlay"]["speaker"][field] = state["overlay"]["speakers"][active][field].clone();
+        }
+        if b(&state["overlay"]["visible"]) {
+            state["overlay"]["activeSpeakerIndices"] = json!([]);
+        } else if state["overlay"]["activeSpeakerIndices"].as_array().is_some_and(|a| !a.is_empty()) {
+            state["overlay"]["visible"] = json!(false);
+        }
+    }).await;
+    Json(state).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ensure_speakers_null_state() {
+        // Fresh state {} / legacy null: numeric writes must not panic.
+        for mut state in [json!({}), json!({"overlay": null}),
+                          json!({"overlay": {"speakers": null, "speaker": null}}),
+                          json!({"overlay": {"speakers": [{"name": "A"}]}})] {
+            ensure_speakers(&mut state);
+            state["overlay"]["speakers"][0]["name"] = json!("X");
+            state["overlay"]["speakers"][3]["name"] = json!("Y");
+            assert_eq!(state["overlay"]["speakers"].as_array().map(Vec::len), Some(4));
+            assert!(state["overlay"]["speaker"].is_object());
+        }
+        let mut state = json!({"overlay": {"speakers": [{"name": "A"}]}});
+        ensure_speakers(&mut state);
+        assert_eq!(state["overlay"]["speakers"][0]["name"], "A");
+    }
+}

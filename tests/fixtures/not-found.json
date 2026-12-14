@@ -1,0 +1,11 @@
+{
+  "method": "GET",
+  "route": "/api/rota-inexistente-xyz",
+  "status": 404,
+  "body": {
+    "ok": false,
+    "code": "notFound",
+    "errorCode": "notFound",
+    "error": "A rota solicitada não existe."
+  }
+}

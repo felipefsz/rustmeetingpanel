@@ -1,0 +1,5 @@
+name: "panel_design_critique"
+title: "Crítica de design do Painel OBS"
+description: "Auditar e refinar a UI do Painel OBS Reunião no padrão Astryx/Impeccable: tokens, contraste, foco, teclado, movimento e anti-slop."
+category: "Work and knowledge"
+include_in_prompt: false

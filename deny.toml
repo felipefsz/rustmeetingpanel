@@ -1,0 +1,46 @@
+# cargo-deny policy: supply chain for a local app whose operator should
+# not depend on the network beyond the necessary. Run: cargo deny check
+# (CI job pending; config lives with the crate).
+
+[advisories]
+# Known vulnerabilities fail; unmaintained/yanked surface as warnings so
+# the decision (migrate vs accept) is conscious, never silent.
+vulnerability = "deny"
+unmaintained = "warn"
+yanked = "warn"
+notice = "warn"
+
+[licenses]
+# Permissive licenses only. Anything else needs an explicit, reviewed
+# exception here plus a THIRD-PARTY-NOTICES.md entry.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "MPL-2.0",
+    "BSL-1.0",
+    "CC0-1.0",
+    "OpenSSL",
+]
+confidence-threshold = 0.8
+unused-allowed-license = "warn"
+
+[bans]
+# Duplicates are normal in this tree (e.g. getrandom 0.2 via ring);
+# warn keeps them visible without blocking.
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+
+[sources]
+# crates.io only: no git/path dependencies from the network.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

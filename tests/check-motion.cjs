@@ -79,7 +79,7 @@ assert.match(source, /data-motion-active/, "Motion must track only active elemen
 assert.match(source, /ALLOWED_PROPERTIES/, "Motion must define an explicit property allowlist");
 assert.match(source, /validKeyframes/, "Motion must reject unsupported keyframe properties");
 assert.match(source, /mobileViewport/, "Motion must account for compact viewports");
-assert.match(source, /maxStagger: 16/, "Motion stagger must be capped at 16 elements");
+assert.match(source, /maxStagger: 16/, "Motion stagger delay must be capped at 16 steps");
 assert.match(source, /mode === "video"/, "Video scenes must bypass Motion");
 assert.match(source, /lowerThirdEnter/, "Lower thirds must use the shared Motion adapter");
 assert.match(source, /function expandCard/, "Expandable cards must use the shared Motion adapter");

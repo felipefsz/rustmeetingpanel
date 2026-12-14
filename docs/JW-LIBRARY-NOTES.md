@@ -32,7 +32,7 @@ arquivos de mídia/thumbnail na raiz, nomeados por GUID — thumbnails **sem ext
 - Duração padrão de imagem importada observada: `DurationTicks = 40000000` (4 s;
   ticks de 100 ns).
 
-Correção aplicada no painel: importar lê `ThumbnailFilePath`, extrai a thumb para o
+Correção aplicada no painel (PowerShell e Rust): importar lê `ThumbnailFilePath`, extrai a thumb para o
 staging (extensão derivada do `MimeType`) e usa como `poster` na revisão e após o commit.
 
 ## Rotas e hosts observados no app
@@ -103,3 +103,13 @@ A página de download expõe no `pageConfig` rotas úteis do site:
 | `b.jw-cdn.org/apis/insight/events` | eventos/analytics do site |
 | `/<lang>/biblioteca/biblia/biblia-de-estudo/livros/json/html/` | HTML dos livros da Bíblia de estudo |
 | `/<lang>/biblioteca/biblia/biblia-de-estudo/livros/json/data/` | dados dos livros da Bíblia de estudo |
+
+## Uso atual no painel (Rust)
+
+Em uso: GETPUBMEDIALINKS (cânticos, mídia de playlist, capa JWPUB),
+WOL (listagem/artigos), `hub.jw.org/meetings/api/memorial` e
+`wol.jw.org/wol/api/v1/availability/document/yeartext` + texto diário
+(`calendar.rs`, cache `storage/runtime/calendar.json`).
+`/api/sources/status` lê presença de `Catalog/Production/catalog.db` do
+JW Library instalado, sem abrir o schema. Não usados: mediator,
+catalogs assinados, app-config/alerts/tokens e Watchtower Library.

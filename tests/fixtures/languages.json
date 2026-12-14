@@ -1,0 +1,34 @@
+{
+  "method": "GET",
+  "route": "/api/languages",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "defaultLanguage": "pt",
+    "selectedLanguage": "pt",
+    "languages": [
+      {
+        "code": "en",
+        "name": "English",
+        "interfaceLocale": "en-US",
+        "writtenLanguage": "E",
+        "locale": "en-US",
+        "catalog": "local",
+        "status": "available",
+        "workbook": true,
+        "watchtower": true
+      },
+      {
+        "code": "pt",
+        "name": "Português (Brasil)",
+        "interfaceLocale": "pt-BR",
+        "writtenLanguage": "T",
+        "locale": "pt-BR",
+        "catalog": "local",
+        "status": "available",
+        "workbook": true,
+        "watchtower": true
+      }
+    ]
+  }
+}

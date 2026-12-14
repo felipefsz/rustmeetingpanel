@@ -2,10 +2,21 @@
 
 ## Escopo
 
-O painel foi projetado para uso local e escuta em `127.0.0.1:9387` por padrão.
-Ele não oferece autenticação para exposição pública e não deve ser publicado
-diretamente na internet. Uma futura função de rede local deverá exigir
-autenticação, CORS restrito e endereço escolhido explicitamente.
+O painel foi projetado para uso local e escuta em `127.0.0.1:9387` por padrão,
+nos dois backends (PowerShell oficial; Rust no branch `rust-migration`). Ele
+não deve ser publicado diretamente na internet: não há autenticação para
+exposição pública nem TLS próprio.
+
+No app Rust existe rede local **opt-in** (`settings.lanEnabled`, desligada por
+padrão; ligar/desligar vale ao reiniciar). Com ela ligada, aparelhos remotos
+precisam estar pareados por QR code (token de uso único, 5 min; só o hash
+SHA-256 é guardado) e têm papel **só ver** (sessão de 30 dias, somente
+leitura) ou **operar** (sessão de 12 h, comandos de operação). Pareamento,
+configurações, uploads, atualização automática, desligar o servidor e o
+overlay continuam acessíveis só do próprio PC. Hosts remotos precisam ser IP
+literal (domínios são rejeitados contra DNS rebinding), POSTs remotos exigem
+sinais anti-CSRF (JSON, header próprio e Origin do mesmo host) e não há
+headers CORS. Aparelhos pareados podem ser revogados na janela do app.
 
 ## Proteções atuais
 
@@ -16,6 +27,14 @@ autenticação, CORS restrito e endereço escolhido explicitamente.
 - `.env`, estado, cache e logs ficam fora do controle de versão.
 - Conteúdo remoto é validado por idioma, semana, publicação e documento antes
   de substituir estado ou cache.
+- Atualização automática (Rust): só releases do GitHub do próprio projeto,
+  com digest SHA-256 publicado obrigatório (sem digest, não aplica),
+  health-check do binário novo antes da troca e rollback para `.old.exe`.
+- obs-websocket (opcional, desligado por padrão): a senha fica fora do
+  `state.json` (`storage/runtime/`, permissões restritas ao usuário) e só é
+  enviada a host loopback/privado, nunca a host público.
+- O crate Rust usa `#![forbid(unsafe_code)]`; dependências são auditadas no CI
+  (`cargo audit`/clippy) e o `Cargo.lock` é versionado.
 
 Não coloque tokens, senhas ou chaves em código, `storage/`, `cache/` ou issues
 públicas. Não altere instalações locais do JW Library ou do Watchtower Library.

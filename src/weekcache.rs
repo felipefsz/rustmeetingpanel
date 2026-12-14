@@ -1,0 +1,634 @@
+//! Weekly meeting snapshot cache + activation, mirroring Cache.ps1 /
+//! MeetingLifecycle.ps1 (Save-MeetingCache, Get-CachedMeeting,
+//! Get-SeedMeeting, Remove-OldWeekCache, Set-ActiveMeeting).
+//!
+//! Layout: cache/weeks/week-AAAA-SS/{lang}/{midweek|weekend}.json
+//! Legacy flat names are read as fallbacks only, never written.
+
+use serde_json::{json, Value};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+const SEED_JSON: &str = include_str!("../../seed/week-2026-36.json");
+
+pub fn sanitize_language(language: &str) -> String {
+    let safe: String = language
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    if safe.is_empty() { "pt".into() } else { safe }
+}
+
+pub fn week_scope(year: i64, week: i64) -> String {
+    format!("week-{year}-{week:02}")
+}
+
+/// Get-MeetingType: midweek sectionKeys win over a stale type label.
+pub fn meeting_kind(meeting: &Value) -> &'static str {
+    let midweek = meeting["program"].as_array().is_some_and(|parts| {
+        parts.iter().any(|part| {
+            matches!(part["sectionKey"].as_str(), Some("treasures" | "ministry" | "life"))
+        })
+    });
+    if !midweek && meeting["type"].as_str() == Some("weekend") {
+        "weekend"
+    } else {
+        "midweek"
+    }
+}
+
+pub fn cache_path(root: &Path, year: i64, week: i64, language: &str, kind: &str) -> PathBuf {
+    root.join("cache/weeks")
+        .join(week_scope(year, week))
+        .join(sanitize_language(language))
+        .join(format!("{}.json", if kind == "weekend" { "weekend" } else { "midweek" }))
+}
+
+fn language_evidence(meeting: &Value, path: &Path) -> Option<String> {
+    if let Some(language) = meeting["language"].as_str().filter(|v| !v.is_empty()) {
+        return Some(sanitize_language(language));
+    }
+    // Legacy names carry the language: meeting-pt.json / week-pt-2026-36/…
+    let stem = path.file_stem()?.to_str()?;
+    for prefix in ["midweek-", "meeting-", "weekend-"] {
+        if let Some(rest) = stem.strip_prefix(prefix) {
+            return Some(sanitize_language(rest));
+        }
+    }
+    for part in path.components() {
+        let name = part.as_os_str().to_str()?;
+        if let Some(rest) = name.strip_prefix("week-") {
+            let bits: Vec<&str> = rest.split('-').collect();
+            if bits.len() >= 3 && bits[0].chars().all(|c| c.is_ascii_alphabetic()) {
+                return Some(sanitize_language(bits[0]));
+            }
+        }
+    }
+    // Canonical path …/week-AAAA-SS/{lang}/{kind}.json
+    let parent = path.parent()?.file_name()?.to_str()?;
+    if matches!(parent, "midweek" | "weekend") {
+        let lang = path.parent()?.parent()?.file_name()?.to_str()?;
+        if !lang.starts_with("week-") {
+            return Some(sanitize_language(lang));
+        }
+    }
+    None
+}
+
+fn read_meeting(path: &Path, year: i64, week: i64, language: &str, kind: &str) -> Option<Value> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut meeting: Value = serde_json::from_str(&text).ok()?;
+    if !meeting.is_object() || meeting_kind(&meeting) != kind {
+        return None;
+    }
+    // Identity: a snapshot for another week must never activate here.
+    if meeting["year"].as_i64().is_some_and(|y| y != year)
+        || meeting["week"].as_i64().is_some_and(|w| w != week)
+    {
+        return None;
+    }
+    match language_evidence(&meeting, path) {
+        Some(evidence) if evidence != language => return None,
+        Some(evidence) => meeting["language"] = json!(evidence),
+        None => meeting["language"] = json!(language),
+    }
+    meeting["year"] = json!(year);
+    meeting["week"] = json!(week);
+    meeting["type"] = json!(kind);
+    Some(meeting)
+}
+
+/// Get-CachedMeeting: canonical path first, legacy flat names after.
+pub fn load_cached(root: &Path, year: i64, week: i64, language: &str, kind: &str) -> Option<Value> {
+    let language = sanitize_language(language);
+    let weeks = root.join("cache/weeks");
+    let scope = week_scope(year, week);
+    let legacy_names: Vec<String> = if kind == "weekend" {
+        vec!["weekend.json".into(), format!("weekend-{language}.json")]
+    } else {
+        vec!["meeting.json".into(), format!("meeting-{language}.json")]
+    };
+    let mut candidates = vec![cache_path(root, year, week, &language, kind)];
+    for dir in [
+        weeks.join(&scope).join(&language),
+        weeks.join(&scope),
+        weeks.join(format!("week-{language}-{year}-{week:02}")),
+    ] {
+        for name in &legacy_names {
+            candidates.push(dir.join(name));
+        }
+    }
+    candidates.push(root.join("storage").join(format!("{scope}.json")));
+    candidates
+        .iter()
+        .find_map(|path| read_meeting(path, year, week, &language, kind))
+}
+
+/// Get-SeedMeeting: bundled contingency week, identity-checked. The file
+/// next to the exe wins; the embedded copy keeps a lone exe usable offline.
+pub fn seed_meeting(root: &Path, year: i64, week: i64, language: &str, kind: &str) -> Option<Value> {
+    let language = sanitize_language(language);
+    let path = root.join("seed/week-2026-36.json");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|_| SEED_JSON.to_string());
+    let meeting: Value = serde_json::from_str(&text).ok()?;
+    if meeting["year"].as_i64() != Some(year)
+        || meeting["week"].as_i64() != Some(week)
+        || meeting_kind(&meeting) != kind
+    {
+        return None;
+    }
+    // Seed is pt-BR; only serve it for that language (identity check in PS1).
+    if language != "pt" {
+        return None;
+    }
+    let mut meeting = meeting;
+    meeting["language"] = json!(language);
+    Some(meeting)
+}
+
+/// Test-MeetingCacheFresh: fetchedAt within the revalidate window and a
+/// cover present (a coverless snapshot is always revalidated online).
+pub fn is_fresh(meeting: &Value, revalidate_hours: i64) -> bool {
+    let Some(fetched) = meeting["fetchedAt"].as_str().filter(|v| !v.is_empty()) else {
+        return false;
+    };
+    if meeting["publication"].is_object()
+        && meeting["publication"]["coverPath"].as_str().unwrap_or("").is_empty()
+    {
+        return false;
+    }
+    match crate::clock::parse_iso(fetched) {
+        Some(at) => {
+            let age_hours = (crate::clock::now().timestamp().as_second()
+                - at.timestamp().as_second()) / 3600;
+            age_hours >= 0 && age_hours < revalidate_hours.max(1)
+        }
+        None => false,
+    }
+}
+
+/// Save-MeetingCache: atomic tmp+rename into the canonical layout.
+pub fn save(root: &Path, meeting: &Value) -> std::io::Result<PathBuf> {
+    let year = meeting["year"].as_i64().unwrap_or(0);
+    let week = meeting["week"].as_i64().unwrap_or(0);
+    let language = meeting["language"].as_str().unwrap_or("pt");
+    let path = cache_path(root, year, week, language, meeting_kind(meeting));
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension(format!("json.tmp-{}", std::process::id()));
+    std::fs::write(&tmp, serde_json::to_string(meeting).unwrap_or_default())?;
+    std::fs::rename(&tmp, &path)?;
+    Ok(path)
+}
+
+/// Set-ActiveMeeting: activating a week never carries the previous week's
+/// on-air state — overlay hidden on the cover, QR/video/selections/theme
+/// cleared, timeline resynced and reset.
+pub fn activate(root: &Path, state: &mut Value, mut meeting: Value, source: &str) {
+    if meeting["publication"].is_object() {
+        // Theme is derived from the current cover (Get-PublicationTheme);
+        // recomputing here means a cached/previous theme never carries over.
+        let cover = meeting["publication"]["coverPath"].as_str().unwrap_or("").to_string();
+        let editorial = meeting["publication"]["editorialColor"]
+            .as_str().unwrap_or("").to_string();
+        meeting["publication"]["theme"] =
+            crate::theme::publication_theme(root, &cover, &editorial);
+    }
+    let program = meeting["program"].as_array().cloned().unwrap_or_default();
+    let part_qr_ids: Vec<Value> = program
+        .iter()
+        .filter(|part| {
+            part["study"]["documentId"]
+                .as_str()
+                .is_some_and(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()))
+        })
+        .filter_map(|part| part["id"].as_str().map(|id| json!(id)))
+        .collect();
+    let selected = state["overlay"]["selectedPartId"].as_str().unwrap_or("").to_string();
+    let selected = if program.iter().any(|part| part["id"].as_str() == Some(&selected)) {
+        selected
+    } else {
+        program.first().and_then(|part| part["id"].as_str()).unwrap_or("").to_string()
+    };
+    state["meeting"] = meeting;
+    state["overlay"]["visible"] = json!(false);
+    state["overlay"]["mode"] = json!("cover");
+    state["overlay"]["activeSpeakerIndices"] = json!([]);
+    state["overlay"]["selectedPartId"] = json!(selected.clone());
+    state["overlay"]["activePartId"] = json!(selected);
+    state["overlay"]["resource"] = json!({
+        "label": "", "title": "", "subtitle": "", "url": "",
+        "caption": "Leia no site", "items": [],
+    });
+    state["overlay"]["studyMaterialIndex"] = json!(0);
+    state["overlay"]["video"] = json!({
+        "url": "", "poster": "", "sourceId": "", "duration": 0,
+        "playing": false, "title": "", "description": "", "currentTime": 0,
+        "volume": 100, "desiredPlaying": false, "observedStatus": "idle",
+        "showTitle": false, "sectionKey": "neutral", "partId": "",
+    });
+    state["settings"]["partQrIds"] = Value::Array(part_qr_ids);
+    state["settings"]["partImageHiddenIds"] = json!([]);
+    state["settings"]["partStudyDetailsIds"] = json!([]);
+    crate::timeline::sync_schedule(state, &[],
+        &crate::meeting_data::SourceProfile::for_language(
+            state["meeting"]["language"].as_str().unwrap_or("pt")).opening_comments_label);
+    crate::timeline::reset(state);
+    state["activity"]["onlineStatus"] = json!(source);
+    state["lastError"] = json!("");
+    state["startup"] = json!({"status": "ready", "progress": 100, "message": ""});
+}
+
+fn week_folders(dir: &Path) -> Vec<(String, PathBuf, SystemTime)> {
+    let mut folders: Vec<(String, PathBuf, SystemTime)> = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|entry| entry.path().is_dir())
+                .filter_map(|entry| {
+                    let name = entry.file_name().to_str()?.to_string();
+                    let bits: Vec<&str> = name.split('-').collect();
+                    let valid = bits.len() == 3
+                        && bits[0] == "week"
+                        && bits[1].len() == 4
+                        && bits[1].chars().all(|c| c.is_ascii_digit())
+                        && bits[2].len() == 2
+                        && bits[2].chars().all(|c| c.is_ascii_digit());
+                    if !valid {
+                        return None;
+                    }
+                    let modified = entry
+                        .metadata()
+                        .and_then(|m| m.modified())
+                        .unwrap_or(SystemTime::UNIX_EPOCH);
+                    Some((name, entry.path(), modified))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    folders.sort_by_key(|a| std::cmp::Reverse(a.2));
+    folders
+}
+
+fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk_files(&path, out);
+            } else {
+                out.push(path);
+            }
+        }
+    }
+}
+
+fn cached_meetings(root: &Path) -> Vec<Value> {
+    let mut files = Vec::new();
+    walk_files(&root.join("cache/weeks"), &mut files);
+    files
+        .iter()
+        .filter(|path| {
+            path.file_name().and_then(|n| n.to_str()).is_some_and(|name| {
+                ["midweek", "meeting", "weekend"].iter().any(|prefix| {
+                    name == format!("{prefix}.json")
+                        || (name.starts_with(&format!("{prefix}-")) && name.ends_with(".json"))
+                })
+            })
+        })
+        .filter_map(|path| {
+            std::fs::read_to_string(path)
+                .ok()
+                .and_then(|text| serde_json::from_str(&text).ok())
+        })
+        .collect()
+}
+
+fn local_cache_file(root: &Path, url: &str) -> Option<PathBuf> {
+    let clean = url.split('?').next()?.trim_start_matches('/');
+    // Backslash is a separator on Windows: "cache/..\\..\\x" must not slip
+    // past the ".." segment check and escape root/cache when deleted.
+    if !clean.starts_with("cache/")
+        || clean.contains('\\')
+        || clean.split('/').any(|part| part == ".." || part.is_empty())
+    {
+        return None;
+    }
+    // Canonical prefix check (also defeats symlink escapes): only a real
+    // file under root/cache is deletable; anything else is left alone.
+    let base = root.join("cache").canonicalize().ok()?;
+    let target = root.join(clean).canonicalize().ok()?;
+    target.starts_with(&base).then_some(target)
+}
+
+/// Remove-OldWeekCache and friends: keeps the active week plus the newest
+/// folders up to `keep_weeks`, and returns ids of expired scoped
+/// mediaItems for the caller to drop from state.
+pub fn prune(
+    root: &Path,
+    keep_weeks: i64,
+    active_meeting: Option<&Value>,
+    media_items: &[Value],
+) -> Vec<String> {
+    let keep_weeks = keep_weeks.clamp(1, 52) as usize;
+    let weeks_root = root.join("cache/weeks");
+    let folders = week_folders(&weeks_root);
+    let mut keep: HashSet<String> = HashSet::new();
+    if let Some(meeting) = active_meeting {
+        if let (Some(year), Some(week)) = (meeting["year"].as_i64(), meeting["week"].as_i64()) {
+            keep.insert(week_scope(year, week));
+        }
+    }
+    for (name, _, _) in &folders {
+        if keep.len() >= keep_weeks {
+            break;
+        }
+        keep.insert(name.clone());
+    }
+    for (name, path, _) in &folders {
+        if !keep.contains(name) {
+            let _ = std::fs::remove_dir_all(path);
+        }
+    }
+    for (name, path, _) in week_folders(&root.join("cache/external")) {
+        if !keep.contains(&name) {
+            let _ = std::fs::remove_dir_all(path);
+        }
+    }
+
+    // Scoped custom media expires with its week (files + state entries).
+    let mut expired_ids = Vec::new();
+    for item in media_items {
+        let scope = item["scope"].as_str().unwrap_or("");
+        if scope.is_empty() || keep.contains(&format!("week-{scope}")) {
+            continue;
+        }
+        for field in ["url", "poster"] {
+            if let Some(file) = item[field].as_str().and_then(|url| local_cache_file(root, url)) {
+                let _ = std::fs::remove_file(file);
+            }
+        }
+        if let Some(id) = item["id"].as_str() {
+            expired_ids.push(id.to_string());
+        }
+    }
+
+    let meetings = cached_meetings(root);
+
+    // Generated part images no kept snapshot references anymore.
+    for (name, folder, _) in week_folders(&weeks_root) {
+        if !keep.contains(&name) {
+            continue;
+        }
+        let mut referenced: HashSet<String> = HashSet::new();
+        let mut files = Vec::new();
+        walk_files(&folder, &mut files);
+        let snapshots: Vec<Value> = files
+            .iter()
+            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+            .filter_map(|path| {
+                std::fs::read_to_string(path)
+                    .ok()
+                    .and_then(|text| serde_json::from_str(&text).ok())
+            })
+            .collect();
+        if snapshots.is_empty() {
+            continue;
+        }
+        for meeting in &snapshots {
+            if let Some(parts) = meeting["program"].as_array() {
+                for part in parts {
+                    for value in [&part["imagePath"], &part["study"]["imagePath"]] {
+                        if let Some(file) = value.as_str().and_then(|url| {
+                            url.split('?').next()?.rsplit('/').next().map(str::to_string)
+                        }) {
+                            referenced.insert(file);
+                        }
+                    }
+                }
+            }
+        }
+        for file in files {
+            let Some(name) = file.file_name().and_then(|n| n.to_str()) else { continue };
+            let generated = name.starts_with("week-")
+                && name.contains("-part-")
+                && [".jpg", ".jpeg", ".png"].iter().any(|ext| name.ends_with(ext));
+            if generated && !referenced.contains(name) {
+                let _ = std::fs::remove_file(&file);
+            }
+        }
+    }
+
+    // Shared covers referenced by a kept week (or the active meeting).
+    let mut keep_covers: HashSet<String> = HashSet::new();
+    for meeting in meetings.iter().chain(active_meeting) {
+        if let Some(name) = meeting["publication"]["coverPath"]
+            .as_str()
+            .and_then(|url| url.split('?').next()?.rsplit('/').next())
+            .filter(|name| !name.is_empty())
+        {
+            keep_covers.insert(name.to_string());
+        }
+    }
+    if let Ok(entries) = std::fs::read_dir(root.join("cache/shared/covers")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let generated = (name.starts_with("cover-") || name.starts_with("study-cover-"))
+                && [".jpg", ".jpeg", ".png"].iter().any(|ext| name.ends_with(ext));
+            if generated && !keep_covers.contains(&name) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+
+    // Shared downloaded media: referenced by a kept week, or fetched in the
+    // last two weeks (Remove-UnusedSharedMedia).
+    let mut referenced: HashSet<String> = HashSet::new();
+    for meeting in meetings.iter().chain(active_meeting) {
+        if let Some(items) = meeting["mediaLibrary"].as_array() {
+            for item in items {
+                if let Some(name) = item["url"]
+                    .as_str()
+                    .and_then(|url| url.split('?').next()?.rsplit('/').next())
+                    .filter(|name| !name.is_empty())
+                {
+                    referenced.insert(name.to_string());
+                }
+            }
+        }
+    }
+    let cutoff = SystemTime::now() - Duration::from_secs(14 * 24 * 3600);
+    if let Ok(entries) = std::fs::read_dir(root.join("cache/shared/media")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let base = name
+                .strip_suffix(".json")
+                .or_else(|| name.strip_suffix(".part"))
+                .unwrap_or(&name);
+            let recent = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|modified| modified >= cutoff);
+            if !referenced.contains(base) && !recent {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    expired_ids
+}
+
+/// Retention from a state snapshot (settings.cacheWeeks + active meeting).
+pub fn prune_for_state(root: &Path, state: &Value) -> Vec<String> {
+    let keep = state["settings"]["cacheWeeks"].as_i64().unwrap_or(3);
+    let items = state["mediaItems"].as_array().cloned().unwrap_or_default();
+    let active = if state["meeting"].is_object() { Some(&state["meeting"]) } else { None };
+    prune(root, keep, active, &items)
+}
+
+pub fn drop_media_items(state: &mut Value, expired_ids: &[String]) {
+    if expired_ids.is_empty() { return; }
+    if let Some(items) = state["mediaItems"].as_array_mut() {
+        items.retain(|item| !item["id"].as_str().is_some_and(|id| expired_ids.iter().any(|e| e == id)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_root(tag: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "meetingpanel-weekcache-{tag}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    fn meeting(year: i64, week: i64, kind: &str) -> Value {
+        json!({
+            "year": year, "week": week, "type": kind, "language": "pt",
+            "fetchedAt": crate::clock::now_iso_secs(),
+            "publication": {"coverPath": "/cache/shared/covers/cover-x.jpg",
+                            "theme": {"line": "#123456"}},
+            "program": [{"id": "part-1", "sectionKey": if kind == "weekend" { "neutral" } else { "treasures" },
+                         "study": {"documentId": "1102016001"}}],
+            "mediaLibrary": [],
+        })
+    }
+
+    #[test]
+    fn snapshot_round_trip_and_legacy_fallback() {
+        let root = temp_root("roundtrip");
+        let saved = meeting(2026, 51, "midweek");
+        let path = save(&root, &saved).unwrap();
+        assert!(path.ends_with("cache/weeks/week-2026-51/pt/midweek.json"));
+        let loaded = load_cached(&root, 2026, 51, "pt", "midweek").unwrap();
+        assert_eq!(loaded["week"], 51);
+        // Wrong type/language/week never loads.
+        assert!(load_cached(&root, 2026, 51, "pt", "weekend").is_none());
+        assert!(load_cached(&root, 2026, 51, "en", "midweek").is_none());
+        assert!(load_cached(&root, 2026, 52, "pt", "midweek").is_none());
+        // Legacy flat name still readable.
+        let legacy_dir = root.join("cache/weeks/week-2026-50");
+        std::fs::create_dir_all(&legacy_dir).unwrap();
+        std::fs::write(
+            legacy_dir.join("meeting-pt.json"),
+            serde_json::to_string(&meeting(2026, 50, "midweek")).unwrap(),
+        )
+        .unwrap();
+        assert!(load_cached(&root, 2026, 50, "pt", "midweek").is_some());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn seed_only_for_its_identity() {
+        let root = temp_root("seed");
+        assert!(seed_meeting(&root, 2026, 36, "pt", "midweek").is_some());
+        assert!(seed_meeting(&root, 2026, 37, "pt", "midweek").is_none());
+        assert!(seed_meeting(&root, 2026, 36, "en", "midweek").is_none());
+        assert!(seed_meeting(&root, 2026, 36, "pt", "weekend").is_none());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn activation_clears_previous_on_air_state() {
+        let mut state = json!({
+            "meeting": {"year": 2026, "week": 50},
+            "overlay": {"visible": true, "mode": "video", "selectedPartId": "gone",
+                        "activePartId": "gone", "activeSpeakerIndices": [0],
+                        "studyMaterialIndex": 3,
+                        "resource": {"url": "https://example.org/qr"},
+                        "video": {"url": "/cache/x.mp4", "playing": true}},
+            "settings": {"partQrIds": ["old"], "partImageHiddenIds": ["old"],
+                         "partStudyDetailsIds": ["old"]},
+            "activity": {}, "operation": {},
+        });
+        activate(Path::new("."), &mut state, meeting(2026, 51, "midweek"), "cached");
+        assert_eq!(state["overlay"]["visible"], false);
+        assert_eq!(state["overlay"]["mode"], "cover");
+        assert_eq!(state["overlay"]["resource"]["url"], "");
+        assert_eq!(state["overlay"]["video"]["url"], "");
+        assert_eq!(state["overlay"]["selectedPartId"], "part-1");
+        assert_eq!(state["settings"]["partQrIds"], json!(["part-1"]));
+        assert_eq!(state["settings"]["partImageHiddenIds"], json!([]));
+        // Theme recomputed from this cover, not the cached #123456.
+        assert_ne!(state["meeting"]["publication"]["theme"]["line"], "#123456");
+        assert_eq!(state["activity"]["onlineStatus"], "cached");
+    }
+
+    #[test]
+    fn local_cache_file_rejects_traversal() {
+        let root = temp_root("traversal");
+        let inside = root.join("cache/external/week-2026-49/custom.jpg");
+        std::fs::create_dir_all(inside.parent().unwrap()).unwrap();
+        std::fs::write(&inside, b"x").unwrap();
+        std::fs::write(root.join("secret.txt"), b"x").unwrap();
+        assert!(local_cache_file(&root,
+            "/cache/external/week-2026-49/custom.jpg").is_some());
+        for evil in [
+            "/cache/../secret.txt",
+            "/cache/..\\secret.txt",
+            "/cache/external/..\\..\\secret.txt",
+            "cache\\..\\secret.txt",
+            "/cache//../secret.txt",
+            "/storage/state.json",
+        ] {
+            assert!(local_cache_file(&root, evil).is_none(), "{evil}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn prune_keeps_active_and_newest_weeks() {
+        let root = temp_root("prune");
+        for week in [48, 49, 50, 51] {
+            save(&root, &meeting(2026, week, "midweek")).unwrap();
+            let external = root.join(format!("cache/external/week-2026-{week}/pt/midweek/manual"));
+            std::fs::create_dir_all(&external).unwrap();
+            std::fs::write(external.join("custom.jpg"), b"x").unwrap();
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        let active = meeting(2026, 48, "midweek");
+        let items = vec![
+            json!({"id": "old", "scope": "2026-49",
+                   "url": "/cache/external/week-2026-49/pt/midweek/manual/custom.jpg"}),
+            json!({"id": "kept", "scope": "2026-51", "url": ""}),
+        ];
+        let expired = prune(&root, 2, Some(&active), &items);
+        assert_eq!(expired, vec!["old".to_string()]);
+        // Active (48) + newest (51) survive; 49/50 gone in both trees.
+        for week in [48, 51] {
+            assert!(root.join(format!("cache/weeks/week-2026-{week}")).is_dir());
+        }
+        for week in [49, 50] {
+            assert!(!root.join(format!("cache/weeks/week-2026-{week}")).exists());
+            assert!(!root.join(format!("cache/external/week-2026-{week}")).exists());
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

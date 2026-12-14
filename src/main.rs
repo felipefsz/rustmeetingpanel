@@ -1,0 +1,556 @@
+#![forbid(unsafe_code)]
+// No console window on Windows: the panel opens in the browser and logs go
+// to storage/meetingpanel.log.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+#![recursion_limit = "512"]
+//! Meeting Panel backend (Rust migration, phase 1 skeleton).
+//! Contract frozen: same routes/JSON as the PowerShell server.
+
+mod action;
+
+#[derive(rust_embed::RustEmbed)]
+#[folder = "src/web"]
+struct WebAssets;
+mod calendar;
+mod clock;
+mod download;
+mod events;
+mod icons;
+mod pairing;
+mod sources;
+mod timeline;
+mod media;
+mod meeting_data;
+mod refresh;
+mod obs;
+mod ops;
+mod playlist;
+mod preflight;
+mod upload;
+mod program;
+mod update;
+mod appstatus;
+mod auth;
+mod selfupdate;
+mod theme;
+mod tray;
+mod video;
+mod store;
+mod weekcache;
+
+use axum::{extract::{DefaultBodyLimit, Request, State}, http::StatusCode, response::{IntoResponse, Redirect}, routing::{get, post}, Json, Router};
+use tower::ServiceExt;
+use serde_json::{json, Value};
+use std::{net::SocketAddr, path::PathBuf, sync::Arc};
+use tower_http::services::ServeDir;
+
+struct AppState {
+    root: PathBuf,
+    port: u16,
+    /// True when bound to the LAN (settings.lanEnabled at startup).
+    lan_bound: bool,
+    store: store::Store,
+    obs: Arc<dyn obs::ObsControl>,
+    started: std::time::Instant,
+    started_at: String,
+}
+
+impl AppState {
+    fn new(root: PathBuf, port: u16, lan_bound: bool, store: store::Store) -> Self {
+        let obs = obs::spawn(root.clone(), &store);
+        Self {
+            root, port, lan_bound, store, obs,
+            started: std::time::Instant::now(),
+            started_at: crate::clock::now_iso_secs(),
+        }
+    }
+}
+
+async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(json!({
+        "ok": true,
+        "appId": "meetingpanel",
+        "appName": "Meeting Panel",
+        "port": state.port,
+        "releaseVersion": env!("CARGO_PKG_VERSION"),
+        "apiVersion": 3,
+        "schemaVersion": 9,
+        "capabilities": {
+            "languages": true,
+            "sourceFallbacks": true,
+            "cacheLayout": "week-language-type",
+            "videoEngines": ["native", "plyr"],
+            "wolCatalog": true,
+            "operation": ["search", "nextCue", "timeline", "multiview", "preflight", "touch-gestures"]
+        }
+    }))
+}
+
+/// PS1 Get-ErrorCode (State.ps1): stable code for known failure messages,
+/// empty when unmapped. Matching is case-insensitive like the PS1 regexes.
+pub(crate) fn error_code(message: &str) -> &'static str {
+    let text = message.to_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|n| text.contains(n));
+    if has(&["formatar uma cadeia", "índice (baseado em zero)", "lista de argumentos"]) {
+        "weekReadFailed"
+    } else if text.contains("semana iso inválida") {
+        "invalidWeek"
+    } else if (text.contains("servidor remoto retornou") && text.contains("404"))
+        || text.contains("não localizado") {
+        "remoteNotFound"
+    } else if text.contains("servidor remoto retornou") {
+        "remoteError"
+    } else if has(&["nenhuma rota oficial respondeu", "fonte online"]) {
+        "sourceUnavailable"
+    } else if has(&["não trouxe o programa", "formato da página"]) {
+        "programNotFound"
+    } else if has(&["dados de outra semana"]) || (text.contains("reunião") && text.contains("não foi substituída")) {
+        "wrongWeek"
+    } else if text.contains("link da miniatura") && text.contains("inválido") {
+        "thumbnailInvalid"
+    } else if text.contains("referência oficial não possui uma mídia reproduzível") {
+        "officialMediaUnavailable"
+    } else if has(&["selecione uma mídia válida", "mídia selecionada não"]) {
+        "mediaInvalid"
+    } else if text.contains("comando de vídeo inválido") {
+        "invalidVideoCommand"
+    } else if text.contains("nenhum vídeo foi selecionado") {
+        "noVideoSelected"
+    } else {
+        ""
+    }
+}
+
+/// Route/method contract for 405s: PS1 $script:ApiRouteContract
+/// (Start-Panel.ps1) plus the Rust-only routes.
+const API_ROUTES: &[(&str, &[&str])] = &[
+    ("/api/health", &["GET", "HEAD"]),
+    ("/api/app/status", &["GET"]),
+    ("/api/events", &["GET"]),
+    ("/api/pair/token", &["POST"]),
+    ("/api/pair/claim", &["POST"]),
+    ("/api/pair/devices", &["GET"]),
+    ("/api/shutdown", &["POST"]),
+    ("/api/state", &["GET", "HEAD", "POST"]),
+    ("/api/video/state", &["GET", "HEAD"]),
+    ("/api/preflight", &["GET"]),
+    ("/api/sources/status", &["GET"]),
+    ("/api/catalog/status", &["GET"]),
+    ("/api/catalog/refresh", &["POST"]),
+    ("/api/languages", &["GET"]),
+    ("/api/calendar", &["GET"]),
+    ("/api/song-catalog", &["GET"]),
+    ("/api/notification", &["POST"]),
+    ("/api/settings", &["POST"]),
+    ("/api/timer", &["POST"]),
+    ("/api/speaker", &["POST"]),
+    ("/api/program", &["POST"]),
+    ("/api/action", &["POST"]),
+    ("/api/refresh", &["POST"]),
+    ("/api/video", &["POST"]),
+    ("/api/media", &["POST"]),
+    ("/api/video/upload", &["POST"]),
+    ("/api/media/upload", &["POST"]),
+    ("/api/meeting-type", &["POST"]),
+    ("/api/weekend-opening-song", &["POST"]),
+    ("/api/import-playlist", &["POST"]),
+    ("/api/import-playlist/upload", &["POST"]),
+    ("/api/import-playlist/commit", &["POST"]),
+    ("/api/obs/password", &["POST"]),
+    ("/api/update/check", &["GET"]),
+    ("/api/update/apply", &["POST"]),
+];
+
+fn method_not_allowed(path: &str) -> Option<axum::response::Response> {
+    let (_, allowed) = API_ROUTES.iter().find(|(route, _)| *route == path)?;
+    Some((StatusCode::METHOD_NOT_ALLOWED, Json(json!({
+        "ok": false, "code": "methodNotAllowed", "errorCode": "methodNotAllowed",
+        "error": "O método HTTP não é permitido nesta rota.",
+        "allowedMethods": allowed,
+    }))).into_response())
+}
+
+/// PS1 Send-StateResponse: ETag from the revision, 304 on If-None-Match.
+async fn state(
+    State(app): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+) -> axum::response::Response {
+    let snapshot = app.store.snapshot().await;
+    let etag = format!("\"state-{}\"", snapshot["revision"].as_i64().unwrap_or(0));
+    let if_none_match = headers.get("if-none-match")
+        .and_then(|value| value.to_str().ok()).unwrap_or("");
+    if if_none_match == etag || if_none_match == "*" {
+        return (StatusCode::NOT_MODIFIED,
+            [(axum::http::header::ETAG, etag),
+             (axum::http::header::CONTENT_TYPE, "application/json; charset=utf-8".to_string())],
+            "").into_response();
+    }
+    ([(axum::http::header::ETAG, etag)], Json(snapshot)).into_response()
+}
+
+/// Clean exit (tray "Sair", status page): flush state before leaving.
+async fn shutdown(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+) -> axum::response::Response {
+    if !selfupdate::csrf_ok(&headers) {
+        return selfupdate::csrf_rejected();
+    }
+    tokio::spawn(async move {
+        state.store.flush().await;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        std::process::exit(0);
+    });
+    Json(json!({"ok": true})).into_response()
+}
+
+/// Single instance: if a Meeting Panel already answers on the port, a
+/// second launch just opens the panel in the browser and exits (no
+/// zombie tray, no bind panic). The self-update restart sets
+/// MEETINGPANEL_RESTART=1 because the old process is still answering.
+fn already_running(port: u16) -> bool {
+    use std::io::{Read, Write};
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut stream) = std::net::TcpStream::connect_timeout(
+        &addr, std::time::Duration::from_millis(300)) else { return false };
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(500)));
+    if stream.write_all(b"GET /api/health HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").is_err() {
+        return false;
+    }
+    let mut body = String::new();
+    let _ = stream.read_to_string(&mut body);
+    body.contains("\"appId\":\"meetingpanel\"")
+}
+
+fn main() {
+    let port: u16 = std::env::var("MEETINGPANEL_PORT")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(9387);
+    if std::env::var_os("MEETINGPANEL_RESTART").is_none() && already_running(port) {
+        open_browser(port);
+        return;
+    }
+    // Windows: server on a worker thread, tray + event loop on the main
+    // thread (Win32 window affinity). Elsewhere the server is the app.
+    #[cfg(windows)]
+    if std::env::var_os("MEETINGPANEL_NO_TRAY").is_none() {
+        std::thread::spawn(move || {
+            // A dead server must not leave a zombie tray icon behind.
+            let _ = std::panic::catch_unwind(move || run_server(port));
+            std::process::exit(1);
+        });
+        tray::run(port);
+        return;
+    }
+    run_server(port);
+}
+
+fn run_server(port: u16) {
+    tokio::runtime::Runtime::new()
+        .expect("runtime")
+        .block_on(serve(port));
+}
+
+async fn serve(port: u16) {
+    // AppRoot = folder of the exe (Start-Panel.ps1: Split-Path of the
+    // script), never the cwd a shortcut/terminal happened to launch from.
+    let root = std::env::var("MEETINGPANEL_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            std::env::current_exe()
+                .ok()
+                .and_then(|exe| exe.parent().map(PathBuf::from))
+                .unwrap_or_else(|| PathBuf::from("."))
+        });
+    install_log_hook(&root);
+    let store = store::Store::load(&root).await;
+    // LAN is opt-in (settings.lanEnabled, toggled on the app page; takes
+    // effect on restart). MEETINGPANEL_LAN=1/0 overrides for tests/dev.
+    let lan_bound = match std::env::var("MEETINGPANEL_LAN").ok().as_deref() {
+        Some("1") => true,
+        Some("0") => false,
+        _ => store.snapshot().await["settings"]["lanEnabled"].as_bool().unwrap_or(false),
+    };
+    let app_state = Arc::new(AppState::new(root.clone(), port, lan_bound, store));
+    let app = Router::new()
+        .route("/", get(|| async { Redirect::permanent("/panel.html") }))
+        .route("/remote", get(|| async { Redirect::temporary("/remote.html") }))
+        .route("/favicon.ico", get(|| async {
+            (StatusCode::NO_CONTENT,
+             [(axum::http::header::CONTENT_TYPE, "image/x-icon")], "")
+        }))
+        .route("/pair", get(|| async {
+            match WebAssets::get("pair.html") {
+                Some(page) => (StatusCode::OK,
+                    [(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")],
+                    page.data.into_owned()).into_response(),
+                None => StatusCode::NOT_FOUND.into_response(),
+            }
+        }))
+        .route("/icons/{name}", get(icons::icon))
+        .route("/api/health", get(health))
+        .route("/api/app/status", get(appstatus::status))
+        .route("/api/events", get(events::events))
+        .route("/api/pair/token", post(pairing::pair_token))
+        .route("/api/pair/claim", post(pairing::pair_claim))
+        .route("/api/pair/devices", get(pairing::pair_devices))
+        .route("/api/pair/devices/{id}", axum::routing::delete(pairing::pair_revoke))
+        .route("/api/state", get(state).post(update::state_post))
+        .route("/api/timer", post(ops::timer))
+        .route("/api/notification", post(ops::notification))
+        .route("/api/speaker", post(ops::speaker))
+        .route("/api/video/state", get(ops::video_state))
+        .route("/api/video", post(video::video))
+        .route("/api/settings", post(update::settings_post))
+        .route("/api/action", post(action::action))
+        .route("/api/program", post(program::program))
+        .route("/api/meeting-type", post(program::meeting_type))
+        .route("/api/media", post(media::media))
+        .route("/api/media/upload", post(upload::media_upload))
+        .route("/api/video/upload", post(upload::video_upload))
+        .route("/api/weekend-opening-song", post(media::weekend_opening_song))
+        .route("/api/calendar", get(calendar::calendar))
+        .route("/api/languages", get(sources::languages))
+        .route("/api/catalog/status", get(sources::catalog_status))
+        .route("/api/sources/status", get(sources::sources_status))
+        .route("/api/song-catalog", get(sources::song_catalog))
+        .route("/api/catalog/refresh", post(sources::catalog_refresh))
+        .route("/api/refresh", post(refresh::refresh))
+        .route("/api/import-playlist", post(playlist::import_playlist))
+        .route("/api/import-playlist/upload", post(playlist::import_playlist_upload))
+        .route("/api/import-playlist/commit", post(playlist::import_playlist_commit))
+        .route("/api/preflight", get(preflight::preflight))
+        .route("/api/obs/password", post(obs::set_password))
+        .route("/api/update/check", get(selfupdate::check))
+        .route("/api/update/apply", post(selfupdate::apply))
+        .route("/api/shutdown", post(shutdown))
+        .nest_service("/cache", ServeDir::new(root.join("cache")))
+        .method_not_allowed_fallback(|request: Request| async move {
+            method_not_allowed(request.uri().path())
+                .unwrap_or_else(|| StatusCode::METHOD_NOT_ALLOWED.into_response())
+        })
+        .fallback(move |request: Request| {
+            let web = ServeDir::new(root.join("src/web"));
+            async move {
+                if request.uri().path().starts_with("/api/") {
+                    if let Some(response) = method_not_allowed(request.uri().path()) {
+                        return response;
+                    }
+                    return (StatusCode::NOT_FOUND, Json(json!({
+                        "ok": false, "code": "notFound", "errorCode": "notFound",
+                        "error": "A rota solicitada não existe."
+                    }))).into_response();
+                }
+                let path = request.uri().path().trim_start_matches('/').to_string();
+                match web.oneshot(request).await {
+                    Ok(response) if response.status() != StatusCode::NOT_FOUND => response.into_response(),
+                    _ => match WebAssets::get(&path) {
+                        Some(asset) => {
+                            let mime = match path.rsplit('.').next().unwrap_or("") {
+                                "html" => "text/html; charset=utf-8",
+                                "css" => "text/css; charset=utf-8",
+                                "js" => "text/javascript; charset=utf-8",
+                                "json" => "application/json",
+                                "webmanifest" => "application/manifest+json",
+                                "svg" => "image/svg+xml",
+                                "txt" => "text/plain; charset=utf-8",
+                                "png" => "image/png",
+                                "woff2" => "font/woff2",
+                                _ => "application/octet-stream",
+                            };
+                            ([(axum::http::header::CONTENT_TYPE, mime)], asset.data.into_owned()).into_response()
+                        }
+                        // PS1 Send-NotFoundResponse: the styled 404 page.
+                        None => match WebAssets::get("not-found.html") {
+                            Some(page) => (StatusCode::NOT_FOUND,
+                                [(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")],
+                                page.data.into_owned()).into_response(),
+                            None => (StatusCode::NOT_FOUND, "Recurso não encontrado.").into_response(),
+                        },
+                    },
+                }
+            }
+        })
+        .layer(axum::middleware::from_fn_with_state(app_state.clone(), auth_middleware))
+        .layer(axum::middleware::from_fn(|request: Request, next: axum::middleware::Next| async move {
+            let cache_path = request.uri().path().starts_with("/cache/");
+            let mut response = next.run(request).await;
+            let status = response.status();
+            let headers = response.headers_mut();
+            headers.insert("x-content-type-options", "nosniff".parse().unwrap());
+            headers.insert("referrer-policy", "no-referrer".parse().unwrap());
+            headers.insert("permissions-policy",
+                "camera=(), microphone=(), geolocation=()".parse().unwrap());
+            if cache_path {
+                // Only a real 200 file may be cached: a 404/206/5xx under
+                // /cache/ cached for an hour would keep serving the error
+                // after the file lands.
+                headers.insert("cache-control",
+                    cache_control_for(status).parse().unwrap());
+            } else if !headers.contains_key("cache-control") {
+                headers.insert("cache-control", "no-store".parse().unwrap());
+            }
+            response
+        }))
+        .layer(DefaultBodyLimit::max(2 * 1024 * 1024 * 1024))
+        .with_state(app_state.clone());
+    tokio::spawn(ops::timer_tick(app_state.clone()));
+    let addr = if lan_bound {
+        SocketAddr::from(([0, 0, 0, 0], port))
+    } else {
+        SocketAddr::from(([127, 0, 0, 1], port))
+    };
+    log_line(&app_state.root, &format!(
+        "Meeting Panel (Rust) em http://127.0.0.1:{port}/panel.html{}",
+        if lan_bound { " (rede local ligada: aparelhos pareados podem entrar)" } else { "" }));
+    // Self-update restart: the old process exits ~600 ms after spawning us,
+    // so retry the bind briefly instead of panicking on the busy port.
+    let listener = {
+        let mut attempt = 0;
+        loop {
+            match tokio::net::TcpListener::bind(addr).await {
+                Ok(listener) => break listener,
+                Err(_) if attempt < 50 => {
+                    attempt += 1;
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                }
+                Err(e) => panic!("bind: {e}"),
+            }
+        }
+    };
+    // Windows with tray: the app window is the front door, no browser
+    // tab on top of it. Elsewhere (and MEETINGPANEL_NO_TRAY) the panel
+    // opens in the browser like the PS1 menu did.
+    #[cfg(windows)]
+    if std::env::var_os("MEETINGPANEL_NO_TRAY").is_some() {
+        open_browser(port);
+    }
+    #[cfg(not(windows))]
+    open_browser(port);
+    axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.expect("serve");
+}
+
+/// LAN access control (auth.rs): loopback keeps full access; remote
+/// clients need the LAN opt-in plus a paired session, by role.
+async fn auth_middleware(
+    State(app): State<Arc<AppState>>,
+    request: Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let client_is_loopback = request
+        .extensions()
+        .get::<axum::extract::ConnectInfo<SocketAddr>>()
+        .is_some_and(|info| info.0.ip().is_loopback());
+    let headers = request.headers();
+    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let host = header("host").unwrap_or("").to_string();
+    let role = if client_is_loopback {
+        None
+    } else {
+        auth::session_token(header("cookie"), header("authorization"))
+            .and_then(|token| pairing::authenticate(&app, &token))
+            .and_then(|device| device["role"].as_str().map(str::to_string))
+    };
+    let csrf_signal = header("x-meetingpanel-action").is_some()
+        || header("content-type").is_some_and(|v| v.contains("application/json"));
+    let origin_ok = match header("origin").or_else(|| header("referer")) {
+        None => true,
+        Some(value) => value
+            .split("://").nth(1)
+            .map(|rest| rest.split('/').next().unwrap_or(rest))
+            .is_some_and(|origin_host| origin_host == host),
+    };
+    let info = auth::RequestInfo {
+        method: request.method().as_str(),
+        path: request.uri().path(),
+        client_is_loopback,
+        lan_bound: app.lan_bound,
+        host: &host,
+        role: role.as_deref(),
+        csrf_signal,
+        origin_ok,
+    };
+    match auth::authorize(&info) {
+        auth::Access::Allow => next.run(request).await,
+        auth::Access::Deny(status, code, message) => (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::FORBIDDEN),
+            Json(json!({"ok": false, "error": message, "errorCode": code})),
+        ).into_response(),
+    }
+}
+
+/// Append one line to storage/meetingpanel.log (and stdout when a console
+/// exists), rotating at 1 MiB to meetingpanel.log.1 (one generation kept).
+fn log_line(root: &std::path::Path, message: &str) {
+    println!("{message}");
+    let dir = root.join("storage");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("meetingpanel.log");
+    if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) >= 1024 * 1024 {
+        let _ = std::fs::rename(&path, dir.join("meetingpanel.log.1"));
+    }
+    use std::io::Write;
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true)
+        .open(&path) {
+        let _ = writeln!(file, "[{}] {message}", crate::clock::now().strftime("%Y-%m-%d %H:%M:%S"));
+    }
+}
+
+/// Panics land in the log file too — with no console window they would
+/// otherwise vanish (the lower-thirds crash was only visible in a terminal).
+fn install_log_hook(root: &std::path::Path) {
+    let root = root.to_path_buf();
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        log_line(&root, &format!("panic: {info}"));
+        previous(info);
+    }));
+}
+
+/// Open the panel in the default browser, like the PS1 menu option [1] —
+/// automatic here since there is no console menu. Opt out with
+/// MEETINGPANEL_NO_BROWSER=1 (tests, CI, self-update restart).
+fn open_browser(port: u16) {
+    if std::env::var_os("MEETINGPANEL_NO_BROWSER").is_some() {
+        return;
+    }
+    let url = format!("http://127.0.0.1:{port}/panel.html");
+    #[cfg(windows)]
+    let _ = std::process::Command::new("cmd").args(["/C", "start", "", &url]).spawn();
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(&url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+}
+
+/// Cache-Control for /cache/* responses: cacheable only on 200.
+fn cache_control_for(status: StatusCode) -> &'static str {
+    if status == StatusCode::OK { "public, max-age=3600" } else { "no-store" }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{cache_control_for, error_code};
+    use axum::http::StatusCode;
+
+    #[test]
+    fn cache_control_only_on_200() {
+        assert_eq!(cache_control_for(StatusCode::OK), "public, max-age=3600");
+        for status in [StatusCode::PARTIAL_CONTENT, StatusCode::NOT_FOUND,
+                       StatusCode::NOT_MODIFIED, StatusCode::INTERNAL_SERVER_ERROR] {
+            assert_eq!(cache_control_for(status), "no-store", "{status}");
+        }
+    }
+
+    #[test]
+    fn error_code_maps_ps1_messages() {
+        assert_eq!(error_code("Semana ISO inválida."), "invalidWeek");
+        assert_eq!(error_code("O servidor remoto retornou um erro: (404) Não Localizado."), "remoteNotFound");
+        assert_eq!(error_code("Nenhuma rota oficial respondeu."), "sourceUnavailable");
+        assert_eq!(error_code("Selecione uma mídia válida."), "mediaInvalid");
+        assert_eq!(error_code("Comando de vídeo inválido."), "invalidVideoCommand");
+        assert_eq!(error_code("Nenhum vídeo foi selecionado."), "noVideoSelected");
+        assert_eq!(error_code("Outra coisa."), "");
+    }
+}

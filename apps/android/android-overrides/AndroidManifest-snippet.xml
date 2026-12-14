@@ -1,0 +1,13 @@
+<!-- Ajustes no gen/android/app/src/main/AndroidManifest.xml apos o init:
+     1) <application android:networkSecurityConfig="@xml/network_security_config" ...>
+        (com networkSecurityConfig presente, usesCleartextTraffic e ignorado;
+        nao da p/ restringir cleartext por faixa de IP no Android — limite e
+        mitigacoes em network_security_config.xml e lib.rs::navigation_allowed)
+     2) Permissoes (template ja traz INTERNET; CAMERA vem do plugin QR):
+        <uses-permission android:name="android.permission.INTERNET" />
+        <uses-permission android:name="android.permission.CAMERA" />
+        <uses-feature android:name="android.hardware.camera" android:required="false" />
+     3) Deep link meetingpanel:// e gerado pelo plugin a partir do
+        tauri.conf.json (plugins.deep-link) — nao editar a mao.
+     4) Splash: tema com windowBackground #171512 (mesma cor do splash da
+        tela de conexao) p/ nao piscar branco na abertura. -->

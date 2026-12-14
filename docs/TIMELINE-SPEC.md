@@ -1,0 +1,61 @@
+# Timeline automática (porte de Timeline.ps1 + TimelineMedia.ps1)
+
+Estado em `state.operation.timeline`: `phase`
+(`idle|ready|waiting|running|paused|media|complete`), `sessionId`,
+`activeItemId/expectedItemId/anchorPartId`, `schedule[]`,
+`segmentElapsedSeconds` + `activeStartedAt` (relógio do segmento),
+`completedSeconds` (planejado) × `actualCompletedSeconds` (real),
+`unknownSegmentCount`, `pendingPartId/pendingPrepareAt` (preparação),
+`mediaSessionId` (cântico no overlay), `lastCompleted*`.
+Gate geral: `settings.timelineEnabled && timelineAutomatic`.
+
+## Schedule (segmentos)
+Partes do programa + cânticos (`openingSong`, `songs`, `watchtower.songs`,
+`mediaLibrary` role song; dedupe por `number:occurrence`, duração do
+catálogo local quando ausente) + `opening-comments` nas **duas** reuniões
+(duração oficial `openingCommentsSeconds`, ex. 60s; no Rust, sem oficial,
+fallback fixo de 60 s — `timelineOpeningSeconds` não é lido aqui). Cântico de abertura é sempre o primeiro bloco (`order=-100000`),
+comentários logo depois. Sem ordem explícita nas partes, demais cânticos
+vão após as partes; fim de semana tem ordem fixa: abertura, discurso,
+cântico do meio, estudo, cântico final. Ordenação: `order`, desempate
+song < opening < part, depois `occurrence`. `sync_schedule` só troca a
+lista se a assinatura `id:order:durationSeconds` mudar.
+
+## Start / pause / reset / complete
+- Timer start (`start_for_timer`, só o 1º start do cronômetro de cartão):
+  arma a timeline em `waiting`/`opening-comments` e mostra a capa (com
+  `pendingCoverAt` se `autoCover`+delay>0; pausar/zerar cancela a capa
+  pendente). Nada conta até remover a capa (`start_opening_comments`, só
+  da capa armada). Starts seguintes e pause/reset do cartão **não** mexem
+  na timeline; após `complete`, rearmar exige reset explícito. A timeline
+  tem relógio próprio e nunca usa o cronômetro dos cards.
+- Pause: só de `running`; congela `segmentElapsedSeconds`, fase `paused`.
+- Reset: volta ao padrão preservando o `schedule`.
+- Complete (troca de segmento, próxima parte/cântico, esconder ou fim do cântico; **não** o zero do cartão): soma duração planejada e
+  decorrido real, conta segmento sem duração conhecida, seleciona a
+  próxima parte, avança para `ready` ou `complete`.
+
+## Preparação automática
+- Esconder a cena da parte agenda a próxima (`pendingPartId` +
+  `timelinePrepareAfterHideSeconds`, clamp 0–3600, fase `waiting`);
+  o tick aplica quando vence (`ready`, parte selecionada). Escolha manual
+  do operador limpa o pendente.
+- Perto do fim do cântico (`timelinePrepareLeadSeconds`), a próxima parte
+  é pré-selecionada.
+- Esconder a parte também pode iniciar o timer dela
+  (`timelineAutoStartOnHide`) com a duração oficial; re-esconder a mesma
+  parte já cronometrada não reinicia.
+
+## Cântico (mídia)
+Segmento de cântico é dirigido pelo vídeo real do overlay, nunca pelo
+relógio: seleciona em fase `media` sem relógio; o relógio ancora na
+posição do vídeo quando `playing` (segue seek se drift > 2s), congela em
+loading/paused/autoplay, conclui em `timelineSongCompletePercent`
+(padrão 90%, clamp 50–100%) ou no fim, e volta a `ready` sem contar se
+sair do overlay antes. Sessão (`mediaSessionId` × `video.sessionId`)
+impede vídeo antigo de mexer na timeline.
+
+## Porte Rust
+`src/timeline.rs`: funções puras sobre o JSON do estado, `now` e id
+de sessão passados pelo chamador; sem I/O. Catálogo de cânticos e rótulo
+localizado entram como parâmetros.

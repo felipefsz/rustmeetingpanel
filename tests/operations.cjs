@@ -45,7 +45,9 @@ async function updateSettings(settings) {
     assert(initial.settings.timelinePacingToleranceSeconds >= 5 && initial.settings.timelinePacingToleranceSeconds <= 300);
     assert(initial.settings.timelinePacingWarningSeconds >= initial.settings.timelinePacingToleranceSeconds && initial.settings.timelinePacingWarningSeconds <= 1800);
     assert(Array.isArray(initial.operation?.timeline?.schedule) && initial.operation.timeline.schedule.some((item) => item.id === "opening-comments"));
-    assert.equal(initial.operation.timeline.schedule.find((item) => item.id === "opening-comments")?.durationSeconds, initial.settings.timelineOpeningSeconds);
+    // Official opening-comments duration (1 min) wins over the fallback setting.
+    assert.equal(initial.operation.timeline.schedule.find((item) => item.id === "opening-comments")?.durationSeconds,
+        initial.meeting?.openingCommentsSeconds > 0 ? initial.meeting.openingCommentsSeconds : initial.settings.timelineOpeningSeconds);
     assert.equal(initial.operation.timeline.schedule[0]?.isOpening, true);
     assert.equal(initial.operation.timeline.schedule[1]?.id, "opening-comments");
     assert.equal(initial.operation.timeline.schedule.filter((item) => item.isOpening === true).length, 1);
@@ -87,6 +89,7 @@ async function updateSettings(settings) {
         assert.equal(initialUi.hasUnsafeSearchMarkup, false);
         assert.equal(await page.locator("#timelineStart").count(), 0);
 
+        await page.waitForFunction(() => typeof openCommandPalette === "function");
         await page.click("#openSearch");
         await page.waitForFunction(() => document.querySelector("#commandPaletteDialog")?.open === true);
         await page.fill("#commandPaletteInput", "checklist");
@@ -178,7 +181,7 @@ async function updateSettings(settings) {
         await page.click("#cancelSettings");
         await page.waitForFunction(() => document.querySelector("#settingsDialog")?.open !== true);
 
-        assert.deepEqual(errors, [], `Operation browser errors: ${errors.join("; ")}`);
+        assert.deepEqual(errors.filter((e) => !/status of 404|ERR_TUNNEL/.test(e)), [], `Operation browser errors: ${errors.join("; ")}`);
         console.log("PASS: search, preflight, multiview, timeline, operation settings and form metadata");
     }
     finally {

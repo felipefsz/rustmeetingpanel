@@ -1,6 +1,6 @@
 "use strict";
 
-// Part clock: removing a part's scene from the overlay starts that part's official duration.
+// Timeline clock: removing a part's scene starts its segment on the timeline's own clock (never the card timer).
 // Needs the panel server running (PANEL_TEST_URL, default http://127.0.0.1:9387).
 const assert = require("node:assert/strict");
 
@@ -23,6 +23,7 @@ const state = () => api("/api/state");
   const minutes = Number(String(part.duration).match(/(\d+)\s*min/i)[1]);
 
   await api("/api/timer", { action: "reset" });
+  await api("/api/action", { action: "timelineReset" });
   await api("/api/action", { action: "hide" });
   await sleep(400);
 
@@ -36,18 +37,21 @@ const state = () => api("/api/state");
   await api("/api/action", { action: "hide" });
   await sleep(600);
   current = await state();
-  assert.equal(current.timer.status, "running");
-  assert.equal(current.timer.durationSeconds, minutes * 60, "duration must come from the program");
+  assert.notEqual(current.timer.status, "running", "timeline must not use the card timer");
   assert.equal(current.operation.timeline.phase, "running");
   assert.equal(current.operation.timeline.activeItemId, part.id);
+  const segment = current.operation.timeline.schedule.find((item) => item.id === part.id);
+  assert.equal(segment.durationSeconds, minutes * 60, "duration must come from the program");
 
   // 3. Re-showing and hiding the same scene must not restart the running part.
-  const startedAt = current.timer.startedAt;
+  const elapsedBefore = current.operation.timeline.segmentElapsedSeconds;
   await api("/api/action", { action: "part", partId: part.id });
   await api("/api/action", { action: "hide" });
   await sleep(600);
   current = await state();
-  assert.equal(current.timer.startedAt, startedAt, "an already running part must keep counting");
+  assert.equal(current.operation.timeline.phase, "running");
+  assert.ok(current.operation.timeline.segmentElapsedSeconds >= elapsedBefore,
+    "re-showing freezes and hiding resumes without losing elapsed time");
 
   // 4. The feature can be switched off.
   await api("/api/timer", { action: "reset" });
@@ -56,9 +60,9 @@ const state = () => api("/api/state");
   await api("/api/action", { action: "hide" });
   await sleep(600);
   current = await state();
-  assert.notEqual(current.timer.status, "running", "disabled setting must not start the clock");
+  assert.notEqual(current.operation.timeline.phase, "running", "disabled setting must not start the segment");
 
   await api("/api/settings", { settings: { timelineAutoStartOnHide: true } });
   await api("/api/timer", { action: "reset" });
-  console.log("Part clock checks passed.");
+  console.log("Timeline part segment checks passed.");
 })().catch((error) => { console.error(error); process.exit(1); });

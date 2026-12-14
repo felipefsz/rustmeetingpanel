@@ -1,6 +1,6 @@
 ﻿$ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'import-server-functions.ps1')
-Import-ServerFunction -Name 'Get-PublicationInfo', 'Get-WorkbookIssueMonth', 'Get-MeetingWeekMidpoint', 'Test-Property', 'Get-SourceMonthNumber', 'Get-SourcePeriodText'
+Import-ServerFunction -Name 'Get-PublicationInfo', 'Get-CoverSource', 'Get-WorkbookIssueMonth', 'Get-MeetingWeekMidpoint', 'Test-Property', 'Get-SourceMonthNumber', 'Get-SourcePeriodText'
 
 function Assert-True([bool]$Condition, [string]$Message) { if (-not $Condition) { throw "FAIL: $Message" } }
 
@@ -13,7 +13,9 @@ function global:Get-JwAbsoluteUrl { param($Source, $Path) "https://example.test/
 function global:Get-PublicationTheme { param($CoverPath, $Issue) $null }
 # Only the real bimonthly issues exist on the official server.
 function global:Save-PublicationCover { param($Issue, $PubCode = 'mwb') if ($Issue -in @('202609', '202611')) { "/cache/shared/covers/cover-pt-$Issue-jwpub.jpg" } else { $null } }
+function global:Save-WeeklyBannerCover { param($DocId, $Kind) if ($DocId -match '^\d+$') { "/cache/shared/covers/cover-pt-$Kind-$DocId.jpg" } else { $null } }
 $script:SourceProfile = $script:Profile
+$script:State = [pscustomobject]@{ settings = [pscustomobject]@{ coverSourceMidweek = 'publication'; coverSourceWeekend = 'banner' } }
 
 # Week 50 of 2026 is Dec 7-13: with no workbook link the issue must still be 202611.
 $info = Get-PublicationInfo -ListingHtml '<html></html>' -Year 2026 -Week 50
@@ -28,6 +30,14 @@ Assert-True ((Get-PublicationInfo -ListingHtml '' -Year 2026 -Week 43).issue -eq
 # A workbook link in the listing wins over the date fallback.
 $html = '<a href="/pt/biblioteca/apostila-vida-e-ministerio-cristao/setembro-outubro-2026/">x</a>'
 Assert-True ((Get-PublicationInfo -ListingHtml $html -Year 2026 -Week 50).issue -eq '202609') 'listing link must win'
+
+# Cover choice is independent per meeting type; banner uses the article doc.
+Assert-True ((Get-CoverSource -Kind 'midweek') -eq 'publication') 'midweek defaults to publication'
+Assert-True ((Get-CoverSource -Kind 'weekend') -eq 'banner') 'weekend can pick banner independently'
+$script:State.settings.coverSourceMidweek = 'banner'
+$bannerInfo = Get-PublicationInfo -ListingHtml '' -Year 2026 -Week 50 -DocumentId '202026407'
+Assert-True ($bannerInfo.coverPath -eq '/cache/shared/covers/cover-pt-midweek-202026407.jpg') "banner cover, got $($bannerInfo.coverPath)"
+$script:State.settings.coverSourceMidweek = 'publication'
 
 # The reference date comes from the meeting week, not from today.
 Assert-True ((Get-MeetingWeekMidpoint -Year 2026 -Week 50).ToString('yyyy-MM-dd') -eq '2026-12-09') 'week 50 midpoint'

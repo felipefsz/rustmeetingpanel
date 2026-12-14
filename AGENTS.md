@@ -2,9 +2,12 @@
 
 ## Visão geral
 
-Este é um painel local para controlar reuniões JW no OBS Studio. O backend é
-PowerShell; o frontend é HTML, CSS e JavaScript sem framework de runtime. npm
-é usado apenas para validação e testes. O conteúdo JW/WOL é obtido em fontes
+Este é um painel local para controlar reuniões JW no OBS Studio. O frontend é
+HTML, CSS e JavaScript sem framework de runtime, compartilhado pelos dois
+backends: o PowerShell é o oficial até o corte ser aprovado e o Rust
+(branch `rust-migration`, exe único ~8,7 MB) já o equivale com o mesmo
+contrato de API — não quebre o contrato de nenhum dos dois. npm é usado
+apenas para validação e testes. O conteúdo JW/WOL é obtido em fontes
 oficiais e mantido no cache local conforme a configuração.
 
 ## Mapa do projeto
@@ -16,7 +19,14 @@ oficiais e mantido no cache local conforme a configuração.
   `Playlist.ps1`: playlists; `PanelFileServer.cs`: arquivos estáticos.
 - `src/web/panel.js`, `media-panel.js` e `overlay.js`: interface, mídia e saída OBS;
   `motion.js`: adaptador Motion com fallback CSS e cancelamento por elemento.
+- `src/*.rs`: backend Rust, um módulo por domínio (`main.rs` rotas/bind,
+  `auth.rs`/`pairing.rs` LAN+QR, `events.rs` SSE, `obs.rs` obs-websocket
+  opcional, `selfupdate.rs` atualização GitHub, `tray.rs` janela/bandeja
+  Windows, `timeline.rs`, `refresh.rs`, `download.rs`, `playlist.rs` etc.).
+  `#![forbid(unsafe_code)]`; `Cargo.lock` versionado.
 - `src/web/`: HTML, CSS, i18n, assets próprios e bibliotecas vendorizadas.
+  `app.html` é a janela do app Rust; `remote.html`/`pair.html` +
+  `manifest.webmanifest`/`sw.js` são o controle remoto/PWA do celular.
 - `config/`: idiomas, rotas e defaults; `seed/`: contingência sanitizada.
 - `tests/`: regressões permanentes; `docs/`: projeto, contratos técnicos e roadmap.
 - `cache/` e `storage/`: dados gerados, nunca código-fonte nem segredo.
@@ -34,7 +44,7 @@ oficiais e mantido no cache local conforme a configuração.
 - Linha do tempo, multiview e checklist: a interface fica em `panel.html` e
   `panel.js`; a verificação pontual usa `GET /api/preflight`. O ritmo começa
   automaticamente ao iniciar o primeiro timer, cujo bloco padrão é
-  `Comentários iniciais` de cinco minutos. Pausa congela o cálculo, reset
+  `Comentários iniciais` de um minuto. Pausa congela o cálculo, reset
   limpa a sessão, o fim do timer mantém a auto-capa existente e prepara apenas
   a próxima parte. `timelineStart` permanece aceito pelo servidor somente por
   compatibilidade; não é um comando exibido na interface.
@@ -48,8 +58,29 @@ oficiais e mantido no cache local conforme a configuração.
   localizados e uma regressão em `tests/operations.cjs`.
 
 Leia `README.md` para operar, `docs/TECHNICAL-DOCUMENTATION.md` para contratos
-e `docs/PROJECT.md` para decisões. `CLAUDE.md` é a entrada do Claude para este
-guia. Não crie `AGENTS.md` dentro de subpastas sem uma regra local diferente.
+e `docs/PROJECT.md` para decisões; para o Rust, `docs/RUST-MIGRATION.md`,
+`docs/APP-PLAN.md` e `docs/DEPENDENCIES.md`. `CLAUDE.md` é a entrada do
+Claude para este guia. Não crie `AGENTS.md` dentro de subpastas sem uma regra
+local diferente.
+
+## Backend Rust (branch `rust-migration`)
+
+- Janela do app + bandeja só no Windows (`wry`/`tao`/`tray-icon`); fechar a
+  janela destrói o WebView. Opt-outs: `MEETINGPANEL_NO_TRAY=1`,
+  `MEETINGPANEL_NO_WINDOW=1`.
+- Sincronização por SSE (`GET /api/events`); polling de `/api/state` é só
+  fallback (backend sem SSE ou stream caído).
+- LAN é opt-in (`settings.lanEnabled`, desligada por padrão, vale ao
+  reiniciar) com pareamento por QR e papéis só-ver (30 d)/operar (12 h);
+  configurações, uploads, atualização, shutdown e overlay são localhost-only
+  (`auth.rs`/`pairing.rs`). Nunca afrouxe isso sem atualizar `SECURITY.md`.
+- obs-websocket é opcional e desligado por padrão (`settings.obsEnabled`);
+  a senha nunca entra no `state.json` nem vai para host público.
+- Self-update só aceita release do GitHub do projeto com digest SHA-256,
+  health-check e rollback (`.old.exe`); sem digest, falha fechado.
+- Valide com `cargo test` na raiz (95 testes) e clippy `-D warnings`;
+  dependência nova exige justificativa em `docs/DEPENDENCIES.md` e aviso em
+  `THIRD-PARTY-NOTICES.md`.
 
 ## Roteamento de skills
 
@@ -77,6 +108,7 @@ interface ficam nos catálogos `src/web/i18n/`. Prefira patches pequenos,
 
 ```powershell
 .\Control-Panel.ps1 -Action start -Port 9387
+# Rust: cd rust; cargo test; cargo clippy -- -D warnings; cargo run
 npm run build:motion
 npm run check
 npm run test:motion
@@ -99,5 +131,5 @@ Dependências vendorizadas devem manter sua licença em `THIRD-PARTY-NOTICES.md`
 O hook do Impeccable é apenas diagnóstico; sua aprovação no Codex é manual e
 ele não deve alterar arquivos sozinho. Não crie `PRODUCT.md` ou `DESIGN.md`
 sem uma necessidade comprovada de contexto visual persistente.
-Como não há histórico Git consolidado, use Conventional Commits, por exemplo
+Use Conventional Commits, por exemplo
 `fix: preserve playlist images`, e descreva testes e impacto visual no PR.

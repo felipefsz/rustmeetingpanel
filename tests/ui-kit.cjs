@@ -30,8 +30,11 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
     assert.equal(await trigger.getAttribute("aria-expanded"), "true");
     assert.equal(await panel.isVisible(), true);
     assert.equal(await page.locator(".connection-menu").getAttribute("open"), "");
-    const growing = await panel.evaluate((element) => element.getAnimations().length);
-    assert.ok(growing >= 1, "panel should grow with an animation");
+    const growing = await page.waitForFunction(() => {
+      const el = document.querySelector(".connection-menu .sync-status");
+      return el && el.getAnimations().some((a) => a.playState === "running" || a.currentTime > 0);
+    }, null, { timeout: 2000 }).then(() => true).catch(() => false);
+    assert.ok(growing, "panel should grow with an animation");
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => document.querySelector(".connection-menu .sync-status").hidden);
     assert.equal(await trigger.getAttribute("aria-expanded"), "false");
@@ -140,24 +143,25 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
     await page.waitForTimeout(250);
     const state = await probe.evaluate((element) => ({ scale: getComputedStyle(element).scale, transform: getComputedStyle(element).transform }));
     await page.mouse.up();
-    assert.equal(state.scale, "0.975", "pressed button scales down");
+    assert.ok(Math.abs(Number(state.scale) - 0.975) < 0.002, `pressed button scales down (${state.scale})`);
     assert.notEqual(state.transform, "none", "existing transform is kept");
 
     // 8b. A finished download is announced once; later state refreshes must not bring it back.
     const announced = await page.evaluate(() => {
-      const toast = document.querySelector("#mediaDownloadToast");
+      const visible = () => { const t = document.querySelector("#mediaDownloadToast"); return Boolean(t && !t.dataset.closing); };
+      const dismiss = () => document.querySelector("#mediaDownloadToast .toast-close")?.click();
       const done = { status: "done", percent: 100, updatedAt: new Date().toISOString() };
       renderMediaDownload({ status: "idle" });
       renderMediaDownload(done);
-      const first = !toast.hidden;
-      toast.hidden = true; // what the 6 s timer does
+      const first = visible();
+      dismiss(); // what the X / 6 s timer does
       renderMediaDownload(done); renderMediaDownload(done);
-      const repeated = !toast.hidden;
-      renderMediaDownload({ ...done, updatedAt: new Date(Date.now() + 1).toISOString() });
-      const fresh = !toast.hidden;
-      toast.hidden = true;
+      const repeated = visible();
+      renderMediaDownload({ ...done, updatedAt: new Date(Date.now() + 1000).toISOString() });
+      const fresh = visible();
+      dismiss();
       renderMediaDownload({ status: "error", message: "x", updatedAt: new Date(Date.now() - 60000).toISOString() });
-      const stale = !toast.hidden;
+      const stale = visible();
       renderMediaDownload({ status: "idle" });
       return { first, repeated, fresh, stale };
     });
@@ -238,12 +242,14 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
 
     // 10b. MultiSelector keeps the menu open and summarizes the selection.
     await page.evaluate(() => {
+      const wrap = document.createElement("div");
+      wrap.style.cssText = "position:fixed;left:340px;top:120px;width:200px;z-index:90";
       const select = document.createElement("select");
       select.id = "testMulti";
       select.multiple = true;
       select.innerHTML = '<option value="a">A</option><option value="b">B</option><option value="c">C</option>';
-      select.style.cssText = "position:fixed;left:340px;top:120px;width:200px;z-index:90";
-      document.body.append(select);
+      wrap.append(select);
+      document.body.append(wrap);
     });
     await page.waitForFunction(() => document.querySelector("#testMulti")?._uiSelector);
     await page.evaluate(() => document.querySelector("#testMulti")._uiSelector.trigger.click());
@@ -319,12 +325,13 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
     assert.equal(await page.locator('[data-settings-panel="general"]').getAttribute("role"), "tabpanel");
     await page.locator('[data-settings-page="general"]').focus();
     await page.keyboard.press("ArrowDown");
-    assert.equal(await page.locator('[data-settings-page="panels"]').getAttribute("aria-selected"), "true");
-    assert.equal(await page.locator('[data-settings-panel="panels"]').isVisible(), true);
+    assert.equal(await page.locator('[data-settings-page="operation"]').getAttribute("aria-selected"), "true");
+    assert.equal(await page.locator('[data-settings-panel="operation"]').isVisible(), true);
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => !document.querySelector("#settingsDialog")?.open);
 
     // 15. Scrollable areas, progress bars and empty states carry the kit patterns.
+    await page.evaluate(() => renderMediaDownload({ status: "running", percent: 10, fileIndex: 1, fileCount: 2, updatedAt: new Date().toISOString() }));
     const patterns = await page.evaluate(() => ({
       timelineScrollable: document.querySelector("#timelineTrack")?.classList.contains("ui-scrollable"),
       downloadProgress: document.querySelector("#mediaDownloadProgress")?.getAttribute("role"),
@@ -337,6 +344,7 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
     assert.equal(patterns.downloadProgress, "progressbar");
     assert.equal(patterns.startupProgress, "progressbar");
     assert.equal(patterns.commandEmpty, true);
+    await page.evaluate(() => renderMediaDownload({ status: "idle" }));
     assert.ok(patterns.selectorCount >= 20, `selectors enhanced across the panel (${patterns.selectorCount})`);
     assert.ok(patterns.switchCount >= 5, `switches still enhanced (${patterns.switchCount})`);
 

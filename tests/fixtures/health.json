@@ -1,0 +1,32 @@
+{
+  "method": "GET",
+  "route": "/api/health",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "appId": "meetingpanel",
+    "appName": "Meeting Panel",
+    "port": "<volatile>",
+    "releaseVersion": "2.0.0",
+    "apiVersion": 3,
+    "schemaVersion": 9,
+    "capabilities": {
+      "languages": true,
+      "sourceFallbacks": true,
+      "cacheLayout": "week-language-type",
+      "videoEngines": [
+        "native",
+        "plyr"
+      ],
+      "wolCatalog": true,
+      "operation": [
+        "search",
+        "nextCue",
+        "timeline",
+        "multiview",
+        "preflight",
+        "touch-gestures"
+      ]
+    }
+  }
+}

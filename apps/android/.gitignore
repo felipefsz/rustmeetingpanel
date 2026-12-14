@@ -1,0 +1,5 @@
+# Gerado por `cargo tauri android init` / builds — regenerar, não versionar.
+src-tauri/gen/
+src-tauri/target/
+*.keystore
+keystore.properties

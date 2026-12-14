@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#171512">
+<title>Meeting Panel — controle</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/ui-kit.css">
+<style>
+  :root{color-scheme:light dark;--bg:#f4f2ee;--surface:#fff;--ink:#292929;--muted:#6b6b66;--teal:#00696e;--wine:#942924;--gold:#8a6d1f}
+  @media(prefers-color-scheme:dark){:root{--bg:#171512;--surface:#22201c;--ink:#f0efe9;--muted:#a8a49a}}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{overscroll-behavior-y:none;margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;padding:env(safe-area-inset-top) 14px calc(104px + env(safe-area-inset-bottom))}
+  header{position:sticky;top:0;background:color-mix(in oklch,var(--bg) 88%,transparent);backdrop-filter:blur(10px);padding:calc(12px + env(safe-area-inset-top)) 0 10px;z-index:3;border-bottom:1px solid var(--ui-hairline)}
+  .head-row{display:flex;align-items:center;gap:10px}
+  .head-copy{flex:1;min-width:0}
+  .seals{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .conn{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:var(--surface);border:1px solid var(--ui-hairline);font-size:12px;font-weight:700;color:var(--muted)}
+  .conn i{width:8px;height:8px;border-radius:999px;background:#c98a00;flex:none}
+  .conn.ok{color:var(--teal)} .conn.ok i{background:#2e9e5b;box-shadow:0 0 0 3px rgba(46,158,91,.2)}
+  .conn.down{color:var(--wine)} .conn.down i{background:var(--wine);animation:pulse 1.1s ease-in-out infinite}
+  @keyframes pulse{50%{opacity:.35}}
+  @media(prefers-reduced-motion:reduce){.conn.down i{animation:none}button{transition:none}}
+  .offline{margin:12px 0 0;padding:12px 14px;border-radius:var(--ui-radius-container);border:1px solid color-mix(in oklch,var(--wine) 45%,transparent);background:color-mix(in oklch,var(--wine) 9%,var(--surface));display:flex;gap:10px;align-items:center}
+  .offline p{margin:0;flex:1;font-weight:600}
+  .offline button{flex:none}
+  .thumbbar{position:fixed;left:0;right:0;bottom:0;z-index:4;display:grid;grid-template-columns:1.25fr 1fr 1fr 1.25fr;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:color-mix(in oklch,var(--surface) 92%,transparent);backdrop-filter:blur(12px);border-top:1px solid var(--ui-hairline)}
+  .thumbbar button{min-height:56px;padding:8px 6px;font-size:15px}
+  body.busy section button,body.busy .thumbbar button{opacity:.6}
+  button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+  .empty{color:var(--muted);margin:2px 0 8px}
+  h1{font-size:19px;margin:0} .sub{color:var(--muted);font-size:13px;margin:2px 0 0}
+  .onair{display:inline-block;padding:3px 10px;border-radius:999px;background:var(--wine);color:#fff;font-size:12px;font-weight:700}
+  .onair.off{background:var(--surface);color:var(--muted);border:1px solid var(--ui-hairline)}
+  section{background:var(--surface);border:1px solid var(--ui-hairline);border-radius:var(--ui-radius-container);box-shadow:var(--ui-shadow-sm,0 1px 3px rgba(0,0,0,.08));padding:14px;margin:12px 0}
+  h2{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:0 0 10px}
+  .clock{font-size:52px;font-weight:750;text-align:center;font-variant-numeric:tabular-nums;line-height:1.1}
+  .clock.over{color:var(--wine)}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  button{font:inherit;font-weight:650;color:var(--ink);background:var(--surface);border:1px solid var(--ui-hairline);border-radius:var(--ui-radius-element);padding:12px 14px;min-height:48px;cursor:pointer;flex:1}
+  button:active{scale:.98} button.primary{background:var(--teal);border-color:var(--teal);color:#fff}
+  button.active{outline:2px solid var(--teal);outline-offset:-2px}
+  button:disabled{opacity:.45}
+  .item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;margin:0 0 8px}
+  .item .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .item .m{color:var(--muted);font-size:13px;font-weight:500}
+  .toast{position:fixed;left:14px;right:14px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:5;background:var(--wine);color:#fff;border-radius:var(--ui-radius-element);padding:12px 14px;font-weight:600;box-shadow:var(--ui-shadow-popover)}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <div class="head-row"><div class="head-copy">
+    <h1>Meeting Panel</h1>
+    <p class="sub" id="meetingLabel">Conectando…</p>
+  </div></div>
+  <div class="seals">
+    <span class="conn" id="connSeal" role="status" aria-live="polite"><i aria-hidden="true"></i><span id="connLabel">Conectando…</span></span>
+    <span class="onair off" id="onAir">Nada no ar</span>
+  </div>
+</header>
+
+<div class="offline" id="offlineBar" role="alert" hidden>
+  <p>Sem conexão com o PC. Reconectando sozinho…</p>
+  <button id="retryNow" type="button">Tentar agora</button>
+</div>
+
+<section aria-label="Cronômetro">
+  <h2>Cronômetro</h2>
+  <div class="clock" id="clock">--:--</div>
+  <div class="row">
+    <button id="timerToggle" class="primary" type="button">Iniciar</button>
+    <button id="timerReset" type="button">Zerar</button>
+  </div>
+</section>
+
+<section aria-label="Apresentação">
+  <h2>Apresentação</h2>
+  <div class="row">
+    <button id="coverBtn" type="button">Capa</button>
+    <button id="hideBtn" type="button">Ocultar</button>
+  </div>
+</section>
+
+<section aria-label="Partes">
+  <h2>Partes</h2>
+  <div id="parts"></div>
+  <div class="row">
+    <button id="prevPart" type="button">← Anterior</button>
+    <button id="nextPart" type="button">Próxima →</button>
+  </div>
+</section>
+
+<section aria-label="Cânticos">
+  <h2>Cânticos</h2>
+  <div id="songs"></div>
+  <div class="row">
+    <button id="songPause" type="button">Pausar</button>
+    <button id="songStop" type="button">Parar</button>
+  </div>
+</section>
+
+<section aria-label="Lower thirds">
+  <h2>Lower thirds</h2>
+  <div id="speakers"></div>
+</section>
+
+<nav class="thumbbar" aria-label="Ações rápidas">
+  <button id="thumbTimer" class="primary" type="button">Iniciar</button>
+  <button id="thumbCover" type="button">Capa</button>
+  <button id="thumbHide" type="button">Ocultar</button>
+  <button id="thumbNext" type="button">Próxima →</button>
+</nav>
+
+<div class="toast" id="toast" role="alert" hidden></div>
+
+<script>
+"use strict";
+let state = null, revision = -1, toastTimer = 0, connState = "connecting", busy = false, browserOffline = false;
+const CONN_LABELS = { connecting: "Conectando…", ok: "Conectado", polling: "Conectado", down: "Reconectando…" };
+function setConn(next) {
+  if (connState === next) return;
+  connState = next;
+  const seal = $("connSeal");
+  seal.className = "conn" + (next === "ok" || next === "polling" ? " ok" : next === "down" ? " down" : "");
+  $("connLabel").textContent = CONN_LABELS[next] || next;
+  $("offlineBar").hidden = next !== "down";
+  applyConnButtons();
+}
+function applyConnButtons() {
+  document.querySelectorAll("section button, .thumbbar button").forEach((b) => {
+    b.disabled = connState === "down";
+  });
+}
+const $ = (id) => document.getElementById(id);
+const fmt = (s) => { s = Math.max(0, Math.round(s)); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
+function toast(msg) {
+  const el = $("toast"); el.textContent = msg; el.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 5000);
+}
+async function post(path, body) {
+  if (busy) return null;
+  busy = true;
+  document.body.classList.add("busy");
+  try {
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || ("Erro " + r.status));
+    const next = data.state || data;
+    if (next && typeof next === "object" && "revision" in next) apply(next);
+    navigator.vibrate?.(10);
+    return data;
+  } catch (e) {
+    if (e instanceof TypeError) setConn("down");
+    toast(e.message || "Falha de conexão");
+    return null;
+  } finally { busy = false; document.body.classList.remove("busy"); }
+}
+function timerSeconds() {
+  const t = state?.timer || {};
+  if (t.status === "running" && t.startedAt) {
+    const elapsed = (Date.now() - Date.parse(t.startedAt)) / 1000;
+    return t.displayMode === "stopwatch" ? elapsed : (Number(t.durationSeconds) || 0) - elapsed;
+  }
+  return t.displayMode === "stopwatch" ? Number(t.elapsedSeconds) || 0 : Number(t.remainingSeconds) || 0;
+}
+function renderClock() {
+  const s = timerSeconds(), el = $("clock");
+  el.textContent = (s < 0 ? "-" : "") + fmt(Math.abs(s));
+  el.classList.toggle("over", s < 0);
+  const label = state?.timer?.status === "running" ? "Pausar" : "Iniciar";
+  $("timerToggle").textContent = label;
+  $("thumbTimer").textContent = label;
+}
+function itemButton(title, meta, active, onClick) {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "item" + (active ? " active" : "");
+  const t = document.createElement("span"); t.className = "t"; t.textContent = title;
+  const m = document.createElement("span"); m.className = "m"; m.textContent = meta || "";
+  b.append(t, m); b.addEventListener("click", onClick);
+  return b;
+}
+function songs() {
+  const m = state?.meeting || {}, out = [], seen = new Set();
+  const add = (s) => {
+    if (!s || (!s.number && !s.title)) return;
+    const key = String(s.number || "") + ":" + (Number(s.occurrence) === 0 ? "opening" : String(s.occurrence ?? ""));
+    if (out.length && out.some((o) => String(o.number) === String(s.number) && (Number(o.occurrence) === 0 || o.occurrence == null) && Number(s.occurrence) === 1)) return;
+    if (seen.has(key)) return; seen.add(key); out.push(s);
+  };
+  add(m.openingSong); (m.songs || []).forEach(add); (m.watchtower?.songs || []).forEach(add);
+  const seenNumbers = new Set(out.map((s) => String(s.number || "")));
+  const seenOccurrences = new Set([...out.map((s) => String(s.occurrence ?? "")), "1"]);
+  (m.mediaLibrary || []).filter((i) => String(i?.role || "").toLowerCase().includes("song")
+    && !seenNumbers.has(String(i.number || ""))
+    && !(i.number == null && seenOccurrences.has(String(i.occurrence ?? "")))).forEach(add);
+  return out;
+}
+function render() {
+  if (!state) return;
+  const m = state.meeting, ov = state.overlay || {};
+  $("meetingLabel").textContent = m
+    ? [m.dateRange, m.publication?.label || m.publication?.title].filter(Boolean).join(" · ") || "Reunião carregada"
+    : "Sem reunião carregada no PC";
+  const air = $("onAir"), video = ov.video || {};
+  const label = video.url ? (video.title || "Vídeo") : ov.visible ? ({ cover: "Capa", part: "Parte", timer: "Cronômetro", qr: "QR" }[ov.mode] || ov.mode) : "";
+  air.textContent = label ? "No ar: " + label : "Nada no ar";
+  air.classList.toggle("off", !label);
+  const coverOn = Boolean(ov.visible && ov.mode === "cover");
+  $("coverBtn").classList.toggle("active", coverOn);
+  $("thumbCover").classList.toggle("active", coverOn);
+  renderClock();
+
+  const parts = $("parts"); parts.replaceChildren();
+  (m?.program || []).forEach((part) => {
+    const active = ov.visible && ov.mode === "part" && ov.activePartId === part.id;
+    parts.append(itemButton(part.title || "Parte", part.duration || "", active,
+      () => post("/api/action", { action: active ? "hide" : "part", partId: part.id })));
+  });
+  if (!parts.children.length) parts.innerHTML = "<p class=\"empty\">Nenhuma parte carregada.</p>";
+
+  const songBox = $("songs"); songBox.replaceChildren();
+  songs().forEach((song) => {
+    const active = Boolean(video.url) && (video.sourceId === (song.id || song.sourceId) || video.url === (song.url || song.videoUrl));
+    const title = song.title || ("Cântico " + song.number);
+    songBox.append(itemButton(title, active ? "tocando" : "", active, () => post("/api/video", {
+      action: "play", id: song.id || "", sourceId: song.sourceId || song.id || "",
+      url: song.url || song.videoUrl || "", title, poster: song.poster || song.videoPoster || "",
+      duration: Number(song.duration) || 0, sectionKey: "song"
+    })));
+  });
+  if (!songBox.children.length) songBox.innerHTML = "<p class=\"empty\">Nenhum cântico carregado.</p>";
+
+  const sp = $("speakers"); sp.replaceChildren();
+  const activeIdx = ov.activeSpeakerIndices || [];
+  (ov.speakers || []).forEach((speaker, i) => {
+    if (!speaker?.name) return;
+    sp.append(itemButton(speaker.name, speaker.description || "", activeIdx.includes(i),
+      () => post("/api/speaker", { action: "toggle", index: i })));
+  });
+  if (!sp.children.length) sp.innerHTML = "<p class=\"empty\">Nenhum nome cadastrado no PC.</p>";
+  applyConnButtons();
+}
+let lowerRevisionPolls = 0;
+function apply(next, mode) {
+  if (!next || typeof next !== "object") return;
+  const rev = Number(next.revision);
+  if (Number.isFinite(rev) && rev < revision) {
+    // Lower revision: stale, unless it is the first snapshot after an SSE
+    // (re)connect (server restart/reset) or 3 sequential polls agree the
+    // server is behind while SSE is down.
+    if (mode === "authoritative") lowerRevisionPolls = 0;
+    else if (mode === "poll" && ++lowerRevisionPolls >= 3) lowerRevisionPolls = 0;
+    else return;
+  } else if (Number.isFinite(rev)) lowerRevisionPolls = 0;
+  if (Number.isFinite(rev)) revision = rev;
+  state = next; render();
+}
+$("timerToggle").addEventListener("click", () =>
+  post("/api/timer", { action: state?.timer?.status === "running" ? "pause" : "start" }));
+$("timerReset").addEventListener("click", () => post("/api/timer", { action: "reset" }));
+$("coverBtn").addEventListener("click", () =>
+  post("/api/action", { action: state?.overlay?.visible && state.overlay.mode === "cover" ? "hide" : "cover" }));
+$("hideBtn").addEventListener("click", () => post("/api/action", { action: "hide" }));
+$("nextPart").addEventListener("click", () => post("/api/action", { action: "nextCue" }));
+$("prevPart").addEventListener("click", () => {
+  const parts = state?.meeting?.program || [];
+  const i = parts.findIndex((p) => p.id === state?.overlay?.selectedPartId);
+  const prev = parts[Math.max(0, i - 1)];
+  if (prev) post("/api/action", { action: "part", partId: prev.id });
+});
+$("songPause").addEventListener("click", () => {
+  const v = state?.overlay?.video || {};
+  post("/api/video", { action: v.playing ? "pause" : "resume", sessionId: v.sessionId || "" });
+});
+$("songStop").addEventListener("click", () =>
+  post("/api/video", { action: "stop", sessionId: state?.overlay?.video?.sessionId || "" }));
+
+$("thumbTimer").addEventListener("click", () => $("timerToggle").click());
+$("thumbCover").addEventListener("click", () => $("coverBtn").click());
+$("thumbHide").addEventListener("click", () => $("hideBtn").click());
+$("thumbNext").addEventListener("click", () => $("nextPart").click());
+setInterval(renderClock, 250);
+let polling = 0, eventSource = null, watchdog = 0, retryTimer = 0;
+let sseEverOpened = false, firstStatePending = false;
+function startPolling() {
+  if (polling) return;
+  const tick = async () => {
+    try {
+      const r = await fetch("/api/state");
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      apply(await r.json(), "poll");
+      if (connState === "down" || connState === "connecting") setConn("polling");
+    } catch { setConn("down"); }
+  };
+  tick(); polling = setInterval(tick, 3000);
+}
+function stopPolling() { clearInterval(polling); polling = 0; }
+// Server `ping` every 15 s; 35 s of silence = frozen half-open stream
+// (no error fires): fall back to polling and reconnect from scratch.
+function armWatchdog(source) {
+  clearTimeout(watchdog);
+  watchdog = setTimeout(() => {
+    if (eventSource !== source) return;
+    firstStatePending = false;
+    source.close(); eventSource = null;
+    setConn("down");
+    startPolling();
+    retryTimer = setTimeout(connectEvents, 2000);
+  }, 35000);
+}
+function noteActivity(source) {
+  if (eventSource !== source) return;
+  if (navigator.onLine && !browserOffline) setConn("ok");
+  stopPolling();
+  armWatchdog(source);
+}
+function connectEvents() {
+  clearTimeout(retryTimer);
+  eventSource?.close();
+  let source;
+  try { source = new EventSource("/api/events"); } catch { startPolling(); return; }
+  eventSource = source;
+  armWatchdog(source);
+  source.addEventListener("open", () => {
+    sseEverOpened = true;
+    firstStatePending = true;
+    armWatchdog(source);
+    // Polling stops on the first event, not on open (frozen stream).
+  });
+  source.addEventListener("state", (e) => {
+    noteActivity(source);
+    const authoritative = firstStatePending;
+    firstStatePending = false;
+    try { apply(JSON.parse(e.data), authoritative ? "authoritative" : undefined); } catch { /* ignore */ }
+  });
+  source.addEventListener("video", () => noteActivity(source));
+  source.addEventListener("ping", () => noteActivity(source));
+  source.addEventListener("error", () => {
+    if (!sseEverOpened) {
+      clearTimeout(watchdog);
+      source.close();
+      if (eventSource === source) eventSource = null;
+      startPolling();
+      retryTimer = setTimeout(connectEvents, 60000);
+      return;
+    }
+    setConn("down");
+    startPolling(); // EventSource reconnects itself; activity stops polling
+  });
+}
+function retryNow() {
+  browserOffline = false;
+  setConn("connecting");
+  connectEvents();
+  fetch("/api/state").then((r) => r.json()).then((d) => { apply(d); setConn("ok"); })
+    .catch(() => { setConn("down"); startPolling(); });
+}
+$("retryNow").addEventListener("click", retryNow);
+window.addEventListener("online", retryNow);
+window.addEventListener("offline", () => { browserOffline = true; setConn("down"); });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && connState === "down") retryNow();
+});
+connectEvents();
+fetch("/api/state").then((r) => r.json()).then(apply).then(() => setConn("ok")).catch(() => { $("meetingLabel").textContent = "Sem conexão com o PC"; setConn("down"); startPolling(); });
+if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "method": "POST",
+  "route": "/api/notification",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "notification": {
+      "id": "<volatile>",
+      "timestamp": "<volatile>",
+      "message": "fixture test",
+      "code": "",
+      "params": {},
+      "tone": "info"
+    }
+  }
+}

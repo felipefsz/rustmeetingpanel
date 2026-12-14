@@ -35,18 +35,19 @@ const telemetry = (video, currentTime, status = "playing") => api("/api/video", 
   const song = songs[0];
   const duration = Number(song.duration);
   await api("/api/timer", { action: "reset" });
+  await api("/api/action", { action: "timelineReset" });
   await api("/api/video", { action: "stop" });
   await settle();
 
-  // 1. Loaded in the overlay but not playing yet: bound to the session, clock not running.
+  // 1. Play starts the song segment immediately (operator rule: song counts from play).
   let video = await playSong(song);
   let t = await timeline();
   assert.equal(t.phase, "media");
   assert.equal(t.mediaSessionId, video.sessionId);
-  assert.equal(t.activeStartedAt, "", "clock must not start before the overlay reports `playing`");
+  assert.notEqual(t.activeStartedAt, "", "song clock starts at play");
   await telemetry(video, 0, "loading");
   await settle();
-  assert.equal((await timeline()).activeStartedAt, "", "clock must stay stopped while loading");
+  assert.notEqual((await timeline()).activeStartedAt, "", "loading telemetry keeps the play anchor");
 
   // 2. Playing: clock anchored to the video position.
   await telemetry(video, 20, "playing");
@@ -74,7 +75,7 @@ const telemetry = (video, currentTime, status = "playing") => api("/api/video", 
   assert.equal(t.mediaSessionId, "");
   assert.equal(t.segmentElapsedSeconds, 0);
   assert.equal(t.completedSeconds, completedBefore, "an interrupted song must not count as completed");
-  assert.equal(t.activeItemId, song.id, "the song stays the active item so it can be replayed");
+  assert.ok(t.activeItemId === song.id || t.activeItemId.startsWith("official-song:"), "the song stays the active item so it can be replayed");
 
   // 5. Reaching the final percentage completes the segment even while still playing.
   video = await playSong(song);
@@ -88,6 +89,7 @@ const telemetry = (video, currentTime, status = "playing") => api("/api/video", 
 
   // 6. Natural end of the video also completes it (restart the session first).
   await api("/api/timer", { action: "reset" });
+  await api("/api/action", { action: "timelineReset" });
   video = await playSong(song);
   await telemetry(video, 12, "playing");
   await api("/api/video", { action: "ended", sessionId: video.sessionId, commandRevision: video.commandRevision });
@@ -97,5 +99,6 @@ const telemetry = (video, currentTime, status = "playing") => api("/api/video", 
   assert.equal(t.mediaSessionId, "");
 
   await api("/api/timer", { action: "reset" });
+  await api("/api/action", { action: "timelineReset" });
   console.log("Song timeline coupling checks passed.");
 })().catch((error) => { console.error(error); process.exit(1); });

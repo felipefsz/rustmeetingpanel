@@ -1,5 +1,5 @@
 ---
-name: "Painel OBS - Reuniões"
+name: "Meeting Panel - Reuniões"
 description: "Controle editorial local para reuniões JW no OBS Studio"
 colors:
   paper: "#f6f5f2"
@@ -94,7 +94,7 @@ components:
     padding: "10px 11px"
 ---
 
-# Design System: Painel OBS - Reuniões
+# Design System: Meeting Panel - Reuniões
 
 ## Overview
 
@@ -346,8 +346,8 @@ com a mola `settle` e saem em crossfade (`300ms`, `150ms` reduzido) sob a cena
 nova; troca de parte é um dip curto, não reentrada da cena inteira; imagem e
 vídeo continuam imediatos. Margens são proporcionais à viewport para a área
 segura valer em 720p, 1080p e 4K, com ajuste de fonte em QR, timer e oradores.
-Erro transitório de polling mantém o último quadro; só falha sustentada limpa a
-saída. No overlay quem manda no movimento é o nível do operador (`data-motion`),
+Erro transitório de sincronização (SSE, com polling de fallback) mantém o
+último quadro; só falha sustentada limpa a saída. No overlay quem manda no movimento é o nível do operador (`data-motion`),
 não o `prefers-reduced-motion` que o OBS herda do Windows.
 
 ### Player / HUD
@@ -377,14 +377,14 @@ regras quando Motion não estiver disponível.
 Progresso numérico, spinner de operação e pulso limitado do indicador `No ar`
 são exceções de estado contínuo. Eles não podem ser usados como decoração nem
 substituir texto, foco, cor ou estado acessível. Vídeo, autoplay, play, pause,
-seek, volume, polling, telemetria, HUD prioritário e comandos do OBS ficam
+seek, volume, sincronização (SSE/polling), telemetria, HUD prioritário e comandos do OBS ficam
 fora do sistema de movimento.
 
 O painel pode animar modais, Visão geral, grupos, paginação e estados alterados
 de mídia. O overlay pode animar capa, parte, QR, timer, imagens e lower thirds,
 mas o elemento `<video>` entra imediatamente e nunca espera uma transição. Uma
-nova revisão, sessão ou mídia cancela a animação anterior; polling sem mudança
-não inicia animação.
+nova revisão, sessão ou mídia cancela a animação anterior; sincronização sem
+mudança não inicia animação.
 
 O marcador da navegação e a reorganização dos cartões usam deslocamento por
 `transform`, com cancelamento por elemento. Durante um único arraste, o alvo
@@ -409,11 +409,11 @@ podem ter no máximo 16 itens em entrada escalonada, com total inferior a
 e a reprodução começa sem aguardar transição.
 
 `src/web/motion.js` é o único adaptador. Ele cancela animações antigas por
-elemento ativo, evita trabalho durante polling e oferece fallback CSS quando a
+elemento ativo, evita trabalho durante a sincronização e oferece fallback CSS quando a
 biblioteca não está disponível. `prefers-reduced-motion`, `data-motion="reduced"`
 e `data-motion="off"` removem deslocamentos ou desativam o movimento.
 
-Não animar autoplay, play, pause, seek, volume, polling, telemetria, barra de
+Não animar autoplay, play, pause, seek, volume, sincronização, telemetria, barra de
 progresso, HUD prioritário ou comandos do OBS. Movimento nunca será a única
 forma de comunicar estado, erro, carregamento ou mídia no ar.
 
@@ -472,7 +472,7 @@ dos cards usam seta de expansão e entrada curta de opacidade/transform; a saíd
 - **Don't** usar gradientes roxos, excesso de cartões, sombras pesadas ou
   ícones aleatórios.
 - **Don't** usar idioma, título livre ou URL como identidade de seção.
-- **Don't** animar polling, autoplay, seek, volume ou sincronização de vídeo.
+- **Don't** animar sincronização (SSE/polling), autoplay, seek, volume ou sincronização de vídeo.
 - **Don't** colocar controles, navegação ou diagnósticos no overlay do OBS.
 - **Don't** copiar ou redistribuir ícones, imagens, fontes ou conteúdo
   proprietário do JW.
@@ -487,16 +487,16 @@ debounce, limite de resultados, foco, teclado e Escape.
 
 O cartao operacional pode mostrar `PREVIEW` e `PROGRAM` sem duplicar players.
 O preview e uma intencao selecionada; o program e o estado real do servidor.
-`Take` e uma confirmacao visivel e nunca e acionado por polling. A linha do
+`Take` e uma confirmacao visivel e nunca e acionado pela sincronizacao (SSE/polling). A linha do
 tempo mostra a sequencia editorial e duracoes somente quando conhecidas. O
 ritmo comeca automaticamente com o primeiro timer, usando `Comentarios
-iniciais` como bloco inicial de cinco minutos; pausa congela o calculo e reset
+iniciais` como bloco inicial de um minuto; pausa congela o calculo e reset
 limpa a sessao. O fim do timer conserva a auto-capa existente e prepara apenas
 a proxima parte. Cânticos com duracao oficial podem preparar o proximo bloco
 perto do fim; duracoes ausentes mantem o HUD indeterminado, sem atraso falso.
 `timelineStart` e apenas compatibilidade do servidor e nao aparece na UI. O
-checklist e pontual e classifica o OBS como nao verificavel quando nao existe
-integracao real.
+checklist e pontual e classifica o OBS como nao verificavel quando a
+integracao opcional via obs-websocket (desligada por padrao) nao esta ativa.
 
 Gestos de toque sao uma extensao opt-in do preview, desativada por padrao. Os
 limiares configuraveis ignoram campos, botoes, controles e arrastos curtos; o
@@ -510,7 +510,7 @@ com o HUD e nao aparece no overlay.
 ## Limites De Movimento
 
 Busca, checklist, multiview, linha do tempo e estados explicitos podem usar o
-adaptador `PanelMotion`. Polling, telemetria, autoplay, `play`, `pause`,
+adaptador `PanelMotion`. Sincronizacao (SSE/polling), telemetria, autoplay, `play`, `pause`,
 `seek`, volume, o elemento `<video>` e o HUD sao zonas proibidas. As transicoes
 comuns usam somente `opacity` e `transform`, sao cancelaveis e respeitam
 `prefers-reduced-motion`, `data-motion="reduced"` e `data-motion="off"`.

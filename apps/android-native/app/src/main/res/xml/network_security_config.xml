@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  LIMITE REAL do Android: network_security_config NÃO restringe cleartext
+  por faixa de IP (<domain-config> só casa hostname ou IP literal exato, sem
+  CIDR, e o IP do PC na LAN é dinâmico). Com base-config true, o SO permite
+  HTTP no nível da plataforma; quem garante que o app nunca acesse HTTP fora
+  da rede local é o próprio app:
+    1) TargetResolver aceita apenas IPv4 privado/loopback/link-local na porta 9387;
+    2) WebViewClient (shouldOverrideUrlLoading) bloqueia qualquer navegação ou
+       redirecionamento para domínio, IP público, outra porta ou esquema;
+    3) O servidor Rust exige sessão pareada e Host IP privado.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

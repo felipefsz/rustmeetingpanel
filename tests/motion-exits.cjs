@@ -30,8 +30,8 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
         const styleAudit = await page.evaluate(() => {
             const dialog = document.querySelector("#settingsDialog");
             const scrollOwners = [...(dialog?.querySelectorAll("*") || [])]
-                .filter((element) => ["auto", "scroll"].includes(getComputedStyle(element).overflowY));
-            const scrollOwner = scrollOwners[0];
+                .filter((element) => ["auto", "scroll"].includes(getComputedStyle(element).overflowY) && element.getClientRects().length);
+            const scrollOwner = dialog?.querySelector(".settings-pages") || scrollOwners[0];
             return {
                 dialogTransition: getComputedStyle(dialog).transition,
                 scrollOwnerGutter: scrollOwner ? getComputedStyle(scrollOwner).scrollbarGutter : "",
@@ -50,6 +50,7 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
             await page.setViewportSize(viewport);
             await page.locator("#openSettings").click();
             await page.waitForFunction(() => document.querySelector("#settingsDialog")?.open === true);
+            await page.waitForTimeout(700);
             const settingsLayout = await page.evaluate(() => {
                 const rect = id => document.getElementById(id)?.getBoundingClientRect();
                 const dialog = rect("settingsDialog");

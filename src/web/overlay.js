@@ -54,6 +54,15 @@ function interfaceLocale() {
 let stateRevision = -1;
 let currentState = null;
 let pollTimer = null;
+let eventSource = null;
+let sseConnected = false;
+let sseEverOpened = false;
+let sseRetryTimer = null;
+let sseFallbackTimer = null;
+let sseWatchdogTimer = null;
+let sseFirstStatePending = false;
+let lowerRevisionPolls = 0;
+let fallbackPolling = false;
 let clockTimer = null;
 let hideTimer = null;
 let layoutFrame = null;
@@ -135,8 +144,14 @@ function setSectionIcon(section) {
 function loadOfficialIcons() {
     if (!document.fonts?.load) return;
     document.fonts.load('44px "JW Icons"', "\ue720")
-        .then(() => document.body.classList.add("has-jw-icons"))
-        .catch(() => {});
+        .then((fonts) => {
+            if (fonts?.length > 0 && fonts.some((font) => !font.status || font.status === "loaded")) {
+                document.body.classList.add("has-jw-icons");
+            } else {
+                document.body.classList.remove("has-jw-icons");
+            }
+        })
+        .catch(() => document.body.classList.remove("has-jw-icons"));
 }
 
 function activeSpeakerIndices(display) {
@@ -718,13 +733,22 @@ async function poll() {
         const response = await fetch("/api/state", { cache: "no-store", headers });
         if (response.status === 304) {
             pollFailures = 0;
+            lowerRevisionPolls = 0;
             await refreshOverlayVideoState();
             return;
         }
         const nextState = await response.json();
         if (!response.ok) throw new Error("State unavailable");
         pollFailures = 0;
-        if (Number(nextState.revision || 0) !== stateRevision) render(nextState);
+        const revision = Number(nextState.revision || 0);
+        if (revision > stateRevision) { lowerRevisionPolls = 0; render(nextState); }
+        else if (revision < stateRevision && ++lowerRevisionPolls >= 3) {
+            // Three sequential polls behind us: server restarted/reset
+            // while SSE was down (one lower poll is just stale).
+            lowerRevisionPolls = 0;
+            render(nextState);
+        }
+        else if (revision === stateRevision) lowerRevisionPolls = 0;
     }
     catch (_) {
         // Keep the last frame through a transient blip; only a sustained outage clears output.
@@ -732,10 +756,113 @@ async function poll() {
         if (pollFailures >= 3) hideNow();
     }
     finally {
-        const mode = normalizePerformance(currentState?.overlay?.performanceMode);
-        const delay = performanceOptionsFor(mode, currentState?.settings || {}).fastUpdates ? 220 : 620;
-        pollTimer = window.setTimeout(poll, delay);
+        if (fallbackPolling) {
+            const mode = normalizePerformance(currentState?.overlay?.performanceMode);
+            const delay = performanceOptionsFor(mode, currentState?.settings || {}).fastUpdates ? 220 : 620;
+            pollTimer = window.setTimeout(poll, delay);
+        }
     }
+}
+
+
+// One SSE connection replaces the state poll; polling is only the fallback
+// for backends without /api/events (PowerShell) or a dropped stream.
+function startFallbackPolling() {
+    if (fallbackPolling) return;
+    fallbackPolling = true;
+    poll();
+}
+function stopFallbackPolling() {
+    fallbackPolling = false;
+    window.clearTimeout(pollTimer);
+    pollTimer = null;
+}
+// Server `ping` every 15 s; 35 s of silence = frozen half-open stream
+// (no error fires): fall back to polling and reconnect from scratch.
+function armSseWatchdog(source) {
+    window.clearTimeout(sseWatchdogTimer);
+    sseWatchdogTimer = window.setTimeout(() => {
+        if (eventSource !== source) return;
+        sseConnected = false;
+        sseFirstStatePending = false;
+        source.close();
+        eventSource = null;
+        startFallbackPolling();
+        window.clearTimeout(sseRetryTimer);
+        sseRetryTimer = window.setTimeout(connectEventStream, 2000);
+    }, 35000);
+}
+function noteSseActivity(source) {
+    if (eventSource !== source) return;
+    sseConnected = true;
+    pollFailures = 0;
+    window.clearTimeout(sseFallbackTimer);
+    stopFallbackPolling();
+    armSseWatchdog(source);
+}
+
+function connectEventStream() {
+    if (typeof window.EventSource !== "function") { startFallbackPolling(); return; }
+    window.clearTimeout(sseRetryTimer);
+    eventSource?.close();
+    const source = new window.EventSource("/api/events");
+    eventSource = source;
+    armSseWatchdog(source);
+    source.addEventListener("open", () => {
+        sseConnected = true;
+        sseEverOpened = true;
+        sseFirstStatePending = true;
+        pollFailures = 0;
+        window.clearTimeout(sseFallbackTimer);
+        armSseWatchdog(source);
+        // Polling stops on the first event, not on open (frozen stream).
+    });
+    source.addEventListener("state", (event) => {
+        noteSseActivity(source);
+        const authoritative = sseFirstStatePending;
+        sseFirstStatePending = false;
+        try {
+            const nextState = JSON.parse(event.data);
+            const revision = Number(nextState.revision || 0);
+            // First snapshot after (re)connect is authoritative: revision
+            // may regress/repeat after a server restart/reset.
+            if (authoritative) { lowerRevisionPolls = 0; render(nextState); }
+            else if (revision > stateRevision) render(nextState);
+            else if (revision === stateRevision && nextState.overlay?.video && currentState) {
+                currentState = { ...currentState, overlay: { ...currentState.overlay, video: nextState.overlay.video } };
+                renderVideoState(nextState.overlay.video,
+                    Boolean(currentState.overlay.visible && ["video", "image"].includes(currentState.overlay.mode)));
+            }
+        } catch (_) { /* next snapshot heals */ }
+    });
+    source.addEventListener("video", (event) => {
+        noteSseActivity(source);
+        try {
+            const payload = JSON.parse(event.data);
+            if (Number(payload.revision || 0) === stateRevision && payload.video && currentState) {
+                currentState = { ...currentState, overlay: { ...currentState.overlay, video: payload.video } };
+                renderVideoState(payload.video,
+                    Boolean(currentState.overlay.visible && ["video", "image"].includes(currentState.overlay.mode)));
+            }
+        } catch (_) { /* next snapshot heals */ }
+    });
+    source.addEventListener("ping", () => noteSseActivity(source));
+    source.addEventListener("error", () => {
+        sseConnected = false;
+        if (!sseEverOpened) {
+            window.clearTimeout(sseWatchdogTimer);
+            source.close();
+            if (eventSource === source) eventSource = null;
+            startFallbackPolling();
+            sseRetryTimer = window.setTimeout(connectEventStream, 60000);
+            return;
+        }
+        window.clearTimeout(sseFallbackTimer);
+        sseFallbackTimer = window.setTimeout(() => { if (!sseConnected) startFallbackPolling(); }, 4000);
+        if (source.readyState === window.EventSource.CLOSED) {
+            sseRetryTimer = window.setTimeout(connectEventStream, 10000);
+        }
+    });
 }
 
 nodes.partImage.addEventListener("error", () => {
@@ -772,6 +899,10 @@ clockTimer = window.setInterval(() => {
 }, 1000);
 window.addEventListener("beforeunload", () => {
     window.clearTimeout(pollTimer);
+    window.clearTimeout(sseRetryTimer);
+    window.clearTimeout(sseFallbackTimer);
+    window.clearTimeout(sseWatchdogTimer);
+    eventSource?.close();
     window.clearInterval(clockTimer);
     window.clearTimeout(hideTimer);
     window.cancelAnimationFrame(layoutFrame);
@@ -1102,4 +1233,4 @@ window.addEventListener("pageshow", () => requestVideoPlayback(currentState?.ove
 window.addEventListener("load", () => requestVideoPlayback(currentState?.overlay?.video));
 
 loadOfficialIcons();
-poll();
+connectEventStream();

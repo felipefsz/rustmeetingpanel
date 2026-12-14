@@ -19,8 +19,17 @@ tratar respostas de erro antes de atualizar o feedback do botao. O estado do
 servidor continua sendo a fonte de verdade; uma automacao nao deve simular
 cliques, controlar o `<video>` diretamente ou enviar comandos em loop.
 
+## Leitura ao vivo e limites
+
+- `GET /api/events` (SSE, backend Rust) existe para painel/overlay; para
+  automacao simples prefira `GET /api/state`. No PowerShell nao ha SSE.
+- Automacao remota na rede local exige aparelho pareado (papel operate
+  para timer/action/speaker); configuracoes, upload, refresh e
+  desligamento sao somente no proprio computador.
+- Controle de cenas do OBS pelo painel (obs-websocket, desligado por
+  padrao) e configurado na pagina do aplicativo, nao por estas rotas.
+
 ## Futuro
 
 Um plugin nativo, feedback bidirecional e perfis de teclas continuam futuros.
-Nao documente rotas SSE, `/api/events` ou endpoints que nao aparecem na tabela
-de rotas tecnicas do projeto.
+Nao documente endpoints que nao aparecem em `docs/API-INVENTORY.md`.

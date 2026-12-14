@@ -1,9 +1,9 @@
-# Painel OBS - Documentação Completa do Projeto
+# Meeting Panel - Documentação Completa do Projeto
 
 ## Visão Geral
 
-- **Nome do Projeto**: Painel OBS - Reunião do Meio de Semana e Fim de Semana
-- **Versão Atual**: 1.1.0
+- **Nome do Projeto**: Meeting Panel - Reunião do Meio de Semana e Fim de Semana
+- **Versão Atual**: 2.0.0
 - **Objetivo**: Painel local para OBS Studio exibir conteúdo de reuniões
 - **Público‑alvo**: Condutores de reuniões nas congregações
 - **Principais Funcionalidades**:
@@ -15,16 +15,21 @@
   - Lower thirds
   - Importação de playlist da JW Library
   - Busca local e operação assistida (próxima deixa, timeline, multiview e checklist)
-- **Tecnologias**: PowerShell (backend) + HTML/CSS/JS (frontend), sem frameworks de runtime; npm é usado somente para validação e testes
-- **Porta**: 9387 (apenas loopback, 127.0.0.1)
+- **Tecnologias**: HTML/CSS/JS puro (frontend) + backend PowerShell
+  (oficial em `main`) e **Rust/axum completo no branch
+  `rust-migration`** (95/95 testes), aguardando validação no
+  Windows/OBS e aprovação do corte; npm só para validação e testes.
+  Estado vivo: docs/PORTING-STATUS.md
+- **Porta**: 9387 (loopback por padrão; LAN opt-in com pareamento QR
+  e papéis ver/operar no Rust)
 - **Repositório**: `<repo-root>`
 
 ## Arquitetura
 
 ```
-+-----------+      HTTP      +-----------+      polling + BC opcional    +-----------+
-| panel.html| <------------> | Start-    | <-----------------------> | overlay   |
-|  + JS/CSS |   POST/GET    | Panel.ps1|                         | .html +   |
++-----------+      HTTP/SSE  +-----------+      SSE + polling fallback    +-----------+
+| panel.html| <------------> | PowerShell| <-----------------------> | overlay   |
+|  + JS/CSS |   POST/GET    | ou Rust   |                         | .html +   |
 +-----------+      API      +-----------+                         | JS/CSS    |
         ^                                                    ^
         |                                                    |
@@ -33,6 +38,7 @@
 
 **Responsabilidades dos Componentes**
 - `Start-Panel.ps1`: bootstrap e laço principal; servidor HTTP, estado, sincronização WOL, cache e resolução de URLs vivem em `src/server/*.ps1`
+- `src/`: backend Rust equivalente (mesmo contrato), com janela do exe/tray, `/app.html`, remote mobile/PWA, self-update e obs-websocket opcional desligado por padrão
 - `WolCatalog.ps1`: metadados bibliográficos WOL por idioma, usados apenas para complementar referências reconhecidas
 - `panel.html` + `panel.js` + `panel.css`: dock de controle (OBS custom dock ou navegador)
 - `overlay.html` + `overlay.js` + `overlay.css`: fonte de navegador OBS (saída visual)
@@ -136,7 +142,7 @@
 ## Estrutura de Arquivos
 
 ```
-painel-obs-reuniao/
+meetingpanel/
 ├── Start-Panel.ps1          # Servidor principal, roteamento API, gestão estado
 ├── Start-Panel.cmd          # Atalho Windows, inicia PowerShell com perfil correto
 ├── Control-Panel.ps1        # Interface CLI para comandos administrativos
@@ -482,6 +488,12 @@ Documenta arquitetura completa de vídeo.
 
 ## 13. Roadmap Futuro
 
+> Resumo vivo em docs/ROADMAP.md. Desde esta seção: backend Rust
+> completo (branch `rust-migration`, aguardando corte), SSE, LAN
+> autenticada com pareamento QR, remote mobile/PWA, janela do exe,
+> self-update e obs-websocket opcional — ou seja, o "compartilhamento
+> em rede local" da Fase 5 já existe no Rust.
+
 ### Fase 1 - Concluída (v1.0.0)
 - Reunião de meio de semana completa
 - Timer, lower thirds, QR codes
@@ -519,7 +531,7 @@ Documenta arquitetura completa de vídeo.
 ### Fase 5 - Longo Prazo (v2.0.0+)
 - [ ] JW Library-like completo
 - [ ] Notas pessoais por reunião
-- [ ] Compartilhamento em rede local
+- [x] Compartilhamento em rede local (Rust: LAN opt-in + QR + papéis)
 - [ ] Multi-monitor (projetor + TV)
 - [ ] Plugin system
 - [ ] Temas customizáveis
@@ -529,9 +541,9 @@ Documenta arquitetura completa de vídeo.
 
 ### Project Quick Start
 - Path: `<repo-root>`
-- Current version: 1.1.0
+- Current version: 2.0.0
 - Port: 9387
-- Language: PowerShell (backend), HTML/CSS/JS (frontend)
+- Language: PowerShell (backend oficial) + Rust na raiz (branch rust-migration, aguardando corte), HTML/CSS/JS (frontend)
 - No runtime frameworks; npm is used for checks and tests only
 
 ### If user asks to "add a new feature"

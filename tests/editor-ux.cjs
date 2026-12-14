@@ -18,6 +18,7 @@ const inspect = process.argv.includes('--inspect');
     current.overlay.visible = false;
     current.overlay.video = { ...current.overlay.video, url: '', status: 'stopped' };
     await context.route('**/api/state', route => route.fulfill({ json: current }));
+    await context.route('**/api/events', route => route.abort());
     const page = await context.newPage();
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(`${base}/panel.html`);
@@ -41,7 +42,8 @@ const inspect = process.argv.includes('--inspect');
             else if (id === 'mediaOverviewDialog') { renderMediaOverview(); showDialog(document.getElementById(id)); }
             else showDialog(document.getElementById(id));
           }, id);
-          await page.waitForTimeout(280);
+          await page.waitForTimeout(700);
+          await page.waitForFunction(id => !document.getElementById(id).getAnimations({ subtree: true }).some(a => a.playState === 'running'), id, { timeout: 5000 }).catch(() => {});
           const geometry = await page.evaluate(id => {
             const dialog = document.getElementById(id), form = dialog.querySelector('form');
             const rect = element => element?.getBoundingClientRect().toJSON();
@@ -62,7 +64,7 @@ const inspect = process.argv.includes('--inspect');
             assert(!geometry.horizontal, `${id} overflows at ${width}`);
             assert(geometry.dialog.top >= -1 && geometry.dialog.bottom <= height + 1, `${id} outside viewport`);
             if (geometry.heading) assert(geometry.heading.top >= geometry.dialog.top - 1, `${id}: heading scrolled away`);
-            if (geometry.footer) assert(geometry.footer.bottom <= geometry.dialog.bottom + 1, `${id}: footer is inaccessible`);
+            if (geometry.footer) assert(geometry.footer.bottom <= geometry.dialog.bottom + 1, `${id}: footer is inaccessible at ${theme} ${width}x${height}: ${JSON.stringify({dialog:geometry.dialog,footer:geometry.footer})}`);
             if (geometry.body && geometry.heading) assert(geometry.body.top >= geometry.heading.bottom - 1, `${id}: body leaks behind heading`);
             if (geometry.body && geometry.footer) assert(geometry.body.bottom <= geometry.footer.top + 1, `${id}: body leaks behind footer`);
           }
@@ -137,7 +139,8 @@ async function checkFullscreenUx(page, current, artifacts) {
     openFullscreenModal();
   }, media);
   await page.waitForFunction(() => !document.querySelector('#videoFullscreenModal').hidden);
-  await page.waitForTimeout(280);
+  await page.waitForTimeout(700);
+  await page.waitForFunction(() => !document.querySelector('#videoFullscreenModal').getAnimations({ subtree: true }).some(a => a.playState === 'running'), null, { timeout: 5000 }).catch(() => {});
   const geometry = await page.evaluate(() => {
     const rect = selector => document.querySelector(selector)?.getBoundingClientRect().toJSON();
     const back = rect('#fullscreenBack');
@@ -184,20 +187,20 @@ async function checkWeekPickerMobile(page, artifacts) {
   await page.evaluate(() => {
     window.scrollTo(0, 0);
     const picker = document.querySelector('.week-picker');
-    picker.open = false;
+    picker.removeAttribute('open');
   });
-  await page.locator('.week-picker > summary').click();
-  await page.waitForFunction(() => document.querySelector('.week-picker').open);
+  await page.locator('.week-picker [data-ui-trigger]').click();
+  await page.waitForFunction(() => document.querySelector('.week-picker').hasAttribute('open'));
   await page.waitForTimeout(240);
   const geometry = await page.evaluate(() => {
-    const summary = document.querySelector('.week-picker > summary').getBoundingClientRect();
+    const summary = document.querySelector('.week-picker [data-ui-trigger]').getBoundingClientRect();
     const form = document.querySelector('.week-picker-form').getBoundingClientRect();
     return { summary: summary.toJSON(), form: form.toJSON(), viewport: window.visualViewport?.height || window.innerHeight };
   });
   assert(geometry.form.top >= geometry.summary.bottom + 5, 'week picker opens below its control on mobile');
   assert(geometry.form.bottom <= geometry.viewport + 1, 'week picker remains inside the mobile viewport');
   if (process.env.PANEL_TEST_KEEP_ARTIFACTS === '1') await page.screenshot({ path: path.join(artifacts, 'mobile-week-picker.png') });
-  await page.locator('.week-picker > summary').click();
+  await page.locator('.week-picker [data-ui-trigger]').click();
 }
 
 async function checkOverviewExpansion(page, artifacts) {
@@ -210,7 +213,7 @@ async function checkOverviewExpansion(page, artifacts) {
     const card = trigger.locator('xpath=ancestor::article[1]');
     assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
     assert(await card.locator('.media-overview-details').isVisible());
-    await page.waitForTimeout(280);
+    await page.waitForTimeout(700);
     const geometry = await card.evaluate(element => ({
       width: element.getBoundingClientRect().width,
       scrollWidth: element.scrollWidth,
@@ -221,7 +224,7 @@ async function checkOverviewExpansion(page, artifacts) {
     if (process.env.PANEL_TEST_KEEP_ARTIFACTS === '1') {
       await page.screenshot({ path: path.join(artifacts, 'overview-expanded-list.png') });
       await page.locator('#mediaOverviewGridView').click();
-      await page.waitForTimeout(280);
+      await page.waitForTimeout(700);
       await page.screenshot({ path: path.join(artifacts, 'overview-expanded-grid.png') });
     }
     await trigger.press('Escape');
@@ -327,6 +330,7 @@ async function checkClickMotion(page) {
   await page.evaluate(() => { closeMediaEditor(); openMediaEditor(); });
   await page.waitForTimeout(350);
   assert(await page.locator('#mediaDialog').isVisible(), 'rapid reversal keeps editor open');
+  await page.waitForFunction(() => !document.querySelector('#mediaForm').getAnimations().some(a => a.playState === 'running'), null, { timeout: 5000 }).catch(() => {});
   const clean = await page.locator('#mediaForm').evaluate(form => ({ opacity: getComputedStyle(form).opacity, animations: form.getAnimations().filter(a => a.playState === 'running').length }));
   assert.equal(clean.opacity, '1');
   assert.equal(clean.animations, 0);

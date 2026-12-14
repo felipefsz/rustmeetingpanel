@@ -4,7 +4,7 @@
 
 ## Platform
 
-web
+web (painel/overlay/remoto) + app Windows local (janela própria e bandeja) no backend Rust em migração
 
 ## Users
 
@@ -14,7 +14,7 @@ Windows durante uma reunião ao vivo.
 
 ## Product Purpose
 
-O Painel OBS - Reuniões organiza o programa da reunião, mídias oficiais e
+O Meeting Panel - Reuniões organiza o programa da reunião, mídias oficiais e
 personalizadas, QR codes, relógio e lower thirds em um painel de operação. A
 saída correspondente é exibida no OBS por Browser Source. Sucesso significa
 anunciar o conteúdo correto com rapidez, previsibilidade e possibilidade de
@@ -30,7 +30,10 @@ Library instalado.
 ## Operating Context
 
 O operador usa `panel.html` como dock do OBS ou navegador e `overlay.html` como
-saída visual. O servidor PowerShell roda por padrão em `127.0.0.1:9387`. As
+saída visual. O servidor roda por padrão em `127.0.0.1:9387`: hoje o
+PowerShell é a versão oficial e o backend Rust (branch `rust-migration`,
+exe único ~8,7 MB com janela do app/bandeja no Windows) aguarda aprovação
+do corte, com o mesmo frontend e contrato de API. As
 reuniões de meio de semana e fim de semana são selecionáveis; conteúdo oficial
 é consultado online e preservado em cache para uso offline. Português e inglês
 são interfaces e idiomas de conteúdo prioritários.
@@ -39,10 +42,15 @@ são interfaces e idiomas de conteúdo prioritários.
 
 O sistema oferece atualização de reuniões, semanas, imagens, vídeos, cânticos,
 playlists `.jwlplaylist`, QR, timer, lower thirds, fontes Plyr/native e
-catálogo bibliográfico WOL. O backend é PowerShell e o frontend é HTML, CSS e
-JavaScript sem framework de runtime. O servidor continua local por padrão,
-fontes externas são oficiais e validadas, uploads não executam HTML, e o
-Watchtower/JW Library instalado não é dependência de runtime.
+catálogo bibliográfico WOL. O frontend é HTML, CSS e JavaScript sem
+framework de runtime; o backend oficial é PowerShell e o Rust equivalente
+já traz sincronização por SSE (polling só como fallback), rede local opt-in
+com pareamento por QR e papéis só-ver/operar, controle remoto/PWA,
+integração opcional com o OBS via obs-websocket (desligada por padrão) e
+atualização automática pelo GitHub com digest e rollback. O servidor
+continua local por padrão (LAN só com opt-in explícito), fontes externas
+são oficiais e validadas, uploads não executam HTML, e o Watchtower/JW
+Library instalado não é dependência de runtime.
 
 ## Brand Commitments
 
@@ -54,8 +62,9 @@ marcas e mídias JW permanecem de seus respectivos titulares.
 ## Evidence on Hand
 
 As decisões são sustentadas por `README.md`, `docs/PROJECT.md`,
-`docs/TECHNICAL-DOCUMENTATION.md`, os fluxos existentes em `src/` e a suíte de
-regressão em `tests/`. O projeto também possui exemplos reais de reuniões,
+`docs/TECHNICAL-DOCUMENTATION.md`, `docs/RUST-MIGRATION.md` e
+`docs/APP-PLAN.md`, os fluxos existentes em `src/` e `rust/`, a suíte de
+regressão em `tests/` e os 95 testes Rust (`cargo test`). O projeto também possui exemplos reais de reuniões,
 playlists, mídia e uso no OBS documentados e testados localmente.
 
 ## Product Principles
@@ -64,6 +73,7 @@ playlists, mídia e uso no OBS documentados e testados localmente.
 - O estado do servidor é a fonte de verdade entre painel e overlay.
 - Conteúdo oficial deve manter identidade de semana, idioma e publicação.
 - O modo local deve ser seguro, simples e funcional sem internet após o cache.
+- Rede local, OBS e atualização automática são opt-in: desligados por padrão e sem servidor externo.
 - Melhorias visuais devem preservar leitura, foco, teclado e operação ao vivo.
 
 ## Accessibility & Inclusion

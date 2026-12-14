@@ -45,7 +45,7 @@ async function mockApi(page) {
     const url = new URL(route.request().url()).pathname;
     if (failState && url === "/api/state") return route.abort();
     const body = url === "/api/health"
-      ? { ok: true, appName: "Painel OBS Reunião", releaseVersion: "1.1.0" }
+      ? { ok: true, appName: "Meeting Panel", releaseVersion: "2.0.0" }
       : url === "/api/state" ? state : { ok: true, state };
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   });

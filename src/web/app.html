@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meeting Panel</title>
+<style>
+  /* Astryx values (ui-kit.css tokens), project palette preserved. */
+  :root {
+    color-scheme: light dark;
+    --bg:#f4f2ee; --surface:#fff; --surface-2:#faf8f4; --ink:#292929; --muted:#6b6b66;
+    --line:rgba(41,41,41,.14); --wine:#942924; --teal:#00696e; --teal-soft:rgba(0,105,110,.10);
+    --ok:#2e9e5b; --radius-inner:4px; --radius:8px; --radius-card:12px;
+    --shadow:0 1px 2px rgba(41,41,41,.06),0 8px 24px rgba(41,41,41,.08);
+    --ease:cubic-bezier(.2,.9,.3,1);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#171a1a; --surface:#222627; --surface-2:#1d2121; --ink:#f0efe9; --muted:#a8a8a0;
+      --line:rgba(255,255,255,.13); --teal:#3aa7ad; --teal-soft:rgba(58,167,173,.16);
+      --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35); }
+  }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+    font:15px/1.5 system-ui,"Segoe UI",sans-serif; -webkit-font-smoothing:antialiased; }
+  main { max-width:880px; margin:0 auto; padding:28px 18px 48px; display:grid; gap:14px; }
+  .hero { display:flex; align-items:center; gap:16px; padding:6px 2px 2px; }
+  .mark { width:52px; height:52px; flex:none; border-radius:var(--radius-card); background:var(--teal);
+    display:grid; place-items:center; box-shadow:var(--shadow); }
+  .mark i { width:22px; height:22px; border-radius:var(--radius-inner); background:#fff; display:block; }
+  h1 { font-size:24px; letter-spacing:-.01em; margin:0; }
+  .sub { color:var(--muted); margin:2px 0 0; display:flex; align-items:center; gap:7px; }
+  .dot { width:9px; height:9px; border-radius:999px; background:var(--ok); flex:none;
+    box-shadow:0 0 0 4px color-mix(in oklch, var(--ok) 22%, transparent); }
+  .dot.off { background:var(--wine); box-shadow:0 0 0 4px color-mix(in oklch, var(--wine) 22%, transparent); }
+  section { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-card);
+    padding:18px; box-shadow:var(--shadow); }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); margin:0 0 14px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:640px) { .grid { grid-template-columns:1fr; } }
+  dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px 18px; margin:0; }
+  dt { color:var(--muted); font-size:12px; } dd { margin:1px 0 0; font-weight:600; overflow-wrap:anywhere; }
+  .week { font-size:19px; font-weight:700; letter-spacing:-.01em; margin:0; }
+  .week-sub { color:var(--muted); margin:3px 0 0; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  button, a.btn, select { font:inherit; font-weight:600; color:var(--ink); background:var(--surface-2);
+    border:1px solid var(--line); border-radius:var(--radius); padding:9px 15px; cursor:pointer;
+    text-decoration:none; transition:background 140ms var(--ease), scale 90ms var(--ease); }
+  button:hover, a.btn:hover { background:var(--teal-soft); }
+  button:active, a.btn:active { scale:.975; }
+  button:focus-visible, a.btn:focus-visible, select:focus-visible {
+    outline:2px solid color-mix(in oklch, var(--teal) 70%, transparent); outline-offset:1px; }
+  button.primary { background:var(--teal); border-color:var(--teal); color:#fff; }
+  button.danger { color:var(--wine); }
+  button:disabled { opacity:.5; cursor:default; }
+  .msg { color:var(--muted); min-height:1.5em; margin:10px 0 0; }
+  .warn { border:1px solid color-mix(in oklch, var(--wine) 45%, transparent);
+    background:color-mix(in oklch, var(--wine) 8%, transparent); border-radius:var(--radius);
+    padding:10px 12px; margin:0 0 14px; font-size:13.5px; }
+  .pair { display:flex; gap:18px; align-items:flex-start; flex-wrap:wrap; }
+  .qr { width:176px; height:176px; flex:none; border:1px solid var(--line); border-radius:var(--radius);
+    background:#fff; display:grid; place-items:center; color:#6b6b66; font-size:13px; text-align:center; padding:10px; }
+  .qr svg { width:100%; height:100%; display:block; }
+  .pair-copy { flex:1; min-width:220px; display:grid; gap:10px; justify-items:start; }
+  .pair-copy p { margin:0; color:var(--muted); }
+  .url { font:12px/1.5 ui-monospace,monospace; overflow-wrap:anywhere; color:var(--muted); }
+  ul.devices { list-style:none; margin:14px 0 0; padding:0; display:grid; gap:8px; }
+  ul.devices li { display:flex; align-items:center; gap:10px; border:1px solid var(--line);
+    border-radius:var(--radius); padding:9px 12px; background:var(--surface-2); }
+  .device-name { font-weight:600; } .badge { font-size:11px; font-weight:800; letter-spacing:.04em;
+    text-transform:uppercase; padding:2px 8px; border-radius:999px; background:var(--teal-soft); color:var(--teal); }
+  .spacer { flex:1; }
+  details summary { cursor:pointer; font-weight:600; color:var(--muted); }
+  pre { margin:12px 0 0; max-height:240px; overflow:auto; font:12px/1.6 ui-monospace,monospace;
+    white-space:pre-wrap; overflow-wrap:anywhere; }
+  .foot { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;
+    color:var(--muted); font-size:13px; padding:2px; }
+  .seal { display:inline-flex; align-items:center; gap:7px; padding:3px 11px; border-radius:999px;
+    border:1px solid var(--line); background:var(--surface); font-size:12.5px; font-weight:700; color:var(--muted); }
+  .seal.ok { color:var(--teal); } .seal.down { color:var(--wine); }
+  .updated { color:var(--muted); font-size:12.5px; }
+  .steps { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:0 0 16px; padding:0; list-style:none; }
+  @media (max-width:640px) { .steps { grid-template-columns:1fr; } }
+  .steps li { display:flex; gap:9px; align-items:flex-start; color:var(--muted); font-size:13.5px; }
+  .steps b { flex:none; width:22px; height:22px; border-radius:999px; background:var(--teal-soft);
+    color:var(--teal); display:grid; place-items:center; font-size:12px; }
+  .steps li.done { color:var(--ink); } .steps li.done b { background:var(--teal); color:#fff; }
+  .expiry { height:5px; border-radius:999px; background:var(--teal-soft); overflow:hidden; width:176px; margin-top:8px; }
+  .expiry i { display:block; height:100%; background:var(--teal); border-radius:999px; transition:width 1s linear; }
+  .form { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-top:12px; }
+  .field { display:grid; gap:5px; font-size:13px; font-weight:600; color:var(--muted); }
+  .field input, .field select { font:inherit; font-weight:500; color:var(--ink); background:var(--surface-2);
+    border:1px solid var(--line); border-radius:var(--radius); padding:10px 12px; min-height:44px; width:100%; }
+  .field input:focus-visible { outline:2px solid color-mix(in oklch, var(--teal) 70%, transparent); outline-offset:1px; }
+  .check { display:flex; align-items:center; gap:9px; font-weight:600; min-height:44px; cursor:pointer; }
+  .check input { width:19px; height:19px; accent-color:var(--teal); }
+  .device-meta { color:var(--muted); font-size:12.5px; }
+  .danger-zone { border-color:color-mix(in oklch, var(--wine) 35%, transparent); }
+  button, a.btn { min-height:44px; display:inline-flex; align-items:center; }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <div class="mark" aria-hidden="true"><i></i></div>
+    <div>
+      <h1>Meeting Panel</h1>
+      <p class="sub"><span class="seal" id="seal" role="status" aria-live="polite"><span class="dot" id="dot"></span><span id="headline">Carregando…</span></span>
+      <span class="updated" id="updatedAt"></span>
+      <button id="retryStatus" type="button" hidden>Tentar de novo</button></p>
+    </div>
+  </header>
+
+  <section aria-labelledby="weekTitle">
+    <h2 id="weekTitle">Semana ativa</h2>
+    <p class="week" id="meetingWeek">—</p>
+    <p class="week-sub" id="meetingDetail">—</p>
+    <div class="row" style="margin-top:16px">
+      <a class="btn primary" href="/panel.html" style="background:var(--teal);border-color:var(--teal);color:#fff">Abrir painel</a>
+      <a class="btn" href="/overlay.html">Overlay (OBS)</a>
+    </div>
+  </section>
+
+  <div class="grid">
+    <section aria-labelledby="serverTitle">
+      <h2 id="serverTitle">Servidor</h2>
+      <dl>
+        <div><dt>Versão</dt><dd id="version">—</dd></div>
+        <div><dt>Endereço</dt><dd id="address">—</dd></div>
+        <div><dt>No ar há</dt><dd id="uptime">—</dd></div>
+        <div><dt>Downloads</dt><dd id="download">—</dd></div>
+      </dl>
+    </section>
+
+    <section aria-labelledby="updateTitle">
+      <h2 id="updateTitle">Atualização</h2>
+      <div class="row">
+        <button id="checkUpdate" type="button">Verificar atualização</button>
+        <button id="applyUpdate" type="button" class="primary" hidden>Atualizar agora</button>
+      </div>
+      <p class="msg" id="updateMsg"></p>
+    </section>
+  </div>
+
+  <section aria-labelledby="pairTitle">
+    <h2 id="pairTitle">Celular — pareamento</h2>
+    <p class="warn" role="note"><strong>Atenção:</strong> na rede local a conexão é
+      <strong>HTTP, sem criptografia</strong>. Ligue só no Wi-Fi de confiança da reunião,
+      nunca em rede pública. A permissão “Operar” expira em 12 horas; “Só ver”, em 30 dias.</p>
+    <ol class="steps" aria-label="Como parear">
+      <li id="stepLan"><b>1</b><span>Ligue a rede local e reinicie o programa.</span></li>
+      <li id="stepQr"><b>2</b><span>Gere o código QR.</span></li>
+      <li id="stepCam"><b>3</b><span>Aponte a câmera do celular, no mesmo Wi-Fi.</span></li>
+    </ol>
+    <div class="pair">
+      <div>
+        <div class="qr" id="qrBox">Gere um código para parear o celular.</div>
+        <div class="expiry" id="qrExpiry" hidden><i id="qrExpiryBar" style="width:100%"></i></div>
+      </div>
+      <div class="pair-copy">
+        <p>Aponte a câmera do celular para o código. Ele vale por poucos minutos e só pode ser usado uma vez.</p>
+        <div class="row">
+          <button id="lanToggle" type="button">Ligar rede local</button>
+          <span class="msg" id="lanMsg" style="margin:0"></span>
+        </div>
+        <div class="row">
+          <label for="pairRole">Permissão</label>
+          <select id="pairRole">
+            <option value="view" selected>Só ver</option>
+            <option value="operate">Operar</option>
+          </select>
+          <button id="pairNew" type="button" class="primary">Gerar código</button>
+        </div>
+        <p class="msg" id="pairMsg"></p>
+        <p class="url" id="pairUrl"></p>
+        <button id="copyPairUrl" type="button" hidden>Copiar endereço</button>
+      </div>
+    </div>
+    <ul class="devices" id="devices"></ul>
+    <p class="msg" id="devicesMsg">Nenhum celular pareado.</p>
+  </section>
+
+  <section aria-labelledby="obsTitle">
+    <h2 id="obsTitle">OBS — trocar cena automaticamente</h2>
+    <p class="msg" id="obsMsg">Desligado.</p>
+    <label class="check"><input type="checkbox" id="obsEnabled"> Ligar (obs-websocket)</label>
+    <div class="form">
+      <label class="field">Endereço <input id="obsHost" placeholder="127.0.0.1"></label>
+      <label class="field">Porta <input id="obsPort" inputmode="numeric" placeholder="4455"></label>
+      <label class="field">Senha <input id="obsPassword" type="password" autocomplete="off" placeholder="sem alteração"></label>
+      <label class="field">Cena da capa <input id="obsSceneCover"></label>
+      <label class="field">Cena da parte <input id="obsScenePart"></label>
+      <label class="field">Cena ao ocultar <input id="obsSceneHidden"></label>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button id="obsSave" type="button" class="primary">Salvar OBS</button>
+    </div>
+    <p class="msg">Cena vazia = não trocar naquele momento. A senha fica em arquivo separado, nunca nas configurações.</p>
+  </section>
+
+  <section>
+    <details>
+      <summary>Registro recente</summary>
+      <pre id="log">—</pre>
+    </details>
+  </section>
+
+  <footer class="foot">
+    <span id="footInfo">Fechar esta janela não encerra o servidor — ele continua na bandeja.</span>
+    <button id="shutdown" type="button" class="danger">Encerrar servidor</button>
+  </footer>
+  <p class="msg" id="shutdownMsg"></p>
+</main>
+<script src="/vendor/qrcode/qrcode.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const set = (id, value) => { $(id).textContent = value || "—"; };
+function uptimeText(seconds) {
+  const d = Math.floor(seconds / 86400), h = Math.floor(seconds % 86400 / 3600),
+        m = Math.floor(seconds % 3600 / 60), s = seconds % 60;
+  return [d && d + "d", h && h + "h", m && m + "min", s + "s"].filter(Boolean).join(" ");
+}
+let lastOkAt = 0;
+async function refresh() {
+  if (document.hidden) return;
+  try {
+    const r = await fetch("/api/app/status");
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = await r.json();
+    lastOkAt = Date.now();
+    $("dot").classList.remove("off");
+    $("seal").className = "seal ok";
+    $("retryStatus").hidden = true;
+    set("updatedAt", "atualizado agora");
+    set("headline", "Rodando em 127.0.0.1:" + d.port);
+    set("version", d.version);
+    set("address", "127.0.0.1:" + d.port);
+    set("uptime", uptimeText(d.uptimeSeconds || 0));
+    const m = d.meeting || {};
+    const type = m.type === "weekend" ? "Fim de semana" : m.type === "midweek" ? "Meio de semana" : "";
+    set("meetingWeek", m.week ? (type ? type + " · " : "") + "Semana " + m.week + "/" + m.year : "Nenhuma semana carregada");
+    set("meetingDetail", [m.dateRange, m.publicationTitle, m.publicationPeriod,
+      d.startup && (d.startup.message || d.startup.status)].filter(Boolean).join(" · "));
+    const dl = d.mediaDownload || {};
+    set("download", dl.status ? dl.status + (dl.percent != null ? " · " + dl.percent + "%" : "") : "");
+    const obs = d.obs || {}, oc = d.obsConfig || {};
+    if (document.activeElement?.id?.startsWith("obs") !== true) {
+      $("obsEnabled").checked = !!oc.enabled;
+      $("obsHost").value = oc.host || "";
+      $("obsPort").value = oc.port || 4455;
+      $("obsSceneCover").value = oc.sceneCover || "";
+      $("obsScenePart").value = oc.scenePart || "";
+      $("obsSceneHidden").value = oc.sceneHidden || "";
+      $("obsPassword").placeholder = oc.passwordSet ? "senha guardada" : "sem senha";
+    }
+    set("obsMsg", !obs.enabled ? "Desligado."
+      : obs.connected ? "Conectado ao OBS" + (obs.scene ? " · cena: " + obs.scene : "") + "."
+      : "Ligado, sem conexão: " + (obs.error || "tentando…"));
+    $("log").textContent = (d.logLines || []).join("\n") || "Sem registros ainda.";
+    lanEnabled = !!d.lanEnabled;
+    $("lanToggle").textContent = lanEnabled ? "Desligar rede local" : "Ligar rede local";
+    $("pairNew").disabled = !d.lanBound;
+    $("stepLan").classList.toggle("done", !!d.lanBound);
+    set("lanMsg", d.lanBound
+      ? "Rede local ligada" + (d.lanUrl ? " · " + d.lanUrl : "")
+      : lanEnabled
+        ? "Ligada nas configurações — reinicie o programa para valer."
+        : "Desligada: só este computador acessa. Ligar vale ao reiniciar.");
+  } catch {
+    $("dot").classList.add("off");
+    $("seal").className = "seal down";
+    $("retryStatus").hidden = false;
+    set("headline", "Servidor não respondeu — tentando de novo…");
+    set("updatedAt", lastOkAt
+      ? "último contato há " + Math.max(1, Math.round((Date.now() - lastOkAt) / 1000)) + "s"
+      : "");
+  }
+}
+async function refreshDevices() {
+  try {
+    const r = await fetch("/api/pair/devices");
+    const d = await r.json();
+    const list = $("devices");
+    list.replaceChildren();
+    const devices = d.devices || [];
+    $("devicesMsg").hidden = devices.length > 0;
+    for (const device of devices) {
+      const li = document.createElement("li");
+      const name = document.createElement("span");
+      name.className = "device-name";
+      name.textContent = device.name || "Celular";
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = device.role === "operate" ? "Operar" : "Só ver";
+      const spacer = document.createElement("span");
+      spacer.className = "spacer";
+      const revoke = document.createElement("button");
+      revoke.type = "button";
+      revoke.className = "danger";
+      revoke.textContent = "Revogar";
+      revoke.addEventListener("click", async () => {
+        revoke.disabled = true;
+        await fetch("/api/pair/devices/" + encodeURIComponent(device.id), { method: "DELETE" });
+        refreshDevices();
+      });
+      const meta = document.createElement("span");
+      meta.className = "device-meta";
+      const seen = device.lastSeenAt ? new Date(device.lastSeenAt) : null;
+      const exp = device.sessionExpiresAt ? new Date(device.sessionExpiresAt * 1000) : null;
+      meta.textContent = [
+        seen && !Number.isNaN(seen) ? "visto " + seen.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "",
+        exp && !Number.isNaN(exp) ? "expira " + exp.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "",
+      ].filter(Boolean).join(" · ");
+      li.append(name, badge, meta, spacer, revoke);
+      list.append(li);
+    }
+  } catch { /* status poll already reports a dead server */ }
+}
+let lanEnabled = false;
+$("lanToggle").addEventListener("click", async () => {
+  $("lanToggle").disabled = true;
+  try {
+    const r = await fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-MeetingPanel-Action": "1" },
+      body: JSON.stringify({ settings: { lanEnabled: !lanEnabled } }),
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || "Falha ao salvar.");
+    await refresh();
+  } catch (e) { set("lanMsg", e.message); }
+  $("lanToggle").disabled = false;
+});
+let pairTimer = null;
+$("pairNew").addEventListener("click", async () => {
+  $("pairNew").disabled = true;
+  set("pairMsg", "Gerando código…");
+  try {
+    const r = await fetch("/api/pair/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-MeetingPanel-Action": "1" },
+      body: JSON.stringify({ role: $("pairRole").value }),
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || "Falha ao gerar o código.");
+    const box = $("qrBox");
+    box.replaceChildren();
+    const code = window.qrcode(0, "M");
+    code.addData(d.url);
+    code.make();
+    box.innerHTML = code.createSvgTag(4, 0);
+    set("pairUrl", d.url);
+    $("copyPairUrl").hidden = false;
+    $("stepQr").classList.add("done");
+    const total = d.expiresInSeconds || 300;
+    let left = total;
+    $("qrExpiry").hidden = false;
+    const tick = () => {
+      if (left <= 0) {
+        clearInterval(pairTimer);
+        box.replaceChildren();
+        box.textContent = "Código expirado. Gere outro.";
+        set("pairMsg", "");
+        set("pairUrl", "");
+        $("copyPairUrl").hidden = true;
+        $("qrExpiry").hidden = true;
+        $("stepQr").classList.remove("done");
+        return;
+      }
+      $("qrExpiryBar").style.width = Math.round(left / total * 100) + "%";
+      set("pairMsg", "Válido por " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")
+        + " · " + (d.role === "operate" ? "operar" : "só ver"));
+      left -= 1;
+    };
+    clearInterval(pairTimer);
+    tick();
+    pairTimer = setInterval(tick, 1000);
+  } catch (e) { set("pairMsg", e.message); }
+  $("pairNew").disabled = false;
+});
+$("obsSave").addEventListener("click", async () => {
+  $("obsSave").disabled = true;
+  try {
+    const headers = { "Content-Type": "application/json", "X-MeetingPanel-Action": "1" };
+    const r = await fetch("/api/settings", { method: "POST", headers, body: JSON.stringify({ settings: {
+      obsEnabled: $("obsEnabled").checked,
+      obsHost: $("obsHost").value.trim() || "127.0.0.1",
+      obsPort: Number($("obsPort").value) || 4455,
+      obsSceneCover: $("obsSceneCover").value.trim(),
+      obsScenePart: $("obsScenePart").value.trim(),
+      obsSceneHidden: $("obsSceneHidden").value.trim(),
+    } }) });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || "Falha ao salvar.");
+    if ($("obsPassword").value) {
+      const pr = await fetch("/api/obs/password", { method: "POST", headers,
+        body: JSON.stringify({ password: $("obsPassword").value }) });
+      const pd = await pr.json();
+      if (!pd.ok) throw new Error(pd.error || "Falha ao guardar a senha.");
+      $("obsPassword").value = "";
+    }
+    await refresh();
+  } catch (e) { set("obsMsg", e.message); }
+  $("obsSave").disabled = false;
+});
+$("checkUpdate").addEventListener("click", async () => {
+  $("checkUpdate").disabled = true;
+  set("updateMsg", "Consultando o GitHub…");
+  try {
+    const r = await fetch("/api/update/check");
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || "Falha na consulta.");
+    if (d.updateAvailable) {
+      set("updateMsg", "Versão " + d.latestVersion + " disponível (atual: " + d.currentVersion + ").");
+      $("applyUpdate").hidden = false;
+    } else {
+      set("updateMsg", "Já está na versão mais recente (" + d.currentVersion + ").");
+      $("applyUpdate").hidden = true;
+    }
+  } catch (e) { set("updateMsg", e.message); }
+  $("checkUpdate").disabled = false;
+});
+$("applyUpdate").addEventListener("click", async () => {
+  $("applyUpdate").disabled = true;
+  set("updateMsg", "Baixando e instalando… o servidor reinicia sozinho.");
+  try {
+    const r = await fetch("/api/update/apply", { method: "POST", headers: { "X-MeetingPanel-Action": "1" } });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || "Falha na atualização.");
+    set("updateMsg", "Atualizado para " + d.version + ". Recarregando em alguns segundos…");
+    setTimeout(() => location.reload(), 4000);
+  } catch (e) { set("updateMsg", e.message); $("applyUpdate").disabled = false; }
+});
+$("shutdown").addEventListener("click", async () => {
+  if (!confirm("Encerrar o servidor do Meeting Panel?")) return;
+  try {
+    await fetch("/api/shutdown", { method: "POST", headers: { "X-MeetingPanel-Action": "1" } });
+    set("shutdownMsg", "Servidor encerrado. Abra o exe para ligar de novo.");
+  } catch { set("shutdownMsg", "Servidor encerrado."); }
+  refresh();
+});
+$("retryStatus").addEventListener("click", refresh);
+$("copyPairUrl").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("pairUrl").textContent);
+    set("pairMsg", "Endereço copiado.");
+  } catch { set("pairMsg", "Não deu para copiar — copie o endereço acima."); }
+});
+refresh();
+refreshDevices();
+setInterval(refresh, 5000);
+setInterval(refreshDevices, 15000);
+document.addEventListener("visibilitychange", () => { refresh(); refreshDevices(); });
+</script>
+</body>
+</html>

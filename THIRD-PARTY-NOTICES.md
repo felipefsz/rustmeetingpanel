@@ -96,3 +96,45 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Crates Rust do backend (`rust/`)
+
+O `meetingpanel.exe` embute as crates abaixo (versões exatas no
+`Cargo.lock` versionado; licenças conferidas nos metadados de cada
+crate). Dependências transitivas seguem as licenças dos respectivos
+upstreams, auditadas no CI (`cargo audit`).
+
+Diretas, todos os alvos:
+
+| Crate | Uso | Licença |
+|---|---|---|
+| `axum`, `tower`, `tower-http` | servidor HTTP/SSE e arquivos | MIT |
+| `tokio` | runtime assíncrono | MIT |
+| `serde_json` | estado/JSON | MIT OR Apache-2.0 |
+| `jiff` | datas e semana ISO | Unlicense OR MIT |
+| `regex` | parsers WOL | MIT OR Apache-2.0 |
+| `zip` (só deflate) | JWPUB e `.jwlplaylist` | MIT |
+| `futures-util` | stream do SSE | MIT OR Apache-2.0 |
+| `getrandom` | tokens de pareamento (CSPRNG do SO) | MIT OR Apache-2.0 |
+| `sha2` | digest do self-update, hashes, auth OBS | MIT OR Apache-2.0 |
+| `rust-embed` | frontend embutido no exe | MIT |
+| `rusqlite` (bundled) | `userData.db` da playlist (SQLite embutido) | MIT |
+| `image` (só jpeg/png) | tema/paleta da capa | MIT OR Apache-2.0 |
+| `reqwest` (rustls) | downloads JW/GitHub | MIT OR Apache-2.0 |
+
+Só no build Windows (`target.'cfg(windows)'.dependencies`; não entram no
+build Linux):
+
+| Crate | Uso | Licença |
+|---|---|---|
+| `wry` | janela do app via WebView2 do sistema | Apache-2.0 OR MIT |
+| `tao` | laço de eventos Win32 | Apache-2.0 |
+| `tray-icon` | ícone da bandeja | MIT OR Apache-2.0 |
+| `muda` (via `tray-icon`) | menu da bandeja | Apache-2.0 OR MIT |
+
+Upstreams: https://github.com/tokio-rs/axum, https://github.com/tokio-rs/tokio,
+https://github.com/BurntSushi/jiff, https://github.com/image-rs/image,
+https://github.com/tauri-apps/wry, https://github.com/tauri-apps/tao,
+https://github.com/tauri-apps/tray-icon, https://github.com/tauri-apps/muda.
+O WebView2 é componente do sistema Windows (Microsoft), não redistribuído
+pelo projeto.

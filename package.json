@@ -1,13 +1,13 @@
 {
-  "name": "painel-obs-reuniao",
-  "version": "1.1.0",
+  "name": "meetingpanel",
+  "version": "2.0.0",
   "private": true,
   "engines": {
     "node": ">=20"
   },
-  "description": "Local PowerShell control panel and OBS overlay for JW meetings.",
+  "description": "Local Rust control panel and OBS overlay for JW meetings.",
   "scripts": {
-    "start": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./Start-Panel.ps1",
+    "start": "cargo run --release",
     "build:motion": "node ./scripts/build-motion.cjs",
     "check:motion": "node ./tests/check-motion.cjs",
     "check:js": "node --check ./src/web/motion.js && node --check ./src/web/ui-kit.js && node --check ./src/web/i18n.js && node --check ./src/web/panel.js && node --check ./src/web/overlay.js && node --check ./src/web/media-panel.js",

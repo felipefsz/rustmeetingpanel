@@ -39,7 +39,7 @@
 - [x] Cache separado por semana, idioma e tipo de reunião
 - [x] Documentação, licença e orientações de segurança
 - [ ] Busca sob demanda no catálogo de publicações
-- [ ] Acesso autenticado opcional na rede local
+- [x] Acesso autenticado opcional na rede local (LAN opt-in + pareamento QR, branch rust-migration)
 
 ## Fase 6: Operação assistida (implementada - v1.0.0)
 - [x] Busca local de partes, mídias, cânticos, pessoas, QR, configurações e comandos
@@ -51,9 +51,10 @@
 - [x] Marcadores de áudio condicionais quando fornecidos por metadados reais
 - [x] Atalhos editáveis para as ferramentas de operação
 
-O plugin nativo do Stream Deck, feedback bidirecional e a migração do backend
-PowerShell para C# ou Go continuam futuros. A busca do catálogo WOL sob demanda
-também continua separada da busca local do painel.
+O plugin nativo do Stream Deck e feedback bidirecional continuam
+futuros. A migração do backend foi para **Rust** (não C#/Go) e está
+implementada no branch `rust-migration`, aguardando o corte (Fase 7).
+A busca do catálogo WOL sob demanda continua separada da busca local.
 
 ---
 
@@ -136,10 +137,17 @@ Cântico 61 e oração
 
 ### Tabelas Principais
 - **Location**: Referências JW (KeySymbol, DocumentId, Track, Type)
-- **PlaylistItem**: Itens da playlist (Label, Accuracy, EndAction)
+- **PlaylistItem**: Itens da playlist (Label, Accuracy, EndAction, ThumbnailFilePath)
 - **PlaylistItemLocationMap**: Mapeia itens a JW content
 - **IndependentMedia**: Mídia local (imagens UUID-named)
 - **InputField**: Campos customizados (nome do orador)
+
+A thumbnail de cada item é o arquivo GUID sem extensão referenciado por
+`PlaylistItem.ThumbnailFilePath` -> `IndependentMedia.FilePath`; o importador a
+extrai (extensão pelo MimeType) e usa como pôster na revisão e na visão geral.
+Detalhes em `docs/JW-LIBRARY-NOTES.md`. No PowerShell a leitura SQLite
+usa `winsqlite3.dll` (importar exige Windows); o backend Rust
+(rusqlite bundled) já remove esse limite.
 
 O importador trata o arquivo como dados: não executa scripts, valida caminhos, limita a descompactação e mantém avisos para referências sem mídia.
 
@@ -165,3 +173,13 @@ O importador trata o arquivo como dados: não executa scripts, valida caminhos, 
 - [x] Sincronização completa painel/overlay (play/pause, seek, volume, barra de tempo e ícones)
 - [x] Modal nativo do painel responsivo e sem áudio local
 - [x] Plyr do overlay em tela cheia responsiva e sem controles visíveis
+
+## Fase 7: Backend Rust e calendário (implementada, aguardando corte)
+- [x] Migração do servidor PowerShell para Rust (docs/RUST-MIGRATION.md;
+      95/95 testes, SSE, janela/tray, LAN+QR, remote/PWA, self-update,
+      obs-websocket opcional) — falta validação Windows/OBS e o corte
+- [x] Calendário de domínio: Celebração sem reunião, texto do
+      ano/diário; visita do viajante e assembleia/congresso conforme
+      docs/DOMAIN-NOTES.md
+- [x] Design Astryx completo + refinamentos OKLCH/hairline/concêntrico/dvh
+- [x] Thumbs de playlist na revisão e na visão geral de mídias

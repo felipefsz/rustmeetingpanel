@@ -1,0 +1,33 @@
+{
+  "method": "GET",
+  "route": "/api/video/state",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "revision": "<volatile>",
+    "video": {
+      "url": "",
+      "title": "",
+      "description": "",
+      "poster": "",
+      "duration": 0,
+      "currentTime": 0,
+      "playing": false,
+      "mediaType": "video",
+      "sourceId": "",
+      "volume": 100,
+      "sessionId": "",
+      "commandRevision": 0,
+      "status": "idle",
+      "desiredPlaying": false,
+      "observedStatus": "idle",
+      "error": "",
+      "showTitle": false,
+      "sectionKey": "neutral",
+      "partId": ""
+    },
+    "serverNow": 1797237093402,
+    "visible": false,
+    "mode": "cover"
+  }
+}

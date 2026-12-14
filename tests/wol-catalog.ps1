@@ -1,7 +1,7 @@
 ﻿$ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
-$temporaryRoot = Join-Path ([IO.Path]::GetTempPath()) ("painel-obs-wol-catalog-" + [guid]::NewGuid().ToString('N'))
+$temporaryRoot = Join-Path ([IO.Path]::GetTempPath()) ("meetingpanel-wol-catalog-" + [guid]::NewGuid().ToString('N'))
 $script:CacheSharedRoot = Join-Path $temporaryRoot 'cache/shared'
 $script:LanguageConfig = (Get-Content -LiteralPath (Join-Path $root 'config/source-languages.json') -Raw -Encoding UTF8) | ConvertFrom-Json
 $script:SourceProfile = $script:LanguageConfig.profiles.pt

@@ -13,7 +13,7 @@ function loadPlaywright(){
 const {chromium} = loadPlaywright();
 const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
 const keepArtifacts = process.env.PANEL_TEST_KEEP_ARTIFACTS === "1";
-const output = process.env.PANEL_TEST_OUTPUT || path.join(os.tmpdir(), "painel-obs-reuniao-tests");
+const output = process.env.PANEL_TEST_OUTPUT || path.join(os.tmpdir(), "meetingpanel-tests");
 fs.mkdirSync(output,{recursive:true});
 (async()=>{
  const browser = await chromium.launch({executablePath:require("./browser-path.cjs").chromeExecutable(),headless:true,args:["--autoplay-policy=no-user-gesture-required"]});

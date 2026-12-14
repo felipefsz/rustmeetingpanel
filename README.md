@@ -1,10 +1,12 @@
-# Painel OBS - Reuniões de Meio de Semana e Fim de Semana
+# Meeting Panel - Reuniões de Meio de Semana e Fim de Semana
 
-**v1.1.0**
+**v2.0.0**
 
 Painel local para anunciar, no OBS Studio, a capa da semana, as partes das reuniões, o relógio, mídia e até quatro pessoas. O conteúdo oficial pode ser carregado em português ou inglês.
 
-## Como iniciar
+> **Estado atual:** v2.0.0 — backend **Rust oficial** (Cargo na raiz, `meetingpanel.exe` único). PowerShell v1.1.0 arquivado em `legacy/ps1/` e como pacote baixável nas Releases. Testes Rust: 95/95 (`cargo test` na raiz).
+
+## Como iniciar (versão oficial, PowerShell)
 
 1. Abra `Start-Panel.cmd`. O CMD inicia o servidor em segundo plano, espera a confirmação de que ele está pronto e só então oferece o painel; nenhuma tecla precisa ser digitada para liberar o navegador. A primeira sincronização acontece depois que o listener local sobe, com uma cópia disponível e uma barra de progresso no painel. O terminal mostra semana, leitura, apostila, URLs e o aviso de independência, pergunta se deseja abrir o painel e oferece o menu `[1] abrir painel`, `[2] abrir saída do OBS para teste`, `[3] atualizar`, `[4] informações` e `[0] encerrar servidor`. Se o servidor já estiver ativo, o mesmo menu continua disponível.
 2. No OBS, adicione uma fonte Navegador com a URL http://127.0.0.1:9387/overlay.html.
@@ -13,7 +15,16 @@ Painel local para anunciar, no OBS Studio, a capa da semana, as partes das reuni
 5. Para operar dentro do OBS, abra Exibir > Docks > Docks de navegador personalizados e crie um dock com http://127.0.0.1:9387/panel.html.
 6. Use a engrenagem para abrir as categorias Geral, Painéis, Grade e painel, Lower thirds, Códigos QR, Gráficos, Atalhos e Restaurar. As alterações desse menu só são salvas ao clicar em Aplicar; Cancelar ou fechar descarta o rascunho.
 
-O painel e a fonte funcionam no mesmo PC, usando somente a rede local de loopback. Nenhuma outra máquina acessa a porta 9387.
+Por padrão o painel e a fonte funcionam no mesmo PC, só em loopback (`127.0.0.1:9387`); nenhuma outra máquina acessa a porta. No app Rust, a rede local é **opt-in** (desligada por padrão; ligar/desligar vale ao reiniciar o servidor): com ela ligada, um celular pareado por QR code pode ver ou operar pelo controle remoto — ver "App Rust" abaixo. Nunca exponha a porta diretamente na internet.
+
+## App Rust (branch `rust-migration`, prévia do corte)
+
+1. Execute `meetingpanel.exe`. No Windows ele abre a janela do app (status, semana ativa, QR de pareamento, aparelhos pareados, atualização e OBS) e fica na bandeja do sistema; fechar a janela destrói o WebView (nada de Chromium residente ao lado do OBS) e a bandeja a reabre sob demanda. O painel e o overlay abrem no navegador do operador, nas mesmas URLs de sempre.
+2. Painel, overlay e remoto sincronizam por SSE (`GET /api/events`), com polling de `/api/state` apenas como fallback.
+3. **Rede local + QR:** ligue a rede local na janela do app, gere o QR escolhendo o papel do aparelho (**só ver**, sessão de 30 dias, ou **operar**, sessão de 12 h) e leia com o celular. O token do QR é de uso único e expira em 5 minutos; aparelhos podem ser revogados na janela do app. Configurações, uploads, atualização, desligar o servidor e o overlay continuam acessíveis só do próprio PC, mesmo para aparelhos "operar".
+4. **Controle remoto/PWA:** o celular pareado usa `/remote` (pareamento em `/pair`); é um PWA instalável (manifest + service worker só do shell; API/SSE/mídia sempre pela rede).
+5. **OBS (opcional, desligado por padrão):** com o obs-websocket v5 ligado no OBS, o app troca a cena do programa conforme capa/parte/oculto (nomes de cena configuráveis). A senha do OBS fica fora do `state.json` e só é enviada a host local/privado.
+6. **Atualização automática:** a janela do app consulta as releases do GitHub e, ao aplicar, exige o digest SHA-256 publicado, testa o binário novo numa porta descartável, mantém o antigo como `.old.exe` para rollback e reinicia sozinho.
 
 ## Vídeos
 
@@ -59,7 +70,8 @@ O `Multiview` mostra imagens e metadados de `Prévia` e `Programa`, sem duplicar
 players. A linha do tempo só calcula adiantamento ou atraso depois de
 `Iniciar linha do tempo`, usando durações conhecidas. O `Checklist` verifica a
 semana, cache, fontes, mídias, oradores e servidor; o estado do OBS aparece
-como não verificável quando não há integração real.
+como não verificável quando a integração opcional via obs-websocket
+(desligada por padrão, só no app Rust) não está ativa.
 
 Gestos são opcionais e começam desativados: arrastar a seleção para a direita
 anuncia, para a esquerda oculta e toque longo acrescenta um minuto ao timer.
@@ -68,7 +80,7 @@ quando são fornecidos por metadados reais.
 
 ## Perfis
 
-Completo é o padrão visual inicial. Os perfis Leve, Normal e Completo ajustam automaticamente animações, fontes online e frequência de atualização; ao alterar qualquer item individual, o perfil passa para Personalizado, como em um menu de jogo. O modo Leve usa apenas os recursos locais, remove animações e consulta o servidor com menor frequência.
+Completo é o padrão visual inicial. Os perfis Leve, Normal e Completo ajustam automaticamente animações, fontes online e frequência de atualização (no app Rust a sincronização é por SSE, com polling só como fallback); ao alterar qualquer item individual, o perfil passa para Personalizado, como em um menu de jogo. O modo Leve usa apenas os recursos locais, remove animações e consulta o servidor com menor frequência.
 
 Em Configurações > Códigos QR é possível ativar ou ocultar o cartão opcional, permitir ou esconder a chave de QR nas partes compatíveis, escolher todas as referências ou somente algumas e selecionar uma apresentação simples ou detalhada. A seção Mídia por parte reúne menus para imagem, detalhes do estudo e QR de cada parte compatível. O painel reconhece referências da leitura bíblica e capítulos de `wcg`, exibe o nome completo da publicação e também aceita qualquer título e link personalizado. O QR é gerado localmente, portanto a exibição no OBS não depende de um serviço externo; apenas o aparelho que lê o código precisa acessar o link.
 
@@ -104,14 +116,14 @@ Identificadores internos, nomes de arquivos e pastas ficam em inglês. Somente o
 
 ## Versões
 
-A versão pública atual é `1.1.0`. As versões públicas seguem o formato `x.y.z` (semver). O número inteiro `version` em `storage/state.json` é uma migração interna do formato dos dados e pode mudar independentemente.
+A versão pública atual é `2.0.0`. As versões públicas seguem o formato `x.y.z` (semver). O número inteiro `version` em `storage/state.json` é uma migração interna do formato dos dados e pode mudar independentemente.
 
 Versões aprovadas ficam na pasta `releases/` do repositório, seguindo o padrão GitHub:
 
 ```
 releases/
 ├── v1.0.0/
-│   └── Painel-OBS-Reuniao-v1.0.0.zip
+│   └── MeetingPanel-v1.0.0.zip
 └── ...
 ```
 
@@ -130,16 +142,20 @@ Para a parte do Estudo Bíblico, o sistema tenta obter uma imagem em ordem de pr
 
 Capas de publicação ficam em `cache/shared/covers/`; imagens editoriais ficam no cache semanal do idioma e não são reutilizadas entre línguas.
 
-## Atualização da aplicação (futura)
+## Atualização da aplicação
 
-Não existe atualização automática da aplicação neste momento. Para trocar de
-versão, substitua os arquivos manualmente, preserve o estado necessário e
-reinicie o servidor na mesma porta. O endpoint `/api/refresh` atualiza apenas
-os dados da reunião selecionada.
+Na versão oficial (PowerShell) não há atualização automática: substitua os
+arquivos manualmente, preserve o estado necessário e reinicie o servidor na
+mesma porta. No app Rust há atualização automática pelas releases do GitHub
+(verificação e aplicação pela janela do app, com digest SHA-256 obrigatório,
+health-check do binário novo e rollback para `.old.exe`). Em ambos, o
+endpoint `/api/refresh` atualiza apenas os dados da reunião selecionada.
 
 ## Estrutura
 
-- `Start-Panel.ps1`: bootstrap e laço principal do servidor local; a lógica (atualização WOL/JW, cache, troca de semana, rotas) fica em `src/server/`.
+- `Start-Panel.ps1`: bootstrap e laço principal do servidor local oficial; a lógica (atualização WOL/JW, cache, troca de semana, rotas) fica em `src/server/`.
+- `rust/`: backend Rust do branch `rust-migration` (`src/*.rs`, um módulo por domínio; `Cargo.toml`/`Cargo.lock` versionados). Compila o `meetingpanel.exe` único com o frontend embutido; janela do app/bandeja só no Windows (`wry`/`tao`/`tray-icon`).
+- `src/web/app.html`: janela do app Rust (status, pareamento QR, aparelhos, atualização, OBS). `src/web/remote.html` e `src/web/pair.html`: controle remoto e pareamento do celular; `src/web/manifest.webmanifest` e `src/web/sw.js`: PWA (shell apenas).
 - `src/web/vendor/qrcode/`: gerador de QR local `qrcode-generator`, distribuído sob licença MIT.
 - `src/web/vendor/plyr/`: player offline Plyr, distribuído sob licença MIT.
 - `THIRD-PARTY-NOTICES.md`: avisos e textos de licença das dependências distribuídas.
@@ -158,6 +174,10 @@ os dados da reunião selecionada.
 - `docs/ROADMAP.md`: funcionalidades concluídas e próximos incrementos.
 - `docs/UI-KIT.md`: biblioteca de interface pronta para uso (componentes, tokens, estados, movimento) para humanos e agentes.
 - `docs/ASTRYX-ADOPTION.md`: mapa do que foi adotado do Astryx e o que ficou de fora.
+- `docs/JW-LIBRARY-NOTES.md`: formato de playlist, schema e rotas do JW Library (interoperabilidade).
+- `docs/DOMAIN-NOTES.md`: regras de domínio (Celebração, texto do ano, assembleias, visita do viajante).
+- `docs/RUST-MIGRATION.md`: plano de migração do backend para Rust (branch `rust-migration`).
+- `docs/EXTERNAL-REFERENCES.md`: avaliação de skills/ferramentas externas e regras de adoção.
 - `AGENTS.md` e `CLAUDE.md`: orientação para contribuidores e agentes.
 - `SECURITY.md` e `LICENSE`: segurança e licença do código original.
 - `cache/weeks/week-AAAA-SS/<idioma>/midweek/`: programa de meio de semana e suas mídias (`midweek.json`).
@@ -169,9 +189,9 @@ os dados da reunião selecionada.
 No repositório pai:
 - `releases/`: versões aprovadas em ZIP, seguindo padrão GitHub.
 
-## Integração futura
+## Integração e automação
 
-O servidor local possui endpoints simples para automações, incluindo Stream Tools ou outro controlador HTTP no mesmo PC. Eles aceitam POST com JSON e retornam o estado atualizado:
+O servidor local possui endpoints simples para automações, incluindo Stream Tools ou outro controlador HTTP no mesmo PC. No app Rust somam-se o stream SSE `GET /api/events` (estado em tempo real, com polling como fallback), o pareamento de aparelhos da rede local e as rotas de verificação/aplicação da atualização automática; rotas administrativas (configurações, uploads, atualização, desligar) são só do próprio PC. Eles aceitam POST com JSON e retornam o estado atualizado:
 
 - `http://127.0.0.1:9387/api/action` com `{ "action": "cover" }`, `{ "action": "part", "partId": "part-1" }`, `{ "action": "speaker-toggle", "index": 0 }` ou `{ "action": "hide" }`.
 - `http://127.0.0.1:9387/api/timer` com `{ "action": "start" }`, `{ "action": "pause" }`, `{ "action": "reset" }`, `{ "action": "displayMode", "value": "timer|stopwatch|clock" }`, `{ "action": "setDuration", "value": 300 }`, `{ "action": "adjust", "value": 120 }` ou `{ "action": "autoCover", "value": true }`.
@@ -183,6 +203,6 @@ O servidor local possui endpoints simples para automações, incluindo Stream To
 - `http://127.0.0.1:9387/api/import-playlist` aceita o caminho local de um arquivo `.jwlplaylist`; `/api/import-playlist/upload` recebe o arquivo escolhido no painel e retorna uma revisão antes de adicionar mídias.
 - `http://127.0.0.1:9387/api/shutdown` com POST vazio encerra somente o servidor local; o menu `[0]` usa essa rota.
 
-Assim, uma automação futura pode acionar as telas sem controlar o dock visualmente.
+Assim, uma automação pode acionar as telas sem controlar o dock visualmente.
 
 As marcas, publicações, ilustrações, fontes e ícones JW.ORG/WOL pertencem aos seus respectivos titulares. O painel é uma ferramenta local independente e usa somente recursos públicos oficiais solicitados.

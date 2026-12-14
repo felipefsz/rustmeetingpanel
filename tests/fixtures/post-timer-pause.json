@@ -1,0 +1,342 @@
+{
+  "method": "POST",
+  "route": "/api/timer {\"action\":\"pause\"}",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "state": {
+      "version": 8,
+      "revision": "<volatile>",
+      "meeting": null,
+      "mediaItems": [],
+      "operation": {
+        "timeline": {
+          "startedAt": "",
+          "anchorPartId": "",
+          "sessionId": "",
+          "phase": "idle",
+          "activeItemId": "",
+          "expectedItemId": "",
+          "elapsedSeconds": 0,
+          "completedSeconds": 0,
+          "actualCompletedSeconds": 0,
+          "unknownSegmentCount": 0,
+          "schedule": [],
+          "activeStartedAt": "",
+          "segmentElapsedSeconds": 0,
+          "lastCompletedItemId": "",
+          "pendingPartId": "",
+          "pendingPrepareAt": "",
+          "lastTransitionAt": "",
+          "lastCompletedPartId": "",
+          "mediaSessionId": ""
+        }
+      },
+      "overlay": {
+        "visible": false,
+        "mode": "cover",
+        "selectedPartId": "",
+        "activePartId": "",
+        "performanceMode": "full",
+        "speaker": {
+          "name": "",
+          "description": "",
+          "showDescription": true
+        },
+        "speakers": [
+          {
+            "name": "",
+            "description": "",
+            "showDescription": true
+          },
+          {
+            "name": "",
+            "description": "",
+            "showDescription": true
+          },
+          {
+            "name": "",
+            "description": "",
+            "showDescription": true
+          },
+          {
+            "name": "",
+            "description": "",
+            "showDescription": true
+          }
+        ],
+        "activeSpeakerIndex": 0,
+        "activeSpeakerIndices": [],
+        "studyMaterialIndex": 0,
+        "resource": {
+          "label": "Material para leitura",
+          "title": "",
+          "subtitle": "",
+          "url": "",
+          "caption": "Leia no site"
+        },
+        "video": {
+          "url": "",
+          "title": "",
+          "description": "",
+          "poster": "",
+          "duration": 0,
+          "currentTime": 0,
+          "playing": false,
+          "mediaType": "video",
+          "sourceId": "",
+          "volume": 100,
+          "sessionId": "",
+          "commandRevision": 0,
+          "status": "idle",
+          "desiredPlaying": false,
+          "observedStatus": "idle",
+          "error": "",
+          "showTitle": false,
+          "sectionKey": "neutral",
+          "partId": ""
+        }
+      },
+      "timer": {
+        "displayMode": "timer",
+        "durationSeconds": 300,
+        "remainingSeconds": 300,
+        "elapsedSeconds": 0,
+        "status": "idle",
+        "autoCover": true,
+        "startedAt": "",
+        "zeroAt": ""
+      },
+      "settings": {
+        "sourceLanguage": "pt",
+        "panelScale": "normal",
+        "overlayScale": "normal",
+        "sectionOrder": [
+          "presentation",
+          "program",
+          "timer",
+          "media",
+          "resource",
+          "speakers",
+          "settings"
+        ],
+        "lowerThirdLayout": "split",
+        "speakerPositions": [
+          "left",
+          "center",
+          "right",
+          "right"
+        ],
+        "speakerSlotCount": 2,
+        "lowerThirdLongName": "shrink",
+        "panelTheme": "dark",
+        "cacheWeeks": 3,
+        "videoQuality": "1080p",
+        "outputResolution": "auto",
+        "panelVideoEngine": "plyr",
+        "overlayVideoEngine": "plyr",
+        "sourceOptions": {
+          "officialFirst": true,
+          "allowPlaylist": true,
+          "jwLibraryMode": "off",
+          "cacheRevalidateHours": 72,
+          "wolCatalogMode": "suggest",
+          "wolCatalogRefreshDays": 7
+        },
+        "meetingMode": "auto",
+        "weekendOpeningSongs": {},
+        "nextCueBehavior": "preview",
+        "timelineEnabled": true,
+        "timelineAutomatic": true,
+        "timelineOpeningSeconds": 300,
+        "timelineAutoPrepare": true,
+        "timelineAutoStartOnHide": true,
+        "mediaDownloadEnabled": true,
+        "timelinePrepareLeadSeconds": 15,
+        "timelineSongCompletePercent": 90,
+        "timelinePrepareAfterHideSeconds": 300,
+        "timelineUnknownPolicy": "exclude",
+        "timelinePacingToleranceSeconds": 30,
+        "timelinePacingWarningSeconds": 120,
+        "multiviewEnabled": true,
+        "preflightEnabled": true,
+        "touchGestures": false,
+        "touchLongPressMs": 1000,
+        "touchSwipeThreshold": 72,
+        "waveformMarkers": "auto",
+        "autoCoverDelaySeconds": 5,
+        "gridColumns": 3,
+        "liveIndicatorStyle": "dot",
+        "liveIndicatorPosition": "top-right",
+        "performanceOptions": {
+          "animations": "full",
+          "onlineFonts": true,
+          "fastUpdates": true
+        },
+        "qrPanelEnabled": false,
+        "qrSelectionMode": "all",
+        "qrDisplayMode": "detailed",
+        "qrCustomItems": [],
+        "qrPartIds": [],
+        "qrInPartEnabled": true,
+        "studyMaterialRotationMode": "manual",
+        "studyMaterialRotationSeconds": 5,
+        "partQrIds": [],
+        "partImageHiddenIds": [],
+        "partStudyDetailsIds": [],
+        "sectionVisibility": {
+          "presentation": true,
+          "timer": true,
+          "program": true,
+          "media": true,
+          "resource": true,
+          "speakers": true,
+          "settings": true
+        },
+        "sectionLayout": {
+          "presentation": "1",
+          "timer": "1",
+          "program": "1",
+          "media": "1",
+          "speakers": "2",
+          "settings": "1",
+          "resource": "1"
+        },
+        "sectionHeight": {
+          "presentation": "auto",
+          "timer": "auto",
+          "program": "auto",
+          "media": "auto",
+          "speakers": "auto",
+          "settings": "auto",
+          "resource": "auto"
+        },
+        "shortcuts": [
+          {
+            "id": "<volatile>",
+            "action": "cover",
+            "key": "C"
+          },
+          {
+            "id": "<volatile>",
+            "action": "part",
+            "key": "P"
+          },
+          {
+            "id": "<volatile>",
+            "action": "previousPart",
+            "key": "ArrowLeft"
+          },
+          {
+            "id": "<volatile>",
+            "action": "nextPart",
+            "key": "ArrowRight"
+          },
+          {
+            "id": "<volatile>",
+            "action": "timer",
+            "key": "T"
+          },
+          {
+            "id": "<volatile>",
+            "action": "timerPlayPause",
+            "key": "Space"
+          },
+          {
+            "id": "<volatile>",
+            "action": "speaker1",
+            "key": "1"
+          },
+          {
+            "id": "<volatile>",
+            "action": "speaker2",
+            "key": "2"
+          },
+          {
+            "id": "<volatile>",
+            "action": "speaker3",
+            "key": "3"
+          },
+          {
+            "id": "<volatile>",
+            "action": "speaker4",
+            "key": "4"
+          },
+          {
+            "id": "<volatile>",
+            "action": "hide",
+            "key": "Escape"
+          },
+          {
+            "id": "<volatile>",
+            "action": "nextCue",
+            "key": "Enter"
+          },
+          {
+            "id": "<volatile>",
+            "action": "openSearch",
+            "key": "Ctrl+K"
+          },
+          {
+            "id": "<volatile>",
+            "action": "timelineReset",
+            "key": "Ctrl+Alt+R"
+          },
+          {
+            "id": "<volatile>",
+            "action": "openPreflight",
+            "key": "Ctrl+Alt+P"
+          },
+          {
+            "id": "<volatile>",
+            "action": "toggleMultiview",
+            "key": "Ctrl+Alt+M"
+          },
+          {
+            "id": "<volatile>",
+            "action": "mediaPlayPause",
+            "key": ""
+          },
+          {
+            "id": "<volatile>",
+            "action": "mediaRewind10",
+            "key": ""
+          },
+          {
+            "id": "<volatile>",
+            "action": "mediaForward15",
+            "key": ""
+          },
+          {
+            "id": "<volatile>",
+            "action": "mediaStop",
+            "key": ""
+          },
+          {
+            "id": "<volatile>",
+            "action": "mediaTitle",
+            "key": ""
+          }
+        ]
+      },
+      "sourceDiagnostics": [],
+      "activity": {
+        "onlineStatus": "unknown",
+        "lastOnlineSuccess": "",
+        "lastOnlineAttempt": "",
+        "lastOnlineError": "",
+        "lastLocalSave": "<volatile>",
+        "lastOperatorChange": "<volatile>",
+        "lastOperatorAction": "Temporizador: pause"
+      },
+      "lastError": "",
+      "startup": {
+        "status": "ready",
+        "progress": 100,
+        "message": "Atualização automática desativada."
+      },
+      "lastUpdated": "<volatile>",
+      "notifications": []
+    }
+  }
+}

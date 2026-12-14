@@ -1,0 +1,457 @@
+package com.example.system
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.Uri
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import com.example.MainActivity
+import com.example.R
+import com.example.data.DeviceStorage
+import com.example.network.AndroidSessionCookieStore
+import com.example.network.TargetResolver
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/**
+ * Serviço em primeiro plano (`dataSync`) ativo SOMENTE enquanto uma sessão de reunião
+ * estiver aberta no app e o operador tiver ativado a notificação ao vivo.
+ *
+ * - Encerra automaticamente ao sair do controle, fechar o app ou se a sessão expirar (401).
+ * - Checa previamente o papel via sonda não-mutante (`POST /api/timer {"action":"__probe__"}`):
+ *   se receber 403 (`viewOnly`), omite todos os botões de comando para nunca exibir botão que falha.
+ */
+class LiveTimerService : Service() {
+
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val cookieStore = AndroidSessionCookieStore()
+
+  private var streamJob: Job? = null
+  private var activeHost: String = ""
+  private var activeAlias: String = ""
+  private var canOperate: Boolean = false
+  private var lastSnapshot: LiveTimerSnapshot? = null
+
+  private val httpClient: OkHttpClient =
+    OkHttpClient.Builder()
+      .followRedirects(false)
+      .followSslRedirects(false)
+      .retryOnConnectionFailure(false)
+      .connectTimeout(3000L, TimeUnit.MILLISECONDS)
+      .readTimeout(42_000L, TimeUnit.MILLISECONDS)
+      .build()
+
+  override fun onBind(intent: Intent?): IBinder? = null
+
+  override fun onCreate() {
+    super.onCreate()
+    ensureChannel()
+  }
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    when (intent?.action) {
+      ACTION_STOP -> {
+        scope.launch {
+          runCatching { DeviceStorage(applicationContext).setLiveNotificationEnabled(false) }
+          stopSelf()
+        }
+        return START_NOT_STICKY
+      }
+      ACTION_TOGGLE_TIMER -> {
+        val host = activeHost
+        if (host.isNotEmpty() && canOperate) {
+          val cmd = if (lastSnapshot?.isRunning == true) "pause" else "start"
+          scope.launch { sendTimerCommand(host, cmd) }
+        }
+        return START_NOT_STICKY
+      }
+      ACTION_START -> {
+        val host = intent.getStringExtra(EXTRA_HOST)?.trim().orEmpty()
+        val alias = intent.getStringExtra(EXTRA_ALIAS)?.trim().orEmpty()
+        if (!TargetResolver.isPrivateIpv4(host)) {
+          stopSelf()
+          return START_NOT_STICKY
+        }
+        val initialNotif = buildNotification(snapshot = null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          ServiceCompat.startForeground(
+            this,
+            NOTIF_ID,
+            initialNotif,
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+          )
+        } else {
+          startForeground(NOTIF_ID, initialNotif)
+        }
+
+        if (activeHost != host || streamJob?.isActive != true) {
+          activeHost = host
+          activeAlias = alias
+          startMonitoringSession(host)
+        } else {
+          activeAlias = alias
+          updateNotification(lastSnapshot)
+        }
+        return START_NOT_STICKY
+      }
+      else -> {
+        stopSelf()
+        return START_NOT_STICKY
+      }
+    }
+  }
+
+  override fun onTaskRemoved(rootIntent: Intent?) {
+    // Desliga imediatamente ao fechar o app para nunca gastar bateria fora da reunião.
+    stopSelf()
+    super.onTaskRemoved(rootIntent)
+  }
+
+  override fun onDestroy() {
+    streamJob?.cancel()
+    scope.cancel()
+    super.onDestroy()
+  }
+
+  private fun startMonitoringSession(host: String) {
+    streamJob?.cancel()
+    streamJob =
+      scope.launch {
+        canOperate = probeOperateRole(host)
+        if (!isActive) return@launch
+        fetchInitialState(host)
+        updateNotification(lastSnapshot)
+
+        while (isActive) {
+          val continueLoop = listenSseStream(host)
+          if (!continueLoop) {
+            stopSelf()
+            return@launch
+          }
+          delay(3000L)
+        }
+      }
+  }
+
+  private fun probeOperateRole(host: String): Boolean {
+    val origin = "http://$host:${TargetResolver.SERVER_PORT}"
+    val cookie = cookieStore.getCookieHeader(host).orEmpty()
+    if (cookie.isBlank()) return false
+
+    val body = """{"action":"__probe__"}""".toRequestBody("application/json; charset=utf-8".toMediaType())
+    val req =
+      Request.Builder()
+        .url("$origin/api/timer")
+        .post(body)
+        .header("Content-Type", "application/json")
+        .header("Origin", origin)
+        .header("X-MeetingPanel-Action", "1")
+        .header("Cookie", cookie)
+        .build()
+
+    return try {
+      httpClient.newCall(req).execute().use { resp ->
+        when (resp.code) {
+          400 -> true // Papel operate passou pelo auth.rs e bateu na validação sem mutar estado
+          403 -> false // Papel viewOnly — omite botão de comando
+          401 -> {
+            stopSelf()
+            false
+          }
+          else -> false
+        }
+      }
+    } catch (_: IOException) {
+      false
+    }
+  }
+
+  private fun fetchInitialState(host: String) {
+    val origin = "http://$host:${TargetResolver.SERVER_PORT}"
+    val cookie = cookieStore.getCookieHeader(host).orEmpty()
+    val req =
+      Request.Builder()
+        .url("$origin/api/state")
+        .get()
+        .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
+        .build()
+
+    try {
+      httpClient.newCall(req).execute().use { resp ->
+        if (resp.code == 401) {
+          stopSelf()
+          return
+        }
+        if (resp.isSuccessful) {
+          val snap = LiveTimerParser.parseStateJson(resp.body?.string().orEmpty())
+          if (snap != null) {
+            lastSnapshot = snap
+          }
+        }
+      }
+    } catch (_: IOException) {
+      // SSE tentará reconectar logo em seguida
+    }
+  }
+
+  private fun listenSseStream(host: String): Boolean {
+    val origin = "http://$host:${TargetResolver.SERVER_PORT}"
+    val cookie = cookieStore.getCookieHeader(host).orEmpty()
+    val req =
+      Request.Builder()
+        .url("$origin/api/events")
+        .get()
+        .header("Accept", "text/event-stream")
+        .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
+        .build()
+
+    return try {
+      httpClient.newCall(req).execute().use { resp ->
+        if (resp.code == 401 || resp.code == 403) {
+          return false
+        }
+        if (!resp.isSuccessful) return true
+        val source = resp.body?.source() ?: return true
+        var eventName = ""
+        val dataBuilder = StringBuilder()
+
+        while (!source.exhausted()) {
+          val line = source.readUtf8Line() ?: break
+          when {
+            line.isEmpty() -> {
+              if (eventName == "state" && dataBuilder.isNotEmpty()) {
+                val snap = LiveTimerParser.parseStateJson(dataBuilder.toString())
+                if (snap != null) {
+                  lastSnapshot = snap
+                  updateNotification(snap)
+                }
+              }
+              eventName = ""
+              dataBuilder.clear()
+            }
+            line.startsWith("event:") -> eventName = line.removePrefix("event:").trim()
+            line.startsWith("data:") -> {
+              if (dataBuilder.isNotEmpty()) dataBuilder.append('\n')
+              dataBuilder.append(line.removePrefix("data:").trimStart())
+            }
+          }
+        }
+        true
+      }
+    } catch (_: IOException) {
+      true
+    }
+  }
+
+  private fun sendTimerCommand(host: String, action: String) {
+    val origin = "http://$host:${TargetResolver.SERVER_PORT}"
+    val cookie = cookieStore.getCookieHeader(host).orEmpty()
+    if (cookie.isBlank()) {
+      stopSelf()
+      return
+    }
+    val payload = """{"action":"$action"}""".toRequestBody("application/json; charset=utf-8".toMediaType())
+    val req =
+      Request.Builder()
+        .url("$origin/api/timer")
+        .post(payload)
+        .header("Content-Type", "application/json")
+        .header("Origin", origin)
+        .header("X-MeetingPanel-Action", "1")
+        .header("Cookie", cookie)
+        .build()
+
+    try {
+      httpClient.newCall(req).execute().use { resp ->
+        when (resp.code) {
+          401 -> stopSelf()
+          403 -> {
+            // Rebaixa imediatamente para modo Só Ver e remove botão que falharia
+            canOperate = false
+            updateNotification(lastSnapshot)
+          }
+          200 -> {
+            val snap = LiveTimerParser.parseStateJson(resp.body?.string().orEmpty())
+            if (snap != null) {
+              lastSnapshot = snap
+              updateNotification(snap)
+            }
+          }
+        }
+      }
+    } catch (_: IOException) {
+      // Sem erro fatal na notificação; SSE sincroniza se voltar
+    }
+  }
+
+  private fun updateNotification(snapshot: LiveTimerSnapshot?) {
+    val nm = getSystemService(NotificationManager::class.java) ?: return
+    nm.notify(NOTIF_ID, buildNotification(snapshot))
+  }
+
+  private fun buildNotification(snapshot: LiveTimerSnapshot?): Notification {
+    val pcLabel = activeAlias.ifBlank { activeHost.ifBlank { getString(R.string.app_name) } }
+    val openIntent =
+      Intent(
+        Intent.ACTION_VIEW,
+        Uri.parse("meetingpanel://remote?host=$activeHost"),
+        this,
+        MainActivity::class.java,
+      ).apply {
+        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      }
+    val openPendingIntent =
+      PendingIntent.getActivity(
+        this,
+        REQ_OPEN,
+        openIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    val stopIntent =
+      Intent(this, LiveTimerService::class.java).apply { action = ACTION_STOP }
+    val stopPendingIntent =
+      PendingIntent.getService(
+        this,
+        REQ_STOP,
+        stopIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    val builder =
+      NotificationCompat.Builder(this, CHANNEL_ID)
+        .setSmallIcon(R.drawable.ic_tile_remote)
+        .setContentIntent(openPendingIntent)
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+
+    if (snapshot == null) {
+      builder
+        .setContentTitle(getString(R.string.notif_connecting_title))
+        .setContentText(pcLabel)
+    } else {
+      val now = System.currentTimeMillis()
+      val secs = snapshot.currentSeconds(now)
+      val formattedTime = LiveTimerParser.formatSeconds(secs)
+      val titleRes =
+        when (snapshot.status) {
+          "running" -> R.string.notif_title_running
+          "paused" -> R.string.notif_title_paused
+          else -> R.string.notif_title_idle
+        }
+      builder.setContentTitle(getString(titleRes, pcLabel))
+
+      val detailParts = buildList {
+        if (!snapshot.isRunning) add(formattedTime)
+        if (snapshot.activeOverlayLabel.isNotBlank()) add(snapshot.activeOverlayLabel)
+        if (!canOperate) add(getString(R.string.notif_role_view_only))
+      }
+      if (detailParts.isNotEmpty()) {
+        builder.setContentText(detailParts.joinToString(" · "))
+      }
+
+      if (snapshot.isRunning) {
+        val isCountDown = snapshot.displayMode != "stopwatch"
+        val baseWhen =
+          if (isCountDown) now + (secs * 1000L) else now - (secs * 1000L)
+        builder
+          .setWhen(baseWhen)
+          .setUsesChronometer(true)
+          .setChronometerCountDown(isCountDown)
+      } else {
+        builder.setUsesChronometer(false)
+      }
+
+      // Condição estrita: só exibe botão Pausar/Iniciar se o papel comprovadamente for "operate"
+      if (canOperate) {
+        val toggleIntent =
+          Intent(this, LiveTimerService::class.java).apply { action = ACTION_TOGGLE_TIMER }
+        val togglePendingIntent =
+          PendingIntent.getService(
+            this,
+            REQ_TOGGLE,
+            toggleIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+          )
+        val actionLabel =
+          getString(if (snapshot.isRunning) R.string.notif_action_pause else R.string.notif_action_start)
+        builder.addAction(0, actionLabel, togglePendingIntent)
+      }
+    }
+
+    builder.addAction(0, getString(R.string.notif_action_open), openPendingIntent)
+    builder.addAction(0, getString(R.string.notif_action_stop), stopPendingIntent)
+    return builder.build()
+  }
+
+  private fun ensureChannel() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val nm = getSystemService(NotificationManager::class.java) ?: return
+      val channel =
+        NotificationChannel(
+          CHANNEL_ID,
+          getString(R.string.notif_channel_name),
+          NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+          description = getString(R.string.notif_channel_desc)
+          setShowBadge(false)
+        }
+      nm.createNotificationChannel(channel)
+    }
+  }
+
+  companion object {
+    private const val CHANNEL_ID = "meeting_panel_live_timer"
+    private const val NOTIF_ID = 9387
+    private const val REQ_OPEN = 2001
+    private const val REQ_TOGGLE = 2002
+    private const val REQ_STOP = 2003
+
+    private const val ACTION_START = "com.example.action.LIVE_TIMER_START"
+    private const val ACTION_STOP = "com.example.action.LIVE_TIMER_STOP"
+    private const val ACTION_TOGGLE_TIMER = "com.example.action.LIVE_TIMER_TOGGLE"
+    private const val EXTRA_HOST = "extra_host"
+    private const val EXTRA_ALIAS = "extra_alias"
+
+    fun start(context: Context, host: String, alias: String) {
+      if (!TargetResolver.isPrivateIpv4(host)) return
+      val intent =
+        Intent(context, LiveTimerService::class.java).apply {
+          action = ACTION_START
+          putExtra(EXTRA_HOST, host)
+          putExtra(EXTRA_ALIAS, alias)
+        }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        context.startForegroundService(intent)
+      } else {
+        context.startService(intent)
+      }
+    }
+
+    fun stop(context: Context) {
+      context.stopService(Intent(context, LiveTimerService::class.java))
+    }
+  }
+}

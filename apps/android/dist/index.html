@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#171512">
+<title>Meeting Panel — conectar</title>
+<style>
+  /* Tokens Astryx mobile adaptados a paleta do projeto (mesmos valores de
+     src/web/ui-kit.css): espacamento unidade 6, raio elemento 8/container 12,
+     alvo de toque >=48px, hairline translucida, reduced-motion. */
+  :root{color-scheme:light dark;
+    --bg:#f4f2ee;--surface:#fff;--ink:#292929;--muted:#6b6b66;--teal:#00696e;--wine:#942924;
+    --hairline:color-mix(in oklch,var(--ink) 14%,transparent);
+    --space-1:6px;--space-2:12px;--space-3:18px;--space-4:24px;
+    --radius-element:8px;--radius-container:12px;--radius-full:999px;
+    --shadow:0 12px 32px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.10);
+    --duration-fast:140ms;--ease:cubic-bezier(.2,.9,.3,1)}
+  @media(prefers-color-scheme:dark){:root{--bg:#171512;--surface:#22201c;--ink:#f0efe9;--muted:#a8a49a}}
+  @media(prefers-reduced-motion:reduce){:root{--duration-fast:0ms}}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;
+    padding:calc(var(--space-4) + env(safe-area-inset-top)) var(--space-3) calc(var(--space-4) + env(safe-area-inset-bottom));
+    overscroll-behavior:none}
+  main{max-width:440px;margin:0 auto}
+  .brand{display:flex;align-items:center;gap:var(--space-2);margin:4vh 0 var(--space-4)}
+  .bars{display:flex;gap:4px;align-items:flex-end;height:34px}
+  .bars i{width:9px;border-radius:3px;display:block}
+  .brand h1{font-size:22px;margin:0;line-height:1.2}
+  .brand p{margin:0;color:var(--muted);font-size:14px}
+  .card{background:var(--surface);border:1px solid var(--hairline);border-radius:var(--radius-container);
+    box-shadow:var(--shadow);padding:var(--space-3)}
+  .steps{margin:0 0 var(--space-3);padding:0;list-style:none;color:var(--muted);font-size:14px;display:grid;gap:var(--space-1)}
+  .steps b{color:var(--ink)}
+  label{display:block;font-weight:650;margin:var(--space-3) 0 var(--space-1)}
+  input{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--hairline);
+    border-radius:var(--radius-element);padding:var(--space-2);min-height:52px;margin:0 0 var(--space-2)}
+  input:focus-visible,button:focus-visible{outline:2px solid color-mix(in oklch,var(--teal) 70%,transparent);outline-offset:1px}
+  button{width:100%;font:inherit;font-weight:700;border-radius:var(--radius-element);padding:13px;min-height:52px;
+    cursor:pointer;transition:scale var(--duration-fast) var(--ease)}
+  button:active{scale:.985}
+  .primary{background:var(--teal);border:1px solid var(--teal);color:#fff}
+  .msg{min-height:1.5em;margin:var(--space-2) 0 0;font-weight:600}
+  .msg.error{color:var(--wine)}
+  .saved{margin-top:var(--space-3)}
+  .saved h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 var(--space-1)}
+  .pc{display:flex;align-items:center;gap:var(--space-2);text-align:left;background:var(--surface);
+    border:1px solid var(--hairline);color:var(--ink);font-weight:600;margin-top:var(--space-1)}
+  .pc small{display:block;color:var(--muted);font-weight:400}
+  .pc .dot{width:10px;height:10px;border-radius:var(--radius-full);background:var(--muted);flex:none}
+  .pc .dot.on{background:#2e7d32}
+  .pc .forget{margin-left:auto;color:var(--wine);font-weight:700;padding:6px}
+  .splash{position:fixed;inset:0;background:#171512;color:#f0efe9;display:grid;place-items:center;z-index:9}
+  .splash[hidden]{display:none}
+  .splash .bars{height:56px;gap:6px;justify-content:center}
+  .splash .bars i{width:14px;border-radius:4px}
+  .splash p{text-align:center;color:#a8a49a;margin:var(--space-2) 0 0}
+</style>
+</head>
+<body>
+<div class="splash" id="splash" aria-hidden="true"><div>
+  <div class="bars"><i style="height:34px;background:#2a6b77"></i><i style="height:52px;background:#ab7800"></i><i style="height:42px;background:#942924"></i></div>
+  <p>Meeting Panel</p>
+</div></div>
+<main>
+  <div class="brand">
+    <div class="bars" aria-hidden="true"><i style="height:22px;background:#2a6b77"></i><i style="height:34px;background:#ab7800"></i><i style="height:27px;background:#942924"></i></div>
+    <div><h1>Meeting Panel</h1><p>Controle remoto da reunião</p></div>
+  </div>
+  <div class="card">
+    <ol class="steps">
+      <li><b>1.</b> No PC, ligue a rede local e gere o QR de pareamento.</li>
+      <li><b>2.</b> Escaneie o QR aqui, ou cole o link / digite o IP do PC.</li>
+      <li><b>3.</b> Mesmo Wi-Fi nos dois aparelhos.</li>
+    </ol>
+    <button class="primary" id="scan" type="button" hidden>Escanear QR do PC</button>
+    <label for="target">Link do QR ou IP do PC</label>
+    <input id="target" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"
+      placeholder="192.168.0.10 ou link do QR">
+    <button class="primary" id="connect" type="button">Conectar</button>
+    <p class="msg" id="msg" role="status" aria-live="polite"></p>
+    <div class="saved" id="saved" hidden>
+      <h2>Computadores salvos</h2>
+      <div id="savedList"></div>
+    </div>
+  </div>
+</main>
+<script>
+"use strict";
+// So rede local: IP privado/loopback literal, porta do servidor. Qualquer
+// outra coisa e recusada aqui e de novo no servidor (auth.rs).
+const PORT = "9387";
+const STORE_KEY = "meetingpanel.pcs.v2";
+const msg = document.getElementById("msg");
+const input = document.getElementById("target");
+let busy = false;
+
+function isPrivateIp(host) {
+  const parts = host.split(".");
+  if (parts.length !== 4 || parts.some((p) => !/^\d{1,3}$/.test(p) || Number(p) > 255)) return false;
+  const [a, b] = parts.map(Number);
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+}
+
+// Aceita: IP puro, link http do QR (/pair?token= ou /remote) e deep link
+// meetingpanel://pair?host=<ip>&token=... / meetingpanel://remote?host=<ip>.
+function resolveTarget(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return null;
+  if (isPrivateIp(text)) return { host: text, path: "/remote" };
+  let url;
+  try { url = new URL(text); } catch { return null; }
+  if (url.protocol === "meetingpanel:") {
+    const host = url.searchParams.get("host") || "";
+    if (!isPrivateIp(host)) return null;
+    const action = (url.hostname || url.pathname.replace(/\//g, "")).toLowerCase();
+    if (action === "pair" && url.searchParams.get("token")) {
+      return { host, path: "/pair?token=" + encodeURIComponent(url.searchParams.get("token")) };
+    }
+    if (action === "remote" || action === "") return { host, path: "/remote" };
+    return null;
+  }
+  if (url.protocol !== "http:" || !isPrivateIp(url.hostname) || url.port !== PORT) return null;
+  if (url.pathname === "/pair" && url.searchParams.get("token")) {
+    return { host: url.hostname, path: "/pair?token=" + encodeURIComponent(url.searchParams.get("token")) };
+  }
+  if (url.pathname === "/remote" || url.pathname === "/" || url.pathname === "") {
+    return { host: url.hostname, path: "/remote" };
+  }
+  return null;
+}
+
+function loadPcs() {
+  try {
+    const list = JSON.parse(localStorage.getItem(STORE_KEY) || "[]");
+    if (Array.isArray(list) && list.length) return list.filter((p) => p && isPrivateIp(p.host));
+  } catch { /* recomeca */ }
+  const legacy = localStorage.getItem("meetingpanel.pc");
+  return legacy && isPrivateIp(legacy) ? [{ host: legacy, lastUsed: 0 }] : [];
+}
+function savePc(host) {
+  const list = loadPcs().filter((p) => p.host !== host);
+  list.unshift({ host, lastUsed: Date.now() });
+  localStorage.setItem(STORE_KEY, JSON.stringify(list.slice(0, 5)));
+}
+function forgetPc(host) {
+  localStorage.setItem(STORE_KEY, JSON.stringify(loadPcs().filter((p) => p.host !== host)));
+  renderSaved();
+}
+
+// Sonda de alcance sem CORS: icone do servidor carrega = PC no ar.
+function probe(host, timeoutMs = 2500) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const timer = setTimeout(() => { img.src = ""; resolve(false); }, timeoutMs);
+    img.onload = () => { clearTimeout(timer); resolve(true); };
+    img.onerror = () => { clearTimeout(timer); resolve(false); };
+    img.src = "http://" + host + ":" + PORT + "/icons/icon-192.png?t=" + Date.now();
+  });
+}
+
+async function connect(raw) {
+  if (busy) return;
+  const target = resolveTarget(raw);
+  if (!target) {
+    msg.textContent = "Endereço inválido. Use o QR ou o IP do PC na rede local (ex.: 192.168.0.10).";
+    msg.classList.add("error");
+    return;
+  }
+  busy = true;
+  msg.classList.remove("error");
+  msg.textContent = "Procurando o PC na rede…";
+  if (!(await probe(target.host))) {
+    busy = false;
+    msg.classList.add("error");
+    msg.textContent = navigator.onLine
+      ? "PC não respondeu. Confira: mesmo Wi-Fi, rede local ligada no app do PC e programa aberto. Toque em Conectar para tentar de novo."
+      : "Sem rede no celular. Conecte no Wi-Fi da reunião e tente de novo.";
+    return;
+  }
+  savePc(target.host);
+  msg.textContent = "Conectando…";
+  location.replace("http://" + target.host + ":" + PORT + target.path);
+}
+
+function renderSaved() {
+  const list = loadPcs();
+  const box = document.getElementById("saved");
+  const holder = document.getElementById("savedList");
+  holder.textContent = "";
+  box.hidden = list.length === 0;
+  for (const pc of list) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "pc";
+    const dot = document.createElement("span"); dot.className = "dot";
+    const label = document.createElement("span");
+    label.textContent = pc.host;
+    const sub = document.createElement("small");
+    sub.textContent = pc.lastUsed ? "último uso " + new Date(pc.lastUsed).toLocaleDateString("pt-BR") : "salvo neste celular";
+    label.append(sub);
+    const forget = document.createElement("span");
+    forget.className = "forget"; forget.textContent = "Esquecer";
+    forget.addEventListener("click", (event) => { event.stopPropagation(); forgetPc(pc.host); });
+    row.append(dot, label, forget);
+    row.addEventListener("click", () => connect(pc.host));
+    holder.append(row);
+    probe(pc.host, 1800).then((on) => dot.classList.toggle("on", on));
+  }
+}
+
+document.getElementById("connect").addEventListener("click", () => connect(input.value));
+input.addEventListener("keydown", (event) => { if (event.key === "Enter") connect(input.value); });
+window.addEventListener("offline", () => { msg.classList.add("error"); msg.textContent = "Wi-Fi caiu. Ao voltar, toque em Conectar."; });
+window.addEventListener("online", () => { msg.classList.remove("error"); msg.textContent = "Rede de volta. Toque em Conectar."; });
+
+// IPC nativo SO nesta tela local: withGlobalTauri=false nao expoe
+// window.__TAURI__; chamamos os plugins pelo invoke interno e a
+// capability (sem campo remote) nega invoke da origem do PC.
+const internals = window.__TAURI_INTERNALS__;
+const invoke = internals?.invoke ? internals.invoke.bind(internals) : null;
+
+// Leitor de QR nativo (plugin oficial Tauri, so no APK mobile).
+if (invoke && /Android|iPhone|iPad/i.test(navigator.userAgent)) {
+  const scanBtn = document.getElementById("scan");
+  scanBtn.hidden = false;
+  scanBtn.addEventListener("click", async () => {
+    try {
+      const result = await invoke("plugin:barcode-scanner|scan", { windowed: false, formats: ["QRCode"] });
+      if (result?.content) connect(result.content);
+    } catch {
+      msg.classList.add("error");
+      msg.textContent = "Não consegui ler o QR. Permita a câmera ou cole o link do QR.";
+    }
+  });
+}
+
+// Deep link meetingpanel://... (cold start + app aberto). A URL recebida
+// passa pela mesma validacao de connect()/resolveTarget(): so IP
+// privado na porta do servidor, senao e recusada.
+if (invoke) {
+  invoke("plugin:deep-link|get_current")
+    .then((urls) => { if (urls?.[0]) connect(urls[0]); })
+    .catch(() => {});
+  if (internals.transformCallback) {
+    const handler = internals.transformCallback((event) => {
+      const urls = event?.payload;
+      if (Array.isArray(urls) && urls[0]) connect(urls[0]);
+    });
+    invoke("plugin:event|listen", { event: "deep-link://new-url", target: { kind: "Any" }, handler })
+      .catch(() => {});
+  }
+}
+
+const pcs = loadPcs();
+if (pcs[0]) input.value = pcs[0].host;
+renderSaved();
+requestAnimationFrame(() => { document.getElementById("splash").hidden = true; });
+</script>
+</body>
+</html>
