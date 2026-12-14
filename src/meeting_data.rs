@@ -153,7 +153,7 @@ impl SourceProfile {
     /// wins, embedded copy is the packaged-exe fallback), else builtin.
     pub fn from_config(code: &str, config: Option<&Value>) -> Self {
         let embedded: Value = serde_json::from_str(
-            include_str!("../../config/source-languages.json")).unwrap_or(json!({}));
+            include_str!("../config/source-languages.json")).unwrap_or(json!({}));
         let config = config.filter(|c| c["profiles"].is_object()).unwrap_or(&embedded);
         let code = code.to_lowercase();
         let Some(raw) = config["profiles"].get(&code) else {
@@ -1183,9 +1183,9 @@ pub fn parse_weekend(
 mod tests {
     use super::*;
 
-    const LISTING: &str = include_str!("../../tests/fixtures/wol/meetings-2026-51-listing.html");
-    const MIDWEEK: &str = include_str!("../../tests/fixtures/wol/midweek-2026-51-doc-202026407.html");
-    const WEEKEND: &str = include_str!("../../tests/fixtures/wol/weekend-2026-51-doc-2026602.html");
+    const LISTING: &str = include_str!("../tests/fixtures/wol/meetings-2026-51-listing.html");
+    const MIDWEEK: &str = include_str!("../tests/fixtures/wol/midweek-2026-51-doc-202026407.html");
+    const WEEKEND: &str = include_str!("../tests/fixtures/wol/weekend-2026-51-doc-2026602.html");
 
     #[test]
     fn listing_docids_and_links() {

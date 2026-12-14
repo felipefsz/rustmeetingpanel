@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-const SEED_JSON: &str = include_str!("../../seed/week-2026-36.json");
+const SEED_JSON: &str = include_str!("../seed/week-2026-36.json");
 
 pub fn sanitize_language(language: &str) -> String {
     let safe: String = language

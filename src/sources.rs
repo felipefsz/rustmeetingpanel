@@ -46,7 +46,7 @@ fn language_config(app: &AppState) -> Option<Value> {
     // without a config/ folder beside it.
     read_json(&app.root.join("config/source-languages.json"))
         .or_else(|| serde_json::from_str(
-            include_str!("../../config/source-languages.json")).ok())
+            include_str!("../config/source-languages.json")).ok())
 }
 
 static CATALOG_IN_FLIGHT: Mutex<Option<HashSet<String>>> = Mutex::new(None);
