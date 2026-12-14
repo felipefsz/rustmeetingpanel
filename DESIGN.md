@@ -520,3 +520,37 @@ overlay e sem esperar animacao. A lista editorial nao e reordenada para
 animar; canticos, partes e fallback permanecem na posicao recebida do
 servidor. Qualquer efeito novo deve melhorar a localizacao ou a confirmacao,
 nao esconder uma acao operacional.
+
+## Proporcao, cor e detalhes (rodada 2026-12-14)
+
+- **60-30-10:** ~60% neutros (papel/superficie/tinta), ~30% cor do mes e
+  superficies suaves, ~10% acentos semanticos (dourado, vinho, estado). A
+  paleta atual ja segue isso; acento novo so entra se couber nos 10%.
+- **Proporcao aurea (phi):** referencia de composicao, nao grade rigida. Vale
+  para relacao entre areas (conteudo x lateral), altura de linha de leitura
+  (~1.5-1.618) e hierarquia tipografica; a escala de espacamento continua a
+  de 6px do Astryx, que funciona melhor em controles densos.
+- **Raio concentrico:** superficie interna dentro de container com padding usa
+  `raio externo - padding` (`--ui-radius-concentric`), para as curvas ficarem
+  paralelas (item de menu dentro do popover).
+- **Hairline translucida:** bordas de superficies flutuantes usam
+  `--ui-hairline` (tinta a 14% em OKLCH), nao cinza fixo; assenta em qualquer
+  superficie e nos dois temas.
+- **OKLCH:** camadas de hover/pressionado/foco misturam em OKLCH, nao sRGB,
+  para o passo ser perceptualmente igual no claro e no escuro.
+- **Icones:** traco de 1.8px em 16px acompanha o peso 600-700 dos rotulos;
+  icone mais fino que o texto ao lado parece apagado, mais grosso compete.
+- **Mascara com fade:** faixas rolaveis usam `.ui-fade-mask-x/y` quando o corte
+  seco esconde que ha mais conteudo; a linha do tempo mantem a sombra interna.
+- **Profundidade no escuro:** elevacao le por sombra ambiente mais profunda +
+  hairline, nao so por superficie mais clara.
+- **dvh no mobile:** o painel do operador usa `100dvh` (chrome do navegador
+  movel); o overlay mantem `vh`, pois o canvas do OBS e fixo.
+- **Lei de Jakob:** o operador ja conhece engrenagem = configuracoes, sino =
+  notificacoes, menu no topo, Esc fecha, setas navegam. Padrao familiar ganha
+  de padrao "original" em ferramenta de operacao ao vivo.
+- **Triangulo invisivel (safe triangle):** menus do painel sao popovers de
+  clique, nao submenus de hover; o triangulo so entra se surgir submenu que
+  abre ao passar o mouse. O destaque unico hover/teclado ja cobre o resto.
+- **Headroom:** cabecalho fixo que some ao rolar nao entra: em operacao o
+  operador precisa do estado sempre visivel; esconder chrome custa atencao.

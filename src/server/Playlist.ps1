@@ -124,6 +124,15 @@ function Copy-PlaylistAssetToStaging {
     if ($relative -match '(^|[\\/])\.\.([\\/]|$)' -or [IO.Path]::IsPathRooted($relative)) { $relative = '' }
     $extension = [IO.Path]::GetExtension($name).ToLowerInvariant()
     if (-not $extension) { $extension = [IO.Path]::GetExtension($relative).ToLowerInvariant() }
+    if (-not $extension) {
+        $mime = [string](Get-ObjectPropertyValue -Object $Media -Names @('MimeType', 'mimeType'))
+        $extension = switch ($mime.ToLowerInvariant()) {
+            'image/jpeg' { '.jpg' } 'image/png' { '.png' } 'image/webp' { '.webp' }
+            'image/gif' { '.gif' } 'image/svg+xml' { '.svg' }
+            'video/mp4' { '.mp4' } 'video/webm' { '.webm' } 'video/ogg' { '.ogg' }
+            default { '' }
+        }
+    }
     if ($extension -notin @('.mp4', '.m4v', '.webm', '.ogg', '.ogv', '.jpg', '.jpeg', '.png', '.webp', '.gif', '.svg')) { return $null }
     $staging = Get-PlaylistStagingPath -Token $Token
     New-Item -ItemType Directory -Force -Path $staging | Out-Null
@@ -158,12 +167,13 @@ function Copy-PlaylistAssetToStaging {
 }
 
 function New-PlaylistReviewItem {
-    param([string]$Id, [string]$Title, [string]$SourceId, [int]$SortOrder, [object]$Asset = $null, [object]$Resolved = $null, [object]$CatalogReference = $null, [string]$Warning = '')
+    param([string]$Id, [string]$Title, [string]$SourceId, [int]$SortOrder, [object]$Asset = $null, [object]$Resolved = $null, [object]$CatalogReference = $null, [string]$Warning = '', [object]$Thumbnail = $null)
     $url = if ($Asset) { [string]$Asset.url } elseif ($Resolved) { [string]$Resolved.Url } else { '' }
     $type = if ($Asset) { [string]$Asset.type } elseif ($Resolved) { 'video' } else { 'unknown' }
     [pscustomobject]@{
         id = $Id; title = $Title; url = $url
-        poster = if ($Resolved) { [string]$Resolved.Poster } elseif ($type -eq 'image') { $url } else { '' }
+        poster = if ($Resolved -and $Resolved.Poster) { [string]$Resolved.Poster } elseif ($Thumbnail) { [string]$Thumbnail.url } elseif ($type -eq 'image') { $url } else { '' }
+        posterStagedFile = if ($Thumbnail) { [string]$Thumbnail.stagedFile } else { '' }
         type = $type; source = 'playlist'; sourceId = $SourceId; sortOrder = $SortOrder; available = [bool]$url; warning = $Warning
         stagedFile = if ($Asset) { [string]$Asset.stagedFile } else { '' }
         sourceUrl = if ($Resolved) { [string]$Resolved.sourceUrl } else { '' }
@@ -211,9 +221,20 @@ function Import-JwlPlaylist {
         $locations = if ('Location' -in $tables) { @([PanelSqlite]::Query($dbPath, 'SELECT * FROM Location')) } else { @() }
         $locationMap = if ('PlaylistItemLocationMap' -in $tables) { @([PanelSqlite]::Query($dbPath, 'SELECT * FROM PlaylistItemLocationMap')) } else { @() }
         $items = [System.Collections.Generic.List[object]]::new(); $sortOrder = 0; $skipped = 0
+        $thumbnailCache = @{}
         $catalog = Read-WolCatalog -Language (Get-SourceLanguageCode)
         foreach ($row in $rows) {
-            $title = ([string](Get-ObjectPropertyValue -Object $row -Names @('Label', 'label'))).Trim()
+            $title = (([string](Get-ObjectPropertyValue -Object $row -Names @('Label', 'label'))) -replace '<[^>]+>', '').Trim()
+            $thumbnailPath = [string](Get-ObjectPropertyValue -Object $row -Names @('ThumbnailFilePath', 'thumbnailFilePath'))
+            $thumbnail = $null
+            if ($thumbnailPath) {
+                if ($thumbnailCache.ContainsKey($thumbnailPath)) { $thumbnail = $thumbnailCache[$thumbnailPath] }
+                else {
+                    $thumbnailMedia = @($localMedia | Where-Object { [string]$_.FilePath -eq $thumbnailPath } | Select-Object -First 1)[0]
+                    if ($thumbnailMedia) { $thumbnail = Copy-PlaylistAssetToStaging -Zip $zip -Media $thumbnailMedia -Token $token }
+                    $thumbnailCache[$thumbnailPath] = $thumbnail
+                }
+            }
             $playlistId = [string](Get-ObjectPropertyValue -Object $row -Names @('PlaylistItemId', 'playlistItemId'))
             if (-not $title) { $title = "Item da playlist $playlistId" }
             $created = 0
@@ -224,7 +245,7 @@ function Import-JwlPlaylist {
                 $asset = if ($media) { Copy-PlaylistAssetToStaging -Zip $zip -Media $media -Token $token } else { $null }
                 $warning = if ($asset) { '' } else { 'O arquivo interno não foi encontrado. Ative o cache local do JW Library ou envie a mídia manualmente.' }
                 if ($asset) {
-                    [void]$items.Add((New-PlaylistReviewItem -Id "playlist-$playlistId-media-$mediaId" -Title $title -SourceId ('playlist:{0}:media:{1}' -f $playlistId, $mediaId) -SortOrder $sortOrder -Asset $asset))
+                    [void]$items.Add((New-PlaylistReviewItem -Id "playlist-$playlistId-media-$mediaId" -Title $title -SourceId ('playlist:{0}:media:{1}' -f $playlistId, $mediaId) -SortOrder $sortOrder -Asset $asset -Thumbnail $thumbnail))
                     $sortOrder++; $created++; $localAssetAdded = $true
                 }
             }
@@ -241,12 +262,12 @@ function Import-JwlPlaylist {
                 $resolved = if ($pub -and $track -gt 0) { Resolve-JwMedia -PubCode $pub -Track $track -Issue $issue } else { $null }
                 $warning = if ($resolved) { '' } else { 'A referência oficial não possui uma mídia reproduzível no momento.' }
                 if (-not $resolved) { $skipped++ }
-                    [void]$items.Add((New-PlaylistReviewItem -Id "playlist-$playlistId-location-$locationId" -Title $title -SourceId ('playlist:{0}:location:{1}' -f $playlistId, $locationId) -SortOrder $sortOrder -Resolved $resolved -CatalogReference $catalogReference -Warning $warning))
+                    [void]$items.Add((New-PlaylistReviewItem -Id "playlist-$playlistId-location-$locationId" -Title $title -SourceId ('playlist:{0}:location:{1}' -f $playlistId, $locationId) -SortOrder $sortOrder -Resolved $resolved -CatalogReference $catalogReference -Warning $warning -Thumbnail $thumbnail))
                     $sortOrder++; $created++
                 }
             }
             if (-not $created) {
-                $skipped++; [void]$items.Add((New-PlaylistReviewItem -Id "playlist-$playlistId" -Title $title -SourceId "playlist:$playlistId" -SortOrder $sortOrder -Warning 'Este item não contém uma mídia nem uma referência oficial reconhecida.'))
+                $skipped++; [void]$items.Add((New-PlaylistReviewItem -Id "playlist-$playlistId" -Title $title -SourceId "playlist:$playlistId" -SortOrder $sortOrder -Warning 'Este item não contém uma mídia nem uma referência oficial reconhecida.' -Thumbnail $thumbnail))
                 $sortOrder++
             }
         }
@@ -285,6 +306,15 @@ function Commit-JwlPlaylistImport {
             if ([string]$item.type -eq 'image' -or [string]$item.poster -eq $stagedUrl) {
                 $item.poster = $item.url
             }
+        }
+        if ($item.posterStagedFile) {
+            $posterSource = Join-Path $stagingPath ([string]$item.posterStagedFile)
+            if (Test-Path -LiteralPath $posterSource -PathType Leaf) {
+                $posterName = 'playlist-thumb-' + [guid]::NewGuid().ToString('N') + [IO.Path]::GetExtension($posterSource)
+                Move-Item -LiteralPath $posterSource -Destination (Join-Path $targetFolder $posterName) -Force
+                $item.poster = "/cache/external/$targetScope/$posterName"
+            }
+            $item.posterStagedFile = ''
         }
         [void]$result.Add($item)
     }

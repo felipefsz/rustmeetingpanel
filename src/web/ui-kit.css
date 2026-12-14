@@ -19,6 +19,9 @@
     --ui-radius-element: 8px;
     --ui-radius-container: 12px;
     --ui-radius-full: 999px;
+    /* Concentric radius: an inner surface nested in a padded container uses
+       outer radius minus the padding, so the curves stay parallel. */
+    --ui-radius-concentric: calc(var(--ui-radius-element) - var(--ui-space-1));
     /* Elevation */
     --ui-shadow-popover: 0 12px 32px rgba(0, 0, 0, .24), 0 2px 6px rgba(0, 0, 0, .12);
     /* Interaction layers live on body below, not here: a custom property resolves var()
@@ -37,10 +40,15 @@
 /* Interaction layers (translucent, resolved against the active theme on body).
    Hover must read at a glance on white and on dark surfaces. */
 body {
-    --ui-hover: color-mix(in srgb, var(--ink, #292929) 11%, transparent);
-    --ui-hover-strong: color-mix(in srgb, var(--month-line, #577375) 22%, transparent);
-    --ui-pressed: color-mix(in srgb, var(--ink, #292929) 18%, transparent);
-    --ui-focus-ring: color-mix(in srgb, var(--month-line, #577375) 70%, transparent);
+    /* OKLCH mixes keep hover/pressed steps perceptually even across the light
+       and dark palettes; sRGB mixes went muddy on the dark teal surfaces. */
+    --ui-hover: color-mix(in oklch, var(--ink, #292929) 11%, transparent);
+    --ui-hover-strong: color-mix(in oklch, var(--month-line, #577375) 22%, transparent);
+    --ui-pressed: color-mix(in oklch, var(--ink, #292929) 18%, transparent);
+    --ui-focus-ring: color-mix(in oklch, var(--month-line, #577375) 70%, transparent);
+    /* Hairline: a translucent 1px border derived from the ink, so it sits on
+       any surface (card, popover, dialog) without a hard gray edge. */
+    --ui-hairline: color-mix(in oklch, var(--ink, #292929) 14%, transparent);
 }
 
 /* Popover / menu surface */
@@ -56,7 +64,7 @@ body {
     max-height: min(70vh, 520px);
     overflow: auto;
     padding: var(--ui-space-1);
-    border: 1px solid var(--line);
+    border: 1px solid var(--ui-hairline);
     border-radius: var(--ui-radius-element);
     background: var(--surface);
     color: var(--ink);
@@ -73,7 +81,7 @@ body {
     min-height: 34px;
     padding: 0 var(--ui-space-1-5);
     border: 0;
-    border-radius: var(--ui-radius-inner);
+    border-radius: var(--ui-radius-concentric);
     background: transparent;
     color: inherit;
     font: inherit;
@@ -101,7 +109,7 @@ body {
 .ui-menu-item-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .ui-menu-item-shortcut { color: var(--ink-soft); font-size: .72rem; font-variant-numeric: tabular-nums; }
 .ui-menu-item[aria-checked="true"] .ui-menu-item-icon::before { content: ""; width: 9px; height: 5px; border-left: 2px solid var(--month-line); border-bottom: 2px solid var(--month-line); transform: rotate(-45deg) translate(1px, -1px); }
-.ui-menu-separator { height: 1px; margin: var(--ui-space-1) calc(var(--ui-space-1) * -1); background: var(--line); }
+.ui-menu-separator { height: 1px; margin: var(--ui-space-1) calc(var(--ui-space-1) * -1); background: var(--ui-hairline); }
 .ui-menu-label { padding: var(--ui-space-1) var(--ui-space-1-5) var(--ui-space-0-5); color: var(--ink-soft); font-size: .68rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 
 /* Triggers replaced <summary> elements: drop the browser's default button chrome. Zero specificity
@@ -357,6 +365,8 @@ input[type="range"]:focus-visible { outline: 2px solid var(--ui-focus-ring); out
 .speaker-batch-option:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
 
 /* ---- ScrollableArea / OverflowList ---- */
+.ui-fade-mask-x { mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 18px), transparent); }
+.ui-fade-mask-y { mask-image: linear-gradient(to bottom, transparent, #000 14px, #000 calc(100% - 14px), transparent); }
 .ui-scrollable { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--month-line) 55%, transparent) transparent; overscroll-behavior: contain; }
 .ui-scrollable::-webkit-scrollbar { width: 8px; height: 8px; }
 .ui-scrollable::-webkit-scrollbar-thumb { border-radius: var(--ui-radius-full); background: color-mix(in srgb, var(--month-line) 45%, transparent); }
@@ -632,3 +642,9 @@ body[data-panel-theme="dark"] .speaker-batch-option.is-selected { color: #241a10
     [data-ui-collapsible] .ui-collapsible-chevron { transition: none; }
 }
 body[data-motion="off"] [data-ui-collapsible] .ui-collapsible-chevron { transition: none; }
+
+/* Dark depth: on dark surfaces elevation reads through a deeper ambient shadow
+   plus the hairline, not through a lighter fill alone. */
+body[data-panel-theme="dark"] {
+    --ui-shadow-popover: 0 16px 40px rgba(0, 0, 0, .5), 0 2px 8px rgba(0, 0, 0, .35);
+}

@@ -291,11 +291,11 @@ body[data-panel-theme="dark"] .resource-show {
 .notification-menu > summary::-webkit-details-marker { display: none; }
 .history-trigger svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
 .history-count { position: absolute; top: -5px; right: -5px; min-width: 17px; height: 17px; padding: 0 4px; border: 2px solid var(--surface); color: #fff; background: var(--wine); font-size: 0.58rem; font-weight: 800; line-height: 13px; text-align: center; }
-.notification-history { position: absolute; top: calc(100% + 10px); right: 0; width: min(380px, calc(100vw - 24px)); max-height: min(520px, calc(100vh - 86px)); overflow: hidden; border: 1px solid var(--line); color: var(--ink); background: var(--surface); box-shadow: 0 16px 38px rgba(34, 31, 28, 0.2); }
+.notification-history { position: absolute; top: calc(100% + 10px); right: 0; width: min(380px, calc(100vw - 24px)); max-height: min(520px, calc(100dvh - 86px)); overflow: hidden; border: 1px solid var(--line); color: var(--ink); background: var(--surface); box-shadow: 0 16px 38px rgba(34, 31, 28, 0.2); }
 .notification-history-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 14px 15px 12px; border-bottom: 1px solid var(--line); }
 .notification-history-heading strong { color: var(--cover-ink); font-size: 0.86rem; }
 .notification-history-heading span { color: var(--ink-soft); font-size: 0.63rem; }
-.notification-history-list { display: grid; max-height: min(440px, calc(100vh - 150px)); overflow: auto; }
+.notification-history-list { display: grid; max-height: min(440px, calc(100dvh - 150px)); overflow: auto; }
 .notification-history-empty { margin: 0; padding: 20px 15px; color: var(--ink-soft); font-size: 0.72rem; }
 .notification-history-item { padding: 11px 15px 12px; border-bottom: 1px solid var(--line); border-left: 3px solid var(--month-line); }
 .notification-history-item.is-error { border-left-color: var(--wine); }
@@ -1057,7 +1057,7 @@ select {
 
 .settings-modal {
     width: min(780px, calc(100vw - 28px));
-    max-height: min(820px, calc(100vh - 28px));
+    max-height: min(820px, calc(100dvh - 28px));
     overflow: auto;
 }
 
@@ -2013,7 +2013,7 @@ button:disabled {
 #programDialog,
 #resourceDialog,
 #confirmDialog {
-    max-height: min(820px, calc(100vh - 28px));
+    max-height: min(820px, calc(100dvh - 28px));
     overflow: hidden;
 }
 
@@ -2540,12 +2540,12 @@ dialog.modal:not(.settings-modal):not(.editor-modal) > form {
 
 .modal.settings-modal {
     width: min(940px, calc(100vw - 28px));
-    max-height: min(820px, calc(100vh - 28px));
+    max-height: min(820px, calc(100dvh - 28px));
     padding: 0;
     overflow: hidden;
 }
 
-.settings-dialog-content { display: grid; min-height: 0; max-height: min(820px, calc(100vh - 28px)); overflow: hidden; grid-template-rows: auto minmax(0, 1fr) auto; }
+.settings-dialog-content { display: grid; min-height: 0; max-height: min(820px, calc(100dvh - 28px)); overflow: hidden; grid-template-rows: auto minmax(0, 1fr) auto; }
 .settings-dialog-content > .modal-heading { padding: 20px 22px 16px; }
 .settings-workspace { display: grid; min-height: 0; height: auto; overflow: hidden; grid-template-columns: 184px minmax(0, 1fr); }
 .settings-nav { display: flex; min-height: 0; padding: 10px 8px; border-right: 1px solid var(--line); flex-direction: column; gap: 3px; overflow: hidden; background: var(--surface-soft); }
@@ -2773,7 +2773,7 @@ body[data-panel-theme="dark"] .shortcut-row { background: var(--surface-soft); }
 .week-picker-form {
     width: min(360px, calc(100vw - 24px));
     min-width: 0;
-    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
     overflow: auto;
     overscroll-behavior: contain;
 }
@@ -2878,7 +2878,7 @@ body[data-panel-theme="dark"] .shortcut-row { background: var(--surface-soft); }
         right: 12px;
         left: 12px;
         width: auto;
-        max-height: calc(100vh - 88px);
+        max-height: calc(100dvh - 88px);
     }
 }
 
@@ -3059,7 +3059,7 @@ body[data-panel-theme="dark"] .mini-volume { background: rgba(255,255,255,0.15);
     inset: 0 !important;
     width: 100vw;
     height: 100dvh;
-    min-height: 100vh;
+    min-height: 100dvh;
     z-index: 10000 !important;
     background: #000;
     display: grid !important;
