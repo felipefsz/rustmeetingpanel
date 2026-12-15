@@ -6042,6 +6042,23 @@ document.getElementById("congregationSearchBtn").addEventListener("click", async
         }
     } catch (error) { box.textContent = error?.message || uiText("hubOffline", "Sem conexão com o hub. Tente de novo."); }
 });
+document.getElementById("copyReport").addEventListener("click", async () => {
+    const timeline = state?.operation?.timeline || {};
+    const schedule = Array.isArray(timeline.schedule) ? timeline.schedule : [];
+    const planned = schedule.reduce((sum, item) => sum + (Number(item.durationSeconds) || 0), 0);
+    const actual = Number(timeline.actualCompletedSeconds) || 0;
+    const done = Array.isArray(timeline.completedItemIds) ? timeline.completedItemIds.length : 0;
+    const fmt = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    const lines = [
+        `Relatório da reunião — ${state?.meeting?.dateRange || ""}`,
+        `Partes concluídas: ${done} de ${schedule.length}`,
+        `Planejado (total): ${fmt(planned)}`,
+        `Real (concluído): ${fmt(actual)}`,
+        ...schedule.map(item => `- ${item.title || item.id}: ${fmt(Number(item.durationSeconds) || 0)}${timeline.completedItemIds?.includes(item.id) ? " ✓" : ""}`)
+    ];
+    await navigator.clipboard.writeText(lines.join("\n"));
+    notify(uiText("reportCopied", "Relatório copiado."), "success");
+});
 document.getElementById("copyDiagnostics").addEventListener("click", async () => {
     try {
         const result = await request("/api/diagnostics");
