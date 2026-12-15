@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Meeting Panel
+Comment=Local panel for meetings in OBS Studio
+Exec=meetingpanel
+Icon=meetingpanel
+Type=Application
+Categories=Utility;
+Terminal=false

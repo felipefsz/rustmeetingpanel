@@ -1,0 +1,81 @@
+# Distribuição — caminho gratuito (Camada 5)
+
+Decisão do Andrey (2026-12-15): **tudo sem custo**. Nada de certificado
+pago nem serviço pago. Este documento é o caminho só com alternativas
+gratuitas — e o que não dá para resolver grátis, dito sem rodeio.
+
+## O que já existe, grátis
+
+- **GitHub Releases** (Windows `meetingpanel.exe` + Linux `meetingpanel`):
+  hospedagem e download grátis; o self-update do painel confere o
+  SHA-256 publicado pela API antes de trocar o exe e volta sozinho se a
+  versão nova não abrir.
+- **Página de download** PT/EN (`docs/download.html`): botões diretos
+  para o asset mais recente, requisitos, aviso não-oficial e explicação
+  do aviso do Windows. Publicável via GitHub Pages (grátis) servindo
+  `/docs`.
+- **Pacote Linux .deb**: `scripts/package-deb.sh` (dpkg-deb, grátis).
+- **AppImage**: `scripts/package-appimage.sh` com o appimagetool
+  gratuito (github.com/AppImage/appimagetool). O script não baixa nada
+  sozinho e o app não ganha dependência.
+- **Instalador Windows NSIS**: `packaging/meetingpanel.nsi` (NSIS é
+  open source). Instala por usuário em `%LOCALAPPDATA%\MeetingPanel`,
+  sem pedir administrador, para o self-update continuar podendo trocar
+  o exe ao lado dele mesmo. Gerar: `makensis -DVERSION=X.Y.Z
+  -DEXE=caminho\meetingpanel.exe packaging\meetingpanel.nsi`.
+- **Checksums**: `scripts/checksums.sh meetingpanel.exe meetingpanel`
+  gera o `SHA256SUMS` para anexar na release.
+- **Atestação de proveniência do GitHub** (grátis em repo público):
+  `actions/attest-build-provenance` no workflow prova que o binário
+  saiu daquele commit/CI. A integração não edita
+  `.github/workflows/rust.yml`; o trecho vai colado manualmente por quem
+  tem acesso, junto do job de release.
+
+## Assinatura de código: o que dá e o que não dá grátis
+
+- **Não dá grátis:** sumir com o aviso do SmartScreen de imediato.
+  Certificado OV/EV e Azure Trusted Signing são pagos. Certificado
+  autoassinado não vale nada para o SmartScreen — não usar.
+- **Dá grátis, com paciência:** reputação. O SmartScreen aprende com
+  downloads/execuções do mesmo arquivo; cada versão nova recomeça quase
+  do zero sem assinatura, então o aviso tende a voltar a cada release.
+  Mitigação honesta: a página de download explica o aviso antes
+  (“Mais informações → Executar assim mesmo”, só vindo da página/GitHub
+  oficial) e o código é aberto para qualquer um conferir.
+- **SignPath** assina grátis projetos open source aprovados, mas exige
+  candidatura, política de assinatura e aprovação deles — caminho
+  possível no futuro, sem garantia e sem custo; não é pré-requisito
+  para publicar.
+- Antivírus: falso positivo se combate com o mesmo pacote — código
+  aberto, checksum publicado, atestação de proveniência e, se um
+  antivírus bloquear, enviar o arquivo para análise no portal gratuito
+  do fabricante.
+
+## Canal dev (pre-release) do self-update — desenho, ainda não ligado
+
+Hoje o update lê só `releases/latest`, que o GitHub já filtra para a
+release estável mais recente (pre-release nunca entra). Canal dev
+seguro, quando for feito:
+
+1. Preferência opt-in desligada por padrão (“receber versões de teste”),
+   guardada nas configurações locais; só o PC pode mudar.
+2. Ligado, o check lê a lista de releases e aceita a mais nova
+   incluindo pre-release; desligado, comportamento atual intacto.
+3. Comparação de versão precisa entender sufixo (`2.6.0-dev.3` <
+   `2.6.0` e > `2.5.0`): hoje `version_tuple` descarta o sufixo, então
+   implementar o canal sem corrigir isso quebraria a ordem — por isso
+   ficou documentado antes de ligado.
+4. Digest SHA-256, health-check, rollback e limpeza do `.old.exe`
+   valem igual nos dois canais; voltar para o estável é desligar a
+   opção e atualizar quando sair release estável mais nova (sem
+   downgrade automático).
+
+## Checklist de release (grátis, manual)
+
+1. CI verde na `main`; baixar os artifacts Windows + Linux.
+2. `scripts/checksums.sh` nos assets; gerar .deb/AppImage/instalador
+   se forem anexados.
+3. Criar a release `vX.Y.Z` com texto PT, linha `---`, texto EN;
+   anexar exe, binário Linux e `SHA256SUMS`.
+4. Conferir a página de download apontando para a release nova
+   (os botões usam `releases/latest/download/...`, sem edição).

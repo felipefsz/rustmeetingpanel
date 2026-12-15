@@ -1,6 +1,6 @@
 # Roteiro — Meeting Panel pós-v2.0.1
 
-Atualizado 2026-12-15. Camadas em ordem: cada uma só começa com a anterior
+Atualizado 2026-12-15 (v2.4.0 publicada; v2.5.0 em desenvolvimento). Camadas em ordem: cada uma só começa com a anterior
 estável. Funcional primeiro; Android é luxo pra depois (pausado).
 
 Versão (SemVer disciplinado, decisão 2026-12-15): minor só ao fechar
@@ -12,8 +12,8 @@ contrato/formato. Push sem release não sobe versão.
 - [x] Token de pareamento sem fallback previsível: CSPRNG falhou, falhar
       fechado (src/pairing.rs), sem emitir token.
 - [x] README/docs sem contradição pós-corte (oficial = Rust; PS1 legado).
-- [ ] Apagar branch rust-migration e PS1 duplicado da raiz no GitHub.
-- [ ] Release legada v1.1.0-ps1 publicada (sem marcar latest).
+- [x] Apagar branch rust-migration e PS1 duplicado da raiz no GitHub.
+- [x] Release legada v1.1.0-ps1 publicada (sem marcar latest).
 
 ## Camada 1 — Confiabilidade do núcleo
 - [x] Teto de conexões SSE global (64) + por IP (8; loopback 32).
@@ -36,7 +36,7 @@ contrato/formato. Push sem release não sobe versão.
 ## Camada 2 — extras do hub (2026-12-15)
 - [x] Horários oficiais da congregação (meeting-search) + aviso de mudança.
 - [ ] Memorial local: hub só expõe perto da data; rever na época.
-- [ ] Validar idioma via languages; conferir congregação salva por guid.
+- [ ] Validar idioma via languages. [x] Conferir congregação salva por guid (v2.4.0).
 
 ## Camada 3 — Interface e operação
 - [x] Alvos >=44px no caminho ao vivo; foco visível e atalhos já existiam.
@@ -55,11 +55,20 @@ contrato/formato. Push sem release não sobe versão.
 - [x] Descoberta do PC na LAN (mDNS) opt-in, pareamento continua QR.
 - [ ] HTTPS na LAN: adiado (críticos: fricção > ganho; TTL curto mitiga).
 
-## Camada 5 — Distribuição
-- [ ] Assinatura de código Windows (SmartScreen/antivírus) e instalador.
-- [ ] Pacote Linux (.deb/AppImage) além do binário solto.
-- [x] CHANGELOG por versão. [ ] Canal dev (pre-release) para self-update.
-- [ ] Site/página simples de download PT+EN com prints.
+## Camada 5 — Distribuição (tudo sem custo, decisão 2026-12-15)
+- [x] Caminho gratuito documentado (docs/DISTRIBUTION.md): sem
+      certificado pago; SmartScreen mitigado com explicação na página
+      de download, checksum e atestação do GitHub. SignPath gratuito
+      para open source fica como possibilidade futura, sem garantia.
+- [x] Instalador Windows NSIS por usuário (packaging/meetingpanel.nsi).
+- [x] Pacote Linux .deb (scripts/package-deb.sh) e AppImage
+      (scripts/package-appimage.sh) além do binário solto.
+- [x] CHANGELOG por versão. [ ] Canal dev (pre-release) para
+      self-update: desenho em docs/DISTRIBUTION.md; ligar só com a
+      comparação de versão entendendo sufixo -dev.
+- [x] Página de download PT+EN (docs/download.html) com botões
+      diretos, requisitos e aviso não-oficial; prints reais via
+      scripts/screenshots.cjs (assets da release, fora do repo).
 
 ## Camada 6 — Plataformas (luxo, depois)
 - [ ] Android nativo: retomar apps/android-native (checklist, notificação,

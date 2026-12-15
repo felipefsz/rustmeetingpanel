@@ -15,6 +15,10 @@
   padrão, layout por tamanho (celular pequeno/grande, tablet, paisagem).
 - Atualização limpa o exe antigo: depois que a versão nova abre e serve,
   o `meetingpanel.old.exe` de rollback é removido sozinho.
+- Distribuição sem custo: página de download PT/EN refeita (botões
+  diretos, requisitos, aviso do Windows explicado), AppImage e
+  instalador Windows NSIS por usuário, checksums para a release e
+  caminho gratuito documentado em `docs/DISTRIBUTION.md`.
 
 ## v2.4.0
 

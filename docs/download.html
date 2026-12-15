@@ -4,25 +4,147 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Meeting Panel — Download</title>
+<meta name="description" content="Painel local para reuniões no OBS Studio: capa, cânticos, mídias, cronômetro e controle pelo celular. Sem conta, sem nuvem.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='102' fill='%23171512'/%3E%3Crect x='113' y='113' width='67' height='286' rx='33' fill='%232a6b77'/%3E%3Crect x='223' y='113' width='67' height='286' rx='33' fill='%23ab7800'/%3E%3Crect x='333' y='113' width='67' height='286' rx='33' fill='%23942924'/%3E%3C/svg%3E">
 <style>
-  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 42rem; padding: 0 1rem; line-height: 1.5; }
-  a.button { display: inline-block; padding: .7rem 1.2rem; margin: .3rem .3rem .3rem 0; border-radius: .6rem; background: #4a6da7; color: #fff; text-decoration: none; }
-  hr { border: 0; border-top: 1px solid #ccc; margin: 2rem 0; }
+  :root { --paper:#f6f5f2; --ink:#292929; --muted:#5c5850; --line:#d9d5cf;
+    --teal:#2a6b77; --gold:#ab7800; --wine:#942924; --card:#fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --paper:#171512; --ink:#f0ede6; --muted:#b8b2a4; --line:#3a362e;
+      --teal:#4d97a3; --card:#211e19; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI",sans-serif; line-height:1.55; }
+  main { max-width:62rem; margin:0 auto; padding:1.5rem 1.25rem 3rem; }
+  header { display:flex; align-items:center; gap:.75rem; }
+  header .mark { width:2.25rem; height:2.25rem; border-radius:4px; }
+  header strong { font-size:1.1rem; }
+  .lang { margin-left:auto; display:flex; border:1px solid var(--line);
+    border-radius:4px; overflow:hidden; }
+  .lang button { border:0; background:transparent; color:var(--muted);
+    padding:.45rem .8rem; font:inherit; cursor:pointer; min-height:44px; }
+  .lang button[aria-pressed="true"] { background:var(--teal); color:#fff; }
+  h1 { font-size:clamp(1.9rem,5vw,3rem); line-height:1.12; margin:2.2rem 0 .6rem; }
+  .lede { font-size:1.15rem; color:var(--muted); max-width:38rem; margin:0 0 1.6rem; }
+  .cta { display:flex; flex-wrap:wrap; gap:.75rem; align-items:center; }
+  a.btn { display:inline-flex; align-items:center; min-height:48px;
+    padding:.7rem 1.4rem; border-radius:4px; text-decoration:none;
+    font-weight:600; border:1px solid var(--teal); }
+  a.btn.primary { background:var(--teal); color:#fff; }
+  a.btn.secondary { color:var(--teal); background:transparent; }
+  a.btn:hover { filter:brightness(1.08); }
+  a:focus-visible, button:focus-visible { outline:3px solid var(--gold); outline-offset:2px; }
+  .small { color:var(--muted); font-size:.92rem; }
+  .mock { margin:2.2rem 0; border:1px solid var(--line); border-radius:8px;
+    background:var(--card); padding:1rem; display:grid; gap:.75rem;
+    grid-template-columns:1fr 1fr 1fr; }
+  .mock .bar { height:.5rem; border-radius:2px; margin-bottom:.6rem; }
+  .mock .cell { border:1px solid var(--line); border-radius:4px; padding:.8rem; }
+  .mock .cell b { display:block; margin-bottom:.25rem; }
+  .mock .cell span { color:var(--muted); font-size:.9rem; }
+  @media (max-width:40rem) { .mock { grid-template-columns:1fr; } }
+  section { margin-top:2.4rem; }
+  h2 { font-size:1.35rem; margin:0 0 .8rem; }
+  ol, ul { padding-left:1.3rem; margin:.4rem 0; }
+  li { margin:.35rem 0; }
+  .note { border:1px solid var(--line); border-left:4px solid var(--gold);
+    border-radius:4px; background:var(--card); padding:.9rem 1.1rem; }
+  footer { margin-top:3rem; border-top:1px solid var(--line);
+    padding-top:1rem; color:var(--muted); font-size:.92rem; }
 </style>
 </head>
 <body>
-<h1>Meeting Panel</h1>
-<p>Painel local para reuniões no OBS Studio: capa, cânticos, mídias, cronômetro e controle pelo celular na rede local. Sem conta, sem nuvem.</p>
-<p>
-  <a class="button" href="https://github.com/felipefsz/rustmeetingpanel/releases/latest">Baixar para Windows / Linux</a>
-</p>
-<p>Na página da versão mais recente, baixe <code>meetingpanel.exe</code> (Windows) ou <code>meetingpanel</code> (Linux) e abra. As atualizações seguintes são pelo próprio painel.</p>
-<hr>
-<h1>Meeting Panel</h1>
-<p>Local panel for meetings in OBS Studio: cover, songs, media, timer and phone control on the local network. No account, no cloud.</p>
-<p>
-  <a class="button" href="https://github.com/felipefsz/rustmeetingpanel/releases/latest">Download for Windows / Linux</a>
-</p>
-<p>On the latest release page, download <code>meetingpanel.exe</code> (Windows) or <code>meetingpanel</code> (Linux) and open it. Later updates happen inside the panel itself.</p>
+<main>
+  <header>
+    <svg class="mark" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="102" fill="#171512"/><rect x="113" y="113" width="67" height="286" rx="33" fill="#2a6b77"/><rect x="223" y="113" width="67" height="286" rx="33" fill="#ab7800"/><rect x="333" y="113" width="67" height="286" rx="33" fill="#942924"/></svg>
+    <strong>Meeting Panel</strong>
+    <div class="lang" role="group" aria-label="Idioma / Language">
+      <button type="button" id="langPt" aria-pressed="true">PT</button>
+      <button type="button" id="langEn" aria-pressed="false">EN</button>
+    </div>
+  </header>
+
+  <h1 data-pt="A reunião no OBS, sem malabarismo." data-en="The meeting in OBS, without the juggling.">A reunião no OBS, sem malabarismo.</h1>
+  <p class="lede" data-pt="Painel local para capa, cânticos, mídias, cronômetro e controle pelo celular na rede local. Sem conta, sem nuvem, sem custo — roda no seu PC e guarda tudo nele."
+     data-en="Local panel for cover, songs, media, timer and phone control on your local network. No account, no cloud, no cost — it runs on your PC and keeps everything there."></p>
+
+  <div class="cta">
+    <a class="btn primary" id="dlWin" href="https://github.com/felipefsz/rustmeetingpanel/releases/latest/download/meetingpanel.exe"
+       data-pt="Baixar para Windows" data-en="Download for Windows">Baixar para Windows</a>
+    <a class="btn secondary" id="dlLinux" href="https://github.com/felipefsz/rustmeetingpanel/releases/latest/download/meetingpanel"
+       data-pt="Baixar para Linux" data-en="Download for Linux">Baixar para Linux</a>
+    <a class="small" href="https://github.com/felipefsz/rustmeetingpanel/releases"
+       data-pt="notas da versão e versões anteriores" data-en="release notes and older versions"></a>
+  </div>
+  <p class="small" data-pt="Um arquivo só, sem instalador. No Linux, depois de baixar: chmod +x meetingpanel e abra. As atualizações seguintes são pelo próprio painel, com conferência SHA-256."
+     data-en="A single file, no installer. On Linux, after downloading: chmod +x meetingpanel and open it. Later updates happen inside the panel, verified with SHA-256."></p>
+
+  <div class="mock" aria-hidden="true">
+    <div class="cell"><div class="bar" style="background:var(--teal)"></div>
+      <b data-pt="Programa da semana" data-en="Weekly program"></b>
+      <span data-pt="Capa, partes e cânticos prontos" data-en="Cover, parts and songs ready"></span></div>
+    <div class="cell"><div class="bar" style="background:var(--gold)"></div>
+      <b data-pt="Cronômetro e ritmo" data-en="Timer and pacing"></b>
+      <span data-pt="Tempo de cada parte sob controle" data-en="Every part's time under control"></span></div>
+    <div class="cell"><div class="bar" style="background:var(--wine)"></div>
+      <b data-pt="Celular como controle" data-en="Phone as remote"></b>
+      <span data-pt="Pareamento por QR, só na sua rede" data-en="QR pairing, only on your network"></span></div>
+  </div>
+
+  <section>
+    <h2 data-pt="Como funciona" data-en="How it works"></h2>
+    <ol>
+      <li data-pt="Baixe e abra o arquivo. O painel abre no navegador (no Windows, numa janela própria)."
+          data-en="Download and open the file. The panel opens in your browser (on Windows, in its own window)."></li>
+      <li data-pt="No OBS, adicione uma fonte Navegador de 1920×1080 apontando para o endereço que o painel mostra."
+          data-en="In OBS, add a 1920×1080 Browser source pointing to the address the panel shows."></li>
+      <li data-pt="Escolha sua congregação, confira a semana e opere: capa, partes, mídias e cronômetro num lugar só."
+          data-en="Pick your congregation, check the week and run it: cover, parts, media and timer in one place."></li>
+    </ol>
+  </section>
+
+  <section>
+    <h2 data-pt="Requisitos e confiança" data-en="Requirements and trust"></h2>
+    <ul>
+      <li data-pt="OBS Studio com fonte Navegador; internet só para baixar a semana e as mídias — depois, o cache funciona offline."
+          data-en="OBS Studio with a Browser source; internet only to fetch the week and media — after that, the cache works offline."></li>
+      <li data-pt="Controle pelo celular é opcional e desligado por padrão; quando ligado, fica só na sua rede local, com pareamento por QR."
+          data-en="Phone control is optional and off by default; when on, it stays on your local network with QR pairing."></li>
+      <li data-pt="Código aberto no GitHub; cada atualização confere o SHA-256 publicado antes de trocar o arquivo, e volta sozinha se a versão nova não abrir."
+          data-en="Open source on GitHub; every update verifies the published SHA-256 before swapping the file, and rolls back by itself if the new version fails to open."></li>
+    </ul>
+    <p class="note" data-pt="Aviso do Windows: como o programa é gratuito e ainda não tem certificado de assinatura (que é pago), o SmartScreen pode mostrar “O Windows protegeu o computador”. Baixando desta página ou do GitHub do projeto, clique em “Mais informações” → “Executar assim mesmo”."
+       data-en="Windows warning: because the program is free and has no paid code-signing certificate yet, SmartScreen may show “Windows protected your PC”. When downloaded from this page or the project's GitHub, click “More info” → “Run anyway”."></p>
+  </section>
+
+  <footer>
+    <p data-pt="Projeto independente, sem vínculo com JW.ORG, com as Testemunhas de Jeová ou com a Watch Tower Bible and Tract Society."
+       data-en="Independent project, not affiliated with JW.ORG, Jehovah's Witnesses or Watch Tower Bible and Tract Society."></p>
+    <p><a href="https://github.com/felipefsz/rustmeetingpanel">github.com/felipefsz/rustmeetingpanel</a></p>
+  </footer>
+</main>
+<script>
+  (function () {
+    var nodes = document.querySelectorAll("[data-pt]");
+    function setLang(lang) {
+      document.documentElement.lang = lang === "en" ? "en" : "pt-BR";
+      nodes.forEach(function (el) { el.textContent = el.dataset[lang]; });
+      document.getElementById("langPt").setAttribute("aria-pressed", String(lang === "pt"));
+      document.getElementById("langEn").setAttribute("aria-pressed", String(lang === "en"));
+      try { localStorage.setItem("mp-download-lang", lang); } catch (e) {}
+    }
+    document.getElementById("langPt").addEventListener("click", function () { setLang("pt"); });
+    document.getElementById("langEn").addEventListener("click", function () { setLang("en"); });
+    var saved = null;
+    try { saved = localStorage.getItem("mp-download-lang"); } catch (e) {}
+    var initial = saved || ((navigator.language || "pt").toLowerCase().indexOf("pt") === 0 ? "pt" : "en");
+    setLang(initial);
+    if (/linux/i.test(navigator.userAgent) && !/android/i.test(navigator.userAgent)) {
+      var win = document.getElementById("dlWin"), linux = document.getElementById("dlLinux");
+      win.className = "btn secondary"; linux.className = "btn primary";
+    }
+  })();
+</script>
 </body>
 </html>
