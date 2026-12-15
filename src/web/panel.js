@@ -6757,6 +6757,13 @@ async function showCalendarNotice() {
             }
             if (mt.futureFrom) notify(`Horário da reunião muda em ${mt.futureFrom}. Confira no hub.`, "warning");
         }
+        try {
+            const appStatus = await (await fetch("/api/app/status")).json();
+            if (appStatus.obs?.enabled) {
+                const badge = document.getElementById("readinessBadge");
+                if (badge) badge.textContent += appStatus.obs.connected ? " · OBS conectado" : " · OBS desconectado";
+            }
+        } catch { /* app status optional */ }
         const dailyLabel = calendar.dailyStale ? `Texto diário (de ${calendar.dailyDate}, offline)` : "Texto diário";
         const lines = [calendar.yearText && `Texto do ano: ${calendar.yearText}`, calendar.dailyText && `${dailyLabel}: ${calendar.dailyText}`].filter(Boolean);
         if (lines.length) notify(lines.join(" · "), "info");

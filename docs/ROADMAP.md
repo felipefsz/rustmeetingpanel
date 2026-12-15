@@ -49,11 +49,11 @@ contrato/formato. Push sem release não sobe versão.
 - [x] Relatório pós-reunião copiável: planejado vs real agregado.
 
 ## Camada 4 — Integrações
-- [ ] OBS: cenas nomeadas por papel, reconexão com backoff, status no painel.
+- [x] OBS: cenas por papel, reconexão com backoff 5→60s, status no painel.
 - [ ] Stream Deck / atalhos globais (teclas de mídia, próximo cue).
-- [ ] API de papel/expiração da sessão para o app mobile mostrar.
+- [x] API de papel/expiração da sessão (`GET /api/session`).
 - [ ] Descoberta do PC na LAN (mDNS) atrás de opt-in, pareamento continua QR.
-- [ ] HTTPS na LAN com certificado local guiado (decisão de fricção x ganho).
+- [ ] HTTPS na LAN: adiado (críticos: fricção > ganho; TTL curto mitiga).
 
 ## Camada 5 — Distribuição
 - [ ] Assinatura de código Windows (SmartScreen/antivírus) e instalador.

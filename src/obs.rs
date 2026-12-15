@@ -230,6 +230,7 @@ pub fn spawn(root: PathBuf, store: &crate::store::Store) -> Arc<ObsHandle> {
         let mut active: Option<Config> = None;
         let mut sent_scene = String::new();
         let mut retry_at = tokio::time::Instant::now();
+        let mut backoff_secs = 5u64;
         let mut next_ping = tokio::time::Instant::now() + Duration::from_secs(20);
         // Parse the full state only when an OBS-relevant field (or the
         // password file) changed; timer ticks bump the revision every
@@ -294,6 +295,7 @@ pub fn spawn(root: PathBuf, store: &crate::store::Store) -> Arc<ObsHandle> {
                 match WsClient::connect(&config).await {
                     Ok(ws) => {
                         client = Some(ws);
+                        backoff_secs = 5;
                         sent_scene.clear();
                         next_ping = tokio::time::Instant::now() + Duration::from_secs(20);
                         let mut s = status.lock().unwrap();
@@ -304,7 +306,8 @@ pub fn spawn(root: PathBuf, store: &crate::store::Store) -> Arc<ObsHandle> {
                         let mut s = status.lock().unwrap();
                         s.connected = false;
                         s.error = e;
-                        retry_at = tokio::time::Instant::now() + Duration::from_secs(5);
+                        retry_at = tokio::time::Instant::now() + Duration::from_secs(backoff_secs);
+                        backoff_secs = (backoff_secs * 2).min(60);
                     }
                 }
             }
@@ -322,7 +325,8 @@ pub fn spawn(root: PathBuf, store: &crate::store::Store) -> Arc<ObsHandle> {
                         let mut s = status.lock().unwrap();
                         s.connected = false;
                         s.error = e;
-                        retry_at = tokio::time::Instant::now() + Duration::from_secs(5);
+                        retry_at = tokio::time::Instant::now() + Duration::from_secs(backoff_secs);
+                        backoff_secs = (backoff_secs * 2).min(60);
                     }
                 }
             }
@@ -338,7 +342,8 @@ pub fn spawn(root: PathBuf, store: &crate::store::Store) -> Arc<ObsHandle> {
                             let mut s = status.lock().unwrap();
                             s.connected = false;
                             s.error = e;
-                            retry_at = tokio::time::Instant::now() + Duration::from_secs(5);
+                            retry_at = tokio::time::Instant::now() + Duration::from_secs(backoff_secs);
+                        backoff_secs = (backoff_secs * 2).min(60);
                         }
                     }
                 }
