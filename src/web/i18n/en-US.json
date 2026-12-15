@@ -550,6 +550,7 @@
     "circuitGroupHelp": "The circuit assembly follows the chosen group.",
     "conventionDate": "Convention (3 days)",
     "assemblyDate": "Circuit assembly",
+    "memorialDate": "Memorial (manual date)",
     "chooseWeek": "Choose week",
     "informDate": "Set date"
   },

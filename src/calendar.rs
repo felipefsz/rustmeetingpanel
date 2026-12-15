@@ -155,13 +155,14 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
         let profile = state["profiles"].as_array()
             .and_then(|list| list.iter().find(|p| p["id"].as_str() == Some(active)))
             .cloned().unwrap_or(Value::Null);
-        let key = format!("{}|{}|{}{}|{}|{}|{}",
+        let key = format!("{}|{}|{}{}|{}|{}|{}|{}",
             active,
             state["settings"]["congregation"]["guid"].as_str().unwrap_or(""),
             state["settings"]["circuitSection"].as_str().unwrap_or(""),
             state["settings"]["circuitGroup"].as_str().unwrap_or(""),
             profile["conventionDate"].as_str().unwrap_or(""),
             profile["assemblyDate"].as_str().unwrap_or(""),
+            profile["memorialDate"].as_str().unwrap_or(""),
             profile["meetingTimes"]);
         (key, profile)
     };
@@ -260,6 +261,23 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
         }
     }
 
+    // Manual Memorial date (profile) is the fallback when the hub has no
+    // upcoming date (it only exposes it near the season); a future official
+    // date always wins. Past manual dates never badge.
+    {
+        let today_date = today.parse::<jiff::civil::Date>().ok();
+        let official_future = info["memorialDate"].as_str()
+            .and_then(|d| d.parse::<jiff::civil::Date>().ok())
+            .is_some_and(|d| today_date.is_some_and(|t| d >= t));
+        if !official_future {
+            if let Ok(manual_date) = manual["memorialDate"].as_str().unwrap_or("").parse::<jiff::civil::Date>() {
+                if today_date.is_some_and(|t| manual_date >= t) {
+                    info["memorialDate"] = json!(manual_date.to_string());
+                    info["memorialManual"] = json!(true);
+                }
+            }
+        }
+    }
     if let Some(date) = info["memorialDate"].as_str().filter(|d| !d.is_empty()) {
         if let Ok(memorial) = date.parse::<jiff::civil::Date>() {
             let days = memorial.duration_since(crate::clock::now().date()).as_secs() / 86400;

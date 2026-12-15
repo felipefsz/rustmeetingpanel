@@ -70,6 +70,11 @@ diretos (já transitivos; remoção é cosmética).
   (`default-features=false` quando aplicável). Nada de hook/proxy/telemetria
   (regra das referências externas).
 
+`winresource` (build-dependency só Windows, MIT, manutenção ativa):
+embute VERSIONINFO + ícone no exe — pré-requisito do SignPath gratuito.
+Não entra no binário entregue nem no build Linux; gerar `.rc` na mão foi
+descartado (rc.exe fora do PATH do runner, frágil).
+
 ## Soluções estreladas já adotadas (não reinventar)
 
 Servidor/SSE: axum+tokio. Janela/tray: wry/tao/tray-icon (Tauri).

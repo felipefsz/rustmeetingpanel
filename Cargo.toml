@@ -3,6 +3,17 @@ name = "meetingpanel"
 version = "2.5.0"
 license = "MIT"
 edition = "2021"
+description = "Local meeting panel for OBS Studio"
+repository = "https://github.com/felipefsz/rustmeetingpanel"
+
+# VERSIONINFO strings embedded in the Windows exe (build.rs + winresource);
+# FileVersion/ProductVersion come from the package version above.
+[package.metadata.winresource]
+ProductName = "Meeting Panel"
+FileDescription = "Meeting Panel - local meeting panel for OBS Studio"
+CompanyName = "Meeting Panel"
+LegalCopyright = "Copyright (c) Meeting Panel contributors. MIT License."
+OriginalFilename = "meetingpanel.exe"
 
 [dependencies]
 axum = "0.8"
@@ -28,6 +39,11 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 strip = true
+
+[target.'cfg(windows)'.build-dependencies]
+# Build-time only, Windows only: embeds VERSIONINFO + icon (SignPath
+# prerequisite). Never linked into the shipped exe; Linux never builds it.
+winresource = "0.1"
 
 [target.'cfg(windows)'.dependencies]
 tray-icon = "0.21"

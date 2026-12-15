@@ -897,6 +897,18 @@
                                 </div>
                                 <small id="assemblySummary"></small>
                             </div>
+                            <div class="settings-date-field"><span data-i18n="memorialDate">Celebração (data manual)</span>
+                                <div class="date-picker" data-ui-popover>
+                                    <button class="button button-secondary date-picker-trigger" id="memorialTrigger" type="button" data-ui-trigger>Informar data</button>
+                                    <div class="week-picker-form" data-ui-panel data-ui-position="css" aria-label="Data da Celebração">
+                                        <div data-ui-calendar="memorialDateInput" data-week-label="Sem" data-prev-label="Mês anterior" data-next-label="Próximo mês"></div>
+                                        <input id="memorialDateInput" class="ui-switch-source" type="date" tabindex="-1" aria-hidden="true">
+                                        <p class="week-date-result" id="memorialResult"></p>
+                                        <button class="button button-compact button-secondary" id="memorialClear" type="button">Limpar</button>
+                                    </div>
+                                </div>
+                                <small id="memorialSummary"></small>
+                            </div>
                             <p class="settings-group-heading" data-i18n="settingsGroupContent">Conteúdo</p>
                             <label>Idioma do conteúdo<select id="sourceLanguage" aria-describedby="sourceLanguageHelp"></select><small id="sourceLanguageHelp">Altera a fonte usada na próxima atualização da semana.</small></label>
                             <label>Prioridade da fonte<select id="officialFirst"><option value="true">Oficial primeiro</option><option value="false">Preferir complemento quando disponível</option></select></label>

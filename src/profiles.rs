@@ -66,6 +66,7 @@ fn sanitize_profile(raw: &Value, index: usize, fallback_id: &str) -> Value {
     let visit = trunc(&raw["circuitVisitWeek"], 8);
     let convention = trunc(&raw["conventionDate"], 10);
     let assembly = trunc(&raw["assemblyDate"], 10);
+    let memorial = trunc(&raw["memorialDate"], 10);
     let cover = |field: &str| {
         if raw[field].as_str() == Some("banner") { "banner" } else { "publication" }
     };
@@ -89,6 +90,7 @@ fn sanitize_profile(raw: &Value, index: usize, fallback_id: &str) -> Value {
         "circuitVisitWeek": if valid_week(&visit) { visit } else { String::new() },
         "conventionDate": if valid_date(&convention) { convention } else { String::new() },
         "assemblyDate": if valid_date(&assembly) { assembly } else { String::new() },
+        "memorialDate": if valid_date(&memorial) { memorial } else { String::new() },
         "coverSourceMidweek": cover("coverSourceMidweek"),
         "coverSourceWeekend": cover("coverSourceWeekend"),
         "weekendOpeningSongs": if raw["weekendOpeningSongs"].is_object() {
@@ -113,6 +115,7 @@ fn profile_from_settings(settings: &Value, index: usize) -> Value {
             "circuitVisitWeek": settings["circuitVisitWeek"].clone(),
             "conventionDate": settings["conventionDate"].clone(),
             "assemblyDate": settings["assemblyDate"].clone(),
+            "memorialDate": settings["memorialDate"].clone(),
             "coverSourceMidweek": settings["coverSourceMidweek"].clone(),
             "coverSourceWeekend": settings["coverSourceWeekend"].clone(),
             "weekendOpeningSongs": settings["weekendOpeningSongs"].clone(),
@@ -135,7 +138,8 @@ pub fn apply_active(state: &mut Value) {
     let settings = &mut state["settings"];
     for field in [
         "congregation", "circuitSection", "circuitGroup", "circuitVisitWeek",
-        "conventionDate", "assemblyDate", "coverSourceMidweek",
+        "conventionDate", "assemblyDate", "memorialDate",
+        "coverSourceMidweek",
         "coverSourceWeekend", "weekendOpeningSongs",
     ] {
         settings[field] = profile[field].clone();
@@ -157,7 +161,8 @@ pub fn fold_settings_into_active(state: &mut Value) {
     {
         for field in [
             "congregation", "circuitSection", "circuitGroup", "circuitVisitWeek",
-            "conventionDate", "assemblyDate", "coverSourceMidweek",
+            "conventionDate", "assemblyDate", "memorialDate",
+            "coverSourceMidweek",
             "coverSourceWeekend", "weekendOpeningSongs",
         ] {
             if !settings[field].is_null() || field == "congregation" {
@@ -407,7 +412,7 @@ mod tests {
             "congregation": {"guid": "g2", "id": 74799, "name": "Leste"},
             "circuitSection": "CE-021", "circuitGroup": "A",
             "circuitVisitWeek": "", "conventionDate": "2027-07-16",
-            "assemblyDate": "", "coverSourceMidweek": "publication",
+            "assemblyDate": "", "memorialDate": "", "coverSourceMidweek": "publication",
             "coverSourceWeekend": "banner", "weekendOpeningSongs": {}
         }));
         state["activeProfileId"] = json!("p2");

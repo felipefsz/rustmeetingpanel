@@ -23,7 +23,7 @@ assert.match(panelJs, /liveMeeting/); // switch gate confirmation
 
 // Calendar: kit calendar everywhere, no native week picker left.
 assert.doesNotMatch(panel, /type="week"/);
-for (const id of ["circuitVisitDate", "conventionDateInput", "assemblyDateInput"]) {
+for (const id of ["circuitVisitDate", "conventionDateInput", "assemblyDateInput", "memorialDateInput"]) {
   assert.match(panel, new RegExp(`data-ui-calendar="${id}"`), id);
 }
 assert.match(panel, /data-circuit-group="A"/);

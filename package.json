@@ -46,7 +46,8 @@
     "test:all": "npm run check && npm run test:layout && npm run test:appinfo && npm run test:sources && npm run test:catalog && npm run test:songs && npm run test:covers && npm run test:issue && npm run test:schedule && npm run test:download && npm run test:media && npm run test:motion && npm run test:audit && npm run test:timeline && npm run test:parts && npm run test:uikit && npm run test:uikit-static && npm run test:kit-browser && npm run test:ux && npm run test:performance && npm run test:ui && npm run test:design && npm run test:navigation && npm run test:operations",
     "test:kit-browser": "node ./tests/kit-browser.cjs",
     "test:soak": "node ./tests/soak.cjs",
-    "test:mobile": "node ./tests/mobile-responsive.cjs"
+    "test:mobile": "node ./tests/mobile-responsive.cjs",
+    "test:versioninfo": "node ./tests/versioninfo-static.cjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

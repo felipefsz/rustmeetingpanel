@@ -131,6 +131,7 @@ build Linux):
 | `tao` | laço de eventos Win32 | Apache-2.0 |
 | `tray-icon` | ícone da bandeja | MIT OR Apache-2.0 |
 | `muda` (via `tray-icon`) | menu da bandeja | Apache-2.0 OR MIT |
+| `winresource` (build, só Windows) | VERSIONINFO + ícone no exe | MIT |
 
 Upstreams: https://github.com/tokio-rs/axum, https://github.com/tokio-rs/tokio,
 https://github.com/BurntSushi/jiff, https://github.com/image-rs/image,

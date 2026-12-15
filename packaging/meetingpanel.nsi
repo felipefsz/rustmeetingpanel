@@ -12,6 +12,18 @@ Unicode True
 !endif
 
 Name "Meeting Panel"
+; Icon + VERSIONINFO for the installer itself (SignPath signs both).
+; Generate the icon first: python scripts/make-icon.py
+!if /FileExists "meetingpanel.ico"
+  !define MUI_ICON "meetingpanel.ico"
+  !define MUI_UNICON "meetingpanel.ico"
+!endif
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey "ProductName" "Meeting Panel"
+VIAddVersionKey "FileDescription" "Meeting Panel installer"
+VIAddVersionKey "CompanyName" "Meeting Panel"
+VIAddVersionKey "LegalCopyright" "Copyright (c) Meeting Panel contributors. MIT License."
+VIAddVersionKey "FileVersion" "${VERSION}.0"
 OutFile "MeetingPanel-${VERSION}-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\MeetingPanel"
 RequestExecutionLevel user

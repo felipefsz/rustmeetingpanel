@@ -190,7 +190,7 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
             state["settings"]["circuitSection"] = json!(trunc(&s(&settings["circuitSection"]), 16));
         }
         enum_field(&settings, state, "circuitGroup", &["", "A", "B"]);
-        for field in ["conventionDate", "assemblyDate"] {
+        for field in ["conventionDate", "assemblyDate", "memorialDate"] {
             if has(&settings, field) {
                 let date = s(&settings[field]);
                 let valid = date.parse::<jiff::civil::Date>().is_ok();

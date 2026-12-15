@@ -3612,6 +3612,12 @@ async function loadSourceLanguages() {
     };
     try {
         const payload = await request("/api/languages");
+        const help = document.getElementById("sourceLanguageHelp");
+        if (help) {
+            help.textContent = payload.hubLanguageCheck?.status === "mismatch"
+                ? uiText("hubLanguageMismatch", "Aviso: este idioma não apareceu na lista oficial do hub. A reunião não é bloqueada; confira o idioma do conteúdo.")
+                : uiText("sourceLanguageHelp", "Altera a fonte usada na próxima atualização da semana.");
+        }
         const remote = Array.isArray(payload.languages) ? payload.languages : [];
         renderOptions(remote.length ? remote : (sourceLanguages.length ? sourceLanguages : fallback));
     } catch {
@@ -7042,6 +7048,7 @@ function syncProfileDateFields(settings) {
     } else document.getElementById("circuitVisitDate").value = "";
     document.getElementById("conventionDateInput").value = settings.conventionDate || "";
     document.getElementById("assemblyDateInput").value = settings.assemblyDate || "";
+    document.getElementById("memorialDateInput").value = settings.memorialDate || "";
     document.querySelectorAll("[data-circuit-group]").forEach(button =>
         button.setAttribute("aria-pressed", String(button.dataset.circuitGroup === (settings.circuitGroup || ""))));
     updateProfileDateSummaries(settings);
@@ -7067,6 +7074,12 @@ function updateProfileDateSummaries(settings) {
     document.getElementById("assemblySummary").textContent = assembly
         ? uiText("assemblyEffect", "Sem reunião local nesse fim de semana.")
         : uiText("assemblyHint", "Se não informar, a data vem do hub pelo circuito e grupo.");
+    const memorial = settings.memorialDate || "";
+    document.getElementById("memorialTrigger").textContent = memorial
+        ? dateLabel(memorial) : uiText("informDate", "Informar data");
+    document.getElementById("memorialSummary").textContent = memorial
+        ? uiText("memorialEffect", "Nesse dia não há reunião. A data oficial do hub, quando houver, tem precedência.")
+        : uiText("memorialHint", "Opcional: só é usada se o hub ainda não tiver a próxima data.");
 }
 function draftDateChange(field, value) {
     if (!settingsDraft) return;
@@ -7094,10 +7107,15 @@ document.getElementById("assemblyDateInput").addEventListener("change", event =>
     draftDateChange("assemblyDate", event.target.value);
     document.getElementById("assemblyResult").textContent = dateLabel(event.target.value);
 });
+document.getElementById("memorialDateInput").addEventListener("change", event => {
+    draftDateChange("memorialDate", event.target.value);
+    document.getElementById("memorialResult").textContent = dateLabel(event.target.value);
+});
 for (const [clearId, inputId, field] of [
     ["circuitVisitClear", "circuitVisitDate", "circuitVisitWeek"],
     ["conventionClear", "conventionDateInput", "conventionDate"],
-    ["assemblyClear", "assemblyDateInput", "assemblyDate"]
+    ["assemblyClear", "assemblyDateInput", "assemblyDate"],
+    ["memorialClear", "memorialDateInput", "memorialDate"]
 ]) {
     document.getElementById(clearId).addEventListener("click", () => {
         document.getElementById(inputId).value = "";

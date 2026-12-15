@@ -200,6 +200,96 @@ fn windows_jw_library(options: &Value) -> Option<Value> {
     }))
 }
 
+
+/// Hub language check (Camada 2 leftover): is the configured content
+/// language in the hub's official list? Cached a week on disk, offline
+/// falls back to the last good list, and "unknown" never blocks anything
+/// — the panel only shows a discreet note in Settings > Sources.
+fn hub_language_codes(value: &Value, out: &mut Vec<String>, depth: usize) {
+    if depth > 4 { return; }
+    const KEYS: [&str; 10] = ["code", "languageCode", "langCode", "symbol",
+        "locale", "writtenLanguage", "mepsCode", "language", "lang", "id"];
+    match value {
+        Value::Array(items) => items.iter().for_each(|i| hub_language_codes(i, out, depth + 1)),
+        Value::Object(map) => {
+            for (key, item) in map {
+                if KEYS.contains(&key.as_str()) {
+                    if let Some(text) = item.as_str() {
+                        let text = text.trim().to_lowercase();
+                        if !text.is_empty() && text.len() <= 12 { out.push(text); }
+                    }
+                }
+                hub_language_codes(item, out, depth + 1);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn hub_language_status(codes: &[String], candidates: &[String]) -> &'static str {
+    if codes.is_empty() { return "unknown"; }
+    let hit = candidates.iter().any(|c| {
+        let c = c.trim().to_lowercase();
+        !c.is_empty() && codes.iter().any(|code| {
+            code == &c || code.split(['-', '_']).next() == Some(c.as_str())
+                || c.split(['-', '_']).next() == Some(code.as_str())
+        })
+    });
+    if hit { "ok" } else { "mismatch" }
+}
+
+async fn hub_language_check(app: &AppState, candidates: Vec<String>) -> Value {
+    let path = app.root.join("storage/runtime/hub-languages.json");
+    let cache = read_json(&path);
+    let today = crate::clock::now().date();
+    let cache_fresh = cache.as_ref()
+        .and_then(|c| c["fetchedOn"].as_str())
+        .and_then(|d| d.parse::<jiff::civil::Date>().ok())
+        .is_some_and(|d| (today - d).get_days() < 7);
+    let mut codes: Vec<String> = cache.as_ref()
+        .and_then(|c| c["codes"].as_array())
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
+    let mut source = if codes.is_empty() { "none" } else { "cache" };
+    if !cache_fresh {
+        let fetched = async {
+            let client = reqwest::Client::builder().user_agent("MeetingPanel").build().ok()?;
+            let mut response = client
+                .get("https://hub.jw.org/meetings/api/languages")
+                .timeout(std::time::Duration::from_secs(5))
+                .send().await.ok()?.error_for_status().ok()?;
+            let mut body: Vec<u8> = Vec::new();
+            while let Some(chunk) = response.chunk().await.ok()? {
+                body.extend_from_slice(&chunk);
+                if body.len() > 2 * 1024 * 1024 { return None; }
+            }
+            serde_json::from_slice::<Value>(&body).ok()
+        }.await;
+        if let Some(value) = fetched {
+            let mut fresh_codes = Vec::new();
+            hub_language_codes(&value, &mut fresh_codes, 0);
+            fresh_codes.sort();
+            fresh_codes.dedup();
+            if !fresh_codes.is_empty() {
+                codes = fresh_codes;
+                source = "hub";
+                if let Some(parent) = path.parent() {
+                    let _ = tokio::fs::create_dir_all(parent).await;
+                }
+                let record = json!({"fetchedOn": today.to_string(), "codes": codes});
+                if let Ok(text) = serde_json::to_string(&record) {
+                    let _ = tokio::fs::write(&path, text).await;
+                }
+            }
+        }
+    }
+    json!({
+        "status": hub_language_status(&codes, &candidates),
+        "source": source,
+        "checkedOn": cache.as_ref().and_then(|c| c["fetchedOn"].as_str()).unwrap_or(""),
+    })
+}
+
 pub async fn languages(State(app): State<Arc<AppState>>) -> Response {
     let config = language_config(&app);
     let mut codes = configured_languages(&config);
@@ -227,11 +317,20 @@ pub async fn languages(State(app): State<Arc<AppState>>) -> Response {
             "watchtower": watchtower,
         })
     }).collect();
+    let selected = selected_language(&app, &config).await;
+    let selected_profile = profile(&config, &selected);
+    let candidates = vec![
+        selected.clone(),
+        selected_profile["writtenLanguage"].as_str().unwrap_or("").to_string(),
+        selected_profile["interfaceLocale"].as_str().unwrap_or("").to_string(),
+        selected_profile["jwPath"].as_str().unwrap_or("").to_string(),
+    ];
     Json(json!({
         "ok": true,
         "defaultLanguage": default_language(&config),
-        "selectedLanguage": selected_language(&app, &config).await,
+        "selectedLanguage": selected,
         "languages": languages,
+        "hubLanguageCheck": hub_language_check(&app, candidates).await,
     })).into_response()
 }
 
@@ -694,6 +793,20 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0]["copyright"], "2015");
         assert_eq!(entries[0]["shortTitle"], "Bíblia de Estudo");
+    }
+
+    #[test]
+    fn hub_language_codes_and_status() {
+        let payload = json!({"items": [
+            {"code": "PT", "name": "Português"},
+            {"languageCode": "E", "locale": "en-US"},
+        ]});
+        let mut codes = Vec::new();
+        hub_language_codes(&payload, &mut codes, 0);
+        assert_eq!(hub_language_status(&codes, &["pt".into()]), "ok");
+        assert_eq!(hub_language_status(&codes, &["en".into(), "E".into()]), "ok");
+        assert_eq!(hub_language_status(&codes, &["es".into()]), "mismatch");
+        assert_eq!(hub_language_status(&[], &["pt".into()]), "unknown");
     }
 
     #[test]
