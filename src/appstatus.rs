@@ -77,6 +77,7 @@ pub async fn status(State(state): State<Arc<crate::AppState>>) -> Json<Value> {
         "uptimeSeconds": state.started.elapsed().as_secs(),
         "tray": cfg!(windows),
         "lanEnabled": snapshot["settings"]["lanEnabled"].as_bool().unwrap_or(false),
+        "mdnsEnabled": snapshot["settings"]["mdnsEnabled"].as_bool().unwrap_or(false),
         "lanBound": state.lan_bound,
         "lanUrl": if state.lan_bound {
             format!("http://{}:{}/panel.html", crate::pairing::lan_ip(), state.port)

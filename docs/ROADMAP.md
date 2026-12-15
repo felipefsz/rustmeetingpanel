@@ -52,7 +52,7 @@ contrato/formato. Push sem release não sobe versão.
 - [x] OBS: cenas por papel, reconexão com backoff 5→60s, status no painel.
 - [x] Stream Deck via `POST /api/action` local (docs/STREAM-DECK.md). Atalho global: sem dep nova por ora.
 - [x] API de papel/expiração da sessão (`GET /api/session`).
-- [ ] Descoberta do PC na LAN (mDNS) atrás de opt-in, pareamento continua QR.
+- [x] Descoberta do PC na LAN (mDNS) opt-in, pareamento continua QR.
 - [ ] HTTPS na LAN: adiado (críticos: fricção > ganho; TTL curto mitiga).
 
 ## Camada 5 — Distribuição

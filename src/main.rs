@@ -19,6 +19,7 @@ mod icons;
 mod pairing;
 mod sources;
 mod timeline;
+mod mdns;
 mod media;
 mod meeting_data;
 mod refresh;
@@ -281,6 +282,11 @@ async fn serve(port: u16) {
         Some("0") => false,
         _ => store.snapshot().await["settings"]["lanEnabled"].as_bool().unwrap_or(false),
     };
+    if lan_bound
+        && store.snapshot().await["settings"]["mdnsEnabled"].as_bool().unwrap_or(false)
+    {
+        mdns::spawn(port);
+    }
     let app_state = Arc::new(AppState::new(root.clone(), port, lan_bound, store));
     let app = Router::new()
         .route("/", get(|| async { Redirect::permanent("/panel.html") }))

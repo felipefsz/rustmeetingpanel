@@ -162,6 +162,7 @@
         <p>Aponte a câmera do celular para o código. Ele vale por poucos minutos e só pode ser usado uma vez.</p>
         <div class="row">
           <button id="lanToggle" type="button">Ligar rede local</button>
+          <button id="mdnsToggle" type="button">Descoberta automática (mDNS)</button>
           <span class="msg" id="lanMsg" style="margin:0"></span>
         </div>
         <div class="row">
@@ -260,6 +261,8 @@ async function refresh() {
       : "Ligado, sem conexão: " + (obs.error || "tentando…"));
     $("log").textContent = (d.logLines || []).join("\n") || "Sem registros ainda.";
     lanEnabled = !!d.lanEnabled;
+    mdnsEnabled = !!d.mdnsEnabled;
+    $("mdnsToggle").textContent = mdnsEnabled ? "Desligar descoberta (mDNS)" : "Ligar descoberta (mDNS)";
     $("lanToggle").textContent = lanEnabled ? "Desligar rede local" : "Ligar rede local";
     $("pairNew").disabled = !d.lanBound;
     $("stepLan").classList.toggle("done", !!d.lanBound);
@@ -319,6 +322,15 @@ async function refreshDevices() {
   } catch { /* status poll already reports a dead server */ }
 }
 let lanEnabled = false;
+let mdnsEnabled = false;
+$("mdnsToggle").addEventListener("click", async () => {
+  await fetch("/api/settings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-MeetingPanel-Action": "1" },
+    body: JSON.stringify({ settings: { mdnsEnabled: !mdnsEnabled } }),
+  });
+  await refresh();
+});
 $("lanToggle").addEventListener("click", async () => {
   $("lanToggle").disabled = true;
   try {
