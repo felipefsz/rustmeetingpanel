@@ -20,10 +20,10 @@ contrato/formato. Push sem release não sobe versão.
 - [x] Varredura de .part no boot + quota em bytes (cacheMaxGb, padrão 8).
 - [x] Playlist em streaming via disco + progresso no envio.
 - [x] CI de frontend: check JS/i18n/encoding/layout em todo push.
-- [x] cargo-deny como job no CI. [ ] Dependabot/Renovate.
+- [x] cargo-deny como job no CI. [x] Dependabot semanal.
 - [x] Soak acelerado (tests/soak.cjs, RSS/FD). [ ] Soak 2h pré-release.
 - [x] Backup/restore com resumo, undo e sem segredos.
-- [x] Diagnóstico copiável redigido. [ ] Log estruturado.
+- [x] Diagnóstico copiável redigido. [x] Log de arranque estruturado.
 
 ## Camada 2 — Domínio correto
 - [x] Selo único no calendário: Celebração, assembleia A/B e congresso
@@ -41,7 +41,7 @@ contrato/formato. Push sem release não sobe versão.
 ## Camada 3 — Interface e operação
 - [x] Alvos >=44px no caminho ao vivo; foco visível e atalhos já existiam.
 - [x] Contraste AA e zoom 200% auditados (tests/a11y-audit.cjs: 15,51:1, sem overflow).
-- [ ] Regressão visual do kit Astryx (prints comparados no CI).
+- [x] Regressão visual do painel (tests/visual-kit.cjs + baseline).
 - [x] Primeira execução: dica com ação para configurar congregação/circuito.
 - [x] Hierarquia única de status: Pronto / Atualizando / Cache / Falhou.
 - [x] Ações destrutivas com confirmação (excluir mídia) e undo de restore.

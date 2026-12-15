@@ -4,6 +4,9 @@
 - Modo ensaio: nada vai ao ar (overlay e OBS bloqueados no servidor).
 - Descoberta automática na rede local (mDNS), opt-in.
 - Pacote Linux .deb via script.
+- Liberar espaço do cache agora, nas configurações.
+- Log de arranque estruturado; Dependabot semanal.
+- Regressão visual do painel e auditoria de acessibilidade nos testes.
 
 Versão: SemVer disciplinado (minor ao fechar camada, patch para correções).
 

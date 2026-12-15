@@ -250,6 +250,8 @@
     "copyReportHint": "Partes, planejado e tempo real.",
     "reportCopied": "Relatório copiado.",
     "rehearsalToggle": "Modo ensaio",
+    "freeSpace": "Liberar espaço agora",
+    "spaceFreed": "Espaço liberado: {mb} MB.",
     "rehearsalExit": "Sair do modo ensaio?",
     "firstRunHint": "Primeira vez? Configure sua congregação e circuito para ver assembleias e horários oficiais.",
     "finishingUpload": "Concluindo gravação...",

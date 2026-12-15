@@ -155,6 +155,7 @@ const API_ROUTES: &[(&str, &[&str])] = &[
     ("/api/program", &["POST"]),
     ("/api/action", &["POST"]),
     ("/api/rehearsal", &["POST"]),
+    ("/api/cache/prune", &["POST"]),
     ("/api/refresh", &["POST"]),
     ("/api/video", &["POST"]),
     ("/api/media", &["POST"]),
@@ -273,6 +274,11 @@ async fn serve(port: u16) {
                 .unwrap_or_else(|| PathBuf::from("."))
         });
     install_log_hook(&root);
+    log_line(&root, &format!(
+        "start version={} os={} port={port}",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS
+    ));
     sweep_part_files(&root);
     let store = store::Store::load(&root).await;
     // LAN is opt-in (settings.lanEnabled, toggled on the app page; takes
@@ -325,6 +331,7 @@ async fn serve(port: u16) {
         .route("/api/diagnostics", get(backup::diagnostics))
         .route("/api/action", post(action::action))
         .route("/api/rehearsal", post(action::rehearsal))
+        .route("/api/cache/prune", post(backup::cache_prune))
         .route("/api/program", post(program::program))
         .route("/api/meeting-type", post(program::meeting_type))
         .route("/api/media", post(media::media))

@@ -36,6 +36,21 @@ fn backup_of(state: &Value) -> Value {
     })
 }
 
+/// POST /api/cache/prune — free space now (never the active week).
+pub async fn cache_prune(State(app): State<Arc<AppState>>) -> Response {
+    let state = app.store.snapshot().await;
+    let before = crate::weekcache::cache_bytes(&app.root);
+    let removed = crate::weekcache::prune_for_state(&app.root, &state);
+    let after = crate::weekcache::cache_bytes(&app.root);
+    Json(json!({
+        "ok": true,
+        "removed": removed.len(),
+        "freedBytes": before.saturating_sub(after),
+        "cacheBytes": after,
+    }))
+    .into_response()
+}
+
 pub async fn export(State(app): State<Arc<AppState>>) -> Response {
     let state = app.store.snapshot().await;
     Json(json!({"ok": true, "backup": backup_of(&state)})).into_response()

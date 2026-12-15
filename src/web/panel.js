@@ -6043,6 +6043,11 @@ document.getElementById("congregationSearchBtn").addEventListener("click", async
         }
     } catch (error) { box.textContent = error?.message || uiText("hubOffline", "Sem conexão com o hub. Tente de novo."); }
 });
+document.getElementById("cachePrune").addEventListener("click", async () => {
+    const result = await request("/api/cache/prune", { method: "POST", body: "{}" });
+    notify(uiTextFormat("spaceFreed", "Espaço liberado: {mb} MB.", { mb: Math.round((result.freedBytes || 0) / 1048576) }), "success");
+    refreshCacheMeter();
+});
 document.getElementById("rehearsalToggle").addEventListener("click", async () => {
     const enabled = !(state?.operation?.rehearsal);
     if (!enabled && !window.confirm(uiText("rehearsalExit", "Sair do modo ensaio?"))) return;
