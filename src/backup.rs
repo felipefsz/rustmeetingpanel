@@ -75,8 +75,10 @@ pub async fn restore(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         return error("Este arquivo não é um backup válido do Meeting Panel.");
     }
     if body["confirm"] != json!(true) {
+        let current = app.store.snapshot().await;
         return Json(json!({
             "ok": true, "needsConfirm": true,
+            "liveReasons": crate::profiles::live_reasons(&current),
             "summary": {
                 "createdAt": backup["createdAt"].clone(),
                 "version": backup["version"].clone(),
@@ -86,17 +88,34 @@ pub async fn restore(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         }))
         .into_response();
     }
-    // Undo point: current state as a backup, before touching anything.
+    // Same live gate as profile switch: restore swaps profiles/settings
+    // wholesale and must not slip past a meeting on air unconfirmed.
     let current = app.store.snapshot().await;
+    let reasons = crate::profiles::live_reasons(&current);
+    if !reasons.is_empty() && body["confirmLive"] != json!(true) {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({"ok": false, "code": "liveMeeting", "errorCode": "liveMeeting",
+                "reasons": reasons,
+                "error": "Há uma reunião em andamento. Confirme para restaurar mesmo assim."})),
+        ).into_response();
+    }
+    let is_undo = body["undo"] == json!(true);
+    // Undo point: current state as a backup, before touching anything.
+    // Undo itself must not overwrite it (that made undo a toggle).
     let runtime = app.root.join("storage/runtime");
-    if std::fs::create_dir_all(&runtime).is_err()
+    if !is_undo && (std::fs::create_dir_all(&runtime).is_err()
         || std::fs::write(
             runtime.join("pre-restore.json"),
             serde_json::to_string_pretty(&backup_of(&current)).unwrap_or_default(),
         )
-        .is_err()
+        .is_err())
     {
         return error("Não foi possível guardar o estado atual antes de restaurar.");
+    }
+    if is_undo {
+        // Consume the undo point so a second undo cannot re-apply.
+        let _ = std::fs::remove_file(runtime.join("pre-restore.json"));
     }
     let media_items = backup["mediaItems"].clone();
     let speakers = backup["speakers"].clone();
@@ -135,7 +154,8 @@ pub async fn undo_restore(State(app): State<Arc<AppState>>) -> Response {
     let Ok(backup) = serde_json::from_str::<Value>(&text) else {
         return error("Não há restauração para desfazer.");
     };
-    let body = json!({"backup": backup, "confirm": true});
+    // The operator explicitly clicked Desfazer; confirmLive rides along.
+    let body = json!({"backup": backup, "confirm": true, "confirmLive": true, "undo": true});
     restore(
         State(app),
         Bytes::from(serde_json::to_vec(&body).unwrap_or_default()),

@@ -294,7 +294,25 @@ fn remove_stale_update_files(exe: &Path) -> bool {
 /// background while the old process finishes exiting; if it never frees
 /// up, the next boot tries again.
 pub(crate) fn cleanup_after_update() {
+    // Windows-only: on Linux `meetingpanel.old.exe` would be a same-named
+    // file the operator kept in the portable folder, not our rollback.
+    if !cfg!(windows) {
+        return;
+    }
     let Ok(exe) = std::env::current_exe() else { return };
+    // Only a recent update's rollback: a months-old .old.exe the operator
+    // kept on purpose stays. The restart marker also counts as recent.
+    let recent = std::env::var_os("MEETINGPANEL_RESTART").is_some()
+        || stale_update_files(&exe).iter().any(|path| {
+            std::fs::metadata(path)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age.as_secs() < 7 * 24 * 3600)
+        });
+    if !recent {
+        return;
+    }
     if stale_update_files(&exe).iter().all(|path| !path.exists()) {
         return;
     }

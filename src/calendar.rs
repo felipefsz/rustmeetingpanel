@@ -170,6 +170,7 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
     if let Some(cache) = &cache {
         let fresh = cache["fetchedOn"].as_str() == Some(today.as_str())
             && cache["profileKey"].as_str() == Some(profile_key.as_str())
+            && cache["dailyDate"].as_str() == Some(today.as_str())
             && cache["memorialDate"].as_str().is_some_and(|d| !d.is_empty());
         if fresh {
             return Json(json!({"ok": true, "calendar": cache})).into_response();
@@ -183,10 +184,19 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
             .unwrap_or("")
             .to_string()
     };
+    // Cached values only carry over for the SAME profile: another
+    // congregation's manual Memorial/assembly must never leak across.
+    let same_profile = cache.as_ref()
+        .is_some_and(|c| c["profileKey"].as_str() == Some(profile_key.as_str()));
+    let mut fetched_ok = false;
     let mut info = json!({
-        "fetchedOn": today,
+        // Only stamped today after a successful fetch below; an offline
+        // boot must not poison the cache as "fresh" for the whole day.
+        "fetchedOn": cached_str("fetchedOn"),
         "profileKey": profile_key,
-        "memorialDate": cached_str("memorialDate"),
+        "memorialDate": if same_profile && cache.as_ref().is_some_and(|c| c["memorialManual"] != json!(true)) {
+            cached_str("memorialDate")
+        } else { String::new() },
         "memorialDays": Value::Null,
         "yearText": cached_str("yearText"),
         "dailyText": cached_str("dailyText"),
@@ -203,6 +213,7 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
         if let Ok(value) = serde_json::from_str::<Value>(&text) {
             if let Some(date) = value["memorialDate"].as_str().filter(|d| !d.is_empty()) {
                 info["memorialDate"] = json!(date);
+                fetched_ok = true;
             }
         }
     }
@@ -240,6 +251,7 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
                                 .or_else(|| title.find("- BIBLIOTECA"))
                                 .unwrap_or(title.len());
                             info["yearText"] = json!(title[..cut].trim());
+                            fetched_ok = true;
                         }
                     }
                 }
@@ -258,6 +270,7 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
         if let Some(daily) = extract_daily_text(&html_text(&page)) {
             info["dailyText"] = json!(daily);
             info["dailyDate"] = json!(today);
+            fetched_ok = true;
         }
     }
 
@@ -296,7 +309,9 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
             .trim()
             .to_uppercase()
     };
-    info["events"] = json!([]);
+    info["events"] = if same_profile {
+        cache.as_ref().map(|c| c["events"].clone()).unwrap_or(json!([]))
+    } else { json!([]) };
     if circuit.len() >= 2 {
         if let Some((ne_lat, ne_lon, sw_lat, sw_lon)) = uf_bounds(&circuit[..2]) {
             let url = format!(
@@ -311,8 +326,11 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
                             // Exact section when a group is set (CE-021A must
                             // not match CE-021B); prefix only without group.
                             let group = manual["circuitGroup"].as_str().unwrap_or("");
+                            let full_circuit = circuit.len() == 6
+                                && circuit.as_bytes()[2] == b'-'
+                                && circuit[3..].chars().all(|c| c.is_ascii_digit());
                             let matches = if group.is_empty() {
-                                section.starts_with(&circuit)
+                                full_circuit && section.starts_with(&circuit)
                             } else {
                                 section.replace(' ', "") == format!("{circuit}{group}")
                             };
@@ -338,6 +356,7 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
                     events.sort_by(|a, b| a["date"].as_str().cmp(&b["date"].as_str()));
                     events.truncate(6);
                     info["events"] = json!(events);
+                    fetched_ok = true;
                 }
             }
         }
@@ -419,7 +438,8 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
         events.sort_by(|a, b| a["date"].as_str().cmp(&b["date"].as_str()));
         info["events"] = json!(events);
         let times = &manual["meetingTimes"];
-        if times["midweekTime"].is_string() && times["weekendTime"].is_string() {
+        if times["midweekTime"].is_string() && times["weekendTime"].is_string()
+            && times["midweekDay"].is_i64() && times["weekendDay"].is_i64() {
             info["meetingTimes"] = json!({
                 "midweekDay": times["midweekDay"].clone(),
                 "midweekTime": times["midweekTime"].clone(),
@@ -428,6 +448,9 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
                 "manual": true,
             });
         }
+    }
+    if fetched_ok {
+        info["fetchedOn"] = json!(today);
     }
     info["dailyStale"] = json!(info["dailyDate"].as_str() != Some(today.as_str()));
     if let Some(parent) = path.parent() {

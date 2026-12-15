@@ -305,6 +305,33 @@ fn user_data_root() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// Portable folder became read-only (or portable -> installer): the
+/// fallback root would open empty and look like data loss. Copy the
+/// existing storage/ over once, when the fallback has no state yet.
+fn migrate_storage_if_needed(exe_dir: &std::path::Path, root: &std::path::Path) -> bool {
+    if exe_dir == root
+        || root.join("storage/state.json").exists()
+        || !exe_dir.join("storage/state.json").exists()
+    {
+        return false;
+    }
+    fn copy_dir(from: &std::path::Path, to: &std::path::Path) -> bool {
+        if std::fs::create_dir_all(to).is_err() {
+            return false;
+        }
+        let Ok(entries) = std::fs::read_dir(from) else { return false };
+        entries.flatten().all(|entry| {
+            let dest = to.join(entry.file_name());
+            if entry.path().is_dir() {
+                copy_dir(&entry.path(), &dest)
+            } else {
+                std::fs::copy(entry.path(), &dest).is_ok()
+            }
+        })
+    }
+    copy_dir(&exe_dir.join("storage"), &root.join("storage"))
+}
+
 fn resolve_root() -> PathBuf {
     if let Ok(root) = std::env::var("MEETINGPANEL_ROOT") {
         return PathBuf::from(root);
@@ -317,8 +344,11 @@ fn resolve_root() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."));
     // Inside an AppImage the exe folder is a read-only mount.
     let writable = std::env::var_os("APPIMAGE").is_none() && dir_writable(&exe_dir);
-    let root = choose_root(exe_dir, writable, user_data_root());
+    let root = choose_root(exe_dir.clone(), writable, user_data_root());
     let _ = std::fs::create_dir_all(&root);
+    if migrate_storage_if_needed(&exe_dir, &root) {
+        eprintln!("meetingpanel: dados migrados de {} para {}", exe_dir.display(), root.display());
+    }
     root
 }
 
@@ -645,7 +675,7 @@ fn cache_control_for(status: StatusCode) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{cache_control_for, choose_root, error_code};
+    use super::{cache_control_for, choose_root, error_code, migrate_storage_if_needed};
     use std::path::PathBuf;
     use axum::http::StatusCode;
 
@@ -664,6 +694,22 @@ mod tests {
         let fallback = PathBuf::from("/home/user/.local/share/meetingpanel");
         assert_eq!(choose_root(exe_dir.clone(), true, fallback.clone()), exe_dir);
         assert_eq!(choose_root(exe_dir, false, fallback.clone()), fallback);
+    }
+
+    #[test]
+    fn storage_migrates_to_empty_fallback_only() {
+        let base = std::env::temp_dir().join(format!("mp-root-{}", std::process::id()));
+        let exe = base.join("exe");
+        let root = base.join("fallback");
+        std::fs::create_dir_all(exe.join("storage/runtime")).unwrap();
+        std::fs::write(exe.join("storage/state.json"), "{}").unwrap();
+        assert!(migrate_storage_if_needed(&exe, &root));
+        assert!(root.join("storage/state.json").exists());
+        // Second boot: fallback already has state, never overwrite.
+        std::fs::write(root.join("storage/state.json"), "{\"keep\":1}").unwrap();
+        assert!(!migrate_storage_if_needed(&exe, &root));
+        assert_eq!(std::fs::read_to_string(root.join("storage/state.json")).unwrap(), "{\"keep\":1}");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

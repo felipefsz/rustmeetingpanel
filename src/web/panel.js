@@ -6015,8 +6015,10 @@ document.getElementById("restoreBackupFile").addEventListener("change", async ev
         const preview = await request("/api/backup/restore", { method: "POST", body: JSON.stringify({ backup }) });
         const summary = preview.summary || {};
         const when = summary.createdAt ? new Date(summary.createdAt).toLocaleDateString() : "?";
-        if (!confirm(`${uiText("restoreSummary", "Backup de")} ${when} · ${summary.mediaCount || 0} ${uiText("mediaCount", "mídias")}, ${summary.speakerCount || 0} ${uiText("speakerCount", "oradores")}. ${uiText("restoreReplaces", "Isto substitui as configurações atuais.")}`)) return;
-        const result = await request("/api/backup/restore", { method: "POST", body: JSON.stringify({ backup, confirm: true }) });
+        const liveWarning = preview.liveReasons?.length
+            ? ` ${uiText("restoreLiveWarning", "Há uma reunião em andamento; restaurar troca perfis e configurações mesmo assim.")}` : "";
+        if (!confirm(`${uiText("restoreSummary", "Backup de")} ${when} · ${summary.mediaCount || 0} ${uiText("mediaCount", "mídias")}, ${summary.speakerCount || 0} ${uiText("speakerCount", "oradores")}. ${uiText("restoreReplaces", "Isto substitui as configurações atuais.")}${liveWarning}`)) return;
+        const result = await request("/api/backup/restore", { method: "POST", body: JSON.stringify({ backup, confirm: true, confirmLive: true }) });
         if (result.state) renderState(result.state);
         notify(uiText("backupRestored", "Configurações restauradas."), "success", {
             duration: 15000,
@@ -6757,7 +6759,32 @@ async function showCalendarNotice() {
         const badge = document.getElementById("calendarBadge");
         const visitWeek = state?.settings?.circuitVisitWeek;
         const now = new Date();
-        const isoWeek = isoWeekOf(now.toISOString().slice(0, 10));
+        const todayIso = localIso(now);
+        const isoWeek = isoWeekOf(todayIso);
+        // One badge: the NEAREST upcoming event within 60 days, among
+        // Memorial, assembly/convention and the overseer visit.
+        const candidates = [];
+        if (calendar.memorialDate && calendar.memorialDays >= 0 && calendar.memorialDays <= 60) {
+            const date = new Date(`${calendar.memorialDate}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" });
+            candidates.push({ date: calendar.memorialDate, text: `Celebração · ${date} · sem reunião` });
+        }
+        for (const event of calendar.events || []) {
+            const endDate = event.endDate || event.date;
+            if (!event.date || endDate < todayIso || event.date > addDaysIso(todayIso, 60)) continue;
+            const date = new Date(`${event.date}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+            const end = event.endDate ? ` a ${new Date(`${event.endDate}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" })}` : "";
+            candidates.push({ date: event.date, text: event.kind === "assembly" ? `Assembleia ${event.label} · ${date} · sem reunião local` : `Congresso · ${date}${end} · sem reunião local` });
+        }
+        if (visitWeek && visitWeek >= isoWeek) {
+            const [year, week] = visitWeek.split("-W").map(Number);
+            const monday = isoWeekMonday(year, week);
+            if (monday <= addDaysIso(todayIso, 60)) {
+                candidates.push({ date: monday, text: `Visita do viajante · semana ${visitWeek.slice(6)}/${visitWeek.slice(0, 4)}` });
+            }
+        }
+        candidates.sort((a, b) => a.date.localeCompare(b.date));
+        badge.hidden = !candidates.length;
+        if (candidates.length) badge.textContent = candidates[0].text;
         if (calendar.memorialDate && calendar.memorialDays >= 0 && calendar.memorialDays <= 60) {
             const date = new Date(`${calendar.memorialDate}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" });
             badge.textContent = `Celebração · ${date} · sem reunião`;

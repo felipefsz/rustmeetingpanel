@@ -93,9 +93,14 @@ fn sanitize_profile(raw: &Value, index: usize, fallback_id: &str) -> Value {
         "memorialDate": if valid_date(&memorial) { memorial } else { String::new() },
         "coverSourceMidweek": cover("coverSourceMidweek"),
         "coverSourceWeekend": cover("coverSourceWeekend"),
-        "weekendOpeningSongs": if raw["weekendOpeningSongs"].is_object() {
-            raw["weekendOpeningSongs"].clone()
-        } else { json!({}) },
+        // Capped: a bloated/adulterated backup must not inflate every
+        // state snapshot forever.
+        "weekendOpeningSongs": raw["weekendOpeningSongs"].as_object()
+            .map(|map| Value::Object(map.iter().take(64)
+                .filter(|(k, v)| k.len() <= 40
+                    && (v.is_number() || v.as_str().is_some_and(|s| s.len() <= 40)))
+                .map(|(k, v)| (k.clone(), v.clone())).collect()))
+            .unwrap_or_else(|| json!({})),
         "meetingTimes": {
             "midweekDay": day("midweekDay"), "midweekTime": time("midweekTime"),
             "weekendDay": day("weekendDay"), "weekendTime": time("weekendTime"),
@@ -290,10 +295,45 @@ pub async fn profiles_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
     }
 
     let incoming = body["profile"].clone();
+    let confirm_live = body["confirmLive"] == json!(true);
+    // Revalidate inside the lock: a timer/overlay starting between the
+    // snapshot check above and the mutation must not slip past the gate,
+    // and a concurrent switch must not let delete remove the new active.
+    let rejected: std::sync::Arc<std::sync::Mutex<Option<Response>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(None));
+    let rejected_in = rejected.clone();
     let state = app
         .store
         .update(|state| {
             normalize_profiles(state);
+            let list = state["profiles"].as_array().cloned().unwrap_or_default();
+            let active = state["activeProfileId"].as_str().unwrap_or("");
+            let live = live_reasons(state);
+            let reject = match action {
+                "create" if list.len() >= MAX_PROFILES => Some(error(
+                    StatusCode::BAD_REQUEST, "profileLimit", "Limite de perfis atingido.")),
+                "delete" if list.len() <= 1 || id == active => Some(error(
+                    StatusCode::BAD_REQUEST, "profileInUse",
+                    "Troque de perfil antes de excluir o ativo; o último perfil não pode ser excluído.")),
+                "switch" if id != active && !confirm_live && !live.is_empty() => Some((
+                    StatusCode::CONFLICT,
+                    Json(json!({"ok": false, "code": "liveMeeting", "errorCode": "liveMeeting",
+                        "reasons": live,
+                        "error": "Há uma reunião em andamento. Confirme para trocar de perfil mesmo assim."})),
+                ).into_response()),
+                // Editing the ACTIVE profile mid-meeting is a disguised switch.
+                "update" if id == active && !confirm_live && !live.is_empty() => Some((
+                    StatusCode::CONFLICT,
+                    Json(json!({"ok": false, "code": "liveMeeting", "errorCode": "liveMeeting",
+                        "reasons": live,
+                        "error": "Há uma reunião em andamento. Confirme para alterar o perfil ativo mesmo assim."})),
+                ).into_response()),
+                _ => None,
+            };
+            if let Some(response) = reject {
+                *rejected_in.lock().unwrap_or_else(|e| e.into_inner()) = Some(response);
+                return;
+            }
             match action {
                 "create" => {
                     let index = state["profiles"].as_array().map_or(0, Vec::len);
@@ -344,6 +384,9 @@ pub async fn profiles_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
             normalize_profiles(state);
         })
         .await;
+    if let Some(response) = rejected.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        return response;
+    }
     Json(json!({
         "ok": true,
         "profiles": state["profiles"].clone(),
@@ -430,5 +473,17 @@ mod tests {
         state["overlay"]["visible"] = json!(true);
         state["timer"]["status"] = json!("running");
         assert_eq!(live_reasons(&state), vec!["overlay", "timer"]);
+    }
+
+    #[test]
+    fn weekend_songs_capped_in_sanitize() {
+        let mut songs = serde_json::Map::new();
+        for i in 0..200 {
+            songs.insert(format!("2026-{i}"), json!(i));
+        }
+        songs.insert("x".repeat(100), json!(1));
+        let profile = sanitize_profile(
+            &json!({"id": "a", "weekendOpeningSongs": Value::Object(songs)}), 0, "a");
+        assert!(profile["weekendOpeningSongs"].as_object().unwrap().len() <= 64);
     }
 }
