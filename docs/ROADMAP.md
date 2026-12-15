@@ -12,14 +12,13 @@ estável. Funcional primeiro; Android é luxo pra depois (pausado).
 
 ## Camada 1 — Confiabilidade do núcleo
 - [x] Teto de conexões SSE global (64) + por IP (8; loopback 32).
-- [~] Varredura de .part órfãos no boot feita; quota em bytes pendente.
-- [ ] Playlist em streaming (sem buffer de até 2 GiB em RAM).
-- [ ] CI de frontend: check JS/i18n/encoding/layout em todo push.
-- [ ] cargo-deny como job no CI; Dependabot/Renovate para crates.
-- [ ] Teste de longa duração: reunião simulada de 2h (timer, SSE, mídia,
-      reconexão) sem vazamento de memória/handle.
-- [ ] Backup/restore do estado e das configurações (exportar/importar).
-- [ ] Log estruturado com rotação e tela de diagnóstico copiável.
+- [x] Varredura de .part no boot + quota em bytes (cacheMaxGb, padrão 8).
+- [x] Playlist em streaming via disco + progresso no envio.
+- [x] CI de frontend: check JS/i18n/encoding/layout em todo push.
+- [x] cargo-deny como job no CI. [ ] Dependabot/Renovate.
+- [x] Soak acelerado (tests/soak.cjs, RSS/FD). [ ] Soak 2h pré-release.
+- [x] Backup/restore com resumo, undo e sem segredos.
+- [x] Diagnóstico copiável redigido. [ ] Log estruturado.
 
 ## Camada 2 — Domínio correto
 - [ ] Selo único no calendário: Celebração (sem reunião), assembleia A/B,
