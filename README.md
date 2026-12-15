@@ -1,10 +1,10 @@
 # Meeting Panel - Reuniões de Meio de Semana e Fim de Semana
 
-**v2.2.0**
+**v2.3.0**
 
 Painel local para anunciar, no OBS Studio, a capa da semana, as partes das reuniões, o relógio, mídia e até quatro pessoas. O conteúdo oficial pode ser carregado em português ou inglês.
 
-> **Estado atual:** v2.2.0 — backend **Rust oficial** (Cargo na raiz, `meetingpanel.exe` único). PowerShell v1.1.0 arquivado em `legacy/ps1/` e como pacote baixável nas Releases. Testes Rust: 97/97 (`cargo test` na raiz).
+> **Estado atual:** v2.3.0 — backend **Rust oficial** (Cargo na raiz, `meetingpanel.exe` único). PowerShell v1.1.0 arquivado em `legacy/ps1/` e como pacote baixável nas Releases. Testes Rust: 97/97 (`cargo test` na raiz).
 
 ## Como iniciar
 
@@ -116,7 +116,7 @@ Identificadores internos, nomes de arquivos e pastas ficam em inglês. Somente o
 
 ## Versões
 
-A versão pública atual é `2.2.0`. As versões públicas seguem o formato `x.y.z` (semver). O número inteiro `version` em `storage/state.json` é uma migração interna do formato dos dados e pode mudar independentemente.
+A versão pública atual é `2.3.0`. As versões públicas seguem o formato `x.y.z` (semver). O número inteiro `version` em `storage/state.json` é uma migração interna do formato dos dados e pode mudar independentemente.
 
 Versões aprovadas ficam na pasta `releases/` do repositório, seguindo o padrão GitHub:
 

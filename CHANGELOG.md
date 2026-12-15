@@ -1,5 +1,10 @@
 # Changelog — Meeting Panel
 
+## v2.3.0
+- Modo ensaio: nada vai ao ar (overlay e OBS bloqueados no servidor).
+- Descoberta automática na rede local (mDNS), opt-in.
+- Pacote Linux .deb via script.
+
 Versão: SemVer disciplinado (minor ao fechar camada, patch para correções).
 
 ## v2.2.0 — Camadas 2–4: domínio, interface, integrações
