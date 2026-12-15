@@ -39,6 +39,19 @@
   removidos de caminhos de calendário/atualização/perfis.
 - Performance do tick do cronômetro/timeline mais leve e soak test
   acelerado limpo (sem crescimento de memória/FDs nem respostas falhas).
+- Assets comprimidos (gzip) com revalidação por ETag: abrir painel/
+  remote/app pela LAN cai de ~1,19 MB para ~265 KB na primeira vez e
+  reaberturas respondem 304 vazio, sem risco de JS velho pós-update.
+- Calendário com cache negativo de 10 min: hub fora não é martelado a
+  cada chamada, último dado bom continua servido e a recuperação
+  aparece na primeira chamada após o TTL.
+- Papel só-ver recebe projeção reduzida do estado (sem settings,
+  perfis alheios, guid da congregação ou diagnósticos) em `/api/state`,
+  SSE e `/api/calendar`; revogar o aparelho ou expirar a sessão
+  encerra o stream ao vivo em até um ping.
+- Varredura de qualidade: calendário navegável por teclado de verdade,
+  picker de perfis sempre abre em modo escolha, 41 textos PT/EN que
+  faltavam nas telas novas e calendário trocando de idioma junto.
 
 ## v2.4.0
 

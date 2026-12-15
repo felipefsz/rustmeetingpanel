@@ -38,11 +38,11 @@ mod selfupdate;
 mod theme;
 mod tray;
 mod video;
+mod static_assets;
 mod store;
 mod weekcache;
 
 use axum::{extract::{DefaultBodyLimit, Request, State}, http::StatusCode, response::{IntoResponse, Redirect}, routing::{get, post}, Json, Router};
-use tower::ServiceExt;
 use serde_json::{json, Value};
 use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 use tower_http::services::ServeDir;
@@ -216,12 +216,24 @@ fn jw_icons_font_response(bytes: Option<Vec<u8>>) -> axum::response::Response {
 }
 
 /// PS1 Send-StateResponse: ETag from the revision, 304 on If-None-Match.
+/// A paired "view" device (or any unknown remote role) receives the
+/// reduced projection instead of the full snapshot; its ETag carries a
+/// `view-` marker so a cached full/reduced body can never answer for
+/// the other after a role change. Missing extension = reduced
+/// (fail-closed); the auth middleware always inserts one.
 async fn state(
     State(app): State<Arc<AppState>>,
+    access: Option<axum::Extension<auth::SnapshotAccess>>,
     headers: axum::http::HeaderMap,
 ) -> axum::response::Response {
     let snapshot = app.store.snapshot().await;
-    let etag = format!("\"state-{}\"", snapshot["revision"].as_i64().unwrap_or(0));
+    let reduced = access.map(|axum::Extension(a)| a) != Some(auth::SnapshotAccess::Full);
+    let revision = snapshot["revision"].as_i64().unwrap_or(0);
+    let etag = if reduced {
+        format!("\"state-view-{revision}\"")
+    } else {
+        format!("\"state-{revision}\"")
+    };
     let if_none_match = headers.get("if-none-match")
         .and_then(|value| value.to_str().ok()).unwrap_or("");
     if if_none_match == etag || if_none_match == "*" {
@@ -230,7 +242,8 @@ async fn state(
              (axum::http::header::CONTENT_TYPE, "application/json; charset=utf-8".to_string())],
             "").into_response();
     }
-    ([(axum::http::header::ETAG, etag)], Json(snapshot)).into_response()
+    let body = if reduced { store::view_projection(&snapshot) } else { snapshot };
+    ([(axum::http::header::ETAG, etag)], Json(body)).into_response()
 }
 
 /// Clean exit (tray "Sair", status page): flush state before leaving.
@@ -297,11 +310,12 @@ fn run_server(port: u16) {
         .block_on(serve(port));
 }
 
-fn page_asset(name: &str) -> axum::response::Response {
+/// Embedded page through the static-asset pipeline (gzip + strong ETag +
+/// no-cache revalidation, see static_assets.rs).
+fn page_asset(name: &str, headers: &axum::http::HeaderMap) -> axum::response::Response {
     match WebAssets::get(name) {
-        Some(page) => (StatusCode::OK,
-            [(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")],
-            page.data.into_owned()).into_response(),
+        Some(page) => static_assets::respond(
+            page.data, "text/html; charset=utf-8", StatusCode::OK, headers),
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }
@@ -409,21 +423,24 @@ async fn serve(port: u16) {
     let app_state = Arc::new(AppState::new(root.clone(), port, lan_bound, store));
     let app = Router::new()
         .route("/", get(|| async { Redirect::permanent("/panel") }))
-        .route("/remote", get(|| async { page_asset("remote.html") }))
-        .route("/panel", get(|| async { page_asset("panel.html") }))
-        .route("/overlay", get(|| async { page_asset("overlay.html") }))
-        .route("/app", get(|| async { page_asset("app.html") }))
+        .route("/remote", get(|headers: axum::http::HeaderMap| async move {
+            page_asset("remote.html", &headers)
+        }))
+        .route("/panel", get(|headers: axum::http::HeaderMap| async move {
+            page_asset("panel.html", &headers)
+        }))
+        .route("/overlay", get(|headers: axum::http::HeaderMap| async move {
+            page_asset("overlay.html", &headers)
+        }))
+        .route("/app", get(|headers: axum::http::HeaderMap| async move {
+            page_asset("app.html", &headers)
+        }))
         .route("/favicon.ico", get(|| async {
             (StatusCode::NO_CONTENT,
              [(axum::http::header::CONTENT_TYPE, "image/x-icon")], "")
         }))
-        .route("/pair", get(|| async {
-            match WebAssets::get("pair.html") {
-                Some(page) => (StatusCode::OK,
-                    [(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")],
-                    page.data.into_owned()).into_response(),
-                None => StatusCode::NOT_FOUND.into_response(),
-            }
+        .route("/pair", get(|headers: axum::http::HeaderMap| async move {
+            page_asset("pair.html", &headers)
         }))
         .route("/icons/{name}", get(icons::icon))
         .route("/api/health", get(health))
@@ -480,10 +497,17 @@ async fn serve(port: u16) {
                 .unwrap_or_else(|| StatusCode::METHOD_NOT_ALLOWED.into_response())
         })
         .fallback(move |request: Request| {
-            let web = ServeDir::new(root.join("src/web"));
+            // Static assets: the on-disk src/web copy wins in a dev
+            // checkout (edit + reload), the embedded copy serves the
+            // packaged exe. Both go through static_assets (gzip, strong
+            // ETag, no-cache revalidation) instead of ServeDir/no-store.
+            let web_root = root.join("src/web");
+            let method = request.method().clone();
+            let headers = request.headers().clone();
+            let url_path = request.uri().path().to_string();
             async move {
-                if request.uri().path().starts_with("/api/") {
-                    if let Some(response) = method_not_allowed(request.uri().path()) {
+                if url_path.starts_with("/api/") {
+                    if let Some(response) = method_not_allowed(&url_path) {
                         return response;
                     }
                     return (StatusCode::NOT_FOUND, Json(json!({
@@ -491,33 +515,35 @@ async fn serve(port: u16) {
                         "error": "A rota solicitada não existe."
                     }))).into_response();
                 }
-                let path = request.uri().path().trim_start_matches('/').to_string();
-                match web.oneshot(request).await {
-                    Ok(response) if response.status() != StatusCode::NOT_FOUND => response.into_response(),
-                    _ => match WebAssets::get(&path) {
-                        Some(asset) => {
-                            let mime = match path.rsplit('.').next().unwrap_or("") {
-                                "html" => "text/html; charset=utf-8",
-                                "css" => "text/css; charset=utf-8",
-                                "js" => "text/javascript; charset=utf-8",
-                                "json" => "application/json",
-                                "webmanifest" => "application/manifest+json",
-                                "svg" => "image/svg+xml",
-                                "txt" => "text/plain; charset=utf-8",
-                                "png" => "image/png",
-                                "woff2" => "font/woff2",
-                                _ => "application/octet-stream",
-                            };
-                            ([(axum::http::header::CONTENT_TYPE, mime)], asset.data.into_owned()).into_response()
+                if method != axum::http::Method::GET
+                    && method != axum::http::Method::HEAD
+                {
+                    return StatusCode::METHOD_NOT_ALLOWED.into_response();
+                }
+                if let Some(rel) = static_assets::rel_path(&url_path) {
+                    let mime = static_assets::mime_for(&url_path);
+                    if let Some(file) = static_assets::disk_file(&web_root, &rel) {
+                        if let Ok(bytes) = tokio::fs::read(&file).await {
+                            return static_assets::respond(
+                                std::borrow::Cow::Owned(bytes), mime,
+                                StatusCode::OK, &headers);
                         }
-                        // PS1 Send-NotFoundResponse: the styled 404 page.
-                        None => match WebAssets::get("not-found.html") {
-                            Some(page) => (StatusCode::NOT_FOUND,
-                                [(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")],
-                                page.data.into_owned()).into_response(),
-                            None => (StatusCode::NOT_FOUND, "Recurso não encontrado.").into_response(),
-                        },
-                    },
+                    }
+                    let key = rel.iter()
+                        .map(|part| part.to_string_lossy())
+                        .collect::<Vec<_>>().join("/");
+                    if let Some(asset) = WebAssets::get(&key) {
+                        return static_assets::respond(
+                            asset.data, mime, StatusCode::OK, &headers);
+                    }
+                }
+                // PS1 Send-NotFoundResponse: the styled 404 page.
+                match WebAssets::get("not-found.html") {
+                    Some(page) => static_assets::respond(
+                        page.data, "text/html; charset=utf-8",
+                        StatusCode::NOT_FOUND, &headers),
+                    None => (StatusCode::NOT_FOUND, "Recurso não encontrado.")
+                        .into_response(),
                 }
             }
         })
@@ -587,7 +613,7 @@ async fn serve(port: u16) {
 /// clients need the LAN opt-in plus a paired session, by role.
 async fn auth_middleware(
     State(app): State<Arc<AppState>>,
-    request: Request,
+    mut request: Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
     let client_is_loopback = request
@@ -597,13 +623,15 @@ async fn auth_middleware(
     let headers = request.headers();
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
     let host = header("host").unwrap_or("").to_string();
-    let role = if client_is_loopback {
+    let session = if client_is_loopback {
         None
     } else {
         auth::session_token(header("cookie"), header("authorization"))
-            .and_then(|token| pairing::authenticate(&app, &token))
-            .and_then(|device| device["role"].as_str().map(str::to_string))
     };
+    let role = session
+        .as_deref()
+        .and_then(|token| pairing::authenticate(&app, token))
+        .and_then(|device| device["role"].as_str().map(str::to_string));
     let csrf_signal = header("x-meetingpanel-action").is_some()
         || header("content-type").is_some_and(|v| v.contains("application/json"));
     let origin_ok = match header("origin").or_else(|| header("referer")) {
@@ -627,7 +655,16 @@ async fn auth_middleware(
         local_csrf_ok: selfupdate::csrf_ok(headers),
     };
     match auth::authorize(&info) {
-        auth::Access::Allow => next.run(request).await,
+        auth::Access::Allow => {
+            // Snapshot consumers (/api/state, /api/events) read this to
+            // decide full vs. reduced projection for the paired role.
+            request.extensions_mut()
+                .insert(auth::snapshot_access(client_is_loopback, role.as_deref()));
+            if let Some(token) = session {
+                request.extensions_mut().insert(auth::SessionToken(token));
+            }
+            next.run(request).await
+        }
         auth::Access::Deny(status, code, message) => (
             StatusCode::from_u16(status).unwrap_or(StatusCode::FORBIDDEN),
             Json(json!({"ok": false, "error": message, "errorCode": code})),

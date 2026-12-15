@@ -20,6 +20,12 @@ assert.match(panel, /id="profilesDialog"/);
 assert.match(panel, /id="profileCreate"/);
 assert.match(panelJs, /\/api\/profiles/);
 assert.match(panelJs, /liveMeeting/); // switch gate confirmation
+// Picker opens in pick mode and saving an edit returns to it, so a card
+// tap switches instead of reopening the editor (manage-mode leak).
+assert.match(panelJs, /function openProfilesDialog\(\) \{\n(?:.*\n)*?\s*setProfilesManageMode\(false, false\);/);
+assert.match(panelJs, /setProfilesManageMode\(false\);\n\s*closeProfileEditor\(\);/);
+// Arrow keys walk the profile grid.
+assert.match(panelJs, /profilesGrid"\)\.addEventListener\("keydown"/);
 
 // Calendar: kit calendar everywhere, no native week picker left.
 assert.doesNotMatch(panel, /type="week"/);

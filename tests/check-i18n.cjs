@@ -24,4 +24,22 @@ for (const code of Object.keys(catalogs)) {
     }
   }
 }
+// Every literal key the UI asks for must exist in the catalogs; a missing
+// key silently renders the Portuguese fallback in the English UI.
+const webDir = path.join(root, "src", "web");
+const usedKeys = new Set();
+for (const file of fs.readdirSync(webDir)) {
+  if (!/\.(js|html)$/.test(file)) continue;
+  const source = fs.readFileSync(path.join(webDir, file), "utf8");
+  for (const match of source.matchAll(/uiText(?:Format)?\("([A-Za-z0-9]+)"/g)) usedKeys.add(match[1]);
+  for (const match of source.matchAll(/data-i18n(?:-attr)?="([^"]+)"/g)) {
+    for (const part of match[1].split(",")) {
+      const key = part.split(":").at(-1).trim();
+      if (/^[A-Za-z0-9]+$/.test(key)) usedKeys.add(key);
+    }
+  }
+}
+const missing = [...usedKeys].filter((key) => !(key in catalogs.pt.keys)).sort();
+assert.deepEqual(missing, [], `i18n keys used but missing from catalogs: ${missing.join(", ")}`);
+
 console.log("I18n catalog checks passed.");

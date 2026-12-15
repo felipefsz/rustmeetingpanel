@@ -44,13 +44,21 @@ foram verificados no código/testes; o restante é o que falta de verdade.
       roda nesses pushes); na mesma colagem, vale incluir `"tests/**"` e
       `"package.json"` para o job frontend disparar quando só o teste ou
       o script de check mudar.
-- [ ] Assets estáticos sem compressão nem cache de navegador: abrir
+- [x] Assets estáticos sem compressão nem cache de navegador: abrir
       painel/remote/app pela LAN baixa ~1 MB de JS/CSS/HTML a cada vez
       (respostas `no-store`). Avaliar gzip/br pré-comprimido no build e
       ETag/Cache-Control nos assets versionados pelo binário.
-- [ ] `/api/calendar` sem cache negativo: falha/ausência no hub pode ser
+- [x] `/api/calendar` sem cache negativo: falha/ausência no hub pode ser
       rebuscada a cada chamada (amplificação de requisições externas);
       guardar o resultado negativo por alguns minutos, como o positivo.
-- [ ] Papel "view" recebe o snapshot completo de `/api/state`/SSE
+- [x] Papel "view" recebe o snapshot completo de `/api/state`/SSE
       (inclui settings e dados que a tela de só-ver não usa); avaliar
       projeção reduzida para esse papel, sem quebrar o remote.
+
+- [x] SSE reautentica a cada ping/emissão: revogar aparelho ou expirar
+      sessão encerra o stream; troca de papel reflete sem reconectar.
+- [x] `/api/calendar` não serve mais `profileKey`/`fetchedOn` (guid).
+- [ ] Depois da publicação: compressão no primeiro load é síncrona
+      (gzip best por asset, cacheado); avaliar pré-comprimir no build
+      se o boot em PC fraco reclamar. View abrindo `/panel` direto
+      recebe snapshot reduzido (superfície do view é o remote).

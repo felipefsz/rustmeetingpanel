@@ -1,6 +1,9 @@
 //! GET /api/calendar — Memorial date, year text and daily text.
 //! Port of src/server/Calendar.ps1: public official routes only, disk cache
 //! in storage/runtime/calendar.json, offline fallback with last good data.
+//! An incomplete round stamps a short negative entry (`negativeUntil`,
+//! internal to the cache file) so failure/absence is not re-fetched on
+//! every call; see NEGATIVE_TTL_SECS.
 //!
 //! Left out / notes for integration:
 //! - Daily-text URL stays hardcoded to Portuguese, exactly like PowerShell.
@@ -16,6 +19,101 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 
 fn cache_path(app: &AppState) -> PathBuf {
     app.root.join("storage").join("runtime").join("calendar.json")
+}
+
+/// Negative-cache TTL after an incomplete refresh round (a source failed
+/// or was absent: hub down/off-season Memorial, daily/year text missing,
+/// assembly search or congregation tiling failed). One round is up to
+/// ~21 sequential requests (16 tiling searches alone), and the panel
+/// calls this on every load, so without a negative entry an offline hub
+/// is re-hammered on each reload and each caller waits out the timeouts.
+/// The data is day-granular (daily text) or slower (Memorial, assembly),
+/// so 10 minutes hides no meaningful recovery: a fixed network is picked
+/// up on the first call after the TTL, while amplification is bounded to
+/// at most 6 rounds/hour per profile regardless of caller count.
+const NEGATIVE_TTL_SECS: i64 = 10 * 60;
+
+/// Everything a round is supposed to deliver is present for today.
+/// Assembly events / meeting times are excluded: legitimately empty when
+/// no circuit/congregation is configured, so their failure is tracked
+/// separately at the fetch site instead of inferred from absence here.
+fn cache_complete(cache: &Value, today: &str) -> bool {
+    let non_empty = |key: &str| cache[key].as_str().is_some_and(|v| !v.is_empty());
+    non_empty("memorialDate")
+        && cache["dailyDate"].as_str() == Some(today)
+        && non_empty("dailyText")
+        && non_empty("yearText")
+}
+
+/// A negative entry only ever suppresses refreshes for the exact profile
+/// key it was stamped under: switching congregation (or editing its
+/// manual dates/circuit/language, all part of the key) retries at once
+/// and never serves the other profile's fallback. An until implausibly
+/// far ahead (clock moved backwards, hand-edited file) fails open to a
+/// refresh instead of hiding recovery.
+fn negative_active(cache: &Value, profile_key: &str, now_unix: i64) -> bool {
+    cache["profileKey"].as_str() == Some(profile_key)
+        && cache["negativeUntil"].as_i64().is_some_and(|until| {
+            until > now_unix && until - now_unix <= NEGATIVE_TTL_SECS
+        })
+}
+
+/// Refresh unless the cache is fresh-and-complete for this profile, or a
+/// negative entry for this profile is still within its TTL (serve the
+/// last good data meanwhile). A present-but-expired negative entry means
+/// the last round was incomplete even if the visible fields look fresh
+/// (e.g. only the assembly search failed), so it must retry, not be
+/// masked by the fresh check until tomorrow.
+fn should_refresh(cache: Option<&Value>, profile_key: &str, today: &str, now_unix: i64) -> bool {
+    let Some(cache) = cache else { return true };
+    if cache["profileKey"].as_str() != Some(profile_key) {
+        return true;
+    }
+    if negative_active(cache, profile_key, now_unix) {
+        return false;
+    }
+    !(cache["fetchedOn"].as_str() == Some(today)
+        && cache_complete(cache, today)
+        && cache.get("negativeUntil").is_none())
+}
+
+/// Stamp the round outcome: incomplete rounds get a negative entry
+/// (TTL counted from the end of the round, which may itself have taken
+/// minutes of timeouts); a complete round clears any previous entry.
+fn stamp_outcome(info: &mut Value, incomplete: bool, now_unix: i64) {
+    if incomplete {
+        info["negativeUntil"] = json!(now_unix + NEGATIVE_TTL_SECS);
+    } else if let Some(object) = info.as_object_mut() {
+        object.remove("negativeUntil");
+    }
+}
+
+/// Response copy of a cached calendar: the negative entry is internal
+/// bookkeeping (kept on disk, never served), and the derived fields are
+/// recomputed so a fallback served across midnight does not claim
+/// yesterday's daily text is fresh or yesterday's Memorial countdown.
+fn serve_cached(cache: &Value, today: &str) -> Value {
+    let mut served = cache.clone();
+    if let Some(object) = served.as_object_mut() {
+        object.remove("negativeUntil");
+        // profileKey embeds the congregation guid/circuit/manual dates
+        // and fetchedOn is bookkeeping; the frontend reads neither, and
+        // the view role may call this endpoint.
+        object.remove("profileKey");
+        object.remove("fetchedOn");
+    }
+    served["dailyStale"] = json!(served["dailyDate"].as_str() != Some(today));
+    served["memorialDays"] = match served["memorialDate"]
+        .as_str()
+        .and_then(|d| d.parse::<jiff::civil::Date>().ok())
+        .zip(today.parse::<jiff::civil::Date>().ok())
+    {
+        Some((memorial, today_date)) => {
+            json!(memorial.duration_since(today_date).as_secs() / 86400)
+        }
+        None => Value::Null,
+    };
+    served
 }
 
 fn html_text(html: &str) -> String {
@@ -155,7 +253,10 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
         let profile = state["profiles"].as_array()
             .and_then(|list| list.iter().find(|p| p["id"].as_str() == Some(active)))
             .cloned().unwrap_or(Value::Null);
-        let key = format!("{}|{}|{}{}|{}|{}|{}|{}",
+        // sourceLanguage is part of the key: the year text is fetched in
+        // that language, so a language change must not be served the old
+        // text as fresh (or suppressed by a negative entry).
+        let key = format!("{}|{}|{}{}|{}|{}|{}|{}|{}",
             active,
             state["settings"]["congregation"]["guid"].as_str().unwrap_or(""),
             state["settings"]["circuitSection"].as_str().unwrap_or(""),
@@ -163,17 +264,20 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
             profile["conventionDate"].as_str().unwrap_or(""),
             profile["assemblyDate"].as_str().unwrap_or(""),
             profile["memorialDate"].as_str().unwrap_or(""),
-            profile["meetingTimes"]);
+            profile["meetingTimes"],
+            state["settings"]["sourceLanguage"].as_str().unwrap_or(""));
         (key, profile)
     };
 
-    if let Some(cache) = &cache {
-        let fresh = cache["fetchedOn"].as_str() == Some(today.as_str())
-            && cache["profileKey"].as_str() == Some(profile_key.as_str())
-            && cache["dailyDate"].as_str() == Some(today.as_str())
-            && cache["memorialDate"].as_str().is_some_and(|d| !d.is_empty());
-        if fresh {
-            return Json(json!({"ok": true, "calendar": cache})).into_response();
+    // Fresh-and-complete, or negative entry still in TTL: serve the last
+    // good data for this profile without touching the network. The gate
+    // above keeps this single-flight; sequential callers are bounded by
+    // the negative TTL after a failed/incomplete round.
+    let now_unix = crate::clock::now().timestamp().as_second();
+    if !should_refresh(cache.as_ref(), &profile_key, &today, now_unix) {
+        if let Some(cache) = &cache {
+            return Json(json!({"ok": true, "calendar": serve_cached(cache, &today)}))
+                .into_response();
         }
     }
 
@@ -198,7 +302,9 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
             cached_str("memorialDate")
         } else { String::new() },
         "memorialDays": Value::Null,
-        "yearText": cached_str("yearText"),
+        // Year text is language-specific and the language is in the
+        // profile key: only carry it over for the same key.
+        "yearText": if same_profile { cached_str("yearText") } else { String::new() },
         "dailyText": cached_str("dailyText"),
         "dailyDate": if cached_str("dailyDate").is_empty() { today.clone() } else { cached_str("dailyDate") },
         "source": "cache",
@@ -314,8 +420,10 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
     } else { json!([]) };
     // get(..2), not [..2]: circuitSection is free text (truncated only),
     // a multibyte prefix would panic the handler on every calendar call.
+    let mut events_failed = false;
     if let Some(uf) = circuit.get(..2) {
         if let Some((ne_lat, ne_lon, sw_lat, sw_lon)) = uf_bounds(uf) {
+            events_failed = true;
             let url = format!(
                 "https://hub.jw.org/meetings/api/meeting-search?eventTypes=assemblyWithCircuitOverseer&eventTypes=assemblyWithBranchRepresentative&eventTypes=convention&northEastLatitude={ne_lat}&northEastLongitude={ne_lon}&southWestLatitude={sw_lat}&southWestLongitude={sw_lon}"
             );
@@ -359,6 +467,7 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
                     events.truncate(6);
                     info["events"] = json!(events);
                     fetched_ok = true;
+                    events_failed = false;
                 }
             }
         }
@@ -376,8 +485,21 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
     };
     let guid = congregation["guid"].as_str().unwrap_or("").to_string();
     let uf = circuit.get(..2).unwrap_or("").to_string();
-    if !guid.is_empty() {
+    // Manual meeting times win over the hub below, so tiling the UF
+    // bounds (up to 16 searches) for a result that will be discarded is
+    // pure amplification; removing the manual times changes the profile
+    // key and re-enables the search.
+    let manual_times = manual["meetingTimes"]["midweekTime"].is_string()
+        && manual["meetingTimes"]["weekendTime"].is_string()
+        && manual["meetingTimes"]["midweekDay"].is_i64()
+        && manual["meetingTimes"]["weekendDay"].is_i64();
+    let mut times_failed = false;
+    if !guid.is_empty() && !manual_times {
         if let Some((ne_lat, ne_lon, sw_lat, sw_lon)) = uf_bounds(&uf) {
+            // Not found after tiling (hub down, or guid outside the UF
+            // bounds) is an incomplete round: negative-cache it instead
+            // of re-tiling on every call.
+            times_failed = true;
             'tiles: for row in 0..4 {
                 for col in 0..4 {
                     let tile_ne_lat = ne_lat - (ne_lat - sw_lat) * row as f64 / 4.0;
@@ -403,6 +525,7 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
                                     "futureWeekendTime": meeting["futureWeekendMeetingTime"].clone(),
                                     "futureFrom": meeting["futureMeetingTimesStartDate"].clone(),
                                 });
+                                times_failed = false;
                                 break 'tiles;
                             }
                         }
@@ -443,8 +566,7 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
         events.sort_by(|a, b| a["date"].as_str().cmp(&b["date"].as_str()));
         info["events"] = json!(events);
         let times = &manual["meetingTimes"];
-        if times["midweekTime"].is_string() && times["weekendTime"].is_string()
-            && times["midweekDay"].is_i64() && times["weekendDay"].is_i64() {
+        if manual_times {
             info["meetingTimes"] = json!({
                 "midweekDay": times["midweekDay"].clone(),
                 "midweekTime": times["midweekTime"].clone(),
@@ -458,13 +580,18 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
         info["fetchedOn"] = json!(today);
     }
     info["dailyStale"] = json!(info["dailyDate"].as_str() != Some(today.as_str()));
+    // Negative entry when anything this round owed is still missing or
+    // a hub search failed: the merged last-good data above is what gets
+    // served during the TTL, and the first call after it retries.
+    let incomplete = !cache_complete(&info, &today) || events_failed || times_failed;
+    stamp_outcome(&mut info, incomplete, crate::clock::now().timestamp().as_second());
     if let Some(parent) = path.parent() {
         let _ = tokio::fs::create_dir_all(parent).await;
     }
     if let Ok(text) = serde_json::to_string_pretty(&info) {
         let _ = tokio::fs::write(&path, text).await;
     }
-    Json(json!({"ok": true, "calendar": info})).into_response()
+    Json(json!({"ok": true, "calendar": serve_cached(&info, &today)})).into_response()
 }
 
 /// GET /api/congregations?q=<nome> — hub search proxy (fixed host,
@@ -581,4 +708,143 @@ fn uf_bounds(uf: &str) -> Option<(f64, f64, f64, f64)> {
         "TO" => (-5.2, -45.7, -13.5, -50.8),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TODAY: &str = "2026-12-15";
+    const KEY_A: &str = "profile-a|guid-a|CE-021A||||null|pt";
+    const KEY_B: &str = "profile-b|guid-b|CE-021B||||null|pt";
+    const NOW: i64 = 1_800_000_000;
+
+    fn complete_cache() -> Value {
+        json!({
+            "fetchedOn": TODAY,
+            "profileKey": KEY_A,
+            "memorialDate": "2027-03-22",
+            "memorialDays": 97,
+            "yearText": "Texto do ano",
+            "dailyText": "Texto diário",
+            "dailyDate": TODAY,
+            "dailyStale": false,
+            "source": "official",
+            "events": [{"kind": "assembly", "date": "2027-01-10", "label": "CE-021A", "venue": "Local"}],
+            "meetingTimes": {"midweekDay": 3, "midweekTime": "19:30:00"},
+        })
+    }
+
+    #[test]
+    fn repeated_failure_does_not_hammer() {
+        // Round failed offline: last-good fields merged, negative stamped.
+        let mut cache = complete_cache();
+        cache["fetchedOn"] = json!("2026-12-14");
+        cache["dailyDate"] = json!("2026-12-14");
+        stamp_outcome(&mut cache, true, NOW);
+        assert_eq!(cache["negativeUntil"], json!(NOW + NEGATIVE_TTL_SECS));
+        // Every call inside the TTL serves the fallback, no refetch.
+        for at in [NOW, NOW + 1, NOW + NEGATIVE_TTL_SECS - 1] {
+            assert!(!should_refresh(Some(&cache), KEY_A, TODAY, at), "at {at}");
+        }
+    }
+
+    #[test]
+    fn expiration_retries() {
+        let mut cache = complete_cache();
+        stamp_outcome(&mut cache, true, NOW);
+        // Boundary: at the until instant the next call retries.
+        assert!(should_refresh(Some(&cache), KEY_A, TODAY, NOW + NEGATIVE_TTL_SECS));
+        assert!(should_refresh(Some(&cache), KEY_A, TODAY, NOW + NEGATIVE_TTL_SECS + 3600));
+    }
+
+    #[test]
+    fn expired_negative_retries_even_when_fields_look_fresh() {
+        // Only the assembly search failed: visible fields are complete
+        // and fetchedOn is today, but recovery must not wait until
+        // tomorrow once the negative entry expires.
+        let mut cache = complete_cache();
+        stamp_outcome(&mut cache, true, NOW);
+        assert!(!should_refresh(Some(&cache), KEY_A, TODAY, NOW + 60));
+        assert!(should_refresh(Some(&cache), KEY_A, TODAY, NOW + NEGATIVE_TTL_SECS));
+    }
+
+    #[test]
+    fn success_after_failure_clears_negative() {
+        let mut info = complete_cache();
+        stamp_outcome(&mut info, true, NOW);
+        // Next round (after TTL) succeeds completely.
+        stamp_outcome(&mut info, false, NOW + NEGATIVE_TTL_SECS);
+        assert!(info.get("negativeUntil").is_none());
+        // And is then served fresh without another round.
+        assert!(!should_refresh(Some(&info), KEY_A, TODAY, NOW + NEGATIVE_TTL_SECS + 60));
+    }
+
+    #[test]
+    fn fallback_serves_last_good_without_internal_fields() {
+        let mut cache = complete_cache();
+        stamp_outcome(&mut cache, true, NOW);
+        // Served the next day, still inside the TTL (failure at 23:55).
+        let served = serve_cached(&cache, "2026-12-16");
+        assert_eq!(served["memorialDate"], json!("2027-03-22"));
+        assert_eq!(served["events"][0]["label"], json!("CE-021A"));
+        assert_eq!(served["meetingTimes"]["midweekTime"], json!("19:30:00"));
+        assert_eq!(served["dailyText"], json!("Texto diário"));
+        assert!(served.get("negativeUntil").is_none(), "internal field must not leak");
+        assert!(served.get("profileKey").is_none(), "guid-bearing key must not leak to view");
+        assert!(served.get("fetchedOn").is_none(), "bookkeeping must not leak");
+        // Derived fields recomputed across midnight.
+        assert_eq!(served["dailyStale"], json!(true));
+        assert_eq!(served["memorialDays"], json!(96));
+    }
+
+    #[test]
+    fn negative_never_crosses_profiles() {
+        let mut cache = complete_cache();
+        stamp_outcome(&mut cache, true, NOW);
+        // Same instant, other congregation: refresh immediately, its
+        // fallback is never profile A's data.
+        assert!(should_refresh(Some(&cache), KEY_B, TODAY, NOW + 60));
+        // A fresh complete cache for A is likewise not fresh for B.
+        let fresh = complete_cache();
+        assert!(should_refresh(Some(&fresh), KEY_B, TODAY, NOW));
+        assert!(!should_refresh(Some(&fresh), KEY_A, TODAY, NOW));
+    }
+
+    #[test]
+    fn absence_is_incomplete_and_legacy_cache_still_works() {
+        // Off-season: no Memorial date anywhere -> never "fresh", so the
+        // negative entry is what bounds the refetch cadence.
+        let mut absent = complete_cache();
+        absent["memorialDate"] = json!("");
+        assert!(!cache_complete(&absent, TODAY));
+        assert!(should_refresh(Some(&absent), KEY_A, TODAY, NOW));
+        let incomplete = !cache_complete(&absent, TODAY);
+        stamp_outcome(&mut absent, incomplete, NOW);
+        assert!(!should_refresh(Some(&absent), KEY_A, TODAY, NOW + 60));
+        // Empty daily/year text is absence too, even with today's date.
+        let mut empty_daily = complete_cache();
+        empty_daily["dailyText"] = json!("");
+        assert!(!cache_complete(&empty_daily, TODAY));
+        // Legacy cache (written before negative entries existed):
+        // complete -> fresh; incomplete -> one refresh, then stamped.
+        assert!(!should_refresh(Some(&complete_cache()), KEY_A, TODAY, NOW));
+        let mut legacy = complete_cache();
+        legacy["dailyDate"] = json!("2026-12-14");
+        assert!(should_refresh(Some(&legacy), KEY_A, TODAY, NOW));
+        // No cache at all -> refresh.
+        assert!(should_refresh(None, KEY_A, TODAY, NOW));
+    }
+
+    #[test]
+    fn implausible_negative_fails_open() {
+        // Clock moved backwards / hand-edited file: an until far beyond
+        // one TTL must not hide recovery.
+        let mut cache = complete_cache();
+        cache["negativeUntil"] = json!(NOW + NEGATIVE_TTL_SECS + 3600);
+        assert!(should_refresh(Some(&cache), KEY_A, TODAY, NOW));
+        // Garbage type self-heals via a refresh too.
+        cache["negativeUntil"] = json!("soon");
+        assert!(should_refresh(Some(&cache), KEY_A, TODAY, NOW));
+    }
 }

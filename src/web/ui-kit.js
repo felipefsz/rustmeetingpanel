@@ -101,6 +101,15 @@
             this.trigger.addEventListener("click", (event) => { event.preventDefault(); this.toggle({ viaKeyboard: event.detail === 0 }); });
             this.trigger.addEventListener("keydown", (event) => {
                 if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); this.open({ focus: event.key === "ArrowUp" ? "last" : "first" }); }
+                else if (event.key === "Tab" && this.isOpen && !this.menu) {
+                    // Focus sits on the trigger for dialog popovers: Shift+Tab
+                    // leaves backwards, and a panel with nothing focusable
+                    // (info popovers) has nowhere for Tab to go — close
+                    // instead of staying open with focus outside.
+                    const hasFocusable = [...this.panel.querySelectorAll("button, [href], input, select, textarea, [tabindex]")]
+                        .some((el) => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length > 0);
+                    if (event.shiftKey || !hasFocusable) this.close({ restoreFocus: false });
+                }
             });
             this.panel.addEventListener("keydown", (event) => this.onPanelKey(event));
             if (menu) {
@@ -277,7 +286,16 @@
 
         onPanelKey(event) {
             if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); this.close(); return; }
-            if (event.key === "Tab") { this.close({ restoreFocus: false }); return; }
+            if (event.key === "Tab") {
+                // Menus close on Tab; dialog popovers (calendars) keep Tab
+                // moving inside and only close when focus would leave.
+                if (this.menu) { this.close({ restoreFocus: false }); return; }
+                const focusables = [...this.panel.querySelectorAll("button, [href], input, select, textarea, [tabindex]")]
+                    .filter((el) => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length > 0);
+                const edge = event.shiftKey ? focusables[0] : focusables.at(-1);
+                if (document.activeElement === edge) this.close({ restoreFocus: false });
+                return;
+            }
             if (!this.menu) return;
             // Typeahead search field: typing filters, arrows move into the list.
             if (event.target.matches?.("[data-ui-search]")) {
@@ -336,11 +354,25 @@
         return { year: thursday.getFullYear(), week: 1 + Math.round((thursday - firstThursday) / 604800000) };
     }
 
+    const calendars = new Set();
+    // Language switches rewrite <html lang>; calendars re-render in the
+    // new locale instead of keeping the month/weekday names they booted in.
+    // i18n sync rewrites <html lang> on every state tick, even unchanged,
+    // and setting the same value still fires the observer — only a real
+    // language change may re-render (a tick re-render would destroy the
+    // focused day button mid-keyboard-navigation).
+    let calendarLang = document.documentElement.lang;
+    new MutationObserver(() => {
+        if (document.documentElement.lang === calendarLang) return;
+        calendarLang = document.documentElement.lang;
+        calendars.forEach((calendar) => calendar.render());
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+
     class Calendar {
         constructor(root, input) {
             this.root = root;
             this.input = input;
-            this.locale = document.documentElement.lang || navigator.language || "pt-BR";
+            calendars.add(this);
             this.selected = fromIso(input.value);
             const today = new Date();
             this.today = new Date(today.getFullYear(), today.getMonth(), today.getDate());
@@ -360,7 +392,9 @@
             this.render();
         }
 
-        label(date, options) { return dateFormatter(this.locale, options).format(date); }
+        label(date, options) {
+            return dateFormatter(document.documentElement.lang || navigator.language || "pt-BR", options).format(date);
+        }
 
         render(focusDay = false) {
             const first = this.month;
@@ -388,11 +422,11 @@
                 }
                 rows += `<tr class="${inSelected ? "is-selected-week" : ""}"><th scope="row" class="ui-calendar-weeknum" title="${week.year}">${week.week}</th>${cells}</tr>`;
             }
-            const weekLabel = this.root.dataset.weekLabel || "Sem";
+            const weekLabel = uiText("calendarWeekShort", this.root.dataset.weekLabel || "Sem");
             this.root.innerHTML = `<div class="ui-calendar-head">
-                <button type="button" class="ui-calendar-nav" data-nav="-1" aria-label="${this.root.dataset.prevLabel || "Mês anterior"}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg></button>
+                <button type="button" class="ui-calendar-nav" data-nav="-1" aria-label="${uiText("calendarPrevMonth", this.root.dataset.prevLabel || "Mês anterior")}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg></button>
                 <strong class="ui-calendar-title" aria-live="polite">${title}</strong>
-                <button type="button" class="ui-calendar-nav" data-nav="1" aria-label="${this.root.dataset.nextLabel || "Próximo mês"}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
+                <button type="button" class="ui-calendar-nav" data-nav="1" aria-label="${uiText("calendarNextMonth", this.root.dataset.nextLabel || "Próximo mês")}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
             </div>
             <table role="grid" class="ui-calendar-grid" aria-label="${title}"><thead><tr><th scope="col" class="ui-calendar-weeknum">${weekLabel}</th>${weekdays.map((name) => `<th scope="col">${name}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>`;
             if (focusDay) this.root.querySelector(`[data-date="${toIso(this.focused)}"]`)?.focus();

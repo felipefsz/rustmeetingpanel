@@ -33,6 +33,31 @@ pub enum Access {
     Deny(u16, &'static str, &'static str),
 }
 
+/// How much of the state snapshot a client may receive on `/api/state`
+/// and the SSE stream. Loopback and the "operate" role get the full
+/// snapshot the panel/remote render from; "view" — and, fail-closed,
+/// any unknown or missing remote role — gets the reduced projection
+/// (`store::view_projection`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapshotAccess {
+    Full,
+    Reduced,
+}
+
+/// Paired-session token of a remote request, injected by the auth
+/// middleware so long-lived handlers (SSE) can re-authenticate instead
+/// of trusting the role frozen at connect time. Never logged/served.
+#[derive(Debug, Clone)]
+pub struct SessionToken(pub String);
+
+pub fn snapshot_access(client_is_loopback: bool, role: Option<&str>) -> SnapshotAccess {
+    if client_is_loopback || role == Some("operate") {
+        SnapshotAccess::Full
+    } else {
+        SnapshotAccess::Reduced
+    }
+}
+
 const FORBIDDEN: Access = Access::Deny(403, "forbidden", "Acesso não permitido neste endereço.");
 const UNAUTHORIZED: Access = Access::Deny(
     401,
@@ -360,6 +385,17 @@ mod tests {
             info.local_csrf_ok = false;
             assert_eq!(authorize(&info), Access::Allow, "GET {path}");
         }
+    }
+
+    #[test]
+    fn snapshot_access_full_only_for_loopback_and_operate() {
+        assert_eq!(snapshot_access(true, None), SnapshotAccess::Full);
+        assert_eq!(snapshot_access(false, Some("operate")), SnapshotAccess::Full);
+        assert_eq!(snapshot_access(false, Some("view")), SnapshotAccess::Reduced);
+        // Fail-closed: unknown or missing remote role = minimal projection.
+        assert_eq!(snapshot_access(false, Some("admin")), SnapshotAccess::Reduced);
+        assert_eq!(snapshot_access(false, Some("")), SnapshotAccess::Reduced);
+        assert_eq!(snapshot_access(false, None), SnapshotAccess::Reduced);
     }
 
     #[test]

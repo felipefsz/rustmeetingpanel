@@ -108,7 +108,8 @@ Diretas, todos os alvos:
 
 | Crate | Uso | Licença |
 |---|---|---|
-| `axum`, `tower`, `tower-http` | servidor HTTP/SSE e arquivos | MIT |
+| `axum`, `tower-http` | servidor HTTP/SSE e arquivos | MIT |
+| `flate2` | gzip dos assets estáticos | MIT OR Apache-2.0 |
 | `tokio` | runtime assíncrono | MIT |
 | `serde_json` | estado/JSON | MIT OR Apache-2.0 |
 | `jiff` | datas e semana ISO | Unlicense OR MIT |

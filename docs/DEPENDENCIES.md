@@ -17,8 +17,8 @@ RustSec, licenças e superfície de código.
 |---|---|---|
 | `tokio` 1 | runtime, fs, time, sync, net | **Manter** — features já enxutas: `rt-multi-thread, macros, net, fs, time, sync, io-util` (sem `full`). ~34k★, base do ecossistema. |
 | `axum` 0.8 | servidor, rotas, SSE nativo | **Manter** — feature `multipart` já removida (upload é corpo cru + `X-Filename`). ~28k★, mesmo time do tokio; SSE já vem nele, sem crate extra. |
-| `tower` 0.5 | 1 uso (`ServiceExt`) | **Remover se possível**: já vem transitivo via axum; dep direta só se o uso exigir. Testar remoção. |
-| `tower-http` 0.6 (fs) | `ServeDir` em `/cache` e dev | **Manter por ora** (range/206 corretos são chatos de refazer); candidato a substituir por handler próprio pequeno se quiser cortar árvore. |
+| `flate2` 1 | gzip dos assets estáticos (`static_assets.rs`) | **Manter**: já estava no lockfile via `zip`/`png`; virou dep direta sem pacote novo. Brotli não entrou (fora do lockfile). `tower` direto saiu junto: o fallback de assets não usa mais `ServiceExt` (segue transitivo via axum). |
+| `tower-http` 0.6 (fs) | `ServeDir` em `/cache` | **Manter por ora** (range/206 corretos são chatos de refazer); candidato a substituir por handler próprio pequeno se quiser cortar árvore. |
 | `serde_json` | estado JSON inteiro | **Manter**: padrão do ecossistema. `serde` direto já saiu junto com o `state.rs` morto. |
 | `jiff` 0.2 | datas/semana ISO (`clock.rs`) | **Feito**: substituiu o `chrono` (unmaintained, RUSTSEC-2026-0543) preservando os formatos de string, com teste de formato. |
 | `regex` 1 | parsers WOL (46 `Regex::new`) | **Manter**: crate oficial do time Rust, sem backtracking catastrófico (segurança em HTML externo). Std não tem regex. |

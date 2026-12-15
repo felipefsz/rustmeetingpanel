@@ -6931,9 +6931,24 @@ function renderProfilesGrid() {
         grid.append(card);
     });
 }
+function setProfilesManageMode(on, showHint = true) {
+    profilesManageMode = on;
+    document.getElementById("profilesManage").setAttribute("aria-pressed", String(on));
+    if (!on) document.getElementById("profileEditor").hidden = true;
+    const hint = document.getElementById("profilesHint");
+    hint.hidden = !showHint;
+    if (showHint) hint.textContent = on
+        ? uiText("profilesManageHint", "Toque num perfil para renomear, mudar a cor ou excluir.")
+        : uiText("profilesPickHint", "Toque num perfil para usar o painel com ele.");
+}
 function openProfilesDialog() {
+    // The picker always opens in pick mode: manage mode left on from a
+    // create/edit would turn the next card tap into an edit, not a switch.
+    setProfilesManageMode(false, false);
     renderProfilesGrid();
-    showDialog(document.getElementById("profilesDialog"));
+    // Explicit return target: a mouse click may not have focused the
+    // trigger yet, and auto-open has no opener at all.
+    showDialog(document.getElementById("profilesDialog"), document.getElementById("profileTrigger"));
     document.querySelector(".profile-card.is-active")?.focus({ preventScroll: true });
 }
 function closeProfileEditor() {
@@ -7009,22 +7024,34 @@ document.getElementById("profilesClose").addEventListener("click", () => {
     sessionStorage.setItem("mp-profile-chosen", "1");
     closeDialog(document.getElementById("profilesDialog"));
 });
-document.getElementById("profilesManage").addEventListener("click", event => {
-    profilesManageMode = !profilesManageMode;
-    event.currentTarget.setAttribute("aria-pressed", String(profilesManageMode));
-    if (!profilesManageMode) document.getElementById("profileEditor").hidden = true;
-    const hint = document.getElementById("profilesHint");
-    hint.hidden = false;
-    hint.textContent = profilesManageMode
-        ? uiText("profilesManageHint", "Toque num perfil para renomear, mudar a cor ou excluir.")
-        : uiText("profilesPickHint", "Toque num perfil para usar o painel com ele.");
+document.getElementById("profilesManage").addEventListener("click", () => {
+    setProfilesManageMode(!profilesManageMode);
+});
+// Arrow keys walk the picker grid like the Netflix-style picker it mirrors.
+document.getElementById("profilesGrid").addEventListener("keydown", event => {
+    const steps = { ArrowRight: 1, ArrowLeft: -1 };
+    if (!(event.key in steps) && event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const cards = [...document.querySelectorAll("#profilesGrid .profile-card")];
+    const index = cards.indexOf(document.activeElement);
+    if (index < 0) return;
+    event.preventDefault();
+    if (event.key in steps) {
+        cards[Math.min(cards.length - 1, Math.max(0, index + steps[event.key]))]?.focus();
+        return;
+    }
+    const current = cards[index];
+    const rows = cards.filter(card => event.key === "ArrowDown"
+        ? card.offsetTop > current.offsetTop : card.offsetTop < current.offsetTop);
+    const targetRow = event.key === "ArrowDown"
+        ? Math.min(...rows.map(card => card.offsetTop)) : Math.max(...rows.map(card => card.offsetTop));
+    rows.filter(card => card.offsetTop === targetRow)
+        .sort((a, b) => Math.abs(a.offsetLeft - current.offsetLeft) - Math.abs(b.offsetLeft - current.offsetLeft))[0]?.focus();
 });
 document.getElementById("profileCreate").addEventListener("click", async () => {
     try {
         const result = await profilesAction({ action: "create", profile: {} });
         const created = result.profiles[result.profiles.length - 1];
-        profilesManageMode = true;
-        document.getElementById("profilesManage").setAttribute("aria-pressed", "true");
+        setProfilesManageMode(true);
         openProfileEditor(created);
         notify(uiText("profileCreated", "Perfil criado. Renomeie e depois busque a congregação em Configurações › Fontes."));
     } catch (error) { notify(error, "error"); }
@@ -7046,6 +7073,8 @@ document.getElementById("profileEditor").addEventListener("submit", async event 
             name: document.getElementById("profileEditorName").value.trim(),
             ...(color ? { color } : {})
         } });
+        // Saved: back to pick mode so tapping a card switches to it.
+        setProfilesManageMode(false);
         closeProfileEditor();
     } catch (error) { notify(error, "error"); }
 });

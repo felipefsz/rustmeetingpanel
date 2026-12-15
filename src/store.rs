@@ -19,6 +19,11 @@ pub struct Published {
     /// `{"revision":N,"video":{...}}` (sent as the small `video` event
     /// when only telemetry moved, without a revision bump).
     pub video_json: Arc<str>,
+    /// Reduced projection for the paired "view" role (see
+    /// `view_projection`): same revision, only what remote.html renders.
+    pub view_state_json: Arc<str>,
+    /// Reduced `video` event matching `view_state_json`'s overlay.video.
+    pub view_video_json: Arc<str>,
     video_fingerprint: String,
     /// Only the fields the OBS watcher cares about (settings.obs* +
     /// overlay visible/mode), so it can skip parsing the full state
@@ -43,6 +48,110 @@ fn video_fingerprint(state: &Value) -> String {
     )
 }
 
+/// Copy only `fields` present on `value` (non-object -> empty object).
+fn pick(value: &Value, fields: &[&str]) -> Value {
+    let mut out = serde_json::Map::new();
+    if let Some(map) = value.as_object() {
+        for field in fields {
+            if let Some(v) = map.get(*field) {
+                out.insert((*field).to_string(), v.clone());
+            }
+        }
+    }
+    Value::Object(out)
+}
+
+fn pick_list(value: &Value, fields: &[&str]) -> Value {
+    Value::Array(
+        value.as_array()
+            .map(|items| items.iter().map(|item| pick(item, fields)).collect())
+            .unwrap_or_default(),
+    )
+}
+
+/// Reduced snapshot for the paired "view" (só-ver) role, served by
+/// `/api/state` and the SSE `state` event instead of the full state.
+///
+/// Allowlist, fail-closed: a field not listed here never reaches a view
+/// device, including fields added to the state later. The list is exactly
+/// what `src/web/remote.html` renders (meeting label, program, songs,
+/// media list, speakers, timer, on-air/rehearsal seals, active profile
+/// name/color). Deliberately absent: `settings` (OBS host/port/scenes,
+/// LAN/mDNS toggles, congregation guid/id, circuit/dates, QR items,
+/// shortcuts, cache/source options), non-active profiles and every
+/// profile's guid/dates/times, `mediaItems` (operator uploads),
+/// `sourceDiagnostics`, `activity`, `notifications`, `lastError`,
+/// `startup`, `mediaDownload`, `operation.timeline`, `overlay.resource`
+/// (QR/study URLs), and the meeting's source URLs, cover/image paths,
+/// study material and media candidates. No secret lives in the state
+/// today (the OBS password and pairing tokens are stored elsewhere);
+/// the allowlist keeps it that way for view devices even if one lands
+/// in the state later. Operate and loopback keep the full snapshot.
+pub fn view_projection(state: &Value) -> Value {
+    const SONG: &[&str] = &["id", "sourceId", "number", "occurrence", "title",
+        "url", "videoUrl", "poster", "videoPoster", "duration"];
+    const MEDIA: &[&str] = &["id", "sourceId", "role", "number", "occurrence",
+        "title", "name", "partTitle", "url", "videoUrl", "poster",
+        "videoPoster", "duration"];
+    let active_id = state["activeProfileId"].as_str().unwrap_or("");
+    // Only the active profile, and only its display identity: the other
+    // congregations on this PC are none of a view device's business.
+    let profiles: Vec<Value> = state["profiles"].as_array()
+        .and_then(|list| list.iter().find(|p| p["id"].as_str() == Some(active_id)))
+        .map(|profile| {
+            let mut reduced = pick(profile, &["id", "name", "color"]);
+            reduced["congregation"] = pick(&profile["congregation"], &["name"]);
+            vec![reduced]
+        })
+        .unwrap_or_default();
+    let meeting = &state["meeting"];
+    let meeting = if meeting.is_object() {
+        json!({
+            "dateRange": meeting["dateRange"],
+            "publication": pick(&meeting["publication"], &["label", "title"]),
+            "program": pick_list(&meeting["program"],
+                &["id", "title", "duration", "section", "detail"]),
+            "openingSong": if meeting["openingSong"].is_object() {
+                pick(&meeting["openingSong"], SONG)
+            } else {
+                Value::Null
+            },
+            "songs": pick_list(&meeting["songs"], SONG),
+            "watchtower": {"songs": pick_list(&meeting["watchtower"]["songs"], SONG)},
+            "mediaLibrary": pick_list(&meeting["mediaLibrary"], MEDIA),
+        })
+    } else {
+        Value::Null
+    };
+    let overlay = &state["overlay"];
+    json!({
+        "version": state["version"],
+        "revision": state["revision"],
+        "activeProfileId": state["activeProfileId"],
+        "profiles": profiles,
+        "meeting": meeting,
+        "operation": {"rehearsal": state["operation"]["rehearsal"] == true},
+        "overlay": {
+            "visible": overlay["visible"],
+            "mode": overlay["mode"],
+            "selectedPartId": overlay["selectedPartId"],
+            "activePartId": overlay["activePartId"],
+            "speakers": pick_list(&overlay["speakers"], &["name", "description"]),
+            "activeSpeakerIndices": overlay["activeSpeakerIndices"],
+            "video": view_video(state),
+        },
+        "timer": pick(&state["timer"], &["displayMode", "durationSeconds",
+            "remainingSeconds", "elapsedSeconds", "status", "startedAt"]),
+    })
+}
+
+/// The overlay video as a view device may see it (title/playing for the
+/// on-air seal and song list; no poster/description/volume telemetry).
+fn view_video(state: &Value) -> Value {
+    pick(&state["overlay"]["video"],
+        &["url", "title", "playing", "sourceId", "sessionId"])
+}
+
 fn publish_snapshot(state: &Value) -> Published {
     let revision = state["revision"].as_i64().unwrap_or(0);
     Published {
@@ -51,6 +160,15 @@ fn publish_snapshot(state: &Value) -> Published {
         video_json: serde_json::to_string(&json!({
             "revision": revision,
             "video": state["overlay"]["video"],
+        }))
+        .unwrap_or_else(|_| "{}".into())
+        .into(),
+        view_state_json: serde_json::to_string(&view_projection(state))
+            .unwrap_or_else(|_| "{}".into())
+            .into(),
+        view_video_json: serde_json::to_string(&json!({
+            "revision": revision,
+            "video": view_video(state),
         }))
         .unwrap_or_else(|_| "{}".into())
         .into(),
@@ -908,6 +1026,142 @@ mod tests {
         // Stale timeline session reset, schedule rebuilt from the meeting.
         assert_eq!(state["operation"]["timeline"]["phase"], "idle");
         assert_eq!(state["operation"]["timeline"]["elapsedSeconds"], 0);
+    }
+
+    #[test]
+    fn view_projection_keeps_remote_fields_and_drops_the_rest() {
+        let mut state = default_state();
+        state["revision"] = json!(42);
+        state["activeProfileId"] = json!("p1");
+        state["profiles"] = json!([
+            {"id": "p1", "name": "Central", "color": "#2a6b77",
+             "congregation": {"guid": "guid-secreto", "id": 123, "name": "Central"},
+             "circuitSection": "CE-021", "circuitGroup": "A",
+             "circuitVisitWeek": "2026-W52", "conventionDate": "2027-01-01",
+             "assemblyDate": "2027-02-01", "memorialDate": "2027-03-01",
+             "meetingTimes": {"midweekDay": 3, "midweekTime": "19:30"},
+             "weekendOpeningSongs": {"2026-52": 49}},
+            {"id": "p2", "name": "Outra Congregação", "color": "#942924",
+             "congregation": {"guid": "guid-outra", "id": 456, "name": "Outra"}},
+        ]);
+        state["settings"]["obsHost"] = json!("192.168.0.99");
+        state["settings"]["obsSceneCover"] = json!("Cena Capa");
+        state["settings"]["congregation"] =
+            json!({"guid": "guid-secreto", "id": 123, "name": "Central"});
+        state["settings"]["qrCustomItems"] = json!([{"label": "Pix", "url": "https://x"}]);
+        state["mediaItems"] = json!([{"id": "up1", "url": "/cache/upload-secreto.mp4"}]);
+        state["sourceDiagnostics"] = json!([{"at": "2026-12-15", "error": "falha interna"}]);
+        state["activity"]["lastOperatorAction"] = json!("cover");
+        state["notifications"] = json!([{"id": "n1", "text": "aviso"}]);
+        state["lastError"] = json!("erro interno");
+        state["mediaDownload"] = json!({"status": "running", "title": "video.mp4"});
+        state["operation"]["rehearsal"] = json!(true);
+        state["operation"]["timeline"]["schedule"] = json!([{"id": "t1"}]);
+        state["overlay"]["visible"] = json!(true);
+        state["overlay"]["mode"] = json!("part");
+        state["overlay"]["selectedPartId"] = json!("part-1");
+        state["overlay"]["activePartId"] = json!("part-1");
+        state["overlay"]["speakers"][0] =
+            json!({"name": "Ana", "description": "Parte 1", "showDescription": true});
+        state["overlay"]["activeSpeakerIndices"] = json!([0]);
+        state["overlay"]["resource"] =
+            json!({"label": "QR", "url": "https://example.invalid/qr"});
+        state["overlay"]["video"] = json!({"url": "/cache/song.mp4",
+            "poster": "/cache/poster.jpg", "title": "Cântico 49",
+            "description": "descricao", "playing": true, "volume": 80,
+            "sourceId": "song:0:49", "sessionId": "sess-1", "currentTime": 12});
+        state["timer"]["status"] = json!("running");
+        state["timer"]["startedAt"] = json!("2026-12-15T19:30:00-03:00");
+        state["meeting"] = json!({
+            "type": "weekend", "year": 2026, "week": 52, "language": "pt",
+            "dateRange": "19 a 20 dezembro 2026",
+            "sourceUrl": "https://wol.example.invalid/fonte",
+            "bibleReading": "texto do ano",
+            "publication": {"label": "A Sentinela", "title": "A Sentinela",
+                "coverPath": "/cache/capa.jpg", "editorialColor": "#123456",
+                "sourceUrl": "https://wol.example.invalid/pub"},
+            "program": [{"id": "part-1", "title": "Discurso", "duration": "30 min",
+                "section": "Discurso público", "detail": "tema",
+                "imagePath": "/cache/parte.jpg",
+                "study": {"sourceUrl": "https://wol.example.invalid/estudo",
+                    "images": [{"path": "/cache/estudo.jpg"}]},
+                "resourceUrl": "https://wol.example.invalid/recurso"}],
+            "openingSong": {"number": 49, "title": "Cântico 49", "occurrence": 0,
+                "url": "/cache/song.mp4", "sourceUrl": "https://wol.example.invalid/cantico"},
+            "songs": [{"number": 100, "title": "Cântico 100", "occurrence": 1,
+                "url": "/cache/song100.mp4"}],
+            "watchtower": {"docId": 2026602, "coverPath": "/cache/capa.jpg",
+                "mediaCandidates": [{"url": "https://cdn.example.invalid/v.mp4"}],
+                "songs": [{"number": 101, "title": "Cântico 101", "occurrence": 2,
+                    "url": "/cache/song101.mp4"}]},
+            "mediaLibrary": [{"id": "m1", "sourceId": "s1", "role": "video",
+                "title": "Vídeo", "partTitle": "Parte 1", "url": "/cache/v.mp4",
+                "poster": "/cache/v.jpg", "duration": 60,
+                "canonicalUrl": "https://cdn.example.invalid/v.mp4",
+                "warning": "Arquivo oficial ausente no cache."}],
+        });
+        // A field added to the state tomorrow must not leak by default.
+        state["futureSecret"] = json!("nao-vaza");
+
+        let view = view_projection(&state);
+        let text = serde_json::to_string(&view).unwrap();
+        for leaked in ["settings", "obsHost", "192.168.0.99", "Cena Capa",
+            "guid-secreto", "guid-outra", "Outra Congregação", "CE-021",
+            "circuitVisitWeek", "conventionDate", "meetingTimes",
+            "weekendOpeningSongs", "qrCustomItems", "mediaItems",
+            "upload-secreto", "sourceDiagnostics", "falha interna",
+            "activity", "notifications", "lastError", "erro interno",
+            "mediaDownload", "timeline", "schedule", "resource",
+            "example.invalid", "coverPath", "imagePath", "study",
+            "mediaCandidates", "canonicalUrl", "warning", "futureSecret",
+            "nao-vaza", "poster.jpg", "descricao", "volume", "currentTime",
+            "startup", "sourceUrl", "bibleReading", "docId"] {
+            assert!(!text.contains(leaked), "view vazou {leaked}: {text}");
+        }
+        // Everything remote.html renders is still there.
+        assert_eq!(view["revision"], 42);
+        assert_eq!(view["activeProfileId"], "p1");
+        assert_eq!(view["profiles"].as_array().unwrap().len(), 1);
+        assert_eq!(view["profiles"][0]["name"], "Central");
+        assert_eq!(view["profiles"][0]["color"], "#2a6b77");
+        assert_eq!(view["profiles"][0]["congregation"]["name"], "Central");
+        assert_eq!(view["operation"]["rehearsal"], true);
+        assert_eq!(view["meeting"]["dateRange"], "19 a 20 dezembro 2026");
+        assert_eq!(view["meeting"]["publication"]["title"], "A Sentinela");
+        assert_eq!(view["meeting"]["program"][0]["title"], "Discurso");
+        assert_eq!(view["meeting"]["program"][0]["detail"], "tema");
+        assert_eq!(view["meeting"]["openingSong"]["number"], 49);
+        assert_eq!(view["meeting"]["songs"][0]["url"], "/cache/song100.mp4");
+        assert_eq!(view["meeting"]["watchtower"]["songs"][0]["number"], 101);
+        assert_eq!(view["meeting"]["mediaLibrary"][0]["title"], "Vídeo");
+        assert_eq!(view["meeting"]["mediaLibrary"][0]["url"], "/cache/v.mp4");
+        assert_eq!(view["overlay"]["visible"], true);
+        assert_eq!(view["overlay"]["selectedPartId"], "part-1");
+        assert_eq!(view["overlay"]["speakers"][0]["name"], "Ana");
+        assert_eq!(view["overlay"]["activeSpeakerIndices"], json!([0]));
+        assert_eq!(view["overlay"]["video"]["title"], "Cântico 49");
+        assert_eq!(view["overlay"]["video"]["sessionId"], "sess-1");
+        assert_eq!(view["timer"]["status"], "running");
+        assert_eq!(view["timer"]["startedAt"], "2026-12-15T19:30:00-03:00");
+
+        // The published pair: full snapshot untouched (operate/loopback),
+        // reduced one serialized alongside for view SSE clients.
+        let published = publish_snapshot(&state);
+        assert!(published.state_json.contains("obsHost"));
+        assert!(published.state_json.contains("guid-secreto"));
+        assert!(!published.view_state_json.contains("obsHost"));
+        assert!(published.view_state_json.contains("Discurso"));
+        assert!(published.video_json.contains("poster.jpg"));
+        assert!(!published.view_video_json.contains("poster"));
+        assert!(published.view_video_json.contains("Cântico 49"));
+
+        // No meeting / no profile yet: shape remote.html expects.
+        let empty = view_projection(&default_state());
+        assert!(empty["meeting"].is_null());
+        assert_eq!(empty["profiles"].as_array().unwrap().len(), 0);
+        assert_eq!(empty["operation"]["rehearsal"], false);
+        assert_eq!(empty["overlay"]["speakers"].as_array().unwrap().len(), 4);
+        assert_eq!(empty["timer"]["status"], "idle");
     }
 
     #[tokio::test]

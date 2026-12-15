@@ -191,6 +191,27 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => document.querySelector(".week-picker-form").hidden);
 
+    // 8d. Keyboard-only calendar: Tab from the trigger reaches a day cell
+    // without the popover closing, and arrows move from there.
+    await page.locator(".week-picker [data-ui-trigger]").focus();
+    await page.keyboard.press("Enter");
+    let reachedDay = false;
+    for (let i = 0; i < 10 && !reachedDay; i++) {
+      await page.keyboard.press("Tab");
+      reachedDay = await page.evaluate(() => document.activeElement?.dataset?.date !== undefined);
+    }
+    assert.ok(reachedDay, "Tab reaches a calendar day");
+    assert.equal(await page.locator(".week-picker [data-ui-trigger]").getAttribute("aria-expanded"), "true",
+      "popover stays open while tabbing inside the calendar");
+    const dayBefore = await page.evaluate(() => document.activeElement.dataset.date);
+    await page.keyboard.press("ArrowRight");
+    const dayAfter = await page.evaluate(() => document.activeElement?.dataset?.date);
+    assert.ok(dayAfter && dayAfter > dayBefore, `ArrowRight moves focus ${dayBefore} -> ${dayAfter}`);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.querySelector(".week-picker-form").hidden);
+    assert.equal(await page.evaluate(() => document.activeElement?.closest(".week-picker") !== null), true,
+      "Escape returns focus to the week picker trigger");
+
     // 9. true/false selects are shown as switches but stay the source of truth.
     const switchState = await page.evaluate(() => {
       const select = document.querySelector("#timelineAutoStartOnHide");

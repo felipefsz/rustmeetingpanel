@@ -226,7 +226,7 @@
                     <span class="section-rail-marker" aria-hidden="true"></span>
                     <button class="section-rail-button section-rail-search" id="openSearchRail" type="button" aria-label="Buscar no painel" title="Buscar no painel">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4.6 4.6"/></svg>
-                        <span>Buscar</span>
+                        <span data-i18n="search">Buscar</span>
                     </button>
                     <button class="section-rail-button" data-section-target="presentation" type="button" data-i18n-attr="aria-label:navPresentation,title:navPresentation" aria-label="Apresentação" title="Apresentação">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="1"/><path d="M8 21h8M12 17v4M9 8l6 3-6 3Z"/></svg>
@@ -712,7 +712,7 @@
             <div class="settings-workspace">
                 <nav class="settings-nav" aria-label="Categorias das configurações" data-ui-tabs data-ui-scrollable>
                     <button class="settings-nav-button is-active" data-settings-page="general" type="button">Geral</button>
-                    <button class="settings-nav-button" data-settings-page="operation" type="button">Operação</button>
+                    <button class="settings-nav-button" data-settings-page="operation" type="button" data-i18n="operationEyebrow">Operação</button>
                     <button class="settings-nav-button" data-settings-page="panels" type="button">Painéis</button>
                     <button class="settings-nav-button" data-settings-page="layout" type="button">Grade e painel</button>
                     <button class="settings-nav-button" data-settings-page="graphs" type="button">Gráficos</button>
@@ -859,7 +859,7 @@
                                         <div data-ui-calendar="circuitVisitDate" data-week-label="Sem" data-prev-label="Mês anterior" data-next-label="Próximo mês"></div>
                                         <input id="circuitVisitDate" class="ui-switch-source" type="date" tabindex="-1" aria-hidden="true">
                                         <p class="week-date-result" id="circuitVisitResult"></p>
-                                        <button class="button button-compact button-secondary" id="circuitVisitClear" type="button">Limpar</button>
+                                        <button class="button button-compact button-secondary" id="circuitVisitClear" type="button" data-i18n="clearDate">Limpar</button>
                                     </div>
                                 </div>
                                 <small id="circuitVisitSummary"></small>
@@ -867,7 +867,7 @@
                             <label><span data-i18n="circuitSection">Circuito (ex.: CE-021)</span><input id="circuitSection" type="text" maxlength="16" placeholder="CE-021"></label>
                             <div class="settings-date-field"><span data-i18n="circuitGroup">Grupo do circuito</span>
                                 <div class="circuit-group-options" role="group" aria-label="Grupo do circuito" data-ui-segmented>
-                                    <button type="button" data-circuit-group="">Sem grupo</button>
+                                    <button type="button" data-circuit-group="" data-i18n="noCircuitGroup">Sem grupo</button>
                                     <button type="button" data-circuit-group="A">A</button>
                                     <button type="button" data-circuit-group="B">B</button>
                                 </div>
@@ -880,7 +880,7 @@
                                         <div data-ui-calendar="conventionDateInput" data-week-label="Sem" data-prev-label="Mês anterior" data-next-label="Próximo mês"></div>
                                         <input id="conventionDateInput" class="ui-switch-source" type="date" tabindex="-1" aria-hidden="true">
                                         <p class="week-date-result" id="conventionResult"></p>
-                                        <button class="button button-compact button-secondary" id="conventionClear" type="button">Limpar</button>
+                                        <button class="button button-compact button-secondary" id="conventionClear" type="button" data-i18n="clearDate">Limpar</button>
                                     </div>
                                 </div>
                                 <small id="conventionSummary"></small>
@@ -892,7 +892,7 @@
                                         <div data-ui-calendar="assemblyDateInput" data-week-label="Sem" data-prev-label="Mês anterior" data-next-label="Próximo mês"></div>
                                         <input id="assemblyDateInput" class="ui-switch-source" type="date" tabindex="-1" aria-hidden="true">
                                         <p class="week-date-result" id="assemblyResult"></p>
-                                        <button class="button button-compact button-secondary" id="assemblyClear" type="button">Limpar</button>
+                                        <button class="button button-compact button-secondary" id="assemblyClear" type="button" data-i18n="clearDate">Limpar</button>
                                     </div>
                                 </div>
                                 <small id="assemblySummary"></small>
@@ -904,7 +904,7 @@
                                         <div data-ui-calendar="memorialDateInput" data-week-label="Sem" data-prev-label="Mês anterior" data-next-label="Próximo mês"></div>
                                         <input id="memorialDateInput" class="ui-switch-source" type="date" tabindex="-1" aria-hidden="true">
                                         <p class="week-date-result" id="memorialResult"></p>
-                                        <button class="button button-compact button-secondary" id="memorialClear" type="button">Limpar</button>
+                                        <button class="button button-compact button-secondary" id="memorialClear" type="button" data-i18n="clearDate">Limpar</button>
                                     </div>
                                 </div>
                                 <small id="memorialSummary"></small>
