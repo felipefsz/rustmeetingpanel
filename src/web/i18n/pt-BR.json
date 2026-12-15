@@ -251,6 +251,8 @@
     "reportCopied": "Relatório copiado.",
     "rehearsalToggle": "Modo ensaio",
     "freeSpace": "Liberar espaço agora",
+    "undo": "Desfazer",
+    "restoreUndone": "Restauração desfeita.",
     "spaceFreed": "Espaço liberado: {mb} MB.",
     "rehearsalExit": "Sair do modo ensaio?",
     "firstRunHint": "Primeira vez? Configure sua congregação e circuito para ver assembleias e horários oficiais.",

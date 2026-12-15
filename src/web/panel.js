@@ -6008,7 +6008,17 @@ document.getElementById("restoreBackupFile").addEventListener("change", async ev
         if (!confirm(`${uiText("restoreSummary", "Backup de")} ${when} · ${summary.mediaCount || 0} ${uiText("mediaCount", "mídias")}, ${summary.speakerCount || 0} ${uiText("speakerCount", "oradores")}. ${uiText("restoreReplaces", "Isto substitui as configurações atuais.")}`)) return;
         const result = await request("/api/backup/restore", { method: "POST", body: JSON.stringify({ backup, confirm: true }) });
         if (result.state) renderState(result.state);
-        notifyKey("backupRestored", "Configurações restauradas.");
+        notify(uiText("backupRestored", "Configurações restauradas."), "success", {
+            duration: 15000,
+            action: {
+                label: uiText("undo", "Desfazer"),
+                onClick: async () => {
+                    const undo = await request("/api/backup/undo", { method: "POST", body: "{}" });
+                    if (undo.state) renderState(undo.state);
+                    notifyKey("restoreUndone", "Restauração desfeita.");
+                }
+            }
+        });
     } catch (error) { notify(error, "error"); }
 });
 document.getElementById("circuitSection").addEventListener("change", event => {

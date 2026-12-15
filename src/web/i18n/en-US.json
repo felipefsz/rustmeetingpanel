@@ -251,6 +251,8 @@
     "reportCopied": "Report copied.",
     "rehearsalToggle": "Rehearsal mode",
     "freeSpace": "Free up space now",
+    "undo": "Undo",
+    "restoreUndone": "Restore undone.",
     "spaceFreed": "Space freed: {mb} MB.",
     "rehearsalExit": "Leave rehearsal mode?",
     "firstRunHint": "First time? Set your congregation and circuit to see assemblies and official times.",
