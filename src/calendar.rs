@@ -296,6 +296,53 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
             }
         }
     }
+    // Official meeting times for the saved congregation: tile the UF
+    // bounds until the guid appears (hub caps results per search).
+    info["meetingTimes"] = cache
+        .as_ref()
+        .map(|c| c["meetingTimes"].clone())
+        .unwrap_or(Value::Null);
+    let congregation = {
+        let state = app.store.snapshot().await;
+        state["settings"]["congregation"].clone()
+    };
+    let guid = congregation["guid"].as_str().unwrap_or("").to_string();
+    let uf = circuit.get(..2).unwrap_or("").to_string();
+    if !guid.is_empty() {
+        if let Some((ne_lat, ne_lon, sw_lat, sw_lon)) = uf_bounds(&uf) {
+            'tiles: for row in 0..4 {
+                for col in 0..4 {
+                    let tile_ne_lat = ne_lat - (ne_lat - sw_lat) * row as f64 / 4.0;
+                    let tile_sw_lat = ne_lat - (ne_lat - sw_lat) * (row + 1) as f64 / 4.0;
+                    let tile_sw_lon = sw_lon + (ne_lon - sw_lon) * col as f64 / 4.0;
+                    let tile_ne_lon = sw_lon + (ne_lon - sw_lon) * (col + 1) as f64 / 4.0;
+                    let url = format!(
+                        "https://hub.jw.org/meetings/api/meeting-search?eventTypes=congregation&northEastLatitude={tile_ne_lat}&northEastLongitude={tile_ne_lon}&southWestLatitude={tile_sw_lat}&southWestLongitude={tile_sw_lon}"
+                    );
+                    let Some(text) = fetch_text(&client, &url).await else { continue };
+                    let Ok(value) = serde_json::from_str::<Value>(&text) else { continue };
+                    for item in value["items"].as_array().into_iter().flatten() {
+                        for meeting in item["congregationMeetings"].as_array().into_iter().flatten() {
+                            if meeting["id"].as_str() == Some(guid.as_str()) {
+                                info["meetingTimes"] = json!({
+                                    "midweekDay": meeting["midweekMeetingDay"].clone(),
+                                    "midweekTime": meeting["midweekMeetingTime"].clone(),
+                                    "weekendDay": meeting["weekendMeetingDay"].clone(),
+                                    "weekendTime": meeting["weekendMeetingTime"].clone(),
+                                    "futureMidweekDay": meeting["futureMidweekMeetingDay"].clone(),
+                                    "futureMidweekTime": meeting["futureMidweekMeetingTime"].clone(),
+                                    "futureWeekendDay": meeting["futureWeekendMeetingDay"].clone(),
+                                    "futureWeekendTime": meeting["futureWeekendMeetingTime"].clone(),
+                                    "futureFrom": meeting["futureMeetingTimesStartDate"].clone(),
+                                });
+                                break 'tiles;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     info["dailyStale"] = json!(info["dailyDate"].as_str() != Some(today.as_str()));
     if let Some(parent) = path.parent() {
         let _ = tokio::fs::create_dir_all(parent).await;

@@ -6740,6 +6740,15 @@ async function showCalendarNotice() {
                 ? `Hoje é a Celebração da morte de Jesus (${date}). Não há reunião.`
                 : `Celebração da morte de Jesus: ${date} (em ${calendar.memorialDays} dia(s)). Nesse dia não há reunião.`, "warning");
         }
+        if (calendar.meetingTimes?.midweekTime) {
+            const days = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+            const mt = calendar.meetingTimes;
+            const current = document.getElementById("congregationCurrent");
+            if (current && !current.textContent.includes("·")) {
+                current.textContent += ` · ${days[mt.midweekDay]} ${String(mt.midweekTime).slice(0, 5)} · ${days[mt.weekendDay]} ${String(mt.weekendTime).slice(0, 5)}`;
+            }
+            if (mt.futureFrom) notify(`Horário da reunião muda em ${mt.futureFrom}. Confira no hub.`, "warning");
+        }
         const dailyLabel = calendar.dailyStale ? `Texto diário (de ${calendar.dailyDate}, offline)` : "Texto diário";
         const lines = [calendar.yearText && `Texto do ano: ${calendar.yearText}`, calendar.dailyText && `${dailyLabel}: ${calendar.dailyText}`].filter(Boolean);
         if (lines.length) notify(lines.join(" · "), "info");

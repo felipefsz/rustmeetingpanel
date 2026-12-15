@@ -33,6 +33,11 @@ contrato/formato. Push sem release não sobe versão.
 - [x] Semana ativa automática com virada segura (só sem timer/overlay).
 - [ ] Regras de tempo por tipo de parte (adiado: baixo valor, críticos).
 
+## Camada 2 — extras do hub (2026-12-15)
+- [x] Horários oficiais da congregação (meeting-search) + aviso de mudança.
+- [ ] Memorial local (horário/local) no selo.
+- [ ] Validar idioma via languages; conferir congregação salva por guid.
+
 ## Camada 3 — Interface e operação
 - [ ] Acessibilidade: contraste AA, alvos >=44px, zoom 200%, foco visível,
       navegação completa por teclado, atalhos do operador.
