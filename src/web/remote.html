@@ -3,66 +3,198 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#171512">
+<meta name="theme-color" content="#f6f5f2">
 <title>Meeting Panel — controle</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
 <link rel="stylesheet" href="/ui-kit.css">
 <style>
-  :root{color-scheme:light dark;--bg:#f4f2ee;--surface:#fff;--ink:#292929;--muted:#6b6b66;--teal:#00696e;--wine:#942924;--gold:#8a6d1f}
-  @media(prefers-color-scheme:dark){:root{--bg:#171512;--surface:#22201c;--ink:#f0efe9;--muted:#a8a49a}}
+  /* Painel otimizado para o celular: mesma paleta/tokens do painel (DESIGN.md)
+     + anatomia mobile do Astryx (Tab Bar, List, Segmented, Toast, Skeleton).
+     Tema: sistema por padrão; state.settings.panelTheme, quando presente, manda. */
+  :root{
+    color-scheme:light dark;
+    --paper:#f6f5f2;--surface:#ffffff;--surface-soft:#fbfaf8;--ink:#292929;--ink-soft:#66625d;
+    --line:#d9d5cf;--teal:#2a6b77;--teal-soft:#e7f0f1;--gold:#ab7800;--gold-soft:#f7f0dc;
+    --wine:#942924;--wine-soft:#f7e7e5;--month-line:#577375;--accent-text:var(--teal);
+    --danger-text:var(--wine);--ok:#2e7d4f;--shadow:0 1px 2px rgba(41,41,41,.06),0 8px 24px rgba(41,41,41,.07);
+    --ease:cubic-bezier(.2,.9,.3,1);
+  }
+  @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){
+    color-scheme:dark;
+    --paper:#171a1b;--surface:#222627;--surface-soft:#2b3030;--ink:#f4f1ea;--ink-soft:#bcc3c0;
+    --line:#485150;--teal-soft:#263e40;--gold-soft:#3a2f14;--wine-soft:#452827;--month-line:#b8d4d2;
+    --accent-text:#b8d4d2;--danger-text:color-mix(in oklch,var(--wine) 45%,#fff);--ok:#7fc79b;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35);
+  }}
+  :root[data-theme="dark"]{
+    color-scheme:dark;
+    --paper:#171a1b;--surface:#222627;--surface-soft:#2b3030;--ink:#f4f1ea;--ink-soft:#bcc3c0;
+    --line:#485150;--teal-soft:#263e40;--gold-soft:#3a2f14;--wine-soft:#452827;--month-line:#b8d4d2;
+    --accent-text:#b8d4d2;--danger-text:color-mix(in oklch,var(--wine) 45%,#fff);--ok:#7fc79b;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35);
+  }
+  :root[data-theme="light"]{color-scheme:light}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  body{overscroll-behavior-y:none;margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;padding:env(safe-area-inset-top) 14px calc(104px + env(safe-area-inset-bottom))}
-  header{position:sticky;top:0;background:color-mix(in oklch,var(--bg) 88%,transparent);backdrop-filter:blur(10px);padding:calc(12px + env(safe-area-inset-top)) 0 10px;z-index:3;border-bottom:1px solid var(--ui-hairline)}
-  .head-row{display:flex;align-items:center;gap:10px}
+  [hidden]{display:none!important}
+  body{overscroll-behavior-y:none;margin:0;background:var(--paper);color:var(--ink);
+    font:16px/1.45 "Segoe UI","Helvetica Neue",Arial,system-ui,sans-serif;
+    padding:0 14px calc(152px + env(safe-area-inset-bottom))}
+  svg.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  button{font:inherit;font-weight:650;color:var(--ink);background:var(--surface);border:1px solid var(--line);
+    border-radius:var(--ui-radius-inner);padding:10px 12px;min-height:48px;cursor:pointer;
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    transition:background 140ms var(--ease),border-color 140ms var(--ease),scale 90ms var(--ease)}
+  button:active{scale:.975}
+  button.primary{background:var(--teal);border-color:var(--teal);color:#fff}
+  button.active{background:var(--teal-soft);border-color:var(--accent-text);box-shadow:inset 0 0 0 1px var(--accent-text);color:var(--ink)}
+  button:disabled{opacity:.45;cursor:default}
+  button:focus-visible,input:focus-visible{outline:2px solid var(--accent-text);outline-offset:2px}
+  @media(hover:hover) and (pointer:fine){button:not(:disabled):hover{background:var(--ui-hover)}button.primary:not(:disabled):hover{background:var(--teal);filter:brightness(1.08)}}
+
+  header{position:sticky;top:0;z-index:6;margin:0 -14px;padding:calc(12px + env(safe-area-inset-top)) 14px 10px;
+    background:color-mix(in oklch,var(--paper) 88%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+  .head-row{display:flex;align-items:center;gap:12px}
+  .mark{width:44px;height:44px;flex:none;border-radius:var(--ui-radius-element);background:var(--teal);display:grid;place-items:center;box-shadow:var(--shadow)}
+  .mark i{width:19px;height:19px;border-radius:var(--ui-radius-inner);background:#fff;display:block}
   .head-copy{flex:1;min-width:0}
-  .seals{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-  .conn{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:var(--surface);border:1px solid var(--ui-hairline);font-size:12px;font-weight:700;color:var(--muted)}
-  .conn i{width:8px;height:8px;border-radius:999px;background:#c98a00;flex:none}
-  .conn.ok{color:var(--teal)} .conn.ok i{background:#2e9e5b;box-shadow:0 0 0 3px rgba(46,158,91,.2)}
-  .conn.down{color:var(--wine)} .conn.down i{background:var(--wine);animation:pulse 1.1s ease-in-out infinite}
+  h1{font-size:19px;letter-spacing:-.01em;margin:0;line-height:1.2}
+  .sub{color:var(--ink-soft);font-size:13px;margin:2px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .seals{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  .seal{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:3px 10px;border-radius:999px;
+    background:var(--surface);border:1px solid var(--line);font-size:12px;font-weight:700;color:var(--ink-soft)}
+  .seal i{width:8px;height:8px;border-radius:999px;background:var(--gold);flex:none}
+  .seal.ok{color:var(--accent-text)} .seal.ok i{background:var(--ok);box-shadow:0 0 0 3px color-mix(in oklch,var(--ok) 22%,transparent)}
+  .seal.down{color:var(--danger-text)} .seal.down i{background:var(--wine);animation:pulse 1.1s ease-in-out infinite}
+  .seal.onair{background:var(--wine);border-color:var(--wine);color:#fff}
+  .seal.onair.off{background:var(--surface);border-color:var(--line);color:var(--ink-soft)}
+  .seal.rehearsal{background:var(--gold-soft);border-color:var(--gold);color:var(--ink)}
+  .seal .pdot{width:10px;height:10px;border-radius:999px;flex:none;background:var(--teal)}
   @keyframes pulse{50%{opacity:.35}}
-  @media(prefers-reduced-motion:reduce){.conn.down i{animation:none}button{transition:none}}
-  .offline{margin:12px 0 0;padding:12px 14px;border-radius:var(--ui-radius-container);border:1px solid color-mix(in oklch,var(--wine) 45%,transparent);background:color-mix(in oklch,var(--wine) 9%,var(--surface));display:flex;gap:10px;align-items:center}
+
+  .offline{margin:12px 0 0;padding:12px 14px;border-radius:var(--ui-radius-element);
+    border:1px solid color-mix(in oklch,var(--wine) 45%,transparent);background:var(--wine-soft);
+    display:flex;gap:10px;align-items:center;color:var(--ink)}
   .offline p{margin:0;flex:1;font-weight:600}
   .offline button{flex:none}
-  .thumbbar{position:fixed;left:0;right:0;bottom:0;z-index:4;display:grid;grid-template-columns:1.25fr 1fr 1fr 1.25fr;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:color-mix(in oklch,var(--surface) 92%,transparent);backdrop-filter:blur(12px);border-top:1px solid var(--ui-hairline)}
-  .thumbbar button{min-height:56px;padding:8px 6px;font-size:15px}
+
+  main{max-width:640px;margin:0 auto}
+  .view{animation:view-in 240ms var(--ease) both}
+  @keyframes view-in{from{opacity:0;translate:0 8px}}
+  section{background:var(--surface);border:1px solid var(--line);border-top:3px solid var(--teal);
+    border-radius:var(--ui-radius-editorial);box-shadow:var(--shadow);padding:16px 14px;margin:14px 0;
+    animation:rise 420ms var(--ease) both;animation-delay:calc(var(--i,0)*60ms)}
+  section[data-tone="gold"]{border-top-color:var(--gold)}
+  section[data-tone="wine"]{border-top-color:var(--wine)}
+  @keyframes rise{from{opacity:0;translate:0 10px}}
+  .sec-head{display:flex;align-items:center;gap:10px;margin:0 0 12px}
+  .sec-head .chip{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:var(--ui-radius-inner);
+    background:var(--teal-soft);color:var(--accent-text)}
+  section[data-tone="gold"] .chip{background:var(--gold-soft);color:var(--ink)}
+  section[data-tone="wine"] .chip{background:var(--wine-soft);color:var(--danger-text)}
+  h2{font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--ink-soft);margin:0;flex:1}
+  .sec-meta{font-size:12.5px;color:var(--ink-soft);font-weight:600}
+  .empty{color:var(--ink-soft);margin:2px 0 8px}
+
+  .clock{font-size:clamp(52px,16vw,72px);font-weight:750;text-align:center;font-variant-numeric:tabular-nums;line-height:1.05;letter-spacing:-.02em}
+  .clock.over{color:var(--danger-text)}
+  .clock-state{text-align:center;color:var(--ink-soft);font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;margin:2px 0 14px}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  .row>button{flex:1}
+  .timer-row{display:grid;grid-template-columns:1fr 1.4fr 1fr;gap:8px}
+  .timer-row .reset{grid-column:1/-1;min-height:44px}
+  .seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:6px;background:var(--surface-soft);
+    border:1px solid var(--line);border-radius:var(--ui-radius-element)}
+  .seg button{flex-direction:column;gap:4px;min-height:60px;padding:8px 2px;font-size:13.5px;border-color:transparent;background:transparent}
+  .seg button.active{background:var(--surface);border-color:var(--accent-text);box-shadow:var(--shadow)}
+  .next-card{width:100%;justify-content:flex-start;text-align:left;min-height:56px}
+  .next-card .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .part-nav{display:grid;grid-template-columns:1fr 1.6fr;gap:8px}
+  .part-nav button{min-width:0}
+  .part-nav #nextPartLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .next-card small{display:block;color:var(--ink-soft);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.07em}
+
+  /* List rows (Astryx List): ícone/índice, título, meta, chevron/check */
+  .item{display:flex;align-items:center;gap:11px;width:100%;text-align:left;justify-content:flex-start;
+    margin:0 0 8px;min-height:54px;padding:10px 12px;background:var(--surface-soft)}
+  .item .lead{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:var(--ui-radius-inner);
+    background:var(--surface);border:1px solid var(--line);color:var(--accent-text);font-size:13px;font-weight:800;font-variant-numeric:tabular-nums}
+  .item .lead svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .item .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .item .m{color:var(--ink-soft);font-size:13px;font-weight:600;flex:none}
+  .item .chev{color:var(--ink-soft);flex:none;display:grid;place-items:center}
+  .item .chev svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .item.active{background:var(--teal-soft);box-shadow:inset 3px 0 0 var(--teal),inset 0 0 0 1px var(--accent-text)}
+  .item.active .m{color:var(--accent-text)}
+  .item.active .lead{background:var(--teal);border-color:var(--teal);color:#fff}
+
+  .search{position:relative;margin:0 0 12px}
+  .search>svg{position:absolute;left:12px;top:50%;translate:0 -50%;width:18px;height:18px;fill:none;stroke:var(--ink-soft);stroke-width:1.8;stroke-linecap:round}
+  .search input{width:100%;min-height:48px;font:inherit;color:var(--ink);background:var(--surface-soft);
+    border:1px solid var(--line);border-radius:var(--ui-radius-element);padding:10px 52px 10px 40px}
+  .search input::-webkit-search-cancel-button,.search input::-webkit-search-decoration{-webkit-appearance:none;appearance:none;display:none}
+  .search-clear{position:absolute;right:2px;top:50%;translate:0 -50%;width:44px;height:44px;min-height:44px;padding:0;border:0;background:transparent;color:var(--ink-soft)}
+  .search-clear svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+
+  .meta-list{margin:0;display:grid;gap:0}
+  .meta-list div{display:flex;justify-content:space-between;gap:16px;padding:11px 2px;border-bottom:1px solid var(--line)}
+  .meta-list div:last-child{border-bottom:0}
+  .meta-list dt{color:var(--ink-soft);font-size:13.5px;font-weight:600}
+  .meta-list dd{margin:0;font-weight:700;text-align:right;overflow-wrap:anywhere}
+  .note{color:var(--ink-soft);font-size:13.5px;margin:10px 0 0}
+
+  /* Barra de polegar (ações rápidas) acima da Tab Bar, sem duplicar a navegação */
+  .thumbbar{position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom));z-index:7;
+    display:grid;grid-template-columns:1.15fr .85fr .85fr 1.35fr;gap:8px;max-width:640px;margin:0 auto;
+    padding:8px 12px;background:color-mix(in oklch,var(--surface) 92%,transparent);backdrop-filter:blur(12px);
+    border-top:1px solid var(--line)}
+  .thumbbar button{min-height:50px;padding:6px 6px;font-size:14.5px;min-width:0}
+  .thumbbar button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  /* Tab Bar (Astryx Lab): ícone + rótulo, item atual preenchido, alvos ≥56px */
+  .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:8;display:grid;grid-template-columns:repeat(4,1fr);
+    max-width:640px;margin:0 auto;padding:4px 8px calc(4px + env(safe-area-inset-bottom));
+    background:color-mix(in oklch,var(--surface) 94%,transparent);backdrop-filter:blur(12px);border-top:1px solid var(--line)}
+  .tabbar button{flex-direction:column;gap:2px;min-height:56px;padding:6px 2px;border:0;background:transparent;
+    border-radius:var(--ui-radius-element);color:var(--ink-soft);font-size:12px;font-weight:700}
+  .tabbar button[aria-current="page"]{color:var(--accent-text);background:var(--teal-soft);box-shadow:inset 0 2px 0 var(--teal)}
   body.busy section button,body.busy .thumbbar button{opacity:.6}
   body.readonly section button,body.readonly .thumbbar button{opacity:.45;pointer-events:none}
-  button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
-  .empty{color:var(--muted);margin:2px 0 8px}
-  h1{font-size:19px;margin:0} .sub{color:var(--muted);font-size:13px;margin:2px 0 0}
-  .onair{display:inline-block;padding:3px 10px;border-radius:999px;background:var(--wine);color:#fff;font-size:12px;font-weight:700}
-  .onair.off{background:var(--surface);color:var(--muted);border:1px solid var(--ui-hairline)}
-  section{background:var(--surface);border:1px solid var(--ui-hairline);border-radius:var(--ui-radius-container);box-shadow:var(--ui-shadow-sm,0 1px 3px rgba(0,0,0,.08));padding:14px;margin:12px 0}
-  h2{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:0 0 10px}
-  .clock{font-size:52px;font-weight:750;text-align:center;font-variant-numeric:tabular-nums;line-height:1.1}
-  .clock.over{color:var(--wine)}
-  .row{display:flex;gap:8px;flex-wrap:wrap}
-  button{font:inherit;font-weight:650;color:var(--ink);background:var(--surface);border:1px solid var(--ui-hairline);border-radius:var(--ui-radius-element);padding:12px 14px;min-height:48px;cursor:pointer;flex:1}
-  button:active{scale:.98} button.primary{background:var(--teal);border-color:var(--teal);color:#fff}
-  button.active{outline:2px solid var(--teal);outline-offset:-2px}
-  button:disabled{opacity:.45}
-  .item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;margin:0 0 8px}
-  .item .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .item .m{color:var(--muted);font-size:13px;font-weight:500}
-  .toast{position:fixed;left:14px;right:14px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:5;background:var(--wine);color:#fff;border-radius:var(--ui-radius-element);padding:12px 14px;font-weight:600;box-shadow:var(--ui-shadow-popover)}
-  [hidden]{display:none!important}
+
+  .toast{position:fixed;left:14px;right:14px;bottom:calc(164px + env(safe-area-inset-bottom));z-index:9;
+    max-width:612px;margin:0 auto;display:flex;align-items:center;gap:10px;
+    background:var(--surface);color:var(--ink);border:1px solid var(--line);border-left:3px solid var(--wine);
+    border-radius:var(--ui-radius-element);padding:8px 6px 8px 14px;font-weight:600;box-shadow:var(--ui-shadow-popover);
+    animation:toast-in 320ms var(--ease) both;overflow:hidden}
+  .toast svg{width:18px;height:18px;flex:none;fill:none;stroke:var(--danger-text);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .toast span{flex:1;min-width:0}
+  .toast button{width:44px;height:44px;min-height:44px;padding:0;border:0;background:transparent;color:var(--ink-soft)}
+  .toast::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--wine);opacity:.55;
+    transform-origin:left;animation:toast-count 5s linear forwards}
+  @keyframes toast-in{from{opacity:0;translate:0 12px;scale:.97}}
+  @keyframes toast-count{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+  .ui-skeleton-row{min-height:54px;margin:0 0 8px;border-radius:var(--ui-radius-inner)}
+  @media(prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation:none!important;transition:none!important}
+    .seal.down i{animation:none}
+  }
 </style>
 </head>
 <body>
 <header>
-  <div class="head-row"><div class="head-copy">
-    <h1>Meeting Panel</h1>
-    <p class="sub" id="meetingLabel">Conectando…</p>
-  </div></div>
+  <div class="head-row">
+    <div class="mark" aria-hidden="true"><i></i></div>
+    <div class="head-copy">
+      <h1>Meeting Panel</h1>
+      <p class="sub" id="meetingLabel">Conectando…</p>
+    </div>
+  </div>
   <div class="seals">
-    <span class="conn" id="connSeal" role="status" aria-live="polite"><i aria-hidden="true"></i><span id="connLabel">Conectando…</span></span>
-    <span class="onair off" id="onAir">Nada no ar</span>
-    <span class="onair" id="rehearsalSeal" hidden>ENSAIO — nada vai ao ar</span>
-    <span class="conn" id="roleSeal" hidden></span>
+    <span class="seal" id="connSeal" role="status" aria-live="polite"><i aria-hidden="true"></i><span id="connLabel">Conectando…</span></span>
+    <span class="seal onair off" id="onAir">Nada no ar</span>
+    <span class="seal rehearsal" id="rehearsalSeal" hidden>ENSAIO — nada vai ao ar</span>
+    <span class="seal" id="profileSeal" hidden><span class="pdot" id="profileDot" aria-hidden="true"></span><span id="profileName"></span></span>
+    <span class="seal" id="roleSeal" hidden></span>
   </div>
 </header>
 
@@ -71,74 +203,124 @@
   <button id="retryNow" type="button">Tentar agora</button>
 </div>
 
-<section aria-label="Cronômetro">
-  <h2>Cronômetro</h2>
-  <div class="clock" id="clock">--:--</div>
-  <div class="row">
-    <button id="timerMinus" type="button">−1 min</button>
-    <button id="timerToggle" class="primary" type="button">Iniciar</button>
-    <button id="timerPlus" type="button">+1 min</button>
-    <button id="timerReset" type="button">Zerar</button>
+<main>
+<div class="view" data-view="home">
+  <section aria-label="Cronômetro" style="--i:0">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2.5h6"/></svg></span><h2>Cronômetro</h2></div>
+    <div class="clock" id="clock">--:--</div>
+    <p class="clock-state" id="clockState">Parado</p>
+    <div class="timer-row">
+      <button id="timerMinus" type="button" aria-label="Tirar 1 minuto">−1 min</button>
+      <button id="timerToggle" class="primary" type="button">Iniciar</button>
+      <button id="timerPlus" type="button" aria-label="Adicionar 1 minuto">+1 min</button>
+      <button id="timerReset" class="reset" type="button">Zerar</button>
+    </div>
+  </section>
+
+  <section aria-label="Apresentação" style="--i:1">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v3M8.5 20.5h7"/></svg></span><h2>Apresentação</h2><span class="sec-meta" id="airMeta"></span></div>
+    <div class="seg" role="group" aria-label="O que mostrar na tela">
+      <button id="coverBtn" type="button" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l3 3v15H5z"/><path d="M16 3v3h3"/></svg>Capa</button>
+      <button id="timerBtn" type="button" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2.5h6"/></svg>Cronômetro</button>
+      <button id="qrBtn" type="button" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM21 14v.01M14 21v.01M18 18h3v3h-3z"/></svg>QR</button>
+      <button id="hideBtn" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 8.5 4.5 9.5 6a13.6 13.6 0 0 1-3 3.4M6.6 6.9A13.4 13.4 0 0 0 2.5 12c1 1.5 4.5 6 9.5 6 1.5 0 2.9-.4 4.1-1"/></svg>Ocultar</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="homeNext" class="next-card" type="button">
+        <span class="t"><small>Próxima parte</small><span id="homeNextLabel">—</span></span>
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
+      </button>
+    </div>
+  </section>
+</div>
+
+<div class="view" data-view="parts" hidden>
+  <section aria-label="Partes" style="--i:0">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg></span><h2>Partes</h2><span class="sec-meta" id="partsMeta"></span></div>
+    <div id="parts" aria-live="off"><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div></div>
+    <div class="part-nav">
+      <button id="prevPart" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5m6-6-6 6 6 6"/></svg>Anterior</button>
+      <button id="nextPart" type="button"><span id="nextPartLabel">Próxima</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
+    </div>
+  </section>
+</div>
+
+<div class="view" data-view="media" hidden>
+  <div class="search" style="margin-top:14px">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+    <input id="mediaSearch" type="search" autocomplete="off" placeholder="Buscar cântico ou mídia" aria-label="Buscar cântico ou mídia">
+    <button id="mediaSearchClear" class="search-clear" type="button" aria-label="Limpar busca" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+    </button>
   </div>
-</section>
+  <section aria-label="Cânticos" data-tone="gold" style="--i:0">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></span><h2>Cânticos</h2></div>
+    <div id="songs"><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div></div>
+    <div class="row">
+      <button id="songPause" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg><span id="songPauseLabel">Pausar</span></button>
+      <button id="songStop" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>Parar</button>
+    </div>
+  </section>
 
-<section aria-label="Apresentação">
-  <h2>Apresentação</h2>
-  <div class="row">
-    <button id="coverBtn" type="button">Capa</button>
-    <button id="timerBtn" type="button">Cronômetro</button>
-    <button id="qrBtn" type="button">QR</button>
-    <button id="hideBtn" type="button">Ocultar</button>
-  </div>
-</section>
+  <section aria-label="Mídias" style="--i:1">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg></span><h2>Mídias</h2><span class="sec-meta" id="mediaMeta"></span></div>
+    <div id="media"><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div></div>
+    <p class="empty" id="mediaNoMatch" hidden>Nada encontrado para essa busca.</p>
+  </section>
+</div>
 
-<section aria-label="Partes">
-  <h2>Partes</h2>
-  <div id="parts"></div>
-  <div class="row">
-    <button id="prevPart" type="button">← Anterior</button>
-    <button id="nextPart" type="button">Próxima →</button>
-  </div>
-</section>
+<div class="view" data-view="more" hidden>
+  <section aria-label="Lower thirds" data-tone="wine" style="--i:0">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/></svg></span><h2>Lower thirds</h2></div>
+    <div id="speakers"><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div></div>
+  </section>
 
-<section aria-label="Cânticos">
-  <h2>Cânticos</h2>
-  <div id="songs"></div>
-  <div class="row">
-    <button id="songPause" type="button">Pausar</button>
-    <button id="songStop" type="button">Parar</button>
-  </div>
-</section>
-
-<section aria-label="Mídias">
-  <h2>Mídias</h2>
-  <div id="media"></div>
-</section>
-
-<section aria-label="Lower thirds">
-  <h2>Lower thirds</h2>
-  <div id="speakers"></div>
-</section>
+  <section aria-label="Estado" style="--i:1">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></span><h2>Estado</h2></div>
+    <dl class="meta-list">
+      <div><dt>Congregação</dt><dd id="metaProfile">—</dd></div>
+      <div><dt>Reunião</dt><dd id="metaMeeting">—</dd></div>
+      <div><dt>No ar</dt><dd id="metaAir">Nada</dd></div>
+      <div><dt>Permissão</dt><dd id="metaRole">—</dd></div>
+      <div><dt>Conexão</dt><dd id="metaConn">Conectando…</dd></div>
+    </dl>
+    <p class="note">Configurações, envio de arquivos e atualização ficam só no PC.</p>
+  </section>
+</div>
+</main>
 
 <nav class="thumbbar" aria-label="Ações rápidas">
-  <button id="thumbTimer" class="primary" type="button">Iniciar</button>
-  <button id="thumbCover" type="button">Capa</button>
-  <button id="thumbHide" type="button">Ocultar</button>
-  <button id="thumbNext" type="button">Próxima →</button>
+  <button id="thumbTimer" class="primary" type="button"><span>Iniciar</span></button>
+  <button id="thumbCover" type="button"><span>Capa</span></button>
+  <button id="thumbHide" type="button"><span>Ocultar</span></button>
+  <button id="thumbNext" type="button"><span>Próxima</span></button>
 </nav>
 
-<div class="toast" id="toast" role="alert" hidden></div>
+<nav class="tabbar" aria-label="Seções do controle">
+  <button type="button" data-tab="home" aria-current="page"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 11 8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg>Início</button>
+  <button type="button" data-tab="parts"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>Partes</button>
+  <button type="button" data-tab="media"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>Mídias</button>
+  <button type="button" data-tab="more"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>Mais</button>
+</nav>
+
+<div class="toast" id="toast" role="alert" hidden>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5h.01"/></svg>
+  <span id="toastMsg"></span>
+  <button id="toastClose" type="button" aria-label="Fechar aviso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+</div>
 
 <script>
 "use strict";
 let state = null, revision = -1, toastTimer = 0, connState = "connecting", busy = false, browserOffline = false;
+const $ = (id) => document.getElementById(id);
 const CONN_LABELS = { connecting: "Conectando…", ok: "Conectado", polling: "Conectado", down: "Reconectando…" };
 function setConn(next) {
   if (connState === next) return;
   connState = next;
   const seal = $("connSeal");
-  seal.className = "conn" + (next === "ok" || next === "polling" ? " ok" : next === "down" ? " down" : "");
+  seal.className = "seal" + (next === "ok" || next === "polling" ? " ok" : next === "down" ? " down" : "");
   $("connLabel").textContent = CONN_LABELS[next] || next;
+  $("metaConn").textContent = CONN_LABELS[next] || next;
   $("offlineBar").hidden = next !== "down";
   applyConnButtons();
 }
@@ -147,12 +329,49 @@ function applyConnButtons() {
     b.disabled = connState === "down";
   });
 }
-const $ = (id) => document.getElementById(id);
 const fmt = (s) => { s = Math.max(0, Math.round(s)); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
 function toast(msg) {
-  const el = $("toast"); el.textContent = msg; el.hidden = false;
+  const el = $("toast");
+  $("toastMsg").textContent = msg;
+  el.hidden = true; void el.offsetWidth; el.hidden = false; // reinicia entrada + contagem
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 5000);
 }
+$("toastClose").addEventListener("click", () => { clearTimeout(toastTimer); $("toast").hidden = true; });
+
+// Navegação inferior (Tab Bar): troca de vista local, sem rede.
+const tabs = [...document.querySelectorAll(".tabbar button[data-tab]")];
+function showView(name, focus) {
+  document.querySelectorAll(".view").forEach((v) => { v.hidden = v.dataset.view !== name; });
+  tabs.forEach((t) => {
+    if (t.dataset.tab === name) t.setAttribute("aria-current", "page");
+    else t.removeAttribute("aria-current");
+  });
+  window.scrollTo({ top: 0 });
+  if (focus) tabs.find((t) => t.dataset.tab === name)?.focus();
+}
+tabs.forEach((t, i) => {
+  t.addEventListener("click", () => showView(t.dataset.tab));
+  t.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "Home" && e.key !== "End") return;
+    e.preventDefault();
+    const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1
+      : (i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    showView(tabs[next].dataset.tab, true);
+  });
+});
+
+// Tema: sistema por padrão; panelTheme do estado (se vier) sincroniza com o PC.
+function applyTheme() {
+  const theme = state?.settings?.panelTheme;
+  if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+  else delete document.documentElement.dataset.theme;
+  const dark = document.documentElement.dataset.theme === "dark"
+    || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#171a1b" : "#f6f5f2";
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", applyTheme);
+applyTheme();
+
 async function post(path, body) {
   if (busy) return null;
   busy = true;
@@ -183,16 +402,38 @@ function renderClock() {
   const s = timerSeconds(), el = $("clock");
   el.textContent = (s < 0 ? "-" : "") + fmt(Math.abs(s));
   el.classList.toggle("over", s < 0);
-  const label = state?.timer?.status === "running" ? "Pausar" : "Iniciar";
+  const running = state?.timer?.status === "running";
+  const label = running ? "Pausar" : "Iniciar";
   $("timerToggle").textContent = label;
-  $("thumbTimer").textContent = label;
+  $("thumbTimer").querySelector("span").textContent = label;
+  $("clockState").textContent = running ? "Rodando" : s !== 0 ? "Pausado" : "Parado";
 }
-function itemButton(title, meta, active, onClick) {
+const ICONS = {
+  song: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+  media: '<path d="m10 8 6 4-6 4z"/>',
+  speaker: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  chev: '<path d="m9 5 7 7-7 7"/>'
+};
+function svgIcon(name) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
+  s.innerHTML = ICONS[name]; // traços próprios, sem dado externo
+  return s;
+}
+function itemButton(title, meta, active, onClick, lead) {
   const b = document.createElement("button");
   b.type = "button"; b.className = "item" + (active ? " active" : "");
+  b.setAttribute("aria-pressed", String(Boolean(active)));
+  b.dataset.search = title.toLowerCase();
+  const l = document.createElement("span"); l.className = "lead";
+  if (active) l.append(svgIcon("check"));
+  else if (typeof lead === "number") l.textContent = String(lead);
+  else l.append(svgIcon(lead || "media"));
   const t = document.createElement("span"); t.className = "t"; t.textContent = title;
   const m = document.createElement("span"); m.className = "m"; m.textContent = meta || "";
-  b.append(t, m); b.addEventListener("click", onClick);
+  const c = document.createElement("span"); c.className = "chev"; c.append(svgIcon("chev"));
+  b.append(l, t, m, c); b.addEventListener("click", onClick);
   return b;
 }
 function songs() {
@@ -211,34 +452,80 @@ function songs() {
     && !(i.number == null && seenOccurrences.has(String(i.occurrence ?? "")))).forEach(add);
   return out;
 }
+const PROFILE_COLORS = ["#2a6b77", "#942924", "#ab7800", "#577375", "#4f2b0f", "#345050"];
+function renderProfile() {
+  const profiles = Array.isArray(state?.profiles) ? state.profiles : [];
+  const active = profiles.find((p) => p && p.id === state.activeProfileId) || null;
+  const name = active?.name || active?.congregation?.name || "";
+  $("profileSeal").hidden = !name;
+  $("profileName").textContent = name;
+  $("profileDot").style.background = PROFILE_COLORS.includes(active?.color) ? active.color : "#2a6b77";
+  $("metaProfile").textContent = name || "—";
+}
+function applyMediaFilter() {
+  const q = $("mediaSearch").value.trim().toLowerCase();
+  $("mediaSearchClear").hidden = !q;
+  let visible = 0;
+  document.querySelectorAll("#songs .item, #media .item").forEach((el) => {
+    const show = !q || el.dataset.search.includes(q);
+    el.hidden = !show;
+    if (show) visible++;
+  });
+  $("mediaNoMatch").hidden = !(q && visible === 0);
+}
+$("mediaSearch").addEventListener("input", applyMediaFilter);
+$("mediaSearchClear").addEventListener("click", () => {
+  $("mediaSearch").value = ""; applyMediaFilter(); $("mediaSearch").focus();
+});
+function emptyNote(text) {
+  const p = document.createElement("p"); p.className = "empty"; p.textContent = text; return p;
+}
 function render() {
   if (!state) return;
+  applyTheme();
+  renderProfile();
   const m = state.meeting, ov = state.overlay || {};
-  $("meetingLabel").textContent = m
+  const meetingText = m
     ? [m.dateRange, m.publication?.label || m.publication?.title].filter(Boolean).join(" · ") || "Reunião carregada"
     : "Sem reunião carregada no PC";
+  $("meetingLabel").textContent = meetingText;
+  $("metaMeeting").textContent = meetingText;
   const air = $("onAir"), video = ov.video || {};
   const label = video.url ? (video.title || "Vídeo") : ov.visible ? ({ cover: "Capa", part: "Parte", timer: "Cronômetro", qr: "QR" }[ov.mode] || ov.mode) : "";
   air.textContent = label ? "No ar: " + label : "Nada no ar";
   air.classList.toggle("off", !label);
+  $("airMeta").textContent = label ? "No ar: " + label : "";
+  $("metaAir").textContent = label || "Nada";
   $("rehearsalSeal").hidden = !state.operation?.rehearsal;
   const coverOn = Boolean(ov.visible && ov.mode === "cover");
   $("coverBtn").classList.toggle("active", coverOn);
+  $("coverBtn").setAttribute("aria-pressed", String(coverOn));
   $("thumbCover").classList.toggle("active", coverOn);
+  const timerOn = Boolean(ov.visible && ov.mode === "timer");
+  $("timerBtn").classList.toggle("active", timerOn);
+  $("timerBtn").setAttribute("aria-pressed", String(timerOn));
+  const qrOn = Boolean(ov.visible && ov.mode === "qr");
+  $("qrBtn").classList.toggle("active", qrOn);
+  $("qrBtn").setAttribute("aria-pressed", String(qrOn));
+  $("songPauseLabel").textContent = video.url && video.playing === false ? "Retomar" : "Pausar";
   renderClock();
   const program = m?.program || [];
   const currentIdx = program.findIndex((part) => part.id === ov.selectedPartId);
   const nextPart = program[currentIdx + 1];
-  $("thumbNext").textContent = nextPart ? "Próxima: " + (nextPart.title || "parte") + " →" : "Próxima →";
-  $("nextPart").textContent = nextPart ? "Próxima: " + (nextPart.title || "parte") + " →" : "Próxima →";
+  const nextLabel = nextPart ? "Próxima: " + (nextPart.title || "parte") : "Próxima";
+  $("thumbNext").querySelector("span").textContent = nextLabel;
+  $("thumbNext").title = nextLabel;
+  $("nextPartLabel").textContent = nextLabel;
+  $("homeNextLabel").textContent = nextPart ? (nextPart.title || "Parte") : "Nenhuma — fim do programa";
+  $("partsMeta").textContent = program.length ? program.length + " partes" : "";
 
   const parts = $("parts"); parts.replaceChildren();
-  (m?.program || []).forEach((part) => {
+  program.forEach((part, i) => {
     const active = ov.visible && ov.mode === "part" && ov.activePartId === part.id;
     parts.append(itemButton(part.title || "Parte", part.duration || "", active,
-      () => post("/api/action", { action: active ? "hide" : "part", partId: part.id })));
+      () => post("/api/action", { action: active ? "hide" : "part", partId: part.id }), i + 1));
   });
-  if (!parts.children.length) parts.innerHTML = "<p class=\"empty\">Nenhuma parte carregada.</p>";
+  if (!parts.children.length) parts.append(emptyNote("Nenhuma parte carregada."));
 
   const songBox = $("songs"); songBox.replaceChildren();
   songs().forEach((song) => {
@@ -248,28 +535,31 @@ function render() {
       action: "play", id: song.id || "", sourceId: song.sourceId || song.id || "",
       url: song.url || song.videoUrl || "", title, poster: song.poster || song.videoPoster || "",
       duration: Number(song.duration) || 0, sectionKey: "song"
-    })));
+    }), "song"));
   });
-  if (!songBox.children.length) songBox.innerHTML = "<p class=\"empty\">Nenhum cântico carregado.</p>";
+  if (!songBox.children.length) songBox.append(emptyNote("Nenhum cântico carregado."));
 
   const sp = $("speakers"); sp.replaceChildren();
   const activeIdx = ov.activeSpeakerIndices || [];
   (ov.speakers || []).forEach((speaker, i) => {
     if (!speaker?.name) return;
     sp.append(itemButton(speaker.name, speaker.description || "", activeIdx.includes(i),
-      () => post("/api/speaker", { action: "toggle", index: i })));
+      () => post("/api/speaker", { action: "toggle", index: i }), "speaker"));
   });
   const mediaBox = $("media"); mediaBox.replaceChildren();
-  (m?.mediaLibrary || []).filter((i) => i && (i.url || i.videoUrl) && !String(i.role || "").toLowerCase().includes("song")).slice(0, 40).forEach((item) => {
+  const mediaItems = (m?.mediaLibrary || []).filter((i) => i && (i.url || i.videoUrl) && !String(i.role || "").toLowerCase().includes("song")).slice(0, 40);
+  mediaItems.forEach((item) => {
     const active = Boolean(video.url) && (video.sourceId === (item.id || item.sourceId) || video.url === (item.url || item.videoUrl));
     mediaBox.append(itemButton(item.title || item.name || "Mídia", active ? "no ar" : (item.partTitle || ""), active, () => post("/api/video", {
       action: "play", id: item.id || "", sourceId: item.sourceId || item.id || "",
       url: item.url || item.videoUrl || "", title: item.title || item.name || "Mídia",
       poster: item.poster || item.videoPoster || "", duration: Number(item.duration) || 0, sectionKey: "media"
-    })));
+    }), "media"));
   });
-  if (!mediaBox.children.length) mediaBox.innerHTML = "<p class=\"empty\">Nenhuma mídia carregada.</p>";
-  if (!sp.children.length) sp.innerHTML = "<p class=\"empty\">Nenhum nome cadastrado no PC.</p>";
+  $("mediaMeta").textContent = mediaItems.length ? mediaItems.length + " itens" : "";
+  if (!mediaBox.children.length) mediaBox.append(emptyNote("Nenhuma mídia carregada."));
+  if (!sp.children.length) sp.append(emptyNote("Nenhum nome cadastrado no PC."));
+  applyMediaFilter();
   applyConnButtons();
 }
 let lowerRevisionPolls = 0;
@@ -298,6 +588,7 @@ $("coverBtn").addEventListener("click", () =>
   post("/api/action", { action: state?.overlay?.visible && state.overlay.mode === "cover" ? "hide" : "cover" }));
 $("hideBtn").addEventListener("click", () => post("/api/action", { action: "hide" }));
 $("nextPart").addEventListener("click", () => post("/api/action", { action: "nextCue" }));
+$("homeNext").addEventListener("click", () => post("/api/action", { action: "nextCue" }));
 $("prevPart").addEventListener("click", () => {
   const parts = state?.meeting?.program || [];
   const i = parts.findIndex((p) => p.id === state?.overlay?.selectedPartId);
@@ -384,18 +675,22 @@ function connectEvents() {
     startPolling(); // EventSource reconnects itself; activity stops polling
   });
 }
+function loadSession() {
+  fetch("/api/session").then((r) => r.json()).then((s) => {
+    const seal = $("roleSeal");
+    if (s.local) { seal.hidden = true; $("metaRole").textContent = "Neste PC"; return; }
+    seal.hidden = false;
+    const until = s.sessionExpiresAt ? " até " + new Date(s.sessionExpiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+    seal.textContent = (s.role === "operate" ? "Pode operar" : "Só ver") + until;
+    $("metaRole").textContent = seal.textContent;
+    document.body.classList.toggle("readonly", s.role !== "operate");
+  }).catch(() => {});
+}
 function retryNow() {
   browserOffline = false;
   setConn("connecting");
-  fetch("/api/session").then((r) => r.json()).then((s) => {
-  const seal = $("roleSeal");
-  if (s.local) { seal.hidden = true; return; }
-  seal.hidden = false;
-  const until = s.sessionExpiresAt ? " até " + new Date(s.sessionExpiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
-  seal.textContent = (s.role === "operate" ? "Pode operar" : "Só ver") + until;
-  if (s.role !== "operate") document.body.classList.add("readonly");
-}).catch(() => {});
-connectEvents();
+  loadSession();
+  connectEvents();
   fetch("/api/state").then((r) => r.json()).then((d) => { apply(d); setConn("ok"); })
     .catch(() => { setConn("down"); startPolling(); });
 }
@@ -405,6 +700,7 @@ window.addEventListener("offline", () => { browserOffline = true; setConn("down"
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && connState === "down") retryNow();
 });
+loadSession();
 connectEvents();
 fetch("/api/state").then((r) => r.json()).then(apply).then(() => setConn("ok")).catch(() => { $("meetingLabel").textContent = "Sem conexão com o PC"; setConn("down"); startPolling(); });
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});

@@ -309,3 +309,21 @@ Configurações, mobile 390px e overlay (crossfade, dip, QR/timer, graça de pol
 - Painel/overlay ao vivo por SSE (`/api/events`, watchdog de 35 s sobre o
   `ping` de 15 s) com fallback para polling de `/api/state`; rascunho
   sujo em diálogo pede confirmação antes de descartar (backdrop/Esc/X).
+
+## Perfis e datas do perfil (v2.4.0)
+- Seletor de perfil tipo Netflix: `.profile-trigger` no cabeçalho
+  (avatar com inicial/cor + nome) abre `#profilesDialog` com
+  `.profile-card` (avatar 72px, nome, circuito/grupo, selo "Em uso",
+  entrada escalonada, reduced-motion respeitado). Com 2+ perfis, abre
+  uma vez por sessão. Gerenciar = renomear/cor/excluir no mesmo diálogo.
+- Datas do perfil (visita do viajante, congresso, assembleia) reusam o
+  calendário do kit (`data-ui-calendar`) em popover, igual ao seletor
+  de semana da reunião — nada de `input[type=week]` nativo. O gatilho
+  mostra o intervalo/efeito, não só a data.
+- Busca tem UM X: o SVG do kit (`.ui-search-clear`, alvo 34px); o
+  cancel nativo do `input[type=search]` é escondido no `ui-kit.css`.
+- Escuro: `color-scheme` segue `data-panel-theme`; superfícies
+  preenchidas usam `--teal-strong/--wine-strong/--gold-strong`
+  (paleta aprovada) nos dois temas, enquanto `--teal` de texto clareia
+  no escuro. Botão `.button` puro tem fundo — texto branco nunca fica
+  sobre fundo claro. Cobertura: `tests/profiles-static.cjs`.

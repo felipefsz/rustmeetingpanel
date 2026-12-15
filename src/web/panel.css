@@ -2274,6 +2274,13 @@ body[data-panel-scale="large"] .app-shell {
 }
 
 body[data-panel-theme="dark"] {
+    --wine: #e2a49d;
+    --gold: #e6ba57;
+    --treasures: #9fd0d8;
+    --ministry: #e6ba57;
+    --life: #e2a49d;
+    --green: #a8c8ae;
+    --amber: #e0bd7e;
     --paper: #171a1b;
     --surface: #222627;
     --surface-soft: #2b3030;
@@ -5253,3 +5260,6 @@ body[data-panel-theme="dark"] .program-delete:disabled { opacity: .8; }
 .circuit-group-options button[aria-pressed="true"] { background: var(--teal-strong); color: #fff; }
 .profiles-dialog .modal-heading { padding: 18px 22px 12px; }
 .profiles-dialog > footer.modal-actions { padding: 0 22px 18px; }
+/* Filled month/teal surfaces invert in dark: dark text on the light fill. */
+body[data-panel-theme="dark"] .button-secondary,
+body[data-panel-theme="dark"] .program-show { color: #241a10; }

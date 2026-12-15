@@ -79,9 +79,40 @@ Reprodução, seek, volume, polling e sincronização de vídeo nunca são anima
   `tests/kit-browser.cjs`). O mesmo defeito de foco (busca oculta de seletor curto recebendo
   foco) fazia as setas rolarem a página; só busca visível recebe foco.
 
+## Mobile (`remote.html` e `app.html`)
+
+O Astryx não tem um "kit mobile" separado: os componentes de telefone são os
+mesmos, com apresentação adaptativa (sandbox de protótipos mobile e catálogo
+em astryx.atmeta.com — `Tab Bar`/`Tab Bar Item` ainda em Lab, `List`,
+`SegmentedControl`, `BottomSheet`, `Toast`, `Skeleton`, `MetadataList`,
+`Banner`, `EmptyState`). A anatomia foi aplicada em HTML/CSS/JS puro, sem
+framework nem dependência nova, sempre na paleta do projeto
+(teal `#2a6b77`, wine `#942924`, gold `#ab7800`, papel `#f6f5f2`,
+escuro `#171a1b`/`#222627`):
+
+| Peça | Onde | Origem no Astryx | Decisão |
+|---|---|---|---|
+| Tab Bar inferior (Início/Partes/Mídias/Mais, ícone + rótulo, item atual preenchido, setas/Home/End) | `remote.html` | `Tab Bar` (Lab) / `TabList` | **Adotado**: navegação de página é papel de aba, não de segmentado (o próprio Astryx separa os dois). Troca de vista é local, sem rede; a barra de polegar de ações rápidas fica **acima** dela, sem duplicar destinos |
+| List rows (ícone/índice, título, meta, chevron; ativo com ✓, barra e `aria-pressed`) | partes, cânticos, mídias, lower thirds, dispositivos | `List`/`ListItem` | **Adotado** sem swipe/reordenar: ordem é editorial e swipe esconderia ação operacional |
+| Segmentado (Capa/Cronômetro/QR/Ocultar; Só ver/Operar) | `remote.html`, `app.html` | `SegmentedControl` | **Adaptado**: trilho + segmento selecionado; no app o `<select id="pairRole">` continua a fonte da verdade (melhoria progressiva). Sem arrastar o indicador — toque/tecla bastam e nada confirma por acidente ao vivo |
+| Bottom sheet de confirmação (encerrar servidor) | `app.html` | `BottomSheet`/`Dialog` | **Adaptado**: `<dialog>` nativo vira sheet no celular e diálogo centrado no desktop, com fallback para `confirm()` |
+| Toast (ícone por tom, fechar 44 px, contagem regressiva) | `remote.html` | `Toast` | **Adotado** na mesma anatomia do painel |
+| Skeleton + estado vazio | listas do remote, semana do app | `Skeleton`, `EmptyState` | **Adotado**: esqueleto até o primeiro estado chegar; vazio explica, não some |
+| Linhas rótulo/valor (Estado), banner de aviso (HTTP na LAN), selos de status/perfil | `remote.html`, `app.html` | `MetadataList`, `Banner`, `Badge`/`StatusDot` | **Adotado**; perfil de congregação ativo é só exibido no remote, nunca trocado por ele |
+| Busca com um único X (SVG próprio, `::-webkit-search-cancel-button` oculto) | mídias do remote | `TextInput`/`InputClearButton` | **Adotado**: filtro local sobre a lista já carregada, sem rede |
+| Drawer lateral, swipe em linha, sheet empilhável/arrastável, seletor em sheet | — | `Drawer`, `List` swipe, `BottomSheet` | **Ignorado**: drawer duplica a Tab Bar; gesto escondido é risco em operação ao vivo; não há seletor longo nem fluxo em etapas nessas telas |
+| Alvos ≥44 px sob o dedo, entrada escalonada curta, `prefers-reduced-motion` sem deslocamento | ambas | movimento/touch do Astryx | **Adotado**: só `opacity`/`translate`/`scale`; polling/SSE e comandos nunca esperam animação |
+
+Tema nas duas: preferência do sistema por padrão (`color-scheme` acompanha);
+se o estado/status trouxer `panelTheme` (`light`/`dark`), ele sincroniza com
+o painel do PC. Contraste AA nos dois temas com os tokens do painel
+(`--ink-soft`/`--accent-text`/`--danger-text` derivados da paleta, sem hex novo
+de acento).
+
 ## Superfícies novas
 
 `app.html`, `remote.html` e `pair.html` reusam tokens/raios/sombras do kit
-(paleta do projeto), sem React e sem `ui-kit.js` — são páginas enxutas de
-status/controle/pareamento, não novas telas do painel. Ícones PWA são
+(paleta do projeto), sem React e sem `ui-kit.js` — o remote é o painel
+otimizado para o celular (seção Mobile acima), o app é a janela de
+status/pareamento e o pair é o formulário mínimo. Ícones PWA são
 desenhados pelo backend (`src/icons.rs`) nas cores das seções.

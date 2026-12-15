@@ -2,103 +2,153 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f5f2">
 <title>Meeting Panel</title>
 <link rel="stylesheet" href="/ui-kit.css">
 <style>
-  /* Astryx values (ui-kit.css tokens), project palette preserved. */
-  :root {
-    color-scheme: light dark;
-    --bg:#f4f2ee; --surface:#fff; --surface-2:#faf8f4; --ink:#292929; --muted:#6b6b66;
-    --line:rgba(41,41,41,.14); --wine:#942924; --teal:#00696e; --teal-soft:rgba(0,105,110,.10);
-    --ok:#2e9e5b; --radius-inner:4px; --radius:8px; --radius-card:12px;
-    --shadow:0 1px 2px rgba(41,41,41,.06),0 8px 24px rgba(41,41,41,.08);
+  /* Janela do app com a cara do painel: paleta/tokens de DESIGN.md + ui-kit.css,
+     anatomia Astryx (Section/Card, List, Segmented, Banner, BottomSheet, Skeleton).
+     Tema: sistema por padrão; panelTheme do status, se vier, sincroniza com o painel. */
+  :root{
+    color-scheme:light dark;
+    --paper:#f6f5f2;--surface:#ffffff;--surface-soft:#fbfaf8;--ink:#292929;--ink-soft:#66625d;
+    --line:#d9d5cf;--teal:#2a6b77;--teal-soft:#e7f0f1;--gold:#ab7800;--gold-soft:#f7f0dc;
+    --wine:#942924;--wine-soft:#f7e7e5;--month-line:#577375;--accent-text:var(--teal);
+    --danger-text:var(--wine);--ok:#2e7d4f;
+    --shadow:0 1px 2px rgba(41,41,41,.06),0 8px 24px rgba(41,41,41,.07);
     --ease:cubic-bezier(.2,.9,.3,1);
   }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#171512; --surface:#22201c; --surface-2:#1d1b17; --ink:#f0efe9; --muted:#a8a8a0;
-      --line:rgba(255,255,255,.13); --teal:#3aa7ad; --teal-soft:rgba(58,167,173,.16);
-      --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35); }
+  @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){
+    color-scheme:dark;
+    --paper:#171a1b;--surface:#222627;--surface-soft:#2b3030;--ink:#f4f1ea;--ink-soft:#bcc3c0;
+    --line:#485150;--teal-soft:#263e40;--gold-soft:#3a2f14;--wine-soft:#452827;--month-line:#b8d4d2;
+    --accent-text:#b8d4d2;--danger-text:color-mix(in oklch,var(--wine) 45%,#fff);--ok:#7fc79b;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35);
+  }}
+  :root[data-theme="dark"]{
+    color-scheme:dark;
+    --paper:#171a1b;--surface:#222627;--surface-soft:#2b3030;--ink:#f4f1ea;--ink-soft:#bcc3c0;
+    --line:#485150;--teal-soft:#263e40;--gold-soft:#3a2f14;--wine-soft:#452827;--month-line:#b8d4d2;
+    --accent-text:#b8d4d2;--danger-text:color-mix(in oklch,var(--wine) 45%,#fff);--ok:#7fc79b;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35);
   }
-  * { box-sizing:border-box; }
-  [hidden] { display:none !important; }
-  body { margin:0; background:var(--bg); color:var(--ink);
-    font:15px/1.5 system-ui,"Segoe UI",sans-serif; -webkit-font-smoothing:antialiased; }
-  main { max-width:880px; margin:0 auto; padding:28px 18px 48px; display:grid; gap:14px; }
-  .hero { display:flex; align-items:center; gap:16px; padding:6px 2px 2px; }
-  .mark { width:52px; height:52px; flex:none; border-radius:var(--radius-card); background:var(--teal);
-    display:grid; place-items:center; box-shadow:var(--shadow); }
-  .mark i { width:22px; height:22px; border-radius:var(--radius-inner); background:#fff; display:block; }
-  h1 { font-size:24px; letter-spacing:-.01em; margin:0; }
-  .sub { color:var(--muted); margin:2px 0 0; display:flex; align-items:center; gap:7px; }
-  .dot { width:9px; height:9px; border-radius:999px; background:var(--ok); flex:none;
-    box-shadow:0 0 0 4px color-mix(in oklch, var(--ok) 22%, transparent); }
-  .dot.off { background:var(--wine); box-shadow:0 0 0 4px color-mix(in oklch, var(--wine) 22%, transparent); }
-  section { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-card);
-    padding:18px; box-shadow:var(--shadow); }
-  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); margin:0 0 14px; }
-  .grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
-  @media (max-width:640px) { .grid { grid-template-columns:1fr; } }
-  dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px 18px; margin:0; }
-  dt { color:var(--muted); font-size:12px; } dd { margin:1px 0 0; font-weight:600; overflow-wrap:anywhere; }
-  .week { font-size:19px; font-weight:700; letter-spacing:-.01em; margin:0; }
-  .week-sub { color:var(--muted); margin:3px 0 0; }
-  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-  button, a.btn, select { font:inherit; font-weight:600; color:var(--ink); background:var(--surface-2);
-    border:1px solid var(--line); border-radius:var(--radius); padding:9px 15px; cursor:pointer;
-    text-decoration:none; transition:background 140ms var(--ease), scale 90ms var(--ease); }
-  button:hover, a.btn:hover { background:var(--teal-soft); }
-  button:active, a.btn:active { scale:.975; }
-  button:focus-visible, a.btn:focus-visible, select:focus-visible {
-    outline:2px solid color-mix(in oklch, var(--teal) 70%, transparent); outline-offset:1px; }
-  button.primary { background:var(--teal); border-color:var(--teal); color:#fff; }
-  button.danger { color:var(--wine); }
-  button:disabled { opacity:.5; cursor:default; }
-  .msg { color:var(--muted); min-height:1.5em; margin:10px 0 0; }
-  .warn { border:1px solid color-mix(in oklch, var(--wine) 45%, transparent);
-    background:color-mix(in oklch, var(--wine) 8%, transparent); border-radius:var(--radius);
-    padding:10px 12px; margin:0 0 14px; font-size:13.5px; }
-  .pair { display:flex; gap:18px; align-items:flex-start; flex-wrap:wrap; }
-  .qr { width:176px; height:176px; flex:none; border:1px solid var(--line); border-radius:var(--radius);
-    background:#fff; display:grid; place-items:center; color:#6b6b66; font-size:13px; text-align:center; padding:10px; }
-  .qr svg { width:100%; height:100%; display:block; }
-  .pair-copy { flex:1; min-width:220px; display:grid; gap:10px; justify-items:start; }
-  .pair-copy p { margin:0; color:var(--muted); }
-  .url { font:12px/1.5 ui-monospace,monospace; overflow-wrap:anywhere; color:var(--muted); }
-  ul.devices { list-style:none; margin:14px 0 0; padding:0; display:grid; gap:8px; }
-  ul.devices li { display:flex; align-items:center; gap:10px; border:1px solid var(--line);
-    border-radius:var(--radius); padding:9px 12px; background:var(--surface-2); }
-  .device-name { font-weight:600; } .badge { font-size:11px; font-weight:800; letter-spacing:.04em;
-    text-transform:uppercase; padding:2px 8px; border-radius:999px; background:var(--teal-soft); color:var(--teal); }
-  .spacer { flex:1; }
-  details summary { cursor:pointer; font-weight:600; color:var(--muted); }
-  pre { margin:12px 0 0; max-height:240px; overflow:auto; font:12px/1.6 ui-monospace,monospace;
-    white-space:pre-wrap; overflow-wrap:anywhere; }
-  .foot { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;
-    color:var(--muted); font-size:13px; padding:2px; }
-  .seal { display:inline-flex; align-items:center; gap:7px; padding:3px 11px; border-radius:999px;
-    border:1px solid var(--line); background:var(--surface); font-size:12.5px; font-weight:700; color:var(--muted); }
-  .seal.ok { color:var(--teal); } .seal.down { color:var(--wine); }
-  .updated { color:var(--muted); font-size:12.5px; }
-  .steps { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:0 0 16px; padding:0; list-style:none; }
-  @media (max-width:640px) { .steps { grid-template-columns:1fr; } }
-  .steps li { display:flex; gap:9px; align-items:flex-start; color:var(--muted); font-size:13.5px; }
-  .steps b { flex:none; width:22px; height:22px; border-radius:999px; background:var(--teal-soft);
-    color:var(--teal); display:grid; place-items:center; font-size:12px; }
-  .steps li.done { color:var(--ink); } .steps li.done b { background:var(--teal); color:#fff; }
-  .expiry { height:5px; border-radius:999px; background:var(--teal-soft); overflow:hidden; width:176px; margin-top:8px; }
-  .expiry i { display:block; height:100%; background:var(--teal); border-radius:999px; transition:width 1s linear; }
-  .form { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-top:12px; }
-  .field { display:grid; gap:5px; font-size:13px; font-weight:600; color:var(--muted); }
-  .field input, .field select { font:inherit; font-weight:500; color:var(--ink); background:var(--surface-2);
-    border:1px solid var(--line); border-radius:var(--radius); padding:10px 12px; min-height:44px; width:100%; }
-  .field input:focus-visible { outline:2px solid color-mix(in oklch, var(--teal) 70%, transparent); outline-offset:1px; }
-  .check { display:flex; align-items:center; gap:9px; font-weight:600; min-height:44px; cursor:pointer; }
-  .check input { width:19px; height:19px; accent-color:var(--teal); }
-  .device-meta { color:var(--muted); font-size:12.5px; }
-  .danger-zone { border-color:color-mix(in oklch, var(--wine) 35%, transparent); }
-  button, a.btn { min-height:44px; display:inline-flex; align-items:center; }
-  @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+  :root[data-theme="light"]{color-scheme:light}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  [hidden]{display:none!important}
+  body{margin:0;background:var(--paper);color:var(--ink);
+    font:15px/1.5 "Segoe UI","Helvetica Neue",Arial,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  main{max-width:880px;margin:0 auto;padding:24px 18px calc(40px + env(safe-area-inset-bottom));display:grid;gap:14px}
+  svg.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .hero{display:flex;align-items:flex-start;gap:16px;padding:4px 2px 2px;animation:rise 420ms var(--ease) both}
+  .mark{width:52px;height:52px;flex:none;border-radius:var(--ui-radius-element);background:var(--teal);
+    display:grid;place-items:center;box-shadow:var(--shadow)}
+  .mark i{width:22px;height:22px;border-radius:var(--ui-radius-inner);background:#fff;display:block}
+  h1{font-size:24px;letter-spacing:-.01em;margin:0;line-height:1.15}
+  .sub{color:var(--ink-soft);margin:6px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .seal{display:inline-flex;align-items:center;gap:7px;min-height:28px;padding:3px 11px;border-radius:999px;
+    border:1px solid var(--line);background:var(--surface);font-size:12.5px;font-weight:700;color:var(--ink-soft)}
+  .seal.ok{color:var(--accent-text)} .seal.down{color:var(--danger-text)}
+  .seal .pdot{width:10px;height:10px;border-radius:999px;background:var(--teal);flex:none}
+  .dot{width:9px;height:9px;border-radius:999px;background:var(--ok);flex:none;
+    box-shadow:0 0 0 4px color-mix(in oklch,var(--ok) 22%,transparent)}
+  .dot.off{background:var(--wine);box-shadow:0 0 0 4px color-mix(in oklch,var(--wine) 22%,transparent)}
+  .updated{color:var(--ink-soft);font-size:12.5px}
+
+  section{background:var(--surface);border:1px solid var(--line);border-top:3px solid var(--teal);
+    border-radius:var(--ui-radius-editorial);padding:18px;box-shadow:var(--shadow);
+    animation:rise 420ms var(--ease) both;animation-delay:calc(var(--i,0)*60ms)}
+  section[data-tone="gold"]{border-top-color:var(--gold)}
+  section[data-tone="wine"]{border-top-color:var(--wine)}
+  @keyframes rise{from{opacity:0;translate:0 10px}}
+  .sec-head{display:flex;align-items:center;gap:10px;margin:0 0 14px}
+  .sec-head .chip{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:var(--ui-radius-inner);
+    background:var(--teal-soft);color:var(--accent-text)}
+  section[data-tone="gold"] .chip{background:var(--gold-soft);color:var(--ink)}
+  section[data-tone="wine"] .chip{background:var(--wine-soft);color:var(--danger-text)}
+  h2{font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--ink-soft);margin:0;flex:1}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:640px){.grid{grid-template-columns:1fr}main{padding:16px 12px calc(32px + env(safe-area-inset-bottom))}section{padding:16px 14px}}
+  dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 18px;margin:0}
+  dt{color:var(--ink-soft);font-size:12px;font-weight:600} dd{margin:1px 0 0;font-weight:650;overflow-wrap:anywhere}
+  .week{font-size:20px;font-weight:700;letter-spacing:-.01em;margin:0}
+  .week-sub{color:var(--ink-soft);margin:3px 0 0}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  button,a.btn,select{font:inherit;font-weight:650;color:var(--ink);background:var(--surface-soft);
+    border:1px solid var(--line);border-radius:var(--ui-radius-inner);padding:9px 15px;cursor:pointer;
+    text-decoration:none;min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    transition:background 140ms var(--ease),border-color 140ms var(--ease),scale 90ms var(--ease)}
+  button:active,a.btn:active{scale:.975}
+  @media(hover:hover) and (pointer:fine){button:not(:disabled):hover,a.btn:hover{background:var(--ui-hover)}}
+  button:focus-visible,a.btn:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{
+    outline:2px solid var(--accent-text);outline-offset:2px}
+  button.primary,a.btn.primary{background:var(--teal);border-color:var(--teal);color:#fff}
+  button.danger{color:var(--danger-text)}
+  button:disabled{opacity:.5;cursor:default}
+  .msg{color:var(--ink-soft);min-height:1.5em;margin:10px 0 0}
+  .warn{display:flex;gap:10px;align-items:flex-start;border:1px solid color-mix(in oklch,var(--wine) 45%,transparent);
+    background:var(--wine-soft);border-radius:var(--ui-radius-element);padding:12px 14px;margin:0 0 14px;font-size:13.5px}
+  .warn svg{width:18px;height:18px;flex:none;margin-top:1px;fill:none;stroke:var(--danger-text);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .pair{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
+  .qr{width:176px;height:176px;flex:none;border:1px solid var(--line);border-radius:var(--ui-radius-element);
+    background:#fff;display:grid;place-items:center;color:#66625d;font-size:13px;text-align:center;padding:10px}
+  .qr svg{width:100%;height:100%;display:block}
+  .pair-copy{flex:1;min-width:min(220px,100%);display:grid;gap:10px;justify-items:start}
+  .pair-copy p{margin:0;color:var(--ink-soft)}
+  .url{font:12px/1.5 ui-monospace,monospace;overflow-wrap:anywhere;color:var(--ink-soft)}
+  ul.devices{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:8px}
+  ul.devices li{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid var(--line);
+    border-radius:var(--ui-radius-inner);padding:8px 8px 8px 12px;background:var(--surface-soft);min-height:54px}
+  ul.devices .lead{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:var(--ui-radius-inner);
+    background:var(--surface);border:1px solid var(--line);color:var(--accent-text)}
+  ul.devices .lead svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .device-name{font-weight:650}
+  .badge{font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;padding:2px 8px;
+    border-radius:999px;background:var(--teal-soft);color:var(--accent-text)}
+  .spacer{flex:1}
+  details summary{cursor:pointer;font-weight:650;color:var(--ink-soft);min-height:44px;display:flex;align-items:center;gap:8px}
+  pre{margin:12px 0 0;max-height:240px;overflow:auto;font:12px/1.6 ui-monospace,monospace;
+    white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface-soft);border:1px solid var(--line);
+    border-radius:var(--ui-radius-inner);padding:12px}
+  .foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
+    color:var(--ink-soft);font-size:13px;padding:2px;animation:rise 420ms var(--ease) both;animation-delay:calc(var(--i,6)*60ms)}
+  .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 16px;padding:0;list-style:none}
+  @media(max-width:640px){.steps{grid-template-columns:1fr}}
+  .steps li{display:flex;gap:9px;align-items:flex-start;color:var(--ink-soft);font-size:13.5px}
+  .steps b{flex:none;width:22px;height:22px;border-radius:999px;background:var(--teal-soft);
+    color:var(--accent-text);display:grid;place-items:center;font-size:12px}
+  .steps li.done{color:var(--ink)} .steps li.done b{background:var(--teal);color:#fff}
+  .expiry{height:5px;border-radius:999px;background:var(--teal-soft);overflow:hidden;width:176px;margin-top:8px}
+  .expiry i{display:block;height:100%;background:var(--teal);border-radius:999px;transition:width 1s linear}
+  .form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-top:12px}
+  .field{display:grid;gap:5px;font-size:13px;font-weight:650;color:var(--ink-soft)}
+  .field input,.field select{font:inherit;font-weight:500;color:var(--ink);background:var(--surface-soft);
+    border:1px solid var(--line);border-radius:var(--ui-radius-inner);padding:10px 12px;min-height:48px;width:100%}
+  input[type="search"]::-webkit-search-cancel-button,input[type="search"]::-webkit-search-decoration{
+    -webkit-appearance:none;appearance:none;display:none}
+  .check{display:flex;align-items:center;gap:9px;font-weight:650;min-height:48px;cursor:pointer}
+  .check input{width:20px;height:20px;accent-color:var(--teal)}
+  .device-meta{color:var(--ink-soft);font-size:12.5px}
+  /* Segmented (Astryx): trilho + segmento selecionado; o <select> segue fonte da verdade */
+  .seg{display:inline-flex;gap:4px;padding:4px;background:var(--surface-soft);border:1px solid var(--line);
+    border-radius:var(--ui-radius-element)}
+  .seg button{min-height:44px;padding:6px 16px;border-color:transparent;background:transparent;border-radius:var(--ui-radius-inner)}
+  .seg button[aria-pressed="true"]{background:var(--surface);border-color:var(--accent-text);box-shadow:var(--shadow)}
+  .ui-switch-source{position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;
+    margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);opacity:0;pointer-events:none}
+  /* Bottom sheet (Astryx) no celular, diálogo centrado no desktop */
+  dialog.sheet{border:1px solid var(--line);background:var(--surface);color:var(--ink);
+    border-radius:var(--ui-radius-container);padding:20px;max-width:min(420px,calc(100vw - 32px));box-shadow:var(--ui-shadow-popover)}
+  dialog.sheet::backdrop{background:rgba(23,26,27,.48)}
+  dialog.sheet h2{font-size:17px;text-transform:none;letter-spacing:0;color:var(--ink);margin:0 0 8px}
+  dialog.sheet p{color:var(--ink-soft);margin:0 0 16px}
+  @media(max-width:640px){
+    dialog.sheet{margin:auto 0 0;width:100%;max-width:none;border-radius:var(--ui-radius-container) var(--ui-radius-container) 0 0;
+      padding-bottom:calc(20px + env(safe-area-inset-bottom));animation:sheet-in 320ms var(--ease) both}
+    @keyframes sheet-in{from{translate:0 24px;opacity:0}}
+  }
+  .ui-skeleton-row{min-height:20px;margin:4px 0;border-radius:var(--ui-radius-inner)}
+  @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
@@ -108,24 +158,25 @@
     <div>
       <h1>Meeting Panel</h1>
       <p class="sub"><span class="seal" id="seal" role="status" aria-live="polite"><span class="dot" id="dot"></span><span id="headline">Carregando…</span></span>
+      <span class="seal" id="profileSeal" hidden><span class="pdot" id="profileDot" aria-hidden="true"></span><span id="profileName"></span></span>
       <span class="updated" id="updatedAt"></span>
       <button id="retryStatus" type="button" hidden>Tentar de novo</button></p>
     </div>
   </header>
 
-  <section aria-labelledby="weekTitle">
-    <h2 id="weekTitle">Semana ativa</h2>
-    <p class="week" id="meetingWeek">—</p>
+  <section aria-labelledby="weekTitle" style="--i:1">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><h2 id="weekTitle">Semana ativa</h2></div>
+    <p class="week" id="meetingWeek"><span class="ui-skeleton ui-skeleton-row" style="display:block;width:min(320px,80%)" aria-hidden="true">&nbsp;</span></p>
     <p class="week-sub" id="meetingDetail">—</p>
     <div class="row" style="margin-top:16px">
-      <a class="btn primary" href="/panel.html" style="background:var(--teal);border-color:var(--teal);color:#fff">Abrir painel</a>
-      <a class="btn" href="/overlay.html">Overlay (OBS)</a>
+      <a class="btn primary" href="/panel"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v3M8.5 20.5h7"/></svg>Abrir painel</a>
+      <a class="btn" href="/overlay"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 8 6 4-6 4z"/><rect x="3" y="5" width="18" height="14" rx="2"/></svg>Overlay (OBS)</a>
     </div>
   </section>
 
   <div class="grid">
-    <section aria-labelledby="serverTitle">
-      <h2 id="serverTitle">Servidor</h2>
+    <section aria-labelledby="serverTitle" style="--i:2">
+      <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></span><h2 id="serverTitle">Servidor</h2></div>
       <dl>
         <div><dt>Versão</dt><dd id="version">—</dd></div>
         <div><dt>Endereço</dt><dd id="address">—</dd></div>
@@ -134,8 +185,8 @@
       </dl>
     </section>
 
-    <section aria-labelledby="updateTitle">
-      <h2 id="updateTitle">Atualização</h2>
+    <section aria-labelledby="updateTitle" data-tone="gold" style="--i:3">
+      <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span><h2 id="updateTitle">Atualização</h2></div>
       <div class="row">
         <button id="checkUpdate" type="button">Verificar atualização</button>
         <button id="applyUpdate" type="button" class="primary" hidden>Atualizar agora</button>
@@ -144,11 +195,11 @@
     </section>
   </div>
 
-  <section aria-labelledby="pairTitle">
-    <h2 id="pairTitle">Celular — pareamento</h2>
-    <p class="warn" role="note"><strong>Atenção:</strong> na rede local a conexão é
+  <section aria-labelledby="pairTitle" style="--i:4">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg></span><h2 id="pairTitle">Celular — pareamento</h2></div>
+    <p class="warn" role="note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.5 20h19z"/><path d="M12 10v4.5M12 17.5h.01"/></svg><span><strong>Atenção:</strong> na rede local a conexão é
       <strong>HTTP, sem criptografia</strong>. Ligue só no Wi-Fi de confiança da reunião,
-      nunca em rede pública. A permissão “Operar” expira em 12 horas; “Só ver”, em 30 dias.</p>
+      nunca em rede pública. A permissão “Operar” expira em 12 horas; “Só ver”, em 30 dias.</span></p>
     <ol class="steps" aria-label="Como parear">
       <li id="stepLan"><b>1</b><span>Ligue a rede local e reinicie o programa.</span></li>
       <li id="stepQr"><b>2</b><span>Gere o código QR.</span></li>
@@ -167,8 +218,12 @@
           <span class="msg" id="lanMsg" style="margin:0"></span>
         </div>
         <div class="row">
-          <label for="pairRole">Permissão</label>
-          <select id="pairRole">
+          <span id="pairRoleLabel">Permissão</span>
+          <div class="seg" role="group" aria-labelledby="pairRoleLabel">
+            <button type="button" data-role="view" aria-pressed="true">Só ver</button>
+            <button type="button" data-role="operate" aria-pressed="false">Operar</button>
+          </div>
+          <select id="pairRole" class="ui-switch-source" tabindex="-1" aria-hidden="true">
             <option value="view" selected>Só ver</option>
             <option value="operate">Operar</option>
           </select>
@@ -183,8 +238,8 @@
     <p class="msg" id="devicesMsg">Nenhum celular pareado.</p>
   </section>
 
-  <section aria-labelledby="obsTitle">
-    <h2 id="obsTitle">OBS — trocar cena automaticamente</h2>
+  <section aria-labelledby="obsTitle" data-tone="wine" style="--i:5">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg></span><h2 id="obsTitle">OBS — trocar cena automaticamente</h2></div>
     <p class="msg" id="obsMsg">Desligado.</p>
     <label class="check"><input type="checkbox" id="obsEnabled"> Ligar (obs-websocket)</label>
     <div class="form">
@@ -202,9 +257,9 @@
     <p class="msg">Cena vazia = não trocar naquele momento. A senha fica em arquivo separado, nunca nas configurações.</p>
   </section>
 
-  <section>
+  <section style="--i:6">
     <details>
-      <summary>Registro recente</summary>
+      <summary><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>Registro recente</summary>
       <pre id="log">—</pre>
     </details>
   </section>
@@ -215,6 +270,15 @@
   </footer>
   <p class="msg" id="shutdownMsg"></p>
 </main>
+
+<dialog class="sheet" id="shutdownDialog" aria-labelledby="shutdownTitle">
+  <h2 id="shutdownTitle">Encerrar o servidor?</h2>
+  <p>O painel, o overlay e o controle pelo celular param até você abrir o programa de novo.</p>
+  <div class="row">
+    <button id="shutdownCancel" type="button">Cancelar</button>
+    <button id="shutdownConfirm" type="button" class="primary" style="background:var(--wine);border-color:var(--wine)">Encerrar servidor</button>
+  </div>
+</dialog>
 <script src="/vendor/qrcode/qrcode.js"></script>
 <script>
 "use strict";
@@ -225,6 +289,33 @@ function uptimeText(seconds) {
         m = Math.floor(seconds % 3600 / 60), s = seconds % 60;
   return [d && d + "d", h && h + "h", m && m + "min", s + "s"].filter(Boolean).join(" ");
 }
+// Tema: sistema por padrão; panelTheme do status (se vier) sincroniza com o painel.
+function applyTheme(theme) {
+  if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+  else if (theme !== undefined) delete document.documentElement.dataset.theme;
+  const dark = document.documentElement.dataset.theme === "dark"
+    || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#171a1b" : "#f6f5f2";
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => applyTheme());
+applyTheme();
+const PROFILE_COLORS = ["#2a6b77", "#942924", "#ab7800", "#577375", "#4f2b0f", "#345050"];
+function renderProfile(d) {
+  const profiles = Array.isArray(d.profiles) ? d.profiles : [];
+  const active = profiles.find((p) => p && p.id === d.activeProfileId) || null;
+  const name = active?.name || active?.congregation?.name || d.profileName || "";
+  $("profileSeal").hidden = !name;
+  $("profileName").textContent = name;
+  $("profileDot").style.background = PROFILE_COLORS.includes(active?.color) ? active.color : "#2a6b77";
+}
+// Segmentado de permissão: o <select id="pairRole"> continua a fonte da verdade.
+document.querySelectorAll(".seg button[data-role]").forEach((b) => {
+  b.addEventListener("click", () => {
+    $("pairRole").value = b.dataset.role;
+    document.querySelectorAll(".seg button[data-role]").forEach((o) =>
+      o.setAttribute("aria-pressed", String(o === b)));
+  });
+});
 let lastOkAt = 0;
 async function refresh() {
   if (document.hidden) return;
@@ -233,6 +324,8 @@ async function refresh() {
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
     lastOkAt = Date.now();
+    applyTheme(d.panelTheme || d.settings?.panelTheme);
+    renderProfile(d);
     $("dot").classList.remove("off");
     $("seal").className = "seal ok";
     $("retryStatus").hidden = true;
@@ -301,6 +394,9 @@ async function refreshDevices() {
     $("devicesMsg").hidden = devices.length > 0;
     for (const device of devices) {
       const li = document.createElement("li");
+      const lead = document.createElement("span");
+      lead.className = "lead";
+      lead.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg>';
       const name = document.createElement("span");
       name.className = "device-name";
       name.textContent = device.name || "Celular";
@@ -326,7 +422,7 @@ async function refreshDevices() {
         seen && !Number.isNaN(seen) ? "visto " + seen.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "",
         exp && !Number.isNaN(exp) ? "expira " + exp.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "",
       ].filter(Boolean).join(" · ");
-      li.append(name, badge, meta, spacer, revoke);
+      li.append(lead, name, badge, meta, spacer, revoke);
       list.append(li);
     }
   } catch { /* status poll already reports a dead server */ }
@@ -455,14 +551,20 @@ $("applyUpdate").addEventListener("click", async () => {
     setTimeout(() => location.reload(), 4000);
   } catch (e) { set("updateMsg", e.message); $("applyUpdate").disabled = false; }
 });
-$("shutdown").addEventListener("click", async () => {
-  if (!confirm("Encerrar o servidor do Meeting Panel?")) return;
+async function doShutdown() {
   try {
     await fetch("/api/shutdown", { method: "POST", headers: { "X-MeetingPanel-Action": "1" } });
     set("shutdownMsg", "Servidor encerrado. Abra o exe para ligar de novo.");
   } catch { set("shutdownMsg", "Servidor encerrado."); }
   refresh();
+}
+$("shutdown").addEventListener("click", () => {
+  const dlg = $("shutdownDialog");
+  if (dlg && typeof dlg.showModal === "function") dlg.showModal();
+  else if (confirm("Encerrar o servidor do Meeting Panel?")) doShutdown();
 });
+$("shutdownCancel").addEventListener("click", () => $("shutdownDialog").close());
+$("shutdownConfirm").addEventListener("click", () => { $("shutdownDialog").close(); doShutdown(); });
 $("retryStatus").addEventListener("click", refresh);
 $("copyPairUrl").addEventListener("click", async () => {
   try {
@@ -476,5 +578,7 @@ setInterval(refresh, 5000);
 setInterval(refreshDevices, 15000);
 document.addEventListener("visibilitychange", () => { refresh(); refreshDevices(); });
 </script>
+</body>
+</html>
 </body>
 </html>

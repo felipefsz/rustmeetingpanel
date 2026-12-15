@@ -90,3 +90,18 @@ Chunks do app Angular conferidos: rotas públicas são só
 (`circuitSectionName`, data, local), `conventions` (início/fim, tema).
 Congregação não informa circuito nem coordenadas na busca por nome —
 circuito é configuração manual; bounds derivam da UF do circuito.
+
+### Perfis de congregação (v2.4.0)
+2+ congregações no mesmo PC: `state.profiles[]` + `activeProfileId`
+(schema v9; migração automática do cadastro antigo para o 1º perfil).
+Cada perfil guarda: nome/cor do avatar, congregação (guid/id/nome do
+hub), circuito + grupo A/B, semana da visita do viajante, data do
+congresso (1º dia; fim = +2, congresso é fim de semana de 3 dias),
+data da assembleia, capas meio/fim de semana, cânticos iniciais do fim
+de semana e horários manuais opcionais. Global (não por perfil): LAN,
+OBS, tema, layout, atalhos, cache, oradores e mídias. Os campos planos
+legados em `settings` espelham o perfil ativo (downgrade limpo).
+Trocar de perfil com reunião ao vivo exige confirmação (gate 409 no
+servidor) e nunca derruba a cena; cache do calendário é por perfil;
+data manual de congresso/assembleia tem precedência sobre o hub, e a
+assembleia do hub casa circuito+grupo exatos (CE-021A ≠ CE-021B).

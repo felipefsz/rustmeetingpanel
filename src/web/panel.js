@@ -4088,6 +4088,7 @@ function applySettings(settings = {}) {
     document.body.dataset.panelScale = panelScale;
     const panelTheme = settings.panelTheme === "light" ? "light" : "dark";
     document.body.dataset.panelTheme = panelTheme;
+    try { localStorage.setItem("mp-panel-theme", panelTheme); } catch (_) {}
     elements.settingsThemeSummary.textContent = panelTheme === "dark" ? uiText("dark", "Escuro") : uiText("light", "Claro");
     elements.themeToggle.dataset.nextTheme = panelTheme === "dark" ? "light" : "dark";
     elements.themeToggle.setAttribute("aria-label", panelTheme === "dark" ? uiText("enableLight", "Ativar modo claro") : uiText("enableDark", "Ativar modo escuro"));
