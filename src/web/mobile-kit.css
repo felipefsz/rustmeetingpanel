@@ -1,0 +1,112 @@
+/*
+ * Mobile kit compartilhado por /remote e /app: tokens de tema por aparelho,
+ * movimento único (mesmos valores de motion.js/overlay.css, também expostos
+ * em ui-kit.css para o painel), Tab Bar com indicador deslizante, top app
+ * bar + menu, seletor de tema e layout adaptativo celular→tablet.
+ * Paleta do projeto (DESIGN.md); anatomia Astryx mobile (Tab Bar, TopBar,
+ * Menu, SegmentedControl, Badge, Banner, Toast, Skeleton, EmptyState).
+ */
+:root{
+  color-scheme:light;
+  --paper:#f6f5f2;--surface:#ffffff;--surface-soft:#fbfaf8;--ink:#292929;--ink-soft:#5d5952;
+  --line:#d9d5cf;--teal:#2a6b77;--teal-soft:#e7f0f1;--gold:#ab7800;--gold-soft:#f7f0dc;
+  --wine:#942924;--wine-soft:#f7e7e5;--month-line:#577375;--accent-text:var(--teal);
+  --danger-text:var(--wine);--ok:#2e7d4f;
+  --shadow:0 1px 2px rgba(41,41,41,.06),0 8px 24px rgba(41,41,41,.07);
+  /* Movimento compartilhado: idêntico a motion.js POLICY e overlay.css. */
+  --motion-ease:cubic-bezier(0.22,0.72,0.28,1);
+  --motion-ease-exit:cubic-bezier(0.55,0,0.75,0.25);
+  --motion-duration-quick:150ms;
+  --motion-duration-standard:240ms;
+  --motion-duration-scene:460ms;
+  --motion-duration-exit:300ms;
+  --motion-duration-dialog-exit:180ms;
+  --motion-stagger-medium:60ms;
+  --ease:var(--motion-ease);
+}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  color-scheme:dark;
+  --paper:#171a1b;--surface:#222627;--surface-soft:#2b3030;--ink:#f4f1ea;--ink-soft:#c3c9c6;
+  --line:#485150;--teal-soft:#263e40;--gold-soft:#3a2f14;--wine-soft:#452827;--month-line:#b8d4d2;
+  --accent-text:#b8d4d2;--danger-text:color-mix(in oklch,var(--wine) 45%,#fff);--ok:#7fc79b;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35);
+}}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --paper:#171a1b;--surface:#222627;--surface-soft:#2b3030;--ink:#f4f1ea;--ink-soft:#c3c9c6;
+  --line:#485150;--teal-soft:#263e40;--gold-soft:#3a2f14;--wine-soft:#452827;--month-line:#b8d4d2;
+  --accent-text:#b8d4d2;--danger-text:color-mix(in oklch,var(--wine) 45%,#fff);--ok:#7fc79b;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35);
+}
+:root[data-theme="light"]{color-scheme:light}
+/* Troca de tema animada sem flash: só durante a troca (classe do mobile-kit.js). */
+html.theme-animating body,html.theme-animating section,html.theme-animating header,
+html.theme-animating .tabbar,html.theme-animating .thumbbar,html.theme-animating button,
+html.theme-animating .item,html.theme-animating input,html.theme-animating .seal{
+  transition:background-color var(--motion-duration-standard) var(--motion-ease),
+    color var(--motion-duration-standard) var(--motion-ease),
+    border-color var(--motion-duration-standard) var(--motion-ease)!important}
+
+/* Entrada de tela/seção e troca de vista: uma só curva/duração nas 3 telas. */
+@keyframes mp-rise{from{opacity:0;transform:translateY(10px)}}
+@keyframes mp-view-in{from{opacity:0;transform:translateX(var(--mp-view-from,14px))}}
+@keyframes mp-toast-in{from{opacity:0;transform:translateY(12px) scale(.97)}}
+@keyframes mp-menu-in{from{opacity:0;transform:translateY(-6px) scale(.97)}}
+@keyframes mp-sheet-in{from{opacity:0;transform:translateY(24px)}}
+@keyframes mp-pulse{50%{opacity:.35}}
+.view{animation:mp-view-in var(--motion-duration-standard) var(--motion-ease) both}
+.view[data-dir="back"]{--mp-view-from:-14px}
+
+/* ---- Top app bar + menu (Astryx TopBar/Menu) ---- */
+.top-actions{display:flex;align-items:center;gap:8px;flex:none}
+.icon-btn{width:44px;height:44px;min-height:44px;padding:0;border-radius:999px;position:relative}
+.icon-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.top-menu-wrap{position:relative}
+.top-menu{position:absolute;top:calc(100% + 8px);right:0;z-index:30;min-width:min(280px,calc(100vw - 28px));
+  background:var(--surface);color:var(--ink);border:1px solid var(--line);
+  border-radius:var(--ui-radius-element);box-shadow:var(--ui-shadow-popover);padding:12px;
+  transform-origin:top right;animation:mp-menu-in var(--motion-duration-quick) var(--motion-ease) both}
+.top-menu[hidden]{display:none}
+.top-menu h3{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--ink-soft)}
+.top-menu .menu-note{margin:10px 0 0;color:var(--ink-soft);font-size:13px}
+.top-menu .menu-row{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 4px;font-weight:650}
+.top-menu .menu-row svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--accent-text)}
+
+/* Seletor de tema segmentado com indicador deslizante (Astryx SegmentedControl) */
+.theme-seg{position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:0;padding:4px;
+  background:var(--surface-soft);border:1px solid var(--line);border-radius:var(--ui-radius-element)}
+.theme-seg .seg-thumb{position:absolute;top:4px;bottom:4px;left:4px;width:calc((100% - 8px)/3);
+  background:var(--surface);border:1px solid var(--accent-text);border-radius:var(--ui-radius-inner);
+  box-shadow:var(--shadow);transition:transform var(--motion-duration-standard) var(--motion-ease)}
+.theme-seg[data-choice="light"] .seg-thumb{transform:translateX(100%)}
+.theme-seg[data-choice="dark"] .seg-thumb{transform:translateX(200%)}
+.theme-seg button{position:relative;z-index:1;min-height:44px;padding:6px 2px;border:0;background:transparent;
+  font-size:13px;color:var(--ink-soft);transition:color var(--motion-duration-quick) var(--motion-ease)}
+.theme-seg button[aria-pressed="true"]{color:var(--ink)}
+.theme-seg button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---- Tab Bar com indicador deslizante + badge (Astryx Tab Bar/Badge) ---- */
+.tabbar{--tab-count:4;--tab-index:0}
+.tabbar .tab-thumb{position:absolute;top:4px;bottom:calc(4px + env(safe-area-inset-bottom));
+  left:8px;width:calc((100% - 16px)/var(--tab-count));border-radius:var(--ui-radius-element);
+  background:var(--teal-soft);box-shadow:inset 0 2px 0 var(--teal);
+  transform:translateX(calc(var(--tab-index)*100%));
+  transition:transform var(--motion-duration-standard) var(--motion-ease);pointer-events:none}
+.tabbar button{position:relative;z-index:1;background:transparent!important;box-shadow:none!important;
+  transition:color var(--motion-duration-quick) var(--motion-ease)}
+.tabbar button svg{transition:transform var(--motion-duration-standard) var(--motion-ease)}
+.tabbar button[aria-current="page"] svg{transform:translateY(-1px) scale(1.12)}
+.tabbar button:active svg{transform:scale(.92)}
+.tab-badge{position:absolute;top:4px;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 5px;
+  border-radius:999px;background:var(--wine);color:#fff;font-size:11px;font-weight:800;
+  display:grid;place-items:center;line-height:1;animation:mp-rise var(--motion-duration-quick) var(--motion-ease) both}
+.tab-badge[hidden]{display:none}
+
+/* Toast compartilhado */
+.toast{animation:mp-toast-in var(--motion-duration-standard) var(--motion-ease) both}
+
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+body[data-motion="off"] *,body[data-motion="off"] *::before,body[data-motion="off"] *::after{
+  animation:none!important;transition:none!important}

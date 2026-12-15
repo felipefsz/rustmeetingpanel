@@ -35,6 +35,22 @@
     --ui-ease-press: cubic-bezier(.2, .8, .2, 1);
     --ui-ease-menu-open: cubic-bezier(.2, .9, .3, 1);
     --ui-ease-menu-close: cubic-bezier(.4, 0, .2, 1);
+    /* Movimento compartilhado painel/app/remote/overlay: mesmos valores de
+       motion.js POLICY. Antes só overlay.css definia --motion-*, então as
+       animações CSS do painel referenciavam tokens inexistentes. */
+    --motion-ease: cubic-bezier(0.22, 0.72, 0.28, 1);
+    --motion-ease-exit: cubic-bezier(0.55, 0, 0.75, 0.25);
+    --motion-duration-quick: 150ms;
+    --motion-duration-standard: 240ms;
+    --motion-duration-scene: 460ms;
+    --motion-duration-exit: 300ms;
+    --motion-duration-dialog-exit: 180ms;
+    --motion-duration-lower-third-exit: 220ms;
+    --motion-duration-loading: 1.35s;
+    --motion-duration-live: 1.8s;
+    --motion-duration-reduced-loop: 2.2s;
+    --motion-stagger-short: 40ms;
+    --motion-stagger-medium: 60ms;
 }
 
 /* Interaction layers (translucent, resolved against the active theme on body).

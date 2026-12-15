@@ -94,7 +94,7 @@ fn host_is_lan_ip(host: &str) -> bool {
 fn is_public(method: &str, path: &str) -> bool {
     // The pair page's own assets (stylesheet/manifest/icon) carry no data.
     if matches!(method, "GET" | "HEAD")
-        && (path.starts_with("/icons/") || matches!(path, "/ui-kit.css" | "/manifest.webmanifest"))
+        && (path.starts_with("/icons/") || matches!(path, "/ui-kit.css" | "/mobile-kit.css" | "/mobile-kit.js" | "/manifest.webmanifest"))
     {
         return true;
     }

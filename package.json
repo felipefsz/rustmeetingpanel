@@ -10,7 +10,7 @@
     "start": "cargo run --release",
     "build:motion": "node ./scripts/build-motion.cjs",
     "check:motion": "node ./tests/check-motion.cjs",
-    "check:js": "node --check ./src/web/motion.js && node --check ./src/web/ui-kit.js && node --check ./src/web/i18n.js && node --check ./src/web/panel.js && node --check ./src/web/overlay.js && node --check ./src/web/media-panel.js",
+    "check:js": "node --check ./src/web/motion.js && node --check ./src/web/ui-kit.js && node --check ./src/web/mobile-kit.js && node --check ./src/web/i18n.js && node --check ./src/web/panel.js && node --check ./src/web/overlay.js && node --check ./src/web/media-panel.js",
     "check:ps": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./tests/check-powershell.ps1",
     "check:i18n": "node ./tests/check-i18n.cjs",
     "check:encoding": "node ./tests/check-encoding.cjs",
