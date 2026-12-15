@@ -5,7 +5,8 @@
 //! persistence/revision/save stay with the store. State is the same JSON
 //! shape the PowerShell server keeps in `state.operation.timeline`.
 
-use jiff::{SignedDuration, Zoned};
+use jiff::SignedDuration;
+use jiff::ZonedDateTime as Zoned;
 use serde_json::{json, Value};
 
 fn s(v: &Value) -> String {

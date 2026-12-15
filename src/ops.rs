@@ -269,7 +269,7 @@ pub async fn video_state(
 /// Status and timestamps are read from the state passed in, so calling
 /// this inside `store.update` revalidates against operator actions
 /// (pause/reset) that landed after the snapshot was taken.
-fn tick_once(state: &mut Value, now: jiff::Zoned, session_id: &str) -> bool {
+fn tick_once(state: &mut Value, now: jiff::ZonedDateTime, session_id: &str) -> bool {
     let mut changed = false;
     let status = state["timer"]["status"].as_str().unwrap_or("").to_string();
     if status == "running" {

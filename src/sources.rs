@@ -127,7 +127,7 @@ fn catalog_fresh(catalog: &Option<Value>, refresh_days: i64) -> bool {
     let parsed = crate::clock::parse_iso(last).or_else(|| {
         jiff::fmt::strtime::parse("%m/%d/%Y %H:%M:%S", last).ok()
             .and_then(|tm| tm.to_datetime().ok())
-            .and_then(|dt| jiff::tz::TimeZone::system().to_ambiguous_zoned(dt).unambiguous().ok())
+            .and_then(|dt| jiff::tz::TimeZone::system().to_ambiguous_zoned_datetime(dt).unambiguous().ok())
     });
     parsed
         .map(|when| crate::clock::now().timestamp().duration_since(when.timestamp()).as_secs() / 86400

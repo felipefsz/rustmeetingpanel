@@ -4,7 +4,8 @@
 //! trailing zero), `%:z` offsets, and `Z` only for the millis format
 //! at a zero offset (chrono `to_rfc3339_opts(Millis, true)`).
 
-use jiff::{civil::Weekday, tz::{Offset, TimeZone}, Timestamp, Zoned};
+use jiff::{civil::Weekday, tz::{Offset, TimeZone}, Timestamp};
+pub use jiff::ZonedDateTime as Zoned;
 
 pub fn now() -> Zoned {
     Zoned::now()
@@ -54,13 +55,13 @@ pub fn now_iso_secs() -> String {
 
 /// UTC with fractional seconds and a literal `+00:00` suffix.
 pub fn utc_iso_frac() -> String {
-    let z = Timestamp::now().to_zoned(TimeZone::UTC);
+    let z = Timestamp::now().to_zoned_datetime(TimeZone::UTC);
     format!("{}{}+00:00", z.strftime("%Y-%m-%dT%H:%M:%S"), frac(z.subsec_nanosecond()))
 }
 
 /// UTC with fixed micros and a `Z` suffix (`%.6fZ`).
 pub fn utc_iso_micros_z() -> String {
-    Timestamp::now().to_zoned(TimeZone::UTC).strftime("%Y-%m-%dT%H:%M:%S%.6fZ").to_string()
+    Timestamp::now().to_zoned_datetime(TimeZone::UTC).strftime("%Y-%m-%dT%H:%M:%S%.6fZ").to_string()
 }
 
 /// Parse an offset date-time (RFC 3339, incl. legacy 7-digit fractions
@@ -72,7 +73,7 @@ pub fn parse_iso(text: &str) -> Option<Zoned> {
         return text.parse::<Zoned>().ok();
     }
     let ts = text.parse::<Timestamp>().ok()?;
-    Some(ts.to_zoned(TimeZone::fixed(parse_offset(text)?)))
+    Some(ts.to_zoned_datetime(TimeZone::fixed(parse_offset(text)?)))
 }
 
 fn parse_offset(text: &str) -> Option<Offset> {
