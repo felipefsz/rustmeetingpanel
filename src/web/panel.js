@@ -4349,6 +4349,7 @@ function renderState(nextState) {
             : onlineStatus === "cached" ? `${uiText("statusCache", "Cache")}${cacheAge ? ` · ${cacheAge}` : ""}`
             : uiText("statusOffline", "Sem fonte online");
         readiness.textContent = label;
+        document.getElementById("rehearsalBadge").hidden = !(state.operation?.rehearsal);
         readiness.hidden = false;
     }
     // Walking/rewriting every text node on each poll (260-650ms) flickers the
@@ -6041,6 +6042,11 @@ document.getElementById("congregationSearchBtn").addEventListener("click", async
             box.append(button);
         }
     } catch (error) { box.textContent = error?.message || uiText("hubOffline", "Sem conexão com o hub. Tente de novo."); }
+});
+document.getElementById("rehearsalToggle").addEventListener("click", async () => {
+    const enabled = !(state?.operation?.rehearsal);
+    if (!enabled && !window.confirm(uiText("rehearsalExit", "Sair do modo ensaio?"))) return;
+    await request("/api/rehearsal", { method: "POST", body: JSON.stringify({ enabled }) });
 });
 document.getElementById("copyReport").addEventListener("click", async () => {
     const timeline = state?.operation?.timeline || {};

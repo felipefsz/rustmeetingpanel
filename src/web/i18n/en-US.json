@@ -249,6 +249,8 @@
     "copyReport": "Copy meeting report",
     "copyReportHint": "Parts, planned and actual time.",
     "reportCopied": "Report copied.",
+    "rehearsalToggle": "Rehearsal mode",
+    "rehearsalExit": "Leave rehearsal mode?",
     "firstRunHint": "First time? Set your congregation and circuit to see assemblies and official times.",
     "finishingUpload": "Finishing upload...",
     "fileReady": "File ready. Save the media to add it to the panel.",

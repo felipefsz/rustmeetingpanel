@@ -153,6 +153,7 @@ const API_ROUTES: &[(&str, &[&str])] = &[
     ("/api/speaker", &["POST"]),
     ("/api/program", &["POST"]),
     ("/api/action", &["POST"]),
+    ("/api/rehearsal", &["POST"]),
     ("/api/refresh", &["POST"]),
     ("/api/video", &["POST"]),
     ("/api/media", &["POST"]),
@@ -317,6 +318,7 @@ async fn serve(port: u16) {
         .route("/api/backup/undo", post(backup::undo_restore))
         .route("/api/diagnostics", get(backup::diagnostics))
         .route("/api/action", post(action::action))
+        .route("/api/rehearsal", post(action::rehearsal))
         .route("/api/program", post(program::program))
         .route("/api/meeting-type", post(program::meeting_type))
         .route("/api/media", post(media::media))

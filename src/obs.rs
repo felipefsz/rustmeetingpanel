@@ -91,6 +91,9 @@ fn config_from(state: &Value, root: &Path) -> Config {
 
 /// Scene the overlay state maps to; None = leave OBS alone.
 fn desired_scene(state: &Value, config: &Config) -> Option<String> {
+    if state["operation"]["rehearsal"] == true {
+        return None;
+    }
     let overlay = &state["overlay"];
     let scene = if !overlay["visible"].as_bool().unwrap_or(false) {
         &config.scene_hidden

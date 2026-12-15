@@ -114,7 +114,7 @@ fn is_localhost_only(method: &str, path: &str) -> bool {
         return true;
     }
     match path {
-        "/api/pair/token" | "/api/shutdown" | "/api/app/status" | "/api/settings" | "/api/backup" | "/api/backup/restore" | "/api/backup/undo" | "/api/diagnostics" | "/api/congregations"
+        "/api/pair/token" | "/api/shutdown" | "/api/app/status" | "/api/settings" | "/api/backup" | "/api/backup/restore" | "/api/backup/undo" | "/api/diagnostics" | "/api/congregations" | "/api/rehearsal"
         | "/api/media" | "/api/media/upload" | "/api/video/upload" | "/api/refresh"
         | "/api/catalog/refresh" | "/api/program" | "/api/meeting-type"
         | "/api/weekend-opening-song" | "/api/obs/password" | "/app.html" | "/overlay.html" => true,

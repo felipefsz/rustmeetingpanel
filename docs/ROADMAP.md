@@ -45,7 +45,7 @@ contrato/formato. Push sem release não sobe versão.
 - [x] Primeira execução: dica com ação para configurar congregação/circuito.
 - [x] Hierarquia única de status: Pronto / Atualizando / Cache / Falhou.
 - [x] Ações destrutivas com confirmação (excluir mídia) e undo de restore.
-- [ ] Modo ensaio: simular reunião sem ir ao ar.
+- [x] Modo ensaio: portão no servidor, overlay/OBS bloqueados, selo persistente.
 - [x] Relatório pós-reunião copiável: planejado vs real agregado.
 
 ## Camada 4 — Integrações

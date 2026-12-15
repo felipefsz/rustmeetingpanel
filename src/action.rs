@@ -125,6 +125,22 @@ fn program_resource(part: &Value) -> Value {
     json!({})
 }
 
+/// POST /api/rehearsal {enabled} — localhost only (auth.rs).
+pub async fn rehearsal(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
+    let body: Value = serde_json::from_slice(&raw).unwrap_or(json!({}));
+    let enabled = body["enabled"].as_bool().unwrap_or(false);
+    let state = app
+        .store
+        .update(|state| {
+            stop_video(state);
+            state["overlay"]["visible"] = json!(false);
+            state["overlay"]["activeSpeakerIndices"] = json!([]);
+            state["operation"]["rehearsal"] = json!(enabled);
+        })
+        .await;
+    ok(state)
+}
+
 pub async fn action(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
     let body: Value = match serde_json::from_slice(&raw) {
         Ok(v) => v,

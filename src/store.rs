@@ -319,6 +319,10 @@ struct LoadedFacts {
 }
 
 fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFacts) {
+    // Rehearsal never survives a restart.
+    if state["operation"].is_object() {
+        state["operation"]["rehearsal"] = json!(false);
+    }
     if !state.is_object() {
         *state = default_state();
     }
@@ -695,6 +699,12 @@ impl Store {
         let snapshot = {
             let mut guard = self.state.write().await;
             mutate(&mut guard);
+            // Rehearsal gate: nothing reaches the real overlay, whoever
+            // wrote visible=true (action, timeline, video, auto-cover).
+            if guard["operation"]["rehearsal"] == true {
+                guard["overlay"]["visible"] = json!(false);
+                guard["overlay"]["activeSpeakerIndices"] = json!([]);
+            }
             let revision = guard.get("revision").and_then(Value::as_i64).unwrap_or(0) + 1;
             guard["revision"] = Value::from(revision);
             guard.clone()
@@ -710,6 +720,12 @@ impl Store {
         let snapshot = {
             let mut guard = self.state.write().await;
             mutate(&mut guard);
+            // Rehearsal gate: nothing reaches the real overlay, whoever
+            // wrote visible=true (action, timeline, video, auto-cover).
+            if guard["operation"]["rehearsal"] == true {
+                guard["overlay"]["visible"] = json!(false);
+                guard["overlay"]["activeSpeakerIndices"] = json!([]);
+            }
             guard.clone()
         };
         self.publish(&snapshot, false);
