@@ -239,6 +239,7 @@
     "search": "Buscar",
     "congregationNotFound": "Nenhuma congregação encontrada. Confira o nome ou ID.",
     "hubOffline": "Sem conexão com o hub. Tente de novo.",
+    "circuitVisitWeek": "Semana da visita do viajante",
     "finishingUpload": "Concluindo gravação...",
     "fileReady": "Arquivo pronto. Salve a mídia para incluí-la no painel.",
     "uploadFailed": "Falha no envio.",

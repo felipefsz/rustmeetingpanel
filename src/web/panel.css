@@ -5155,3 +5155,12 @@ button svg { display: block; flex: none; }
 dialog.editor-modal > form { max-height: min(820px, calc(100dvh - var(--media-hud-height, 0px) - var(--live-hud-top, 0px) - var(--live-hud-bottom, 0px) - 36px), 92dvh); }
 dialog.modal > form { max-height: min(820px, 92dvh, calc(100dvh - var(--media-hud-height, 0px) - var(--live-hud-top, 0px) - var(--live-hud-bottom, 0px) - 36px)); }
 #mediaOverviewDialog > form { max-height: min(820px, 92dvh, calc(100dvh - var(--media-hud-height, 0px) - var(--live-hud-top, 0px) - var(--live-hud-bottom, 0px) - 36px)); }
+
+.calendar-badge {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 10px;
+  border: 1px solid var(--border, #8884);
+  border-radius: 999px;
+  font-size: 0.85em;
+}

@@ -3524,6 +3524,8 @@ function syncSettingsDraftForm() {
     elements.quickCacheWeeks.value = String(settings.cacheWeeks);
     elements.quickCacheMaxGb.value = String([2, 4, 8, 16, 32, 64].includes(Number(settings.cacheMaxGb)) ? Number(settings.cacheMaxGb) : 8);
     refreshCacheMeter();
+    document.getElementById("circuitVisitWeek").value = settings.circuitVisitWeek || "";
+    document.getElementById("congregationCurrent").textContent = settings.congregation?.name || "";
     elements.videoQuality.value = settings.videoQuality || "1080p";
     elements.outputResolution.value = settings.outputResolution || "auto";
     elements.panelVideoEngine.value = settings.panelVideoEngine || "plyr";
@@ -5996,6 +5998,9 @@ document.getElementById("restoreBackupFile").addEventListener("change", async ev
         notifyKey("backupRestored", "Configurações restauradas.");
     } catch (error) { notify(error, "error"); }
 });
+document.getElementById("circuitVisitWeek").addEventListener("change", event => {
+    if (settingsDraft) { settingsDraft.settings.circuitVisitWeek = event.target.value; markSettingsDraft(); }
+});
 document.getElementById("congregationSearchBtn").addEventListener("click", async () => {
     const query = document.getElementById("congregationSearch").value.trim();
     const box = document.getElementById("congregationResults");
@@ -6666,6 +6671,18 @@ async function showCalendarNotice() {
         const response = await fetch("/api/calendar");
         const { calendar } = await response.json();
         if (!calendar) return;
+        const badge = document.getElementById("calendarBadge");
+        const visitWeek = state?.settings?.circuitVisitWeek;
+        const now = new Date();
+        const isoWeek = `${now.getFullYear()}-W${String(Math.ceil((((now - new Date(now.getFullYear(), 0, 1)) / 86400000) + new Date(now.getFullYear(), 0, 1).getDay() + 1) / 7)).padStart(2, "0")}`;
+        if (calendar.memorialDate && calendar.memorialDays >= 0 && calendar.memorialDays <= 60) {
+            const date = new Date(`${calendar.memorialDate}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" });
+            badge.textContent = `Celebração · ${date} · sem reunião`;
+            badge.hidden = false;
+        } else if (visitWeek && visitWeek >= isoWeek) {
+            badge.textContent = `Visita do viajante · semana ${visitWeek.slice(6)}/${visitWeek.slice(0, 4)}`;
+            badge.hidden = false;
+        }
         if (calendar.memorialDate && calendar.memorialDays >= 0 && calendar.memorialDays <= 60) {
             const date = new Date(`${calendar.memorialDate}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
             notify(calendar.memorialDays === 0
