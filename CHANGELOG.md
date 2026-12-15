@@ -1,5 +1,21 @@
 # Changelog — Meeting Panel
 
+## v2.5.0
+
+- Perfis de congregação: 2 ou mais no mesmo PC, tela de escolha estilo
+  Netflix, troca pelo cabeçalho, circuito com grupo A/B; cadastro atual
+  migra sozinho para o primeiro perfil; trocar com reunião ao vivo pede
+  confirmação.
+- Calendário do kit para visita do viajante, congresso (3 dias) e
+  assembleia, igual ao seletor de semana da reunião.
+- Modo escuro legível em todas as telas, corrigido na raiz dos tokens.
+- Um único X nas buscas (saiu o × nativo duplicado do navegador).
+- Remote como painel mobile completo: nav inferior animada com indicador
+  deslizante, menu superior, tema próprio do aparelho; app no mesmo
+  padrão, layout por tamanho (celular pequeno/grande, tablet, paisagem).
+- Atualização limpa o exe antigo: depois que a versão nova abre e serve,
+  o `meetingpanel.old.exe` de rollback é removido sozinho.
+
 ## v2.4.0
 
 - URLs limpas: /panel, /overlay, /app e /remote (o .html antigo continua).

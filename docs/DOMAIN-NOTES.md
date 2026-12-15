@@ -91,7 +91,7 @@ Chunks do app Angular conferidos: rotas públicas são só
 Congregação não informa circuito nem coordenadas na busca por nome —
 circuito é configuração manual; bounds derivam da UF do circuito.
 
-### Perfis de congregação (v2.4.0)
+### Perfis de congregação (v2.5.0)
 2+ congregações no mesmo PC: `state.profiles[]` + `activeProfileId`
 (schema v9; migração automática do cadastro antigo para o 1º perfil).
 Cada perfil guarda: nome/cor do avatar, congregação (guid/id/nome do

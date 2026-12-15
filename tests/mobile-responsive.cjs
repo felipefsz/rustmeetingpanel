@@ -38,7 +38,7 @@ const state = {
     songs: [{ number: 12, title: "Cântico 12" }],
     mediaLibrary: [{ id: "m1", title: "Vídeo da parte", url: "/x.mp4", duration: 95, partTitle: "Joias" }] }
 };
-const appStatus = { port: 9387, version: "2.4.0", uptimeSeconds: 3600, lanEnabled: true, lanBound: true,
+const appStatus = { port: 9387, version: "2.5.0", uptimeSeconds: 3600, lanEnabled: true, lanBound: true,
   lanUrl: "http://192.168.0.10:9387", mdnsEnabled: false, profiles: state.profiles, activeProfileId: "p1",
   meeting: { type: "midweek", week: 51, year: 2026, dateRange: "15–21 de dezembro", publicationTitle: "Apostila" },
   mediaDownload: {}, obs: { enabled: false }, obsConfig: {}, logLines: ["start"] };

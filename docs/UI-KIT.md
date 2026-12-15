@@ -311,7 +311,7 @@ Configurações, mobile 390px e overlay (crossfade, dip, QR/timer, graça de pol
   `ping` de 15 s) com fallback para polling de `/api/state`; rascunho
   sujo em diálogo pede confirmação antes de descartar (backdrop/Esc/X).
 
-## Perfis e datas do perfil (v2.4.0)
+## Perfis e datas do perfil (v2.5.0)
 - Seletor de perfil tipo Netflix: `.profile-trigger` no cabeçalho
   (avatar com inicial/cor + nome) abre `#profilesDialog` com
   `.profile-card` (avatar 72px, nome, circuito/grupo, selo "Em uso",

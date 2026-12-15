@@ -3,6 +3,8 @@
 //! release, verifies the SHA-256 digest published by the GitHub API,
 //! health-checks the staged binary on a throwaway port, swaps it beside
 //! the running exe (old kept as `.old.exe` for rollback) and restarts.
+//! Once the new version is bound and serving, `cleanup_after_update`
+//! removes the rollback/staged copies so they do not linger.
 //! No update ever runs without the operator pressing the button in
 //! Settings, and apply/shutdown reject cross-site requests (CSRF guard).
 
@@ -261,6 +263,51 @@ async fn health_check_staged(staged: &Path, expected_version: &str) -> Result<()
     }
 }
 
+/// Stale siblings left by a previous update: `.old.exe` (rollback copy)
+/// and `.new.exe` (staged download). Empty when the running binary is
+/// itself one of those (health-check staged run, or the operator opened
+/// the old copy by hand) — never delete the running image or its pair.
+fn stale_update_files(exe: &Path) -> Vec<PathBuf> {
+    let stem = exe.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    if stem.ends_with(".old") || stem.ends_with(".new") {
+        return Vec::new();
+    }
+    ["old.exe", "new.exe"].iter()
+        .map(|ext| exe.with_extension(ext))
+        .filter(|path| path != exe)
+        .collect()
+}
+
+/// Remove stale update files; true when none remain. A file still locked
+/// by the exiting old process (Windows locks the running image, and the
+/// old process is still alive for a moment after the restart) reports
+/// false so the caller retries instead of giving up.
+fn remove_stale_update_files(exe: &Path) -> bool {
+    stale_update_files(exe).iter().all(|path| {
+        !path.exists() || std::fs::remove_file(path).is_ok()
+    })
+}
+
+/// Called once the (possibly just-updated) server is bound and serving:
+/// the new version proved itself, so the rollback copy has done its job
+/// and should not linger in the folder forever. Retries in the
+/// background while the old process finishes exiting; if it never frees
+/// up, the next boot tries again.
+pub(crate) fn cleanup_after_update() {
+    let Ok(exe) = std::env::current_exe() else { return };
+    if stale_update_files(&exe).iter().all(|path| !path.exists()) {
+        return;
+    }
+    std::thread::spawn(move || {
+        for _ in 0..15 {
+            if remove_stale_update_files(&exe) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+    });
+}
+
 /// Undo the swap: drop the new exe, put `.old.exe` back, relaunch it.
 fn rollback(exe: &Path, backup: &Path, state: &crate::AppState) {
     let _ = std::fs::remove_file(exe);
@@ -403,6 +450,33 @@ mod tests {
         assert_eq!(parse_digest(Some("sha256:xyz")), None);
         assert_eq!(parse_digest(Some(&"a".repeat(64))), None);
         assert_eq!(parse_digest(None), None);
+    }
+
+    #[test]
+    fn stale_update_cleanup() {
+        let dir = std::env::temp_dir()
+            .join(format!("meetingpanel-cleanup-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("meetingpanel.exe");
+        let old = dir.join("meetingpanel.old.exe");
+        let staged = dir.join("meetingpanel.new.exe");
+        for path in [&exe, &old, &staged] {
+            std::fs::write(path, b"MZ").unwrap();
+        }
+        // Healthy new version: rollback + staged copies go, exe stays.
+        assert!(remove_stale_update_files(&exe));
+        assert!(exe.exists() && !old.exists() && !staged.exists());
+        // Idempotent when nothing is stale.
+        assert!(remove_stale_update_files(&exe));
+        // Running the old/staged copy itself never deletes anything.
+        std::fs::write(&old, b"MZ").unwrap();
+        std::fs::write(&staged, b"MZ").unwrap();
+        assert!(stale_update_files(&old).is_empty());
+        assert!(stale_update_files(&staged).is_empty());
+        assert!(remove_stale_update_files(&old));
+        assert!(exe.exists() && old.exists() && staged.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

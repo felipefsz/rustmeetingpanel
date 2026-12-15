@@ -474,6 +474,9 @@ async fn serve(port: u16) {
     }
     #[cfg(not(windows))]
     open_browser(port);
+    // Bound and about to serve: if this boot came from a self-update, the
+    // new version proved itself — clear the `.old.exe` rollback copy.
+    selfupdate::cleanup_after_update();
     axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.expect("serve");
 }
 
