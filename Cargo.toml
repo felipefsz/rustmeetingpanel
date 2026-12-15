@@ -48,5 +48,5 @@ winresource = "0.1"
 [target.'cfg(windows)'.dependencies]
 tray-icon = "0.21"
 tao = "0.34"
-wry = "0.54"
+wry = "0.57"
 
