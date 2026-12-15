@@ -70,7 +70,7 @@ fn default_settings() -> Value {
         "sectionOrder": ["presentation","program","timer","media","resource","speakers","settings"],
         "lowerThirdLayout": "split", "speakerPositions": ["left","center","right","right"],
         "speakerSlotCount": 2, "lowerThirdLongName": "shrink", "panelTheme": "dark",
-        "cacheWeeks": 3, "videoQuality": "1080p", "outputResolution": "auto",
+        "cacheWeeks": 3, "cacheMaxGb": 8, "videoQuality": "1080p", "outputResolution": "auto",
         "panelVideoEngine": "plyr", "overlayVideoEngine": "plyr",
         "sourceOptions": {"officialFirst": true, "allowPlaylist": true, "jwLibraryMode": "off",
             "cacheRevalidateHours": 72, "wolCatalogMode": "suggest", "wolCatalogRefreshDays": 7},
@@ -182,6 +182,7 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
             state["settings"]["sourceLanguage"] = json!(s(&settings["sourceLanguage"]).to_lowercase());
         }
         int_field(&settings, state, "cacheWeeks", 1, 52);
+        int_field(&settings, state, "cacheMaxGb", 2, 64);
         enum_field(&settings, state, "videoQuality", &["1080p", "720p", "480p", "360p", "240p"]);
         enum_field(&settings, state, "outputResolution", &["auto", "720p", "1080p", "4k"]);
         enum_field(&settings, state, "panelVideoEngine", &["native", "plyr"]);

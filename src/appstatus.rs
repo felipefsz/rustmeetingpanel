@@ -95,6 +95,8 @@ pub async fn status(State(state): State<Arc<crate::AppState>>) -> Json<Value> {
             "sceneHidden": text(&snapshot["settings"], "obsSceneHidden"),
             "passwordSet": crate::obs::password_set(&state.root),
         },
+        "cacheBytes": crate::weekcache::cache_bytes(&state.root),
+        "cacheMaxBytes": snapshot["settings"]["cacheMaxGb"].as_i64().unwrap_or(8).clamp(2, 64) as u64 * 1024 * 1024 * 1024,
         "logLines": log_tail(&log, 50),
     }))
 }

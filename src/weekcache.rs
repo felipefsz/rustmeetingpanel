@@ -480,12 +480,80 @@ pub fn prune(
     expired_ids
 }
 
+/// Total bytes under root/cache, without following symlinks.
+pub fn cache_bytes(root: &Path) -> u64 {
+    fn walk(dir: &Path) -> u64 {
+        let mut total = 0u64;
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let Ok(kind) = entry.file_type() else { continue };
+                if kind.is_symlink() {
+                    continue;
+                }
+                if kind.is_dir() {
+                    total = total.saturating_add(walk(&entry.path()));
+                } else if let Ok(meta) = entry.metadata() {
+                    total = total.saturating_add(meta.len());
+                }
+            }
+        }
+        total
+    }
+    walk(&root.join("cache"))
+}
+
+/// Byte quota: drop oldest non-active weeks until the cache fits.
+/// Never touches the active week, manual media or shared files.
+fn enforce_quota(root: &Path, state: &Value, items: &[Value]) -> Vec<String> {
+    let quota = state["settings"]["cacheMaxGb"].as_i64().unwrap_or(8).clamp(2, 64) as u64
+        * 1024 * 1024 * 1024;
+    enforce_quota_bytes(root, quota, state, items)
+}
+
+fn enforce_quota_bytes(root: &Path, quota: u64, state: &Value, items: &[Value]) -> Vec<String> {
+    if cache_bytes(root) <= quota {
+        return Vec::new();
+    }
+    let active_name = if state["meeting"].is_object() {
+        match (state["meeting"]["year"].as_i64(), state["meeting"]["week"].as_i64()) {
+            (Some(year), Some(week)) => Some(week_scope(year, week)),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let mut folders = week_folders(&root.join("cache/weeks"));
+    folders.reverse(); // oldest first
+    let mut expired = Vec::new();
+    for (name, path, _) in folders {
+        if cache_bytes(root) <= quota {
+            break;
+        }
+        if Some(&name) == active_name.as_ref() {
+            continue;
+        }
+        let _ = std::fs::remove_dir_all(&path);
+        let _ = std::fs::remove_dir_all(root.join("cache/external").join(&name));
+        let scope = name.strip_prefix("week-").unwrap_or(&name);
+        for item in items {
+            if item["scope"].as_str() == Some(scope) {
+                if let Some(id) = item["id"].as_str() {
+                    expired.push(id.to_string());
+                }
+            }
+        }
+    }
+    expired
+}
+
 /// Retention from a state snapshot (settings.cacheWeeks + active meeting).
 pub fn prune_for_state(root: &Path, state: &Value) -> Vec<String> {
     let keep = state["settings"]["cacheWeeks"].as_i64().unwrap_or(3);
     let items = state["mediaItems"].as_array().cloned().unwrap_or_default();
     let active = if state["meeting"].is_object() { Some(&state["meeting"]) } else { None };
-    prune(root, keep, active, &items)
+    let mut expired = prune(root, keep, active, &items);
+    expired.extend(enforce_quota(root, state, &items));
+    expired
 }
 
 pub fn drop_media_items(state: &mut Value, expired_ids: &[String]) {
@@ -629,6 +697,22 @@ mod tests {
             assert!(!root.join(format!("cache/weeks/week-2026-{week}")).exists());
             assert!(!root.join(format!("cache/external/week-2026-{week}")).exists());
         }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+    #[test]
+    fn quota_drops_oldest_never_active() {
+        let root = temp_root("quota");
+        for week in [48, 49, 50] {
+            let dir = root.join(format!("cache/weeks/week-2026-{week}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("media.bin"), vec![0u8; 1000]).unwrap();
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        let state = json!({"meeting": {"year": 2026, "week": 48}, "settings": {"cacheMaxGb": 8}});
+        enforce_quota_bytes(&root, 1500, &state, &[]);
+        assert!(root.join("cache/weeks/week-2026-48").is_dir());
+        assert!(!root.join("cache/weeks/week-2026-49").exists());
+        assert!(cache_bytes(&root) <= 1500);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -204,6 +204,8 @@ const elements = {
     quickOverlayScale: document.querySelector("#quickOverlayScale"),
     quickPanelTheme: document.querySelector("#quickPanelTheme"),
     quickCacheWeeks: document.querySelector("#quickCacheWeeks"),
+    quickCacheMaxGb: document.querySelector("#quickCacheMaxGb"),
+    cacheStorageMeter: document.querySelector("#cacheStorageMeter"),
     videoQuality: document.querySelector("#videoQuality"),
     outputResolution: document.querySelector("#outputResolution"),
     panelVideoEngine: document.querySelector("#panelVideoEngine"),
@@ -582,6 +584,7 @@ function defaultPanelSettings() {
         lowerThirdLongName: "shrink",
         panelTheme: "dark",
         cacheWeeks: 3,
+        cacheMaxGb: 8,
         videoQuality: "1080p",
         outputResolution: "auto",
         panelVideoEngine: "plyr",
@@ -3519,6 +3522,8 @@ function syncSettingsDraftForm() {
     elements.quickOverlayScale.value = settings.overlayScale;
     elements.quickPanelTheme.value = settings.panelTheme;
     elements.quickCacheWeeks.value = String(settings.cacheWeeks);
+    elements.quickCacheMaxGb.value = String([2, 4, 8, 16, 32, 64].includes(Number(settings.cacheMaxGb)) ? Number(settings.cacheMaxGb) : 8);
+    refreshCacheMeter();
     elements.videoQuality.value = settings.videoQuality || "1080p";
     elements.outputResolution.value = settings.outputResolution || "auto";
     elements.panelVideoEngine.value = settings.panelVideoEngine || "plyr";
@@ -5868,6 +5873,17 @@ elements.quickPanelScale.addEventListener("change", () => { if (settingsDraft) {
 elements.quickOverlayScale.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.overlayScale = elements.quickOverlayScale.value; markSettingsDraft(); } });
 elements.quickPanelTheme.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.panelTheme = elements.quickPanelTheme.value; markSettingsDraft(); } });
 elements.quickCacheWeeks.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.cacheWeeks = Number(elements.quickCacheWeeks.value); markSettingsDraft(); } });
+elements.quickCacheMaxGb.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.cacheMaxGb = Number(elements.quickCacheMaxGb.value); markSettingsDraft(); } });
+async function refreshCacheMeter() {
+    try {
+        const status = await request("/api/app/status");
+        const used = status.cacheBytes / 1073741824;
+        const total = status.cacheMaxBytes / 1073741824;
+        const percent = total ? Math.round(used / total * 100) : 0;
+        const fmt = value => value.toLocaleString(undefined, { maximumFractionDigits: 1 });
+        elements.cacheStorageMeter.textContent = `${fmt(used)} GB ${uiText("ofTotal", "de")} ${fmt(total)} GB · ${percent}%${percent >= 85 ? ` — ${uiText("storageAlmostFull", "Espaço quase cheio")}` : ""}`;
+    } catch { elements.cacheStorageMeter.textContent = "—"; }
+}
 elements.videoQuality.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.videoQuality = elements.videoQuality.value; markSettingsDraft(); } });
 elements.coverSourceMidweek.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.coverSourceMidweek = elements.coverSourceMidweek.value === "banner" ? "banner" : "publication"; markSettingsDraft(); } });
 elements.coverSourceWeekend.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.coverSourceWeekend = elements.coverSourceWeekend.value === "banner" ? "banner" : "publication"; markSettingsDraft(); } });

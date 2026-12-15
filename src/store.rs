@@ -121,7 +121,7 @@ pub fn default_state() -> Value {
             "lowerThirdLayout": "split",
             "speakerPositions": ["left", "center", "right", "right"],
             "speakerSlotCount": 2, "lowerThirdLongName": "shrink",
-            "panelTheme": "dark", "cacheWeeks": 3, "videoQuality": "1080p",
+            "panelTheme": "dark", "cacheWeeks": 3, "cacheMaxGb": 8, "videoQuality": "1080p",
             "outputResolution": "auto", "panelVideoEngine": "plyr",
             "overlayVideoEngine": "plyr",
             "sourceOptions": {"officialFirst": true, "allowPlaylist": true,
@@ -502,6 +502,10 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
         enum_field(settings, "lowerThirdLongName", &["shrink", "grow"], "shrink");
         enum_field(settings, "panelTheme", &["light", "dark"], "dark");
         clamp_field(settings, "cacheWeeks", 1, 52);
+        if settings["cacheMaxGb"].is_null() {
+            settings["cacheMaxGb"] = json!(8);
+        }
+        clamp_field(settings, "cacheMaxGb", 2, 64);
         clamp_field(settings, "autoCoverDelaySeconds", 0, 120);
         clamp_field(settings, "gridColumns", 2, 6);
         enum_field(settings, "liveIndicatorStyle", &["dot", "vivo", "live"], "dot");
