@@ -35,8 +35,11 @@ contrato/formato. Push sem release não sobe versão.
 
 ## Camada 2 — extras do hub (2026-12-15)
 - [x] Horários oficiais da congregação (meeting-search) + aviso de mudança.
-- [ ] Memorial local: hub só expõe perto da data; rever na época.
-- [ ] Validar idioma via languages. [x] Conferir congregação salva por guid (v2.4.0).
+- [x] Memorial: data oficial do hub com cache + data manual por perfil
+      como fallback fora de época (oficial futura tem precedência).
+- [x] Validar idioma via hub `languages` (cache semanal, aviso discreto
+      em Fontes se divergir, nunca bloqueia). [x] Conferir congregação
+      salva por guid (v2.4.0).
 
 ## Camada 3 — Interface e operação
 - [x] Alvos >=44px no caminho ao vivo; foco visível e atalhos já existiam.

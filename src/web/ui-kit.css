@@ -61,7 +61,7 @@ body {
     --ui-hover: color-mix(in oklch, var(--ink, #292929) 11%, transparent);
     --ui-hover-strong: color-mix(in oklch, var(--month-line, #577375) 22%, transparent);
     --ui-pressed: color-mix(in oklch, var(--ink, #292929) 18%, transparent);
-    --ui-focus-ring: color-mix(in oklch, var(--month-line, #577375) 70%, transparent);
+    --ui-focus-ring: var(--month-line, #577375);
     /* Hairline: a translucent 1px border derived from the ink, so it sits on
        any surface (card, popover, dialog) without a hard gray edge. */
     --ui-hairline: color-mix(in oklch, var(--ink, #292929) 14%, transparent);
@@ -243,10 +243,10 @@ body[data-motion="off"] .ui-switch, body[data-motion="off"] .ui-switch-thumb { t
 
 /* Calendar (Astryx Calendar / DateInput): month grid with ISO week numbers and whole-week highlight */
 .ui-calendar { display: grid; gap: var(--ui-space-1); width: 100%; min-width: 252px; font-size: .78rem; }
-.ui-calendar-head { display: grid; grid-template-columns: 30px 1fr 30px; align-items: center; }
+.ui-calendar-head { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; }
 .ui-calendar-title { display: block; text-align: center; font-size: .82rem; }
 .ui-calendar-title::first-letter { text-transform: uppercase; }
-.ui-calendar-nav { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--ui-radius-inner); background: transparent; color: var(--ink); cursor: pointer; }
+.ui-calendar-nav { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--ui-radius-inner); background: transparent; color: var(--ink); cursor: pointer; }
 .ui-calendar-nav:hover { background: var(--ui-hover); }
 .ui-calendar-nav svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .ui-calendar-grid { width: 100%; border-collapse: separate; border-spacing: 0 2px; table-layout: fixed; }
@@ -256,8 +256,8 @@ body[data-motion="off"] .ui-switch, body[data-motion="off"] .ui-switch-thumb { t
 .ui-calendar-grid tbody tr { border-radius: var(--ui-radius-inner); transition: background-color var(--ui-duration-fast) ease; }
 .ui-calendar-grid tbody tr:hover { background: var(--ui-hover); }
 .ui-calendar-grid tbody tr.is-selected-week { background: color-mix(in srgb, var(--month-line) 18%, transparent); }
-.ui-calendar-day { width: 100%; height: 30px; padding: 0; border: 0; border-radius: var(--ui-radius-inner); background: transparent; color: var(--ink); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
-.ui-calendar-day.is-outside { color: var(--ink-soft); opacity: .55; }
+.ui-calendar-day { width: 100%; height: 44px; padding: 0; border: 0; border-radius: var(--ui-radius-inner); background: transparent; color: var(--ink); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+.ui-calendar-day.is-outside { color: var(--ink-soft); font-weight: 400; }
 .ui-calendar-day.is-today { box-shadow: inset 0 0 0 1px var(--month-line); }
 .ui-calendar-day.is-selected { background: var(--month-line); color: var(--surface); font-weight: 700; opacity: 1; }
 .ui-calendar-day:focus-visible, .ui-calendar-nav:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
@@ -860,10 +860,10 @@ input[type="radio"]:focus-visible, input[type="range"]:focus-visible {
     text-transform: uppercase; white-space: nowrap;
 }
 .history-count { min-width: 20px; padding: 0 5px; }
-/* Modal close: same 32px target, radius and icon on every dialog. */
+/* Modal close: same 44px target, radius and icon on every dialog. */
 .modal-close {
     display: inline-grid; place-items: center;
-    width: 32px; height: 32px; padding: 0;
+    width: 44px; height: 44px; padding: 0;
     border: 1px solid var(--line); border-radius: var(--ui-radius-inner);
     background: var(--surface-soft); color: var(--ink-soft); cursor: pointer;
 }

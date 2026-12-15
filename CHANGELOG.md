@@ -15,6 +15,16 @@
   padrão, layout por tamanho (celular pequeno/grande, tablet, paisagem).
 - Atualização limpa o exe antigo: depois que a versão nova abre e serve,
   o `meetingpanel.old.exe` de rollback é removido sozinho.
+- Idioma do conteúdo conferido na lista oficial do hub (aviso discreto
+  se divergir, sem bloquear) e data manual da Celebração por perfil como
+  reserva quando o hub ainda não expõe a próxima data.
+- Exe Windows com identidade embutida (nome, versão e ícone do projeto),
+  pré-requisito da assinatura gratuita via SignPath.
+- Endurecimento: cache do calendário não envenena offline nem vaza entre
+  perfis, restaurar backup com reunião ao vivo pede confirmação, desfazer
+  restauração não vira vai-e-volta, selo do calendário mostra o evento
+  mais próximo e dados migram sozinhos se a pasta portátil virar
+  somente leitura.
 - Distribuição sem custo: página de download PT/EN refeita (botões
   diretos, requisitos, aviso do Windows explicado), AppImage e
   instalador Windows NSIS por usuário, checksums para a release e

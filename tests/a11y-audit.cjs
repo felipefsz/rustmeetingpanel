@@ -66,6 +66,43 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     console.log("body contrast ratio:", contrast.toFixed(2));
     if (contrast < 4.5) failures++;
 
+    // State contrast in BOTH themes (critic round: active scene buttons
+    // and filled month surfaces were ~1.3:1 and body-only audit missed it).
+    await page.setViewportSize({ width: 1280, height: 900 });
+    for (const theme of ["light", "dark"]) {
+      const states = await page.evaluate((theme) => {
+        document.body.dataset.panelTheme = theme;
+        // Month blend is computed in JS per theme; mirror its two poles.
+        document.documentElement.style.setProperty("--month-primary",
+          theme === "dark" ? "#a08d7d" : "#4f2b0f");
+        document.documentElement.style.setProperty("--cover-ink",
+          theme === "dark" ? "#a08d7d" : "#4f2b0f");
+        document.querySelectorAll(".scene-cover, .scene-part")
+          .forEach(el => el.classList.add("is-active"));
+        document.getElementById("openPreflight")?.classList.add("has-pending");
+        function luminance(rgb) {
+          const parts = rgb.match(/[\d.]+/g).slice(0, 3).map(Number)
+            .map(value => value / 255)
+            .map(value => value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4));
+          return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2];
+        }
+        const selectors = [".scene-cover.is-active", ".scene-part.is-active",
+          ".button-secondary:not(.date-picker-trigger)", ".button-compact",
+          "#openPreflight.has-pending", ".summary-actions > .button"];
+        return selectors.flatMap(selector =>
+          [...document.querySelectorAll(selector)].slice(0, 1).map(el => {
+            const style = getComputedStyle(el);
+            const ratio = (luminance(style.color) + 0.05) /
+              (luminance(style.backgroundColor) + 0.05);
+            return { selector, ratio: Math.max(ratio, 1 / ratio) };
+          }));
+      }, theme);
+      for (const item of states) {
+        console.log(`${theme} ${item.selector}: ${item.ratio.toFixed(2)}`);
+        if (item.ratio < 4.5) failures++;
+      }
+    }
+
     await browser.close();
   } finally {
     child.kill();

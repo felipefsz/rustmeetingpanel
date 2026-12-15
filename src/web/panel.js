@@ -6235,7 +6235,9 @@ panelDialogs.forEach((dialog) => {
     dialog.addEventListener("cancel", (event) => {
         event.preventDefault();
         if (dialog !== topOpenDialog()) return;
-        // First Escape may be consumed inside the dialog (expanded details).
+        // First Escape closes an open popover (calendar/menu) inside the
+        // dialog instead of closing the whole dialog.
+        if (window.__mpCloseOpenPopover?.()) return;
         if (dialogCancelInterceptors.get(dialog)?.()) return;
         requestDialogClose(dialog);
     });
@@ -6905,6 +6907,7 @@ function renderProfilesGrid() {
         card.style.setProperty("--profile-index", index);
         const avatar = document.createElement("span");
         avatar.className = "profile-avatar";
+        avatar.setAttribute("aria-hidden", "true");
         avatar.style.background = profile.color || PROFILE_COLORS[index % PROFILE_COLORS.length];
         avatar.style.color = profile.color === "#ab7800" ? "#17110b" : "#fff";
         avatar.textContent = profileInitial(profile);
@@ -6929,6 +6932,14 @@ function renderProfilesGrid() {
 function openProfilesDialog() {
     renderProfilesGrid();
     showDialog(document.getElementById("profilesDialog"));
+    document.querySelector(".profile-card.is-active")?.focus({ preventScroll: true });
+}
+function closeProfileEditor() {
+    document.getElementById("profileEditor").hidden = true;
+    const card = [...document.querySelectorAll(".profile-card")]
+        .find((el, i) => state?.profiles?.[i]?.id === profileEditingId)
+        || document.querySelector(".profile-card.is-active");
+    card?.focus({ preventScroll: true });
 }
 async function profilesAction(payload) {
     const result = await request("/api/profiles", { method: "POST", body: JSON.stringify(payload) });
@@ -7011,19 +7022,18 @@ document.getElementById("profileCreate").addEventListener("click", async () => {
         const result = await profilesAction({ action: "create", profile: {} });
         const created = result.profiles[result.profiles.length - 1];
         profilesManageMode = true;
+        document.getElementById("profilesManage").setAttribute("aria-pressed", "true");
         openProfileEditor(created);
         notify(uiText("profileCreated", "Perfil criado. Renomeie e depois busque a congregação em Configurações › Fontes."));
     } catch (error) { notify(error, "error"); }
 });
-document.getElementById("profileEditorCancel").addEventListener("click", () => {
-    document.getElementById("profileEditor").hidden = true;
-});
+document.getElementById("profileEditorCancel").addEventListener("click", closeProfileEditor);
 document.getElementById("profileEditorDelete").addEventListener("click", async () => {
     if (!profileEditingId) return;
     if (!window.confirm(uiText("profileDeleteConfirm", "Excluir este perfil? A congregação e as datas dele serão removidas deste computador."))) return;
     try {
         await profilesAction({ action: "delete", id: profileEditingId });
-        document.getElementById("profileEditor").hidden = true;
+        closeProfileEditor();
     } catch (error) { notify(error, "error"); }
 });
 document.getElementById("profileEditor").addEventListener("submit", async event => {
@@ -7034,7 +7044,7 @@ document.getElementById("profileEditor").addEventListener("submit", async event 
             name: document.getElementById("profileEditorName").value.trim(),
             ...(color ? { color } : {})
         } });
-        document.getElementById("profileEditor").hidden = true;
+        closeProfileEditor();
     } catch (error) { notify(error, "error"); }
 });
 

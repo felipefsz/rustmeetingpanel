@@ -5273,3 +5273,33 @@ body[data-panel-theme="dark"] .button-secondary.date-picker-trigger { color: var
 }
 body[data-motion="reduced"] .profile-card, body[data-motion="off"] .profile-card { animation: none; }
 .profiles-hint { padding: 0 22px 10px; color: var(--ink-soft); font-size: .82rem; }
+
+/* A11y critic round (v2.5.0): filled month surfaces invert in dark, so
+   their text token flips too; gold text darkens one step in light. */
+:root { --on-month-primary: #ffffff; --gold-text: #7a5600; }
+body[data-panel-theme="dark"] { --on-month-primary: #241a10; --gold-text: var(--gold); }
+.button-secondary:not(.date-picker-trigger),
+.program-show,
+.button-compact:not(.button-secondary),
+.button-timer-pause,
+.shortcut-add,
+.settings-open-panel,
+.scene-cover.is-active { color: var(--on-month-primary); }
+.scene-cover.is-active .scene-button-hint,
+.scene-part.is-active .scene-button-hint { color: inherit; opacity: .85; }
+body[data-panel-theme="dark"] .scene-button.is-active { background: var(--month-primary); color: var(--on-month-primary); }
+.scene-part.is-active { background: var(--gold-strong); color: var(--on-gold); }
+body[data-panel-theme="dark"] .scene-hide.is-active { background: #6f6b66; color: #ffffff; }
+body[data-panel-theme="dark"] .summary-actions > .button { color: #ffffff; }
+#openPreflight.has-pending { color: var(--on-month-primary); }
+.on-air-preview-jump:hover { color: var(--on-month-primary); }
+.settings-draft-status.is-dirty,
+.operation-status.is-attention { color: var(--gold-text); }
+body[data-panel-theme="dark"] .date-picker-trigger:hover { background: var(--month-accent-soft-dark); }
+.profile-trigger:focus-visible,
+.profile-card:focus-visible,
+.profile-color-swatch:focus-visible,
+.circuit-group-options button:focus-visible {
+    outline: 3px solid var(--month-line); outline-offset: 2px;
+}
+.button-compact { min-height: 44px; }

@@ -7,8 +7,8 @@
 <meta name="description" content="Painel local para reuniões no OBS Studio: capa, cânticos, mídias, cronômetro e controle pelo celular. Sem conta, sem nuvem.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='102' fill='%23171512'/%3E%3Crect x='113' y='113' width='67' height='286' rx='33' fill='%232a6b77'/%3E%3Crect x='223' y='113' width='67' height='286' rx='33' fill='%23ab7800'/%3E%3Crect x='333' y='113' width='67' height='286' rx='33' fill='%23942924'/%3E%3C/svg%3E">
 <style>
-  :root { --paper:#f6f5f2; --ink:#292929; --muted:#5c5850; --line:#d9d5cf;
-    --teal:#2a6b77; --gold:#ab7800; --wine:#942924; --card:#fff; }
+  :root { color-scheme:light dark; --paper:#f6f5f2; --ink:#292929; --muted:#5c5850; --line:#d9d5cf;
+    --teal:#2a6b77; --teal-fill:#2a6b77; --gold:#ab7800; --wine:#942924; --card:#fff; }
   @media (prefers-color-scheme: dark) {
     :root { --paper:#171512; --ink:#f0ede6; --muted:#b8b2a4; --line:#3a362e;
       --teal:#4d97a3; --card:#211e19; }
@@ -24,14 +24,14 @@
     border-radius:4px; overflow:hidden; }
   .lang button { border:0; background:transparent; color:var(--muted);
     padding:.45rem .8rem; font:inherit; cursor:pointer; min-height:44px; }
-  .lang button[aria-pressed="true"] { background:var(--teal); color:#fff; }
+  .lang button[aria-pressed="true"] { background:var(--teal-fill); color:#fff; }
   h1 { font-size:clamp(1.9rem,5vw,3rem); line-height:1.12; margin:2.2rem 0 .6rem; }
   .lede { font-size:1.15rem; color:var(--muted); max-width:38rem; margin:0 0 1.6rem; }
   .cta { display:flex; flex-wrap:wrap; gap:.75rem; align-items:center; }
   a.btn { display:inline-flex; align-items:center; min-height:48px;
     padding:.7rem 1.4rem; border-radius:4px; text-decoration:none;
     font-weight:600; border:1px solid var(--teal); }
-  a.btn.primary { background:var(--teal); color:#fff; }
+  a.btn.primary { background:var(--teal-fill); color:#fff; }
   a.btn.secondary { color:var(--teal); background:transparent; }
   a.btn:hover { filter:brightness(1.08); }
   a:focus-visible, button:focus-visible { outline:3px solid var(--gold); outline-offset:2px; }
@@ -52,6 +52,7 @@
     border-radius:4px; background:var(--card); padding:.9rem 1.1rem; }
   footer { margin-top:3rem; border-top:1px solid var(--line);
     padding-top:1rem; color:var(--muted); font-size:.92rem; }
+  footer a { display:inline-flex; align-items:center; min-height:44px; }
 </style>
 </head>
 <body>

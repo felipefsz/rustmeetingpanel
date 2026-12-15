@@ -58,6 +58,13 @@
     let openInstance = null;
     let uid = 0;
 
+    // Dialogs ask before consuming Escape: an open popover closes first.
+    window.__mpCloseOpenPopover = () => {
+        if (!openInstance) return false;
+        openInstance.close();
+        return true;
+    };
+
     class Popover {
         constructor(root, { menu = false } = {}) {
             this.root = root;

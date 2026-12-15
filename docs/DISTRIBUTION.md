@@ -53,7 +53,10 @@ gratuitas — e o que não dá para resolver grátis, dito sem rodeio.
   papéis nomeados, aprovação manual por release e página de política
   de assinatura — caminho possível, sem garantia e sem custo; não é
   pré-requisito para publicar. Pré-requisito técnico nosso: embutir
-  VERSIONINFO + ícone no exe (hoje não há), pois é essa identidade que
+  VERSIONINFO + ícone no exe (feito na v2.5.0: `build.rs` +
+  `winresource`, versão sincronizada com o Cargo, ícone gerado das
+  barras do projeto; instalador NSIS idem via `scripts/make-icon.py`),
+  pois é essa identidade que
   o SmartScreen e o SignPath usam. Assinar exe e instalador. Azure
   Trusted Signing não serve hoje (indivíduo só EUA/Canadá) e EV não
   pula mais o SmartScreen desde 2024 — não comprar nenhum dos dois.

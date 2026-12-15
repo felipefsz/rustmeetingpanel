@@ -105,3 +105,7 @@ Trocar de perfil com reunião ao vivo exige confirmação (gate 409 no
 servidor) e nunca derruba a cena; cache do calendário é por perfil;
 data manual de congresso/assembleia tem precedência sobre o hub, e a
 assembleia do hub casa circuito+grupo exatos (CE-021A ≠ CE-021B).
+
+Downgrade para 2.4 e volta: a 2.4 edita os campos planos legados; ao
+voltar para a 2.5 o perfil guardado tem precedência e pode sobrescrever
+essa edição — confira a congregação do perfil após um downgrade.
