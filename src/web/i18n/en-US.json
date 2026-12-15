@@ -240,6 +240,7 @@
     "congregationNotFound": "No congregation found. Check the name or ID.",
     "hubOffline": "No connection to the hub. Try again.",
     "circuitVisitWeek": "Circuit overseer visit week",
+    "circuitSection": "Circuit (e.g. CE-021)",
     "finishingUpload": "Finishing upload...",
     "fileReady": "File ready. Save the media to add it to the panel.",
     "uploadFailed": "Upload failed.",

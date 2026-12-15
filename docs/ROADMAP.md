@@ -26,10 +26,10 @@ contrato/formato. Push sem release não sobe versão.
 - [x] Diagnóstico copiável redigido. [ ] Log estruturado.
 
 ## Camada 2 — Domínio correto
-- [ ] Selo único no calendário: Celebração (sem reunião), assembleia A/B,
-      congresso, circuito, visita do viajante.
-- [ ] Busca de congregação por nome/ID (hub) nas configurações.
-- [ ] Texto do ano e diário com cache offline e idade visível.
+- [x] Selo único no calendário: Celebração, assembleia A/B e congresso
+      (hub por circuito/UF), visita do viajante manual.
+- [x] Busca de congregação por nome (hub) nas configurações; ID exibido.
+- [x] Texto do ano e diário com cache offline; diário velho marcado.
 - [ ] Semana ativa automática com virada segura (não no meio da reunião).
 - [ ] Regras de tempo por tipo de parte configuráveis por congregação.
 

@@ -248,6 +248,54 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
         }
     }
 
+    // Assembly/convention for the configured circuit (hub meeting-search,
+    // bounds from the circuit UF prefix; cached with the calendar).
+    let circuit = {
+        let state = app.store.snapshot().await;
+        state["settings"]["circuitSection"]
+            .as_str()
+            .unwrap_or("")
+            .trim()
+            .to_uppercase()
+    };
+    info["events"] = json!([]);
+    if circuit.len() >= 2 {
+        if let Some((ne_lat, ne_lon, sw_lat, sw_lon)) = uf_bounds(&circuit[..2]) {
+            let url = format!(
+                "https://hub.jw.org/meetings/api/meeting-search?eventTypes=assemblyWithCircuitOverseer&eventTypes=assemblyWithBranchRepresentative&eventTypes=convention&northEastLatitude={ne_lat}&northEastLongitude={ne_lon}&southWestLatitude={sw_lat}&southWestLongitude={sw_lon}"
+            );
+            if let Some(text) = fetch_text(&client, &url).await {
+                if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                    let mut events = Vec::new();
+                    for item in value["items"].as_array().into_iter().flatten() {
+                        for assembly in item["assemblies"].as_array().into_iter().flatten() {
+                            let section = assembly["circuitSectionName"].as_str().unwrap_or("");
+                            if section.starts_with(&circuit) {
+                                events.push(json!({
+                                    "kind": "assembly",
+                                    "date": assembly["date"].clone(),
+                                    "label": section,
+                                    "venue": assembly["venueName"].clone(),
+                                }));
+                            }
+                        }
+                        for convention in item["conventions"].as_array().into_iter().flatten() {
+                            events.push(json!({
+                                "kind": "convention",
+                                "date": convention["startDate"].clone(),
+                                "endDate": convention["endDate"].clone(),
+                                "label": convention["eventName"].clone(),
+                                "venue": convention["venueName"].clone(),
+                            }));
+                        }
+                    }
+                    events.sort_by(|a, b| a["date"].as_str().cmp(&b["date"].as_str()));
+                    events.truncate(6);
+                    info["events"] = json!(events);
+                }
+            }
+        }
+    }
     info["dailyStale"] = json!(info["dailyDate"].as_str() != Some(today.as_str()));
     if let Some(parent) = path.parent() {
         let _ = tokio::fs::create_dir_all(parent).await;
@@ -313,4 +361,38 @@ fn urlencoding(value: &str) -> String {
             _ => format!("%{byte:02X}"),
         })
         .collect()
+}
+
+/// Approximate UF bounding boxes (NE lat/lon, SW lat/lon) for hub search.
+fn uf_bounds(uf: &str) -> Option<(f64, f64, f64, f64)> {
+    Some(match uf {
+        "AC" => (-7.0, -66.5, -11.2, -74.0),
+        "AL" => (-8.8, -35.0, -10.6, -38.3),
+        "AP" => (4.5, -49.8, -1.3, -54.9),
+        "AM" => (2.3, -56.0, -9.9, -73.9),
+        "BA" => (-8.5, -37.3, -18.4, -46.7),
+        "CE" => (-2.7, -37.2, -7.9, -41.5),
+        "DF" => (-15.5, -47.3, -16.1, -48.3),
+        "ES" => (-17.9, -39.6, -21.3, -41.9),
+        "GO" => (-12.4, -45.9, -19.5, -53.3),
+        "MA" => (-1.0, -41.8, -10.3, -48.8),
+        "MT" => (-7.3, -50.2, -18.1, -61.7),
+        "MS" => (-17.2, -51.0, -24.1, -58.2),
+        "MG" => (-14.2, -39.8, -22.9, -51.1),
+        "PA" => (2.6, -46.0, -9.9, -58.9),
+        "PB" => (-6.0, -34.8, -8.3, -38.8),
+        "PR" => (-22.5, -48.0, -26.8, -54.7),
+        "PE" => (-7.3, -34.8, -9.5, -41.4),
+        "PI" => (-2.7, -40.4, -10.9, -45.9),
+        "RJ" => (-20.8, -40.9, -23.4, -44.9),
+        "RN" => (-4.8, -34.9, -6.9, -38.6),
+        "RS" => (-27.0, -49.7, -33.8, -57.7),
+        "RO" => (-7.9, -59.8, -13.7, -66.9),
+        "RR" => (5.3, -59.0, -1.6, -64.8),
+        "SC" => (-25.9, -48.3, -29.4, -53.9),
+        "SP" => (-19.8, -44.2, -25.3, -53.2),
+        "SE" => (-9.5, -36.4, -11.6, -38.3),
+        "TO" => (-5.2, -45.7, -13.5, -50.8),
+        _ => return None,
+    })
 }

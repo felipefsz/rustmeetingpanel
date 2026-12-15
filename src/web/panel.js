@@ -3525,6 +3525,7 @@ function syncSettingsDraftForm() {
     elements.quickCacheMaxGb.value = String([2, 4, 8, 16, 32, 64].includes(Number(settings.cacheMaxGb)) ? Number(settings.cacheMaxGb) : 8);
     refreshCacheMeter();
     document.getElementById("circuitVisitWeek").value = settings.circuitVisitWeek || "";
+    document.getElementById("circuitSection").value = settings.circuitSection || "";
     document.getElementById("congregationCurrent").textContent = settings.congregation?.name || "";
     elements.videoQuality.value = settings.videoQuality || "1080p";
     elements.outputResolution.value = settings.outputResolution || "auto";
@@ -5998,6 +5999,9 @@ document.getElementById("restoreBackupFile").addEventListener("change", async ev
         notifyKey("backupRestored", "Configurações restauradas.");
     } catch (error) { notify(error, "error"); }
 });
+document.getElementById("circuitSection").addEventListener("change", event => {
+    if (settingsDraft) { settingsDraft.settings.circuitSection = event.target.value.trim().toUpperCase(); markSettingsDraft(); }
+});
 document.getElementById("circuitVisitWeek").addEventListener("change", event => {
     if (settingsDraft) { settingsDraft.settings.circuitVisitWeek = event.target.value; markSettingsDraft(); }
 });
@@ -6678,6 +6682,11 @@ async function showCalendarNotice() {
         if (calendar.memorialDate && calendar.memorialDays >= 0 && calendar.memorialDays <= 60) {
             const date = new Date(`${calendar.memorialDate}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" });
             badge.textContent = `Celebração · ${date} · sem reunião`;
+            badge.hidden = false;
+        } else if (calendar.events?.length) {
+            const event = calendar.events[0];
+            const date = new Date(`${event.date}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+            badge.textContent = event.kind === "assembly" ? `Assembleia ${event.label} · ${date}` : `Congresso · ${date}`;
             badge.hidden = false;
         } else if (visitWeek && visitWeek >= isoWeek) {
             badge.textContent = `Visita do viajante · semana ${visitWeek.slice(6)}/${visitWeek.slice(0, 4)}`;
