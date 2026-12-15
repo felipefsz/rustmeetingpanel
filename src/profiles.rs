@@ -147,6 +147,10 @@ pub fn apply_active(state: &mut Value) {
 pub fn fold_settings_into_active(state: &mut Value) {
     let active_id = state["activeProfileId"].as_str().unwrap_or("").to_string();
     let settings = state["settings"].clone();
+    let old_cong_name = state["profiles"].as_array()
+        .and_then(|list| list.iter().find(|p| p["id"].as_str() == Some(active_id.as_str())))
+        .map(|p| p["congregation"]["name"].as_str().unwrap_or("").to_string())
+        .unwrap_or_default();
     if let Some(profile) = state["profiles"]
         .as_array_mut()
         .and_then(|list| list.iter_mut().find(|p| p["id"].as_str() == Some(active_id.as_str())))
@@ -165,7 +169,7 @@ pub fn fold_settings_into_active(state: &mut Value) {
         let cong_name = profile["congregation"]["name"].as_str().unwrap_or("");
         let current = profile["name"].as_str().unwrap_or("").to_string();
         if !cong_name.is_empty()
-            && (current.is_empty() || current.starts_with("Congregação "))
+            && (current.is_empty() || current.starts_with("Congregação ") || current == old_cong_name)
         {
             profile["name"] = json!(cong_name);
         }

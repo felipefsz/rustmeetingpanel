@@ -6847,6 +6847,7 @@ function renderProfileTrigger(source) {
     const avatar = document.getElementById("profileAvatar");
     avatar.textContent = profileInitial(profile);
     avatar.style.background = profile.color || PROFILE_COLORS[0];
+    avatar.style.color = profile.color === "#ab7800" ? "#17110b" : "#fff";
     document.getElementById("profileTriggerName").textContent = profile.name;
     // First open with 2+ profiles: ask who's using the panel (once/session).
     if ((source.profiles || []).length > 1
@@ -6872,6 +6873,7 @@ function renderProfilesGrid() {
         const avatar = document.createElement("span");
         avatar.className = "profile-avatar";
         avatar.style.background = profile.color || PROFILE_COLORS[index % PROFILE_COLORS.length];
+        avatar.style.color = profile.color === "#ab7800" ? "#17110b" : "#fff";
         avatar.textContent = profileInitial(profile);
         const name = document.createElement("strong");
         name.textContent = profile.name;
@@ -6909,7 +6911,9 @@ async function switchProfile(profile) {
         return;
     }
     if (settingsDraftDirty) {
-        notify(uiText("profileDraftDirty", "Salve ou descarte as configurações em edição antes de trocar de perfil."), "error");
+        const hint = document.getElementById("profilesHint");
+        hint.hidden = false;
+        hint.textContent = uiText("profileDraftDirty", "Salve ou descarte as configurações em edição antes de trocar de perfil.");
         return;
     }
     try {
@@ -6940,7 +6944,7 @@ function openProfileEditor(profile) {
         swatch.style.background = color;
         swatch.dataset.color = color;
         swatch.setAttribute("aria-pressed", String(color === profile.color));
-        swatch.setAttribute("aria-label", color);
+        swatch.setAttribute("aria-label", { "#2a6b77": "Verde-azulado", "#942924": "Vinho", "#ab7800": "Dourado", "#577375": "Cinza-esverdeado", "#4f2b0f": "Marrom", "#345050": "Verde escuro" }[color] || color);
         swatch.addEventListener("click", () => {
             colors.querySelectorAll(".profile-color-swatch").forEach(el =>
                 el.setAttribute("aria-pressed", String(el === swatch)));
@@ -6952,6 +6956,9 @@ function openProfileEditor(profile) {
     document.getElementById("profileEditorName").focus();
 }
 document.getElementById("profileTrigger").addEventListener("click", openProfilesDialog);
+document.getElementById("profilesDialog").addEventListener("close", () => {
+    sessionStorage.setItem("mp-profile-chosen", "1");
+});
 document.getElementById("profilesClose").addEventListener("click", () => {
     sessionStorage.setItem("mp-profile-chosen", "1");
     closeDialog(document.getElementById("profilesDialog"));
@@ -6960,9 +6967,11 @@ document.getElementById("profilesManage").addEventListener("click", event => {
     profilesManageMode = !profilesManageMode;
     event.currentTarget.setAttribute("aria-pressed", String(profilesManageMode));
     if (!profilesManageMode) document.getElementById("profileEditor").hidden = true;
-    notify(profilesManageMode
+    const hint = document.getElementById("profilesHint");
+    hint.hidden = false;
+    hint.textContent = profilesManageMode
         ? uiText("profilesManageHint", "Toque num perfil para renomear, mudar a cor ou excluir.")
-        : uiText("profilesPickHint", "Toque num perfil para usar o painel com ele."));
+        : uiText("profilesPickHint", "Toque num perfil para usar o painel com ele.");
 });
 document.getElementById("profileCreate").addEventListener("click", async () => {
     try {
@@ -6997,10 +7006,13 @@ document.getElementById("profileEditor").addEventListener("submit", async event 
 });
 
 // Profile calendar dates: same kit calendar as the meeting week picker.
+function localIso(date) {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
 function isoWeekMonday(year, week) {
     const jan4 = new Date(year, 0, 4);
     const monday = new Date(year, 0, 4 - ((jan4.getDay() + 6) % 7) + (week - 1) * 7);
-    return monday.toISOString().slice(0, 10);
+    return localIso(monday);
 }
 function dateLabel(iso) {
     if (!iso) return "";
@@ -7011,7 +7023,7 @@ function dateLabel(iso) {
 function addDaysIso(iso, days) {
     const date = new Date(iso + "T12:00:00");
     date.setDate(date.getDate() + days);
-    return date.toISOString().slice(0, 10);
+    return localIso(date);
 }
 function isoWeekOf(iso) {
     const date = new Date(iso + "T12:00:00");
@@ -7072,8 +7084,11 @@ document.getElementById("circuitVisitDate").addEventListener("change", event => 
 });
 document.getElementById("conventionDateInput").addEventListener("change", event => {
     draftDateChange("conventionDate", event.target.value);
+    const notFriday = event.target.value && new Date(event.target.value + "T12:00:00").getDay() !== 5;
     document.getElementById("conventionResult").textContent = event.target.value
-        ? `${dateLabel(event.target.value)} → ${dateLabel(addDaysIso(event.target.value, 2))}` : "";
+        ? `${dateLabel(event.target.value)} → ${dateLabel(addDaysIso(event.target.value, 2))}`
+            + (notFriday ? " · " + uiText("conventionNotFriday", "O congresso costuma começar na sexta — confira a data.") : "")
+        : "";
 });
 document.getElementById("assemblyDateInput").addEventListener("change", event => {
     draftDateChange("assemblyDate", event.target.value);

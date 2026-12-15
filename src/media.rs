@@ -899,6 +899,7 @@ pub async fn weekend_opening_song(State(app): State<Arc<AppState>>, raw: Bytes) 
                     state["meeting"]["openingSong"] = Value::Null;
                 }
             }
+            crate::profiles::fold_settings_into_active(state);
             // Overview lists mediaLibrary: keep it in sync now, not only
             // on the next refresh (PS1 Update-OfficialMediaLibrary).
             sync_opening_song_library(state, selection.as_ref());

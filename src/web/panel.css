@@ -5263,3 +5263,13 @@ body[data-panel-theme="dark"] .program-delete:disabled { opacity: .8; }
 /* Filled month/teal surfaces invert in dark: dark text on the light fill. */
 body[data-panel-theme="dark"] .button-secondary,
 body[data-panel-theme="dark"] .program-show { color: #241a10; }
+body[data-panel-theme="dark"] .button-secondary.date-picker-trigger { color: var(--ink); }
+.profile-trigger { min-height: 44px; max-width: 240px; }
+.profile-trigger-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-color-swatch { width: 44px; height: 44px; }
+.circuit-group-options button { min-height: 44px; }
+.profile-color-swatch:focus-visible, .circuit-group-options button:focus-visible {
+    outline: 3px solid rgba(42,107,119,.4); outline-offset: 2px;
+}
+body[data-motion="reduced"] .profile-card, body[data-motion="off"] .profile-card { animation: none; }
+.profiles-hint { padding: 0 22px 10px; color: var(--ink-soft); font-size: .82rem; }

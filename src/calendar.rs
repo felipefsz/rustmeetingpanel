@@ -155,11 +155,14 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
         let profile = state["profiles"].as_array()
             .and_then(|list| list.iter().find(|p| p["id"].as_str() == Some(active)))
             .cloned().unwrap_or(Value::Null);
-        let key = format!("{}|{}|{}{}",
+        let key = format!("{}|{}|{}{}|{}|{}|{}",
             active,
             state["settings"]["congregation"]["guid"].as_str().unwrap_or(""),
             state["settings"]["circuitSection"].as_str().unwrap_or(""),
-            state["settings"]["circuitGroup"].as_str().unwrap_or(""));
+            state["settings"]["circuitGroup"].as_str().unwrap_or(""),
+            profile["conventionDate"].as_str().unwrap_or(""),
+            profile["assemblyDate"].as_str().unwrap_or(""),
+            profile["meetingTimes"]);
         (key, profile)
     };
 
@@ -325,6 +328,7 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
     // bounds until the guid appears (hub caps results per search).
     info["meetingTimes"] = cache
         .as_ref()
+        .filter(|c| c["profileKey"].as_str() == Some(profile_key.as_str()))
         .map(|c| c["meetingTimes"].clone())
         .unwrap_or(Value::Null);
     let congregation = {
@@ -371,15 +375,21 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
     // Manual dates from the profile win over hub events of the same kind.
     {
         let mut events = info["events"].as_array().cloned().unwrap_or_default();
+        let today_date = today.parse::<jiff::civil::Date>().ok();
         if let Ok(start) = manual["conventionDate"].as_str().unwrap_or("").parse::<jiff::civil::Date>() {
+            if today_date.is_some_and(|t| start + jiff::Span::new().days(2) < t) {
+                // Past convention: no badge.
+            } else {
             events.retain(|e| e["kind"].as_str() != Some("convention"));
             events.push(json!({
                 "kind": "convention", "date": start.to_string(),
                 "endDate": (start + jiff::Span::new().days(2)).to_string(),
                 "label": "Congresso", "venue": "", "manual": true,
             }));
+            }
         }
-        if let Ok(date) = manual["assemblyDate"].as_str().unwrap_or("").parse::<jiff::civil::Date>() {
+        if let Some(date) = manual["assemblyDate"].as_str().unwrap_or("").parse::<jiff::civil::Date>()
+            .ok().filter(|d| today_date.is_none_or(|t| *d >= t)) {
             events.retain(|e| e["kind"].as_str() != Some("assembly"));
             let group = manual["circuitGroup"].as_str().unwrap_or("");
             events.push(json!({
