@@ -5996,6 +5996,32 @@ document.getElementById("restoreBackupFile").addEventListener("change", async ev
         notifyKey("backupRestored", "Configurações restauradas.");
     } catch (error) { notify(error, "error"); }
 });
+document.getElementById("congregationSearchBtn").addEventListener("click", async () => {
+    const query = document.getElementById("congregationSearch").value.trim();
+    const box = document.getElementById("congregationResults");
+    box.replaceChildren();
+    if (query.length < 3) return;
+    try {
+        const result = await request(`/api/congregations?q=${encodeURIComponent(query)}`);
+        const list = result.congregations || [];
+        if (!list.length) { box.textContent = uiText("congregationNotFound", "Nenhuma congregação encontrada. Confira o nome ou ID."); return; }
+        for (const item of list) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "button";
+            button.textContent = item.formattedName || item.name;
+            button.addEventListener("click", () => {
+                if (settingsDraft) {
+                    settingsDraft.settings.congregation = { guid: item.guid, id: item.id, name: item.name };
+                    markSettingsDraft();
+                }
+                document.getElementById("congregationCurrent").textContent = item.formattedName || item.name;
+                box.replaceChildren();
+            });
+            box.append(button);
+        }
+    } catch (error) { box.textContent = error?.message || uiText("hubOffline", "Sem conexão com o hub. Tente de novo."); }
+});
 document.getElementById("copyDiagnostics").addEventListener("click", async () => {
     try {
         const result = await request("/api/diagnostics");
@@ -6646,7 +6672,8 @@ async function showCalendarNotice() {
                 ? `Hoje é a Celebração da morte de Jesus (${date}). Não há reunião.`
                 : `Celebração da morte de Jesus: ${date} (em ${calendar.memorialDays} dia(s)). Nesse dia não há reunião.`, "warning");
         }
-        const lines = [calendar.yearText && `Texto do ano: ${calendar.yearText}`, calendar.dailyText && `Texto diário: ${calendar.dailyText}`].filter(Boolean);
+        const dailyLabel = calendar.dailyStale ? `Texto diário (de ${calendar.dailyDate}, offline)` : "Texto diário";
+        const lines = [calendar.yearText && `Texto do ano: ${calendar.yearText}`, calendar.dailyText && `${dailyLabel}: ${calendar.dailyText}`].filter(Boolean);
         if (lines.length) notify(lines.join(" · "), "info");
     } catch { /* calendar is optional; panel works offline */ }
 }

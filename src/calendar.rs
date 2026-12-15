@@ -168,8 +168,8 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
         "memorialDate": cached_str("memorialDate"),
         "memorialDays": Value::Null,
         "yearText": cached_str("yearText"),
-        "dailyText": "",
-        "dailyDate": today,
+        "dailyText": cached_str("dailyText"),
+        "dailyDate": if cached_str("dailyDate").is_empty() { today.clone() } else { cached_str("dailyDate") },
         "source": "cache",
     });
 
@@ -236,6 +236,7 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
     if let Some(page) = fetch_text(&client, &daily_url).await {
         if let Some(daily) = extract_daily_text(&html_text(&page)) {
             info["dailyText"] = json!(daily);
+            info["dailyDate"] = json!(today);
         }
     }
 
@@ -247,6 +248,7 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
         }
     }
 
+    info["dailyStale"] = json!(info["dailyDate"].as_str() != Some(today.as_str()));
     if let Some(parent) = path.parent() {
         let _ = tokio::fs::create_dir_all(parent).await;
     }
@@ -254,4 +256,61 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
         let _ = tokio::fs::write(&path, text).await;
     }
     Json(json!({"ok": true, "calendar": info})).into_response()
+}
+
+/// GET /api/congregations?q=<nome> — hub search proxy (fixed host,
+/// localhost-only via auth.rs). ID-only search has no hub API; results
+/// carry the ID so the UI can filter.
+pub async fn congregations(
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let query = params.get("q").map(|q| q.trim().to_string()).unwrap_or_default();
+    if query.chars().count() < 3 {
+        return Json(json!({"ok": true, "congregations": []})).into_response();
+    }
+    let client = reqwest::Client::builder()
+        .user_agent("MeetingPanel")
+        .build()
+        .unwrap_or_default();
+    let url = format!(
+        "https://hub.jw.org/meetings/api/congregations?congregationName={}",
+        urlencoding(&query)
+    );
+    let Some(text) = fetch_text(&client, &url).await else {
+        return Json(json!({"ok": false, "error": "Sem conexão com o hub. Tente de novo.", "congregations": []}))
+            .into_response();
+    };
+    let value: Value = serde_json::from_str(&text).unwrap_or(json!([]));
+    let list = value.as_array().cloned().unwrap_or_default();
+    let congregations: Vec<Value> = list
+        .iter()
+        .take(20)
+        .map(|item| {
+            let formatted = item["formattedName"].as_str().unwrap_or("");
+            let id = formatted
+                .rsplit('(')
+                .next()
+                .and_then(|tail| tail.strip_suffix(')'))
+                .and_then(|digits| digits.parse::<i64>().ok());
+            json!({
+                "guid": item["congregationGuid"].clone(),
+                "id": id,
+                "name": item["name"].clone(),
+                "formattedName": formatted,
+            })
+        })
+        .collect();
+    Json(json!({"ok": true, "congregations": congregations})).into_response()
+}
+
+fn urlencoding(value: &str) -> String {
+    value
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (byte as char).to_string()
+            }
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
 }

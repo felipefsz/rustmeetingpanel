@@ -140,6 +140,7 @@ const API_ROUTES: &[(&str, &[&str])] = &[
     ("/api/catalog/refresh", &["POST"]),
     ("/api/languages", &["GET"]),
     ("/api/calendar", &["GET"]),
+    ("/api/congregations", &["GET"]),
     ("/api/song-catalog", &["GET"]),
     ("/api/notification", &["POST"]),
     ("/api/settings", &["POST"]),
@@ -321,6 +322,7 @@ async fn serve(port: u16) {
         .route("/api/video/upload", post(upload::video_upload))
         .route("/api/weekend-opening-song", post(media::weekend_opening_song))
         .route("/api/calendar", get(calendar::calendar))
+        .route("/api/congregations", get(calendar::congregations))
         .route("/api/languages", get(sources::languages))
         .route("/api/catalog/status", get(sources::catalog_status))
         .route("/api/sources/status", get(sources::sources_status))

@@ -838,6 +838,9 @@
                     <section class="settings-page" data-settings-panel="sources" hidden>
                         <div class="settings-page-heading"><p class="eyebrow">Fontes e compatibilidade</p><h3>Origem das mídias</h3><p>O conteúdo oficial é prioritário. Playlist e cache local são complementos opcionais e nunca substituem dados válidos da semana.</p></div>
                         <div class="settings-dialog-grid">
+                            <p class="settings-group-heading" data-i18n="congregationGroup">Congregação</p>
+                            <label><span data-i18n="findCongregation">Buscar congregação</span><span class="settings-number-field"><input id="congregationSearch" type="search" minlength="3" placeholder="Nome da congregação"><button class="button" id="congregationSearchBtn" type="button" data-i18n="search">Buscar</button></span><small id="congregationCurrent"></small></label>
+                            <div id="congregationResults"></div>
                             <p class="settings-group-heading" data-i18n="settingsGroupContent">Conteúdo</p>
                             <label>Idioma do conteúdo<select id="sourceLanguage" aria-describedby="sourceLanguageHelp"></select><small id="sourceLanguageHelp">Altera a fonte usada na próxima atualização da semana.</small></label>
                             <label>Prioridade da fonte<select id="officialFirst"><option value="true">Oficial primeiro</option><option value="false">Preferir complemento quando disponível</option></select></label>

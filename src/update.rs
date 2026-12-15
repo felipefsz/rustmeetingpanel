@@ -183,6 +183,18 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
         }
         int_field(&settings, state, "cacheWeeks", 1, 52);
         int_field(&settings, state, "cacheMaxGb", 2, 64);
+        if has(&settings, "congregation") {
+            let cong = &settings["congregation"];
+            state["settings"]["congregation"] = if cong.is_null() {
+                Value::Null
+            } else {
+                json!({
+                    "guid": trunc(&s(&cong["guid"]), 64),
+                    "id": cong["id"].as_i64().unwrap_or(0),
+                    "name": trunc(&s(&cong["name"]), 120),
+                })
+            };
+        }
         enum_field(&settings, state, "videoQuality", &["1080p", "720p", "480p", "360p", "240p"]);
         enum_field(&settings, state, "outputResolution", &["auto", "720p", "1080p", "4k"]);
         enum_field(&settings, state, "panelVideoEngine", &["native", "plyr"]);
