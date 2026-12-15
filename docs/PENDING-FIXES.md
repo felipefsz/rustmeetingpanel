@@ -28,3 +28,29 @@ foram verificados no código/testes; o restante é o que falta de verdade.
 - [x] Middleware auth, papéis por rota, localhost-only, TTL operate 12h,
       rate-limit no claim, CSPRNG, LAN opt-in desligada por padrão
 - [ ] HTTPS na LAN (hoje HTTP com aviso; PWA instalável depende disso)
+
+## Rodada v2.5.0 (2026-12-15)
+
+- [x] CSRF nas mutações localhost-only: exigem header
+      `X-MeetingPanel-Action` ou Origin/Referer loopback (POST cross-site
+      vindo do navegador do operador não passa mais só por ser loopback);
+      POSTs de operação (timer/action/video/speaker/notification) seguem
+      isentos como superfície Stream Deck documentada. Helpers de POST
+      dos testes Node diretos mandam o header.
+- [ ] Workflow (colagem manual do Andrey na main; a integração não edita
+      `.github/workflows/rust.yml`): incluir `"build.rs"` nos `paths` de
+      push e de pull_request — hoje mudar só o `build.rs` não dispara CI.
+      `src/web/**` já está coberto por `"src/**"` (o job frontend local
+      roda nesses pushes); na mesma colagem, vale incluir `"tests/**"` e
+      `"package.json"` para o job frontend disparar quando só o teste ou
+      o script de check mudar.
+- [ ] Assets estáticos sem compressão nem cache de navegador: abrir
+      painel/remote/app pela LAN baixa ~1 MB de JS/CSS/HTML a cada vez
+      (respostas `no-store`). Avaliar gzip/br pré-comprimido no build e
+      ETag/Cache-Control nos assets versionados pelo binário.
+- [ ] `/api/calendar` sem cache negativo: falha/ausência no hub pode ser
+      rebuscada a cada chamada (amplificação de requisições externas);
+      guardar o resultado negativo por alguns minutos, como o positivo.
+- [ ] Papel "view" recebe o snapshot completo de `/api/state`/SSE
+      (inclui settings e dados que a tela de só-ver não usa); avaliar
+      projeção reduzida para esse papel, sem quebrar o remote.

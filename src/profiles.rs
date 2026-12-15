@@ -5,7 +5,7 @@
 //! working and an older build downgrades cleanly.
 
 use crate::AppState;
-use axum::{body::Bytes, extract::State, http::StatusCode, response::{IntoResponse, Response}, Json};
+use axum::{body::Bytes, extract::State, http::{HeaderMap, StatusCode}, response::{IntoResponse, Response}, Json};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -247,8 +247,18 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 }
 
 /// POST /api/profiles {action: create|update|delete|switch, id?, profile?,
-/// confirmLive?} — localhost-only (auth.rs), like /api/settings.
-pub async fn profiles_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
+/// confirmLive?} — localhost-only (auth.rs), like /api/settings, plus the
+/// CSRF guard: loopback alone does not stop a cross-site form/fetch in the
+/// operator's browser from switching/deleting profiles (confirmLive is
+/// attacker-supplied), so require the custom header or a loopback Origin.
+pub async fn profiles_post(
+    State(app): State<Arc<AppState>>,
+    headers: HeaderMap,
+    raw: Bytes,
+) -> Response {
+    if !crate::selfupdate::csrf_ok(&headers) {
+        return crate::selfupdate::csrf_rejected();
+    }
     let body: Value = match serde_json::from_slice(&raw) {
         Ok(value) => value,
         Err(_) => return error(StatusCode::BAD_REQUEST, "badRequest", "Solicitação inválida."),

@@ -317,6 +317,19 @@
     const fromIso = (text) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text || ""); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
     const addDays = (date, days) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
     const mondayOf = (date) => addDays(date, -((date.getDay() + 6) % 7));
+    // Intl.DateTimeFormat construction is the expensive part of label()
+    // (~0.13ms each; a calendar render builds ~50). Cache per locale+options.
+    const dateFormatters = new Map();
+    function dateFormatter(locale, options) {
+        const key = `${locale}|${JSON.stringify(options || {})}`;
+        let formatter = dateFormatters.get(key);
+        if (!formatter) {
+            if (dateFormatters.size >= 32) dateFormatters.clear();
+            formatter = new Intl.DateTimeFormat(locale, options);
+            dateFormatters.set(key, formatter);
+        }
+        return formatter;
+    }
     function isoWeek(date) {
         const thursday = addDays(mondayOf(date), 3);
         const firstThursday = addDays(mondayOf(new Date(thursday.getFullYear(), 0, 4)), 3);
@@ -347,7 +360,7 @@
             this.render();
         }
 
-        label(date, options) { return new Intl.DateTimeFormat(this.locale, options).format(date); }
+        label(date, options) { return dateFormatter(this.locale, options).format(date); }
 
         render(focusDay = false) {
             const first = this.month;

@@ -15,7 +15,8 @@ para `tests/scratch/` e não é commitado). Scripts em `package.json`.
   `import-server-functions.ps1`
 
 ## UI no navegador (Playwright, servidor iniciado)
-- `ui-kit.cjs`, `kit-browser.cjs`, `design-ui.cjs`, `media-ui.cjs`,
+- `ui-kit.cjs`, `kit-browser.cjs`, `media-group-collapse.cjs` (servidor
+  estático próprio + API mockada), `design-ui.cjs`, `media-ui.cjs`,
   `media-audit.cjs`, `editor-ux.cjs`, `panel-navigation.cjs`, `route-ux.cjs`,
   `operations.cjs`, `performance.cjs`
 - Linha do tempo/movimento: `timeline-media.cjs`, `timeline-parts.cjs`,

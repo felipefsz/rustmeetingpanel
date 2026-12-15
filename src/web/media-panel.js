@@ -26,6 +26,14 @@ let mediaOverviewTypeFilter = "all";
 let mediaOverviewLoadError = false;
 let mediaOverviewSession = 0;
 let mediaPreviewDetailsSignature = "";
+// Group collapse/expand animates the live DOM; a render that rebuilds the
+// list mid-animation would cut it (and drop heading focus), so renders
+// requested while a group animates are deferred and coalesced until the
+// last animation finishes. Keyed by group so several groups can animate
+// at once without cutting each other.
+const mediaOverviewGroupAnimations = new Map();
+let mediaOverviewGroupAnimationToken = 0;
+let mediaOverviewRenderDeferred = false;
 
 function mediaPart(item) {
     const program = state?.meeting?.program || [];
@@ -446,9 +454,101 @@ function mediaOverviewFilteredItems() {
     });
 }
 
+function cancelMediaOverviewGroupAnimations() {
+    mediaOverviewGroupAnimationToken += 1;
+    mediaOverviewGroupAnimations.clear();
+    mediaOverviewRenderDeferred = false;
+}
+
+function toggleMediaOverviewGroup(groupKey) {
+    const list = mediaElements.mediaOverviewList;
+    if (!list) return;
+    const nextGroups = readCollapsedMediaGroups();
+    const collapsing = nextGroups[groupKey] !== true;
+    nextGroups[groupKey] = collapsing;
+    writeCollapsedMediaGroups(nextGroups);
+    const selector = `[data-media-group="${CSS.escape(groupKey)}"]`;
+    const headings = [...list.querySelectorAll(`button.media-overview-group${selector}`)];
+    // Search/filter ignores collapsed groups so matches are never hidden:
+    // persist the preference only and keep aria-expanded matching the
+    // visible (expanded) state until the filter clears and a render applies it.
+    if (mediaOverviewQuery || mediaOverviewTypeFilter !== "all") {
+        headings.forEach(heading => heading.setAttribute("aria-expanded", "true"));
+        // Nothing visibly changes while filtering, so say the preference
+        // was saved and applies once the search/filter clears.
+        const english = String(interfaceLocale()).toLowerCase().startsWith("en");
+        const hint = collapsing
+            ? (english ? "Section collapsed: applies once the search/filter clears."
+                       : "Seção recolhida: vale quando a busca/filtro limpar.")
+            : (english ? "Section expanded: applies once the search/filter clears."
+                       : "Seção expandida: vale quando a busca/filtro limpar.");
+        headings.forEach(heading => { heading.title = hint; });
+        notify(hint, "info");
+        return;
+    }
+    headings.forEach(heading => heading.setAttribute("aria-expanded", String(!collapsing)));
+    if (collapsing && mediaOverviewExpandedId) {
+        const expandedItem = availableMedia().find(item => String(item.id) === String(mediaOverviewExpandedId));
+        if (expandedItem && mediaGroupKey(expandedItem) === groupKey) {
+            setOverviewCardExpanded(overviewCardById(mediaOverviewExpandedId), false);
+            mediaOverviewExpandedId = null;
+        }
+    }
+    // Toggle in place instead of rebuilding: rebuilding (now, or from a
+    // concurrent SSE/search render) replaces the animating nodes and cuts
+    // the collapse/expand. Renders are deferred while this runs (see
+    // renderMediaOverview) and applied once, with the latest state, after.
+    const blocks = [...list.querySelectorAll(`${selector} .media-overview-group-items`)];
+    const token = ++mediaOverviewGroupAnimationToken;
+    mediaOverviewGroupAnimations.set(groupKey, token);
+    let duration = 0;
+    if (collapsing) {
+        for (const block of blocks) {
+            // Inert from the first frame: content leaving the screen must
+            // not stay focusable/clickable during the exit animation.
+            block.inert = true;
+            duration = Math.max(duration, window.PanelMotion?.collapseCard(block) || 0);
+            if (!window.PanelMotion) block.hidden = true;
+        }
+    } else {
+        for (const block of blocks) {
+            block.inert = false;
+            block.hidden = false;
+            block.querySelectorAll("[data-media-card]").forEach(row => {
+                row.hidden = false;
+                row.classList.remove("is-collapsed");
+            });
+            if (window.PanelMotion?.expandCard(block, true)) {
+                duration = Math.max(duration, Math.round((window.PanelMotion.policy?.standard || 0.24) * 1000));
+            }
+        }
+    }
+    window.setTimeout(() => {
+        if (mediaOverviewGroupAnimations.get(groupKey) !== token) return; // re-toggled
+        mediaOverviewGroupAnimations.delete(groupKey);
+        if (collapsing) {
+            list.querySelectorAll(`${selector} .media-overview-group-items`).forEach(block => {
+                block.hidden = true;
+                block.querySelectorAll("[data-media-card]").forEach(row => {
+                    row.hidden = true;
+                    row.classList.add("is-collapsed");
+                });
+            });
+        }
+        if (!mediaOverviewGroupAnimations.size && mediaOverviewRenderDeferred) {
+            mediaOverviewRenderDeferred = false;
+            renderMediaOverview();
+        }
+    }, duration ? duration + 32 : 0);
+}
+
 function renderMediaOverview() {
     const list = mediaElements.mediaOverviewList;
     if (!list) return;
+    if (mediaOverviewGroupAnimations.size) {
+        mediaOverviewRenderDeferred = true;
+        return;
+    }
     const selectedIds = mediaOverviewSelectedIds;
     mediaElements.mediaOverviewDialog.dataset.mode = mediaOverviewDeleteMode ? "delete" : "browse";
     if (!mediaOverviewDeleteMode && mediaOverviewViewMode !== "grid") mediaOverviewViewMode = "list";
@@ -572,6 +672,9 @@ function renderMediaOverview() {
                 heading.className = "media-overview-group";
                 heading.dataset.section = sectionKey;
                 heading.dataset.mediaGroup = groupKey;
+                // Stable id so a rebuild restores focus to the heading
+                // (renderMediaOverview preserves focus by element id).
+                heading.id = `media-overview-group-toggle-${mediaControlToken(groupKey)}`;
                 const collapsed = collapsedGroups[groupKey] === true;
                 heading.type = "button";
                 heading.setAttribute("aria-expanded", String(!collapsed));
@@ -586,24 +689,12 @@ function renderMediaOverview() {
                 renderedGroupHeadings.add(groupKey);
                 heading.addEventListener("click", event => {
                     event.stopPropagation();
-                    const nextGroups = readCollapsedMediaGroups();
-                    const collapsing = nextGroups[groupKey] !== true;
-                    nextGroups[groupKey] = collapsing;
-                    writeCollapsedMediaGroups(nextGroups);
-                    heading.setAttribute("aria-expanded", String(!collapsing));
-                    if (collapsing) {
-                        const duration = window.PanelMotion?.collapseCard(groupItems) || 0;
-                        window.setTimeout(() => renderMediaOverview(), duration);
-                    } else {
-                        renderMediaOverview();
-                        mediaElements.mediaOverviewList
-                            ?.querySelectorAll(`[data-media-group="${CSS.escape(groupKey)}"] .media-overview-group-items`)
-                            .forEach(block => window.PanelMotion?.expandCard(block, true));
-                    }
+                    toggleMediaOverviewGroup(groupKey);
                 });
                 groupBlock.append(heading);
             }
             groupItems.hidden = collapsedGroups[groupKey] === true;
+            groupItems.inert = groupItems.hidden;
             groupBlock.append(groupItems);
             fragment.append(groupBlock);
             currentGroupBlock = groupBlock;
@@ -798,6 +889,7 @@ function renderMediaOverview() {
 
 async function openMediaOverview(deleteMode = false, source = document.activeElement) {
     const session = ++mediaOverviewSession;
+    cancelMediaOverviewGroupAnimations();
     if (deleteMode) {
         mediaOverviewViewBeforeDelete = mediaOverviewViewMode;
         mediaOverviewViewMode = "list";
@@ -1044,7 +1136,7 @@ mediaElements.mediaOverviewCancel.addEventListener("click", () => {
     mediaOverviewRenderSignature = "";
     closeDialog(mediaElements.mediaOverviewDialog);
 });
-mediaElements.mediaOverviewDialog.addEventListener("close", () => { mediaOverviewSession += 1; });
+mediaElements.mediaOverviewDialog.addEventListener("close", () => { mediaOverviewSession += 1; cancelMediaOverviewGroupAnimations(); });
 // Compact header while scrolling the list (hysteresis avoids flicker).
 mediaElements.mediaOverviewList.addEventListener("scroll", () => {
     const dialog = mediaElements.mediaOverviewDialog;

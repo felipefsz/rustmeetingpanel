@@ -8,7 +8,7 @@ function request(method, pathname, data) {
     const body = data === undefined ? "" : JSON.stringify(data);
     const req = http.request(new URL(pathname, base), {
       method,
-      headers: data === undefined ? {} : { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) }
+      headers: data === undefined ? {} : { "Content-Type": "application/json", "X-MeetingPanel-Action": "1", "Content-Length": Buffer.byteLength(body) }
     }, response => {
       let raw = "";
       response.setEncoding("utf8");

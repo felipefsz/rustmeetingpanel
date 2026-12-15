@@ -24,7 +24,7 @@ async function readState() {
 async function writeSettings(settings) {
     const response = await fetch(`${base}/api/settings`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-MeetingPanel-Action": "1" },
         body: JSON.stringify({ settings })
     });
     assert(response.ok, `Settings request failed: ${response.status}`);

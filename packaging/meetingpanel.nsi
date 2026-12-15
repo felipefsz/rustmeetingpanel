@@ -48,8 +48,10 @@ Section "Meeting Panel"
     "DisplayName" "Meeting Panel"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MeetingPanel" \
     "DisplayVersion" "${VERSION}"
+  ; Quoted: $INSTDIR may contain spaces (user name), an unquoted
+  ; UninstallString is parsed ambiguously by Windows.
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MeetingPanel" \
-    "UninstallString" "$INSTDIR\uninstall.exe"
+    "UninstallString" '"$INSTDIR\uninstall.exe"'
 SectionEnd
 
 Section "Uninstall"

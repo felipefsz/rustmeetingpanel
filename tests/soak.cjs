@@ -34,7 +34,7 @@ function fdCount() {
 async function call(method, route, body) {
   const response = await fetch(base + route, {
     method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
+    headers: body ? { "Content-Type": "application/json", "X-MeetingPanel-Action": "1" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
   const text = await response.text();

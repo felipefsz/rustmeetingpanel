@@ -183,6 +183,38 @@ fn method_not_allowed(path: &str) -> Option<axum::response::Response> {
     }))).into_response())
 }
 
+/// The overlay's official icon font is an optional cache asset: refresh
+/// downloads it into cache/shared/runtime (refresh.rs), so a clean or
+/// offline install legitimately has no file yet. Absence is a normal
+/// state, not an error — answer 204 (no-store via the /cache middleware)
+/// instead of the ServeDir 404, and the overlay keeps its SVG fallback
+/// (document.fonts.load resolves empty). Once the file lands, the next
+/// overlay load gets the real font. A corrupt/partial file is treated
+/// as absent for the same reason: signature alone is not enough, since
+/// a truncated download would be served 200 and cached for an hour —
+/// the WOFF header's length field (big-endian u32 at offset 8, header
+/// is 44 bytes) must equal the actual file size.
+async fn jw_icons_font(State(app): State<Arc<AppState>>) -> axum::response::Response {
+    let path = app.root.join("cache/shared/runtime/jw-icons-all-ad2eb6a.woff");
+    jw_icons_font_response(tokio::fs::read(&path).await.ok())
+}
+
+fn woff_intact(bytes: &[u8]) -> bool {
+    bytes.len() >= 44
+        && bytes.starts_with(b"wOFF")
+        && u32::from_be_bytes(bytes[8..12].try_into().unwrap()) as usize == bytes.len()
+}
+
+fn jw_icons_font_response(bytes: Option<Vec<u8>>) -> axum::response::Response {
+    match bytes {
+        Some(bytes) if woff_intact(&bytes) => (
+            [(axum::http::header::CONTENT_TYPE, "font/woff")],
+            bytes,
+        ).into_response(),
+        _ => StatusCode::NO_CONTENT.into_response(),
+    }
+}
+
 /// PS1 Send-StateResponse: ETag from the revision, 304 on If-None-Match.
 async fn state(
     State(app): State<Arc<AppState>>,
@@ -440,6 +472,8 @@ async fn serve(port: u16) {
         .route("/api/update/check", get(selfupdate::check))
         .route("/api/update/apply", post(selfupdate::apply))
         .route("/api/shutdown", post(shutdown))
+        // Exact route wins over the /cache ServeDir below (see jw_icons_font).
+        .route("/cache/shared/runtime/jw-icons-all-ad2eb6a.woff", get(jw_icons_font))
         .nest_service("/cache", ServeDir::new(root.join("cache")))
         .method_not_allowed_fallback(|request: Request| async move {
             method_not_allowed(request.uri().path())
@@ -588,6 +622,9 @@ async fn auth_middleware(
         role: role.as_deref(),
         csrf_signal,
         origin_ok,
+        // Panel/app same-origin fetch/XHR always carries a loopback
+        // Origin; app calls also send X-MeetingPanel-Action.
+        local_csrf_ok: selfupdate::csrf_ok(headers),
     };
     match auth::authorize(&info) {
         auth::Access::Allow => next.run(request).await,
@@ -675,7 +712,8 @@ fn cache_control_for(status: StatusCode) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{cache_control_for, choose_root, error_code, migrate_storage_if_needed};
+    use super::{cache_control_for, choose_root, error_code, jw_icons_font_response,
+        migrate_storage_if_needed};
     use std::path::PathBuf;
     use axum::http::StatusCode;
 
@@ -683,9 +721,38 @@ mod tests {
     fn cache_control_only_on_200() {
         assert_eq!(cache_control_for(StatusCode::OK), "public, max-age=3600");
         for status in [StatusCode::PARTIAL_CONTENT, StatusCode::NOT_FOUND,
-                       StatusCode::NOT_MODIFIED, StatusCode::INTERNAL_SERVER_ERROR] {
+                       StatusCode::NOT_MODIFIED, StatusCode::NO_CONTENT,
+                       StatusCode::INTERNAL_SERVER_ERROR] {
             assert_eq!(cache_control_for(status), "no-store", "{status}");
         }
+    }
+
+    #[test]
+    fn jw_icons_font_absent_or_corrupt_is_204_never_404() {
+        // Clean/offline install: no cached font yet, overlay falls back.
+        assert_eq!(jw_icons_font_response(None).status(), StatusCode::NO_CONTENT);
+        assert_eq!(jw_icons_font_response(Some(b"<html>".to_vec())).status(),
+            StatusCode::NO_CONTENT);
+        // Minimal intact WOFF: 44-byte header, length field == file size.
+        let mut font = vec![0u8; 44];
+        font[..4].copy_from_slice(b"wOFF");
+        font[8..12].copy_from_slice(&44u32.to_be_bytes());
+        let ok = jw_icons_font_response(Some(font.clone()));
+        assert_eq!(ok.status(), StatusCode::OK);
+        assert_eq!(ok.headers()[axum::http::header::CONTENT_TYPE], "font/woff");
+        // Truncated download: header promises more than the file holds —
+        // must not be served (and cached) as a valid font.
+        let mut truncated = font.clone();
+        truncated[8..12].copy_from_slice(&4096u32.to_be_bytes());
+        assert_eq!(jw_icons_font_response(Some(truncated)).status(),
+            StatusCode::NO_CONTENT);
+        // Length smaller than the file, and a header cut short: also 204.
+        let mut padded = font.clone();
+        padded.extend_from_slice(b"extra");
+        assert_eq!(jw_icons_font_response(Some(padded)).status(),
+            StatusCode::NO_CONTENT);
+        assert_eq!(jw_icons_font_response(Some(font[..20].to_vec())).status(),
+            StatusCode::NO_CONTENT);
     }
 
     #[test]

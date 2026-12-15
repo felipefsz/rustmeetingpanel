@@ -29,6 +29,16 @@
   diretos, requisitos, aviso do Windows explicado), AppImage e
   instalador Windows NSIS por usuário, checksums para a release e
   caminho gratuito documentado em `docs/DISTRIBUTION.md`.
+- Overlay sem erro 404 em instalação limpa: a fonte de ícones opcional
+  ausente/corrompida responde vazia e o fallback SVG assume, sem ruído
+  no console do OBS.
+- Foco de teclado consistente (anel único) em painel, kit e mobile, e
+  recolher grupo de mídias confiável mesmo com render concorrente.
+- Segurança: mutações só-locais exigem header próprio ou origem local
+  (CSRF de site aberto no navegador do operador não passa); panics
+  removidos de caminhos de calendário/atualização/perfis.
+- Performance do tick do cronômetro/timeline mais leve e soak test
+  acelerado limpo (sem crescimento de memória/FDs nem respostas falhas).
 
 ## v2.4.0
 

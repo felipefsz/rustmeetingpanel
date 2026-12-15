@@ -992,8 +992,11 @@
         const requestedCode = String(code || "pt").toLowerCase();
         const nextLocale = localeForLanguage(requestedCode);
         if (requestedCode === activeCode && nextLocale === activeLocale && !loadPromise) {
+            // No-op: sync runs on every renderState tick, and apply(document)
+            // walks/rewrites every text node (~6ms on the panel DOM). Static
+            // strings are applied by load()/notifyChange() on locale change;
+            // dynamic strings already go through t()/translateValue().
             document.documentElement.lang = activeLocale;
-            apply(document);
             return Promise.resolve();
         }
         return load(requestedCode);

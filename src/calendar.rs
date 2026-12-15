@@ -312,8 +312,10 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
     info["events"] = if same_profile {
         cache.as_ref().map(|c| c["events"].clone()).unwrap_or(json!([]))
     } else { json!([]) };
-    if circuit.len() >= 2 {
-        if let Some((ne_lat, ne_lon, sw_lat, sw_lon)) = uf_bounds(&circuit[..2]) {
+    // get(..2), not [..2]: circuitSection is free text (truncated only),
+    // a multibyte prefix would panic the handler on every calendar call.
+    if let Some(uf) = circuit.get(..2) {
+        if let Some((ne_lat, ne_lon, sw_lat, sw_lon)) = uf_bounds(uf) {
             let url = format!(
                 "https://hub.jw.org/meetings/api/meeting-search?eventTypes=assemblyWithCircuitOverseer&eventTypes=assemblyWithBranchRepresentative&eventTypes=convention&northEastLatitude={ne_lat}&northEastLongitude={ne_lon}&southWestLatitude={sw_lat}&southWestLongitude={sw_lon}"
             );
@@ -414,13 +416,16 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
         let mut events = info["events"].as_array().cloned().unwrap_or_default();
         let today_date = today.parse::<jiff::civil::Date>().ok();
         if let Ok(start) = manual["conventionDate"].as_str().unwrap_or("").parse::<jiff::civil::Date>() {
-            if today_date.is_some_and(|t| start + jiff::Span::new().days(2) < t) {
+            // checked_add: a valid-but-extreme manual date (9999-12-31)
+            // must not panic on the +2 days.
+            let end = start.checked_add(jiff::Span::new().days(2)).unwrap_or(start);
+            if today_date.is_some_and(|t| end < t) {
                 // Past convention: no badge.
             } else {
             events.retain(|e| e["kind"].as_str() != Some("convention"));
             events.push(json!({
                 "kind": "convention", "date": start.to_string(),
-                "endDate": (start + jiff::Span::new().days(2)).to_string(),
+                "endDate": end.to_string(),
                 "label": "Congresso", "venue": "", "manual": true,
             }));
             }
@@ -492,7 +497,9 @@ pub async fn congregations(
         };
     }
     let query = params.get("q").map(|q| q.trim().to_string()).unwrap_or_default();
-    if query.chars().count() < 3 {
+    // Cap before forwarding: a congregation name never needs 100+ chars,
+    // and an unbounded query is free outbound amplification to the hub.
+    if !(3..=100).contains(&query.chars().count()) {
         return Json(json!({"ok": true, "congregations": []})).into_response();
     }
     let client = reqwest::Client::builder()

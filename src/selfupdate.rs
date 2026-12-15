@@ -174,6 +174,38 @@ pub async fn apply(
     }
 }
 
+/// Unique, freshly created temp dir for the health check: a predictable
+/// name in the shared temp folder could be pre-planted (symlink/junction)
+/// by another local user, and remove_dir_all + create_dir_all would
+/// follow it. create_dir fails closed on a planted/colliding name; a
+/// collision just retries under a new unique name (never reuses or
+/// deletes the existing entry), and any other error aborts the update.
+fn create_update_check_dir() -> std::io::Result<PathBuf> {
+    create_unique_dir(&std::env::temp_dir(), |attempt| {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        format!("meetingpanel-update-check-{}-{nanos}-{attempt}", std::process::id())
+    })
+}
+
+fn create_unique_dir(
+    parent: &Path,
+    mut name: impl FnMut(u32) -> String,
+) -> std::io::Result<PathBuf> {
+    let mut last = None;
+    for attempt in 0..8 {
+        let dir = parent.join(name(attempt));
+        match std::fs::create_dir(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = Some(e),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last.expect("collision recorded"))
+}
+
 /// Run the staged binary on a throwaway port/root and require its health
 /// endpoint to answer with the expected version before it replaces the
 /// running exe. A broken download never reaches the swap.
@@ -182,10 +214,7 @@ async fn health_check_staged(staged: &Path, expected_version: &str) -> Result<()
         .and_then(|listener| listener.local_addr())
         .map(|addr| addr.port())
         .map_err(|e| format!("Sem porta livre para testar a atualização: {e}"))?;
-    let root = std::env::temp_dir()
-        .join(format!("meetingpanel-update-check-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root)
+    let root = create_update_check_dir()
         .map_err(|e| format!("Sem pasta temporária para testar a atualização: {e}"))?;
     // Windows App Control (os error 4551) sometimes blocks a brand-new
     // exe on the first launch and lets it through seconds later, so
@@ -219,6 +248,7 @@ async fn health_check_staged(staged: &Path, expected_version: &str) -> Result<()
     let mut child = match child {
         Some(child) => child,
         None => {
+            let _ = std::fs::remove_dir_all(&root);
             let error = last_error.expect("spawn error recorded");
             return Err(if error.raw_os_error() == Some(4551) {
                 "O Windows bloqueou a nova versão no teste (Controle de Aplicativo). Tente atualizar de novo em alguns segundos; nada foi alterado.".into()
@@ -501,6 +531,28 @@ mod tests {
         assert!(remove_stale_update_files(&old));
         assert!(exe.exists() && old.exists() && staged.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn update_check_dir_retries_past_collision_without_touching_it() {
+        let parent = std::env::temp_dir().join(format!(
+            "meetingpanel-test-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos()).unwrap_or(0)));
+        std::fs::create_dir(&parent).unwrap();
+        // Pre-planted entry with the first candidate name (file, like a
+        // planted symlink target would be): retry must skip it, not
+        // delete or reuse it.
+        std::fs::write(parent.join("taken"), b"planted").unwrap();
+        let dir = create_unique_dir(&parent, |attempt| {
+            if attempt == 0 { "taken".into() } else { format!("fresh-{attempt}") }
+        }).unwrap();
+        assert_eq!(dir, parent.join("fresh-1"));
+        assert!(dir.is_dir());
+        assert_eq!(std::fs::read(parent.join("taken")).unwrap(), b"planted");
+        // Every candidate taken: fail closed after the bounded retries.
+        assert!(create_unique_dir(&parent, |_| "taken".into()).is_err());
+        let _ = std::fs::remove_dir_all(&parent);
     }
 
     #[test]

@@ -17,6 +17,13 @@
 //!   JSON content type (preflighted, and we send no CORS headers), the
 //!   X-MeetingPanel-Action header, and a same-host Origin when present.
 //!   The session cookie is SameSite=Lax on top of that.
+//! - Loopback alone is not CSRF proof either: a cross-site page in the
+//!   operator's browser can POST to 127.0.0.1 (Host passes), so mutating
+//!   localhost-only routes also require the X-MeetingPanel-Action header
+//!   or a loopback Origin/Referer (selfupdate::csrf_ok). The panel/app
+//!   always send one (same-origin fetch/XHR Origin, header on app calls).
+//!   The operate POSTs stay exempt: they are the documented Stream Deck
+//!   surface (docs/STREAM-DECK.md) and only run the meeting.
 
 use std::net::IpAddr;
 
@@ -56,7 +63,12 @@ pub struct RequestInfo<'a> {
     pub csrf_signal: bool,
     /// Origin/Referer absent or same host as the Host header.
     pub origin_ok: bool,
+    /// X-MeetingPanel-Action header or loopback Origin/Referer present
+    /// (selfupdate::csrf_ok); required for mutating localhost-only routes.
+    pub local_csrf_ok: bool,
 }
+
+const CSRF: Access = Access::Deny(403, "csrfRejected", "Solicitação recusada por segurança.");
 
 /// Hostname part of a Host header (no port, brackets kept for IPv6).
 fn hostname(host: &str) -> &str {
@@ -144,11 +156,20 @@ pub fn authorize(info: &RequestInfo) -> Access {
     if info.client_is_loopback {
         // Local operator: full access, but a domain Host means a web page
         // resolved its name to us (DNS rebinding) — keep rejecting it.
-        return if host_is_loopback(info.host) || host_ip(info.host).is_some() {
-            Access::Allow
-        } else {
-            FORBIDDEN
-        };
+        if !host_is_loopback(info.host) && host_ip(info.host).is_none() {
+            return FORBIDDEN;
+        }
+        // Cross-site CSRF from the operator's browser arrives from
+        // loopback with a loopback Host; only the header/Origin proof
+        // separates it from the panel. Operate POSTs (Stream Deck) and
+        // reads stay exempt.
+        if !matches!(info.method, "GET" | "HEAD")
+            && is_localhost_only(info.method, info.path)
+            && !info.local_csrf_ok
+        {
+            return CSRF;
+        }
+        return Access::Allow;
     }
     // Remote client: only possible when LAN bind was opted into.
     if !info.lan_bound || !host_is_lan_ip(info.host) {
@@ -179,7 +200,7 @@ pub fn authorize(info: &RequestInfo) -> Access {
         return LOCAL_ONLY;
     }
     if !info.csrf_signal || !info.origin_ok {
-        return Access::Deny(403, "csrfRejected", "Solicitação recusada por segurança.");
+        return CSRF;
     }
     Access::Allow
 }
@@ -216,7 +237,16 @@ mod tests {
             role,
             csrf_signal: true,
             origin_ok: true,
+            local_csrf_ok: true,
         }
+    }
+
+    fn loopback<'a>(method: &'a str, path: &'a str) -> RequestInfo<'a> {
+        let mut info = remote(method, path, None);
+        info.client_is_loopback = true;
+        info.lan_bound = false;
+        info.host = "127.0.0.1:9387";
+        info
     }
 
     #[test]
@@ -265,13 +295,21 @@ mod tests {
         for path in ["/api/timer", "/api/action", "/api/video", "/api/speaker"] {
             assert_eq!(authorize(&remote("POST", path, Some("operate"))), Access::Allow, "{path}");
         }
-        for path in [
-            "/api/pair/token", "/api/pair/devices", "/api/shutdown", "/api/update/apply",
-            "/api/update/check", "/api/media/upload", "/api/video/upload", "/api/settings",
-            "/api/refresh", "/api/import-playlist/commit", "/api/media", "/api/program",
+        // Real methods from the route table in main.rs.
+        for (method, path) in [
+            ("POST", "/api/pair/token"), ("GET", "/api/pair/devices"),
+            ("POST", "/api/shutdown"), ("POST", "/api/update/apply"),
+            ("GET", "/api/update/check"), ("POST", "/api/media/upload"),
+            ("POST", "/api/video/upload"), ("POST", "/api/settings"),
+            ("POST", "/api/refresh"), ("POST", "/api/import-playlist/commit"),
+            ("POST", "/api/media"), ("POST", "/api/program"),
+            ("POST", "/api/profiles"), ("GET", "/api/congregations"),
+            ("GET", "/api/backup"), ("POST", "/api/backup/restore"),
+            ("POST", "/api/backup/undo"), ("POST", "/api/cache/prune"),
+            ("GET", "/api/diagnostics"), ("POST", "/api/rehearsal"),
+            ("GET", "/api/obs/scenes"), ("POST", "/api/obs/password"),
         ] {
-            let method = if path.ends_with("check") || path.ends_with("devices") { "GET" } else { "POST" };
-            assert_eq!(authorize(&remote(method, path, Some("operate"))), LOCAL_ONLY, "{path}");
+            assert_eq!(authorize(&remote(method, path, Some("operate"))), LOCAL_ONLY, "{method} {path}");
         }
         assert_eq!(authorize(&remote("DELETE", "/api/pair/devices/abc", Some("operate"))), LOCAL_ONLY);
         assert_eq!(authorize(&remote("GET", "/app.html", Some("operate"))), LOCAL_ONLY);
@@ -287,6 +325,41 @@ mod tests {
         info.csrf_signal = true;
         info.origin_ok = false;
         assert!(matches!(authorize(&info), Access::Deny(403, "csrfRejected", _)));
+    }
+
+    #[test]
+    fn loopback_mutating_local_only_needs_csrf_proof() {
+        // Without header/loopback Origin (cross-site browser POST, or a
+        // bare local client): destructive/localhost-only mutations refuse.
+        for (method, path) in [
+            ("POST", "/api/settings"), ("POST", "/api/profiles"),
+            ("POST", "/api/backup/restore"), ("POST", "/api/backup/undo"),
+            ("POST", "/api/cache/prune"), ("POST", "/api/media"),
+            ("POST", "/api/media/upload"), ("POST", "/api/video/upload"),
+            ("POST", "/api/import-playlist/upload"), ("POST", "/api/program"),
+            ("POST", "/api/refresh"), ("POST", "/api/shutdown"),
+            ("POST", "/api/update/apply"), ("POST", "/api/pair/token"),
+            ("DELETE", "/api/pair/devices/abc"), ("POST", "/api/state"),
+            ("POST", "/api/obs/password"), ("POST", "/api/rehearsal"),
+        ] {
+            let mut info = loopback(method, path);
+            info.local_csrf_ok = false;
+            assert_eq!(authorize(&info), CSRF, "{method} {path} sem prova");
+            info.local_csrf_ok = true;
+            assert_eq!(authorize(&info), Access::Allow, "{method} {path} com Origin loopback/header");
+        }
+        // Documented Stream Deck surface stays header-free.
+        for path in ["/api/action", "/api/timer", "/api/speaker", "/api/video", "/api/notification"] {
+            let mut info = loopback("POST", path);
+            info.local_csrf_ok = false;
+            assert_eq!(authorize(&info), Access::Allow, "Stream Deck {path}");
+        }
+        // Reads are not mutations.
+        for path in ["/api/backup", "/api/congregations", "/api/diagnostics", "/api/state"] {
+            let mut info = loopback("GET", path);
+            info.local_csrf_ok = false;
+            assert_eq!(authorize(&info), Access::Allow, "GET {path}");
+        }
     }
 
     #[test]

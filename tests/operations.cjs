@@ -21,7 +21,7 @@ async function json(path, options) {
 async function updateSettings(settings) {
     return json("/api/settings", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-MeetingPanel-Action": "1" },
         body: JSON.stringify({ settings })
     });
 }

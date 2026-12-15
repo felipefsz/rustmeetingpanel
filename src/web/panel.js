@@ -4266,7 +4266,9 @@ function renderState(nextState) {
         elements.weekYear.value = meeting.year;
         elements.weekNumber.value = meeting.week;
         const monday = isoWeekMonday(meeting.year, meeting.week);
-        if (monday) document.getElementById("weekDate").value = monday;
+        // Assigning a calendar input re-renders its whole month grid (ui-kit
+        // value setter), so skip the write when the week did not change.
+        if (monday && elements.weekDate.value !== monday) elements.weekDate.value = monday;
     }
     else {
         elements.meetingTitle.textContent = state.lastError || uiText("noWeek", "Não há uma semana disponível.");
@@ -7078,14 +7080,20 @@ function isoWeekOf(iso) {
     return `${thursday.getFullYear()}-W${String(week).padStart(2, "0")}`;
 }
 function syncProfileDateFields(settings) {
+    // Calendar inputs re-render their month grid on every value write
+    // (ui-kit setter); only write when the date actually changed.
+    const setDate = (id, value) => {
+        const input = document.getElementById(id);
+        if (input.value !== value) input.value = value;
+    };
     const visitWeek = settings.circuitVisitWeek || "";
     if (visitWeek) {
         const [year, week] = visitWeek.split("-W").map(Number);
-        document.getElementById("circuitVisitDate").value = isoWeekMonday(year, week);
-    } else document.getElementById("circuitVisitDate").value = "";
-    document.getElementById("conventionDateInput").value = settings.conventionDate || "";
-    document.getElementById("assemblyDateInput").value = settings.assemblyDate || "";
-    document.getElementById("memorialDateInput").value = settings.memorialDate || "";
+        setDate("circuitVisitDate", isoWeekMonday(year, week));
+    } else setDate("circuitVisitDate", "");
+    setDate("conventionDateInput", settings.conventionDate || "");
+    setDate("assemblyDateInput", settings.assemblyDate || "");
+    setDate("memorialDateInput", settings.memorialDate || "");
     document.querySelectorAll("[data-circuit-group]").forEach(button =>
         button.setAttribute("aria-pressed", String(button.dataset.circuitGroup === (settings.circuitGroup || ""))));
     updateProfileDateSummaries(settings);

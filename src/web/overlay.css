@@ -310,11 +310,16 @@ body.has-jw-icons .icon-fallback {
     content: "\e658";
 }
 
-.icon-fallback,
-.icon-fallback svg {
+.icon-fallback {
     display: block;
     width: 74%;
     height: 74%;
+}
+
+.icon-fallback svg {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 
 .icon-fallback svg {

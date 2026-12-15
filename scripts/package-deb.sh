@@ -22,5 +22,7 @@ install -m 644 packaging/meetingpanel.desktop \
     "$ROOT/usr/share/applications/meetingpanel.desktop"
 install -m 644 packaging/meetingpanel.svg \
     "$ROOT/usr/share/icons/hicolor/scalable/apps/meetingpanel.svg"
-dpkg-deb --build "$ROOT" "meetingpanel_${VERSION}_amd64.deb"
+# --root-owner-group: without it the .deb records the builder's uid, and
+# /usr/bin/meetingpanel would be replaceable by that uid on the target.
+dpkg-deb --root-owner-group --build "$ROOT" "meetingpanel_${VERSION}_amd64.deb"
 echo "meetingpanel_${VERSION}_amd64.deb"

@@ -817,17 +817,42 @@ body[data-motion="off"] .ui-skeleton, body[data-motion="off"] .loading-symbol { 
     --ui-shadow-sm: 0 4px 14px rgba(0, 0, 0, .12);
     --ui-shadow-dialog: 0 18px 50px rgba(0, 0, 0, .28), 0 3px 10px rgba(0, 0, 0, .14);
 }
-/* Focus: 2px token ring everywhere (was 3px rgba / 3px teal / none by screen). */
+/* Focus: 2px token ring everywhere (was 3px rgba / 3px teal / none by screen).
+   Every :focus rule in panel.css must appear here (or earlier in this file)
+   with the token ring — tests/ui-kit-static.cjs enforces the coverage, so a
+   new panel control cannot ship with a one-off or missing focus outline.
+   Panel rules keep their non-outline focus styling (color/background). */
 .button:focus-visible, .scene-button:focus-visible, .icon-button:focus-visible,
 input:focus-visible, select:focus-visible, summary:focus-visible,
 .fullscreen-back:focus-visible, .section-rail-button:focus-visible,
 .song-picker-row:focus-visible, .media-filter-option:focus-visible,
 .ui-switch:focus-visible, input[type="checkbox"]:focus-visible,
-input[type="radio"]:focus-visible, input[type="range"]:focus-visible {
+input[type="radio"]:focus-visible, input[type="range"]:focus-visible,
+.shortcut-key:focus-visible, .media-view-option:focus-visible,
+.media-overview-card-trigger:focus-visible, .preview-expand-toggle:focus-visible,
+.media-overview-group:focus-visible, .meeting-type-option:focus-visible,
+.fs-ctrl:focus-visible, .button-operation-primary:focus-visible,
+.timeline-toggle:focus-visible, .command-palette-result:focus-visible,
+.profile-trigger:focus-visible, .profile-card:focus-visible,
+.profile-color-swatch:focus-visible, .circuit-group-options button:focus-visible {
     outline: 2px solid var(--ui-focus-ring);
     outline-offset: 1px;
 }
-.song-picker-row:focus-visible { outline-offset: -2px; }
+/* Full-width rows inside scrollable lists ring inward, never clipped. */
+.song-picker-row:focus-visible, .media-overview-group:focus-visible,
+.command-palette-result:focus-visible { outline-offset: -2px; }
+/* Segmented options sit in overflow:hidden (circuit A/B, meeting type) or
+   tight padded (media view) containers: ring inward or it is clipped. */
+.circuit-group-options button:focus-visible,
+.meeting-type-options .meeting-type-option:focus-visible,
+.media-overview-view .media-view-option:focus-visible { outline-offset: -2px; }
+/* One focus indicator per control: the card's :focus-within ring already
+   marks the trigger inside it, and the shortcut key keeps the token ring
+   instead of panel.css's extra box-shadow halo. */
+.media-overview-item .media-overview-card-trigger:focus-visible { outline: none; }
+.shortcut-key:focus { box-shadow: none; }
+/* Group heading is a 44px target like the other panel controls. */
+button.media-overview-group { min-height: 44px; }
 .media-overview-search:focus-within { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
 /* Disabled: one opacity, one cursor (containers with disabled input match too). */
 .ui-menu-item[aria-disabled="true"], .ui-switch:disabled, .ui-selector-trigger:disabled,
