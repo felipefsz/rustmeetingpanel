@@ -42,6 +42,7 @@
     paint(c, true);
   }
   paint(choice(), false);
+  window.addEventListener("storage", (e) => { if (e.key === KEY) paint(choice(), true); });
   matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => {
     if (choice() === "system") paint("system", true);
   });
@@ -71,10 +72,12 @@
       const open = menu.hidden;
       menu.hidden = !open;
       btn.setAttribute("aria-expanded", String(open));
-      if (open) menu.querySelector("button,[href],input,select")?.focus({ preventScroll: true });
+      if (open) (menu.querySelector('button[aria-pressed="true"]') || menu.querySelector("button,[href],input,select"))?.focus({ preventScroll: true });
     });
     document.addEventListener("pointerdown", (e) => {
-      if (!menu.hidden && !menu.contains(e.target) && !btn.contains(e.target)) close(false);
+      if (!menu.hidden && !menu.contains(e.target) && !btn.contains(e.target)) {
+        close(menu.contains(document.activeElement));
+      }
     });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && !menu.hidden) { e.stopPropagation(); close(true); }
@@ -110,6 +113,7 @@
       });
       tabbar.style.setProperty("--tab-index", String(next));
       current = next;
+      document.body.classList.add("tabbed"); // rise dos cards só na 1ª carga
       window.scrollTo({ top: scrolls[name] || 0 });
       if (focus) tabs[next].focus();
       onShow?.(name);

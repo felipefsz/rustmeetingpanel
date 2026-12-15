@@ -130,6 +130,8 @@ body[data-motion="off"] *,body[data-motion="off"] *::before,body[data-motion="of
 }
 @media(min-width:1024px){
   .tabbar{width:208px;padding:10px}
+  .tabbar .tab-thumb{top:10px;left:10px;width:calc(100% - 20px);
+    height:calc((100% - 20px)/var(--tab-count))}
   .tabbar button{flex-direction:row;justify-content:flex-start;gap:12px;min-height:52px;
     padding:8px 14px;font-size:14px}
   .tab-badge{left:auto;right:12px;top:50%;transform:translateY(-50%)}
@@ -144,3 +146,5 @@ body[data-motion="off"] *,body[data-motion="off"] *::before,body[data-motion="of
 }
 
 html,body{overflow-x:clip}
+
+body.tabbed section{animation:none}

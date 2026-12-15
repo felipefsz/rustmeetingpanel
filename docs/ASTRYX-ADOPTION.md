@@ -100,19 +100,24 @@ escuro `#171a1b`/`#222627`):
 | Skeleton + estado vazio | listas do remote, semana do app | `Skeleton`, `EmptyState` | **Adotado**: esqueleto até o primeiro estado chegar; vazio explica, não some |
 | Linhas rótulo/valor (Estado), banner de aviso (HTTP na LAN), selos de status/perfil | `remote.html`, `app.html` | `MetadataList`, `Banner`, `Badge`/`StatusDot` | **Adotado**; perfil de congregação ativo é só exibido no remote, nunca trocado por ele |
 | Busca com um único X (SVG próprio, `::-webkit-search-cancel-button` oculto) | mídias do remote | `TextInput`/`InputClearButton` | **Adotado**: filtro local sobre a lista já carregada, sem rede |
+| Indicador deslizante da Tab Bar + badge (no ar/ensaio), top app bar com menu (tema/perfil/papel/reconectar), dock de ações contextual (fora do Início ou com algo vivo), busca em Partes com estado atual/próxima/concluída, histórico da sessão | `remote.html`, `app.html`, `mobile-kit.css/js` | `Tab Bar`+`Badge`, `TopBar`/`Menu`, `List`, `MetadataList` | **Adotado**: shell compartilhado das duas telas; movimento único (`--motion-*` = `motion.js`) também no painel via `ui-kit.css` |
+| Rail lateral 72px (≥768px) → SideNav rotulado 208px (≥1024px), 2 colunas ≥600px, paisagem de celular com rail | `mobile-kit.css` | `NavigationRail`/`SideNav` | **Adotado**: tablet não é celular esticado; testado 320→1280px + paisagem em `tests/mobile-responsive.cjs` |
 | Drawer lateral, swipe em linha, sheet empilhável/arrastável, seletor em sheet | — | `Drawer`, `List` swipe, `BottomSheet` | **Ignorado**: drawer duplica a Tab Bar; gesto escondido é risco em operação ao vivo; não há seletor longo nem fluxo em etapas nessas telas |
 | Alvos ≥44 px sob o dedo, entrada escalonada curta, `prefers-reduced-motion` sem deslocamento | ambas | movimento/touch do Astryx | **Adotado**: só `opacity`/`translate`/`scale`; polling/SSE e comandos nunca esperam animação |
 
-Tema nas duas: preferência do sistema por padrão (`color-scheme` acompanha);
-se o estado/status trouxer `panelTheme` (`light`/`dark`), ele sincroniza com
-o painel do PC. Contraste AA nos dois temas com os tokens do painel
+Tema nas duas: **por aparelho** — Sistema/Claro/Escuro no menu superior e em
+"Mais", persistido em `localStorage` (`mp-device-theme`, `mobile-kit.js`
+aplicado no `<head>`, sem flash) e independente do `panelTheme` do PC.
+Contraste AA nos dois temas com os tokens do painel
 (`--ink-soft`/`--accent-text`/`--danger-text` derivados da paleta, sem hex novo
 de acento).
 
 ## Superfícies novas
 
 `app.html`, `remote.html` e `pair.html` reusam tokens/raios/sombras do kit
-(paleta do projeto), sem React e sem `ui-kit.js` — o remote é o painel
-otimizado para o celular (seção Mobile acima), o app é a janela de
-status/pareamento e o pair é o formulário mínimo. Ícones PWA são
+(paleta do projeto), sem React e sem `ui-kit.js`; remote/app compartilham o
+shell em `mobile-kit.css/js` (tema por aparelho, Tab Bar/rail, top menu,
+movimento). O remote é o painel otimizado para o celular (seção Mobile
+acima), o app é a janela completa (Início/Parear/Servidor/Mais) e o pair é
+o formulário mínimo. Ícones PWA são
 desenhados pelo backend (`src/icons.rs`) nas cores das seções.

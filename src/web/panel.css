@@ -5223,7 +5223,7 @@ body[data-panel-theme="dark"] .program-delete:disabled { opacity: .8; }
     animation: profile-in var(--motion-duration-standard) var(--motion-ease) backwards;
     animation-delay: calc(var(--profile-index, 0) * 45ms);
 }
-@keyframes profile-in { from { opacity: 0; translate: 0 10px; scale: .96; } }
+@keyframes profile-in { from { opacity: 0; transform: translateY(10px) scale(.96); } }
 .profile-card:hover, .profile-card:focus-visible { background: var(--surface-soft); border-color: var(--line); }
 .profile-card:focus-visible { outline: 3px solid rgba(42,107,119,.35); outline-offset: 2px; }
 .profile-card .profile-avatar { width: 72px; height: 72px; flex-basis: 72px; border-radius: 18px; font-size: 1.9rem; }

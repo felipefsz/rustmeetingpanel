@@ -1,8 +1,8 @@
 // Meeting Panel service worker: app shell only. API/SSE/media always network
 // (live operation must never serve stale state). LAN http is not a secure
 // context, so registration simply does not happen there.
-const CACHE = "meetingpanel-shell-v1";
-const SHELL = ["/remote.html", "/pair.html", "/ui-kit.css", "/manifest.webmanifest",
+const CACHE = "meetingpanel-shell-v2";
+const SHELL = ["/remote", "/remote.html", "/pair.html", "/ui-kit.css", "/mobile-kit.css", "/mobile-kit.js", "/manifest.webmanifest",
   "/icons/icon-192.png", "/icons/icon-512.png"];
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));

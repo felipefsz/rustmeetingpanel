@@ -296,14 +296,15 @@ Configurações, mobile 390px e overlay (crossfade, dip, QR/timer, graça de pol
 
 ## Páginas além do painel (estado real)
 
-- `app.html` (janela do exe/status, só localhost): tokens/raios do kit em
-  CSS próprio, sem `ui-kit.js`; status, pareamento QR/dispositivos,
-  update, OBS e log via `/api/app/status`.
-- `remote.html` (`/remote`, PWA): carrega só `ui-kit.css` (tokens),
-  controle mobile view/operate, selos de conexão/no-ar, barra de polegar;
-  `manifest.webmanifest` + ícones `/icons/*.png` gerados pelo backend.
+- `app.html` (janela do exe/status, só localhost) e `remote.html`
+  (`/remote`, PWA): shell compartilhado em `mobile-kit.css/js` (tema por
+  aparelho Sistema/Claro/Escuro em `localStorage`, Tab Bar com indicador
+  deslizante → rail/SideNav em tablet, top menu, dock contextual no remote,
+  movimento `--motion-*` igual ao do painel) + `ui-kit.css`, sem
+  `ui-kit.js`. App: Início/Parear/Servidor/Mais via `/api/app/status`;
+  remote: controle view/operate com selos de conexão/no-ar/ensaio.
 - `pair.html` (`/pair`): idem, formulário mínimo de pareamento.
-- `sw.js`: cache só do shell (remote/pair/ui-kit.css/manifest/ícones);
+- `sw.js`: cache só do shell (remote/pair/ui-kit.css/mobile-kit/manifest/ícones);
   `/api/*` e `/cache/*` sempre rede. Em LAN HTTP não é secure context e
   o registro simplesmente não acontece.
 - Painel/overlay ao vivo por SSE (`/api/events`, watchdog de 35 s sobre o

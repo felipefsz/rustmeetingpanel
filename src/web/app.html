@@ -17,7 +17,7 @@
   main{max-width:880px;margin:0 auto;padding:18px 18px calc(104px + env(safe-area-inset-bottom));display:grid;gap:14px;width:100%}
   .view{display:grid;gap:14px;align-content:start}
   svg.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-  .hero{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:14px;
+  .hero{position:sticky;top:0;z-index:6;display:flex;align-items:flex-start;gap:14px;
     margin:-18px -18px 0;padding:calc(12px + env(safe-area-inset-top)) 18px 12px;
     background:color-mix(in oklch,var(--paper) 88%,transparent);backdrop-filter:blur(12px);
     border-bottom:1px solid var(--line);animation:mp-rise var(--motion-duration-scene) var(--ease) both}
@@ -48,7 +48,7 @@
   section[data-tone="wine"] .chip{background:var(--wine-soft);color:var(--danger-text)}
   h2{font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--ink-soft);margin:0;flex:1}
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-  @media(max-width:640px){.grid{grid-template-columns:1fr}main{padding:16px 12px calc(32px + env(safe-area-inset-bottom))}section{padding:16px 14px}}
+  @media(max-width:640px){.grid{grid-template-columns:1fr}main{padding:16px 12px calc(104px + env(safe-area-inset-bottom))}section{padding:16px 14px}}
   dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 18px;margin:0}
   dt{color:var(--ink-soft);font-size:12px;font-weight:600} dd{margin:1px 0 0;font-weight:650;overflow-wrap:anywhere}
   .week{font-size:20px;font-weight:700;letter-spacing:-.01em;margin:0}
@@ -130,6 +130,8 @@
   .seg{position:relative} .seg button{position:relative;z-index:1}
   .seg button[aria-pressed="true"]{border-color:var(--accent-text)}
   button[aria-pressed="true"].toggle-on{background:var(--teal-soft);border-color:var(--accent-text);color:var(--ink)}
+  @media(max-width:400px){.updated{display:none}#profileSeal{display:none!important}
+    .seal{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}}
   @media(max-width:360px){main{padding-left:10px;padding-right:10px}.hero{margin:-18px -10px 0;padding-left:10px;padding-right:10px}
     section{padding:14px 10px}.qr{width:150px;height:150px}h1{font-size:18px}}
   @media(min-width:600px){.view[data-view="home"]{grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr)}
@@ -165,10 +167,10 @@
     </div>
     <div class="top-actions">
       <div class="top-menu-wrap">
-        <button id="topMenuBtn" class="icon-btn" type="button" aria-label="Menu" aria-haspopup="true" aria-expanded="false">
+        <button id="topMenuBtn" class="icon-btn" type="button" aria-label="Menu" aria-haspopup="dialog" aria-expanded="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg>
         </button>
-        <div class="top-menu" id="topMenu" role="menu" hidden>
+        <div class="top-menu" id="topMenu" role="dialog" aria-label="Menu" hidden>
           <h3>Tema deste aparelho</h3>
           <div class="theme-seg" data-theme-seg data-choice="system" role="group" aria-label="Tema deste aparelho">
             <span class="seg-thumb" aria-hidden="true"></span>
@@ -613,7 +615,5 @@ setInterval(refresh, 5000);
 setInterval(refreshDevices, 15000);
 document.addEventListener("visibilitychange", () => { refresh(); refreshDevices(); });
 </script>
-</body>
-</html>
 </body>
 </html>

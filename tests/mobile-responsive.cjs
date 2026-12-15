@@ -106,6 +106,8 @@ const VIEWPORTS = [
     await page.waitForTimeout(350);
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
     assert.equal(await page.evaluate(() => localStorage.getItem("mp-device-theme")), "dark");
+    assert.equal(await page.evaluate(() => document.body.classList.contains("dock-on")), false,
+      "dock não pode duplicar o Início");
     await page.reload(); await page.waitForTimeout(400);
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark", "tema não persistiu");
     // Nav: indicador desliza (transform muda), título contextual, dock fora do início.
