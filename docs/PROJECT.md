@@ -3,7 +3,7 @@
 ## Visão Geral
 
 - **Nome do Projeto**: Meeting Panel - Reunião do Meio de Semana e Fim de Semana
-- **Versão Atual**: 2.5.0
+- **Versão Atual**: 2.5.0 (em desenvolvimento; pública: 2.4.0)
 - **Objetivo**: Painel local para OBS Studio exibir conteúdo de reuniões
 - **Público‑alvo**: Condutores de reuniões nas congregações
 - **Principais Funcionalidades**:

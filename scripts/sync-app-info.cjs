@@ -18,7 +18,6 @@ const targets = [
   { file: "package-lock.json", edits: [[/^(\{\s*"name":\s*")[^"]+(",\s*"version":\s*")[^"]+(")/, `$1${info.id}$2${info.version}$3`], [/("packages":\s*\{\s*"":\s*\{\s*"name":\s*")[^"]+(",\s*"version":\s*")[^"]+(")/, `$1${info.id}$2${info.version}$3`]] },
   { file: "README.md", edits: [[/^\*\*v[^*]+\*\*/m, `**v${info.version}**`]] }, // "versão pública atual" é a última publicada, não a em desenvolvimento
   { file: "docs/PROJECT.md", edits: [[/(\*\*Versão Atual\*\*: )\S+/, `$1${info.version}`], [/(- Current version: )\S+/, `$1${info.version}`]] },
-  { file: "docs/TECHNICAL-DOCUMENTATION.md", edits: [[/(hoje e `)[^`]+(`)/, `$1${info.version}$2`]] },
   { file: "LICENSE", edits: [[/(Copyright \(c\) \d{4} ).*( contributors)/, `$1${info.displayName}$2`]] }
 ];
 

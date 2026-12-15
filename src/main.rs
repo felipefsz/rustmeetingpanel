@@ -274,17 +274,56 @@ fn page_asset(name: &str) -> axum::response::Response {
     }
 }
 
-async fn serve(port: u16) {
+/// Where operator data (storage/, cache/) lives. Portable first: the
+/// folder of the exe, as always. Installed copies cannot write there
+/// (AppImage mount is read-only, .deb puts the binary in /usr/bin), so
+/// fall back to the per-user data folder instead of failing to save.
+fn choose_root(exe_dir: PathBuf, exe_dir_writable: bool, fallback: PathBuf) -> PathBuf {
+    if exe_dir_writable { exe_dir } else { fallback }
+}
+
+fn dir_writable(dir: &std::path::Path) -> bool {
+    let probe = dir.join(".meetingpanel-write-test");
+    match std::fs::File::create(&probe) {
+        Ok(_) => {
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+fn user_data_root() -> PathBuf {
+    #[cfg(windows)]
+    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    #[cfg(not(windows))]
+    let base = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| std::env::var_os("HOME")
+            .map(|home| PathBuf::from(home).join(".local/share")));
+    base.map(|path| path.join("meetingpanel"))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn resolve_root() -> PathBuf {
+    if let Ok(root) = std::env::var("MEETINGPANEL_ROOT") {
+        return PathBuf::from(root);
+    }
     // AppRoot = folder of the exe (Start-Panel.ps1: Split-Path of the
     // script), never the cwd a shortcut/terminal happened to launch from.
-    let root = std::env::var("MEETINGPANEL_ROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            std::env::current_exe()
-                .ok()
-                .and_then(|exe| exe.parent().map(PathBuf::from))
-                .unwrap_or_else(|| PathBuf::from("."))
-        });
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from("."));
+    // Inside an AppImage the exe folder is a read-only mount.
+    let writable = std::env::var_os("APPIMAGE").is_none() && dir_writable(&exe_dir);
+    let root = choose_root(exe_dir, writable, user_data_root());
+    let _ = std::fs::create_dir_all(&root);
+    root
+}
+
+async fn serve(port: u16) {
+    let root = resolve_root();
     install_log_hook(&root);
     log_line(&root, &format!(
         "start version={} os={} port={port}",
@@ -606,7 +645,8 @@ fn cache_control_for(status: StatusCode) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{cache_control_for, error_code};
+    use super::{cache_control_for, choose_root, error_code};
+    use std::path::PathBuf;
     use axum::http::StatusCode;
 
     #[test]
@@ -616,6 +656,14 @@ mod tests {
                        StatusCode::NOT_MODIFIED, StatusCode::INTERNAL_SERVER_ERROR] {
             assert_eq!(cache_control_for(status), "no-store", "{status}");
         }
+    }
+
+    #[test]
+    fn root_portable_when_writable_fallback_when_not() {
+        let exe_dir = PathBuf::from("/opt/meetingpanel");
+        let fallback = PathBuf::from("/home/user/.local/share/meetingpanel");
+        assert_eq!(choose_root(exe_dir.clone(), true, fallback.clone()), exe_dir);
+        assert_eq!(choose_root(exe_dir, false, fallback.clone()), fallback);
     }
 
     #[test]

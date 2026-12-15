@@ -17,7 +17,13 @@ gratuitas — e o que não dá para resolver grátis, dito sem rodeio.
 - **Pacote Linux .deb**: `scripts/package-deb.sh` (dpkg-deb, grátis).
 - **AppImage**: `scripts/package-appimage.sh` com o appimagetool
   gratuito (github.com/AppImage/appimagetool). O script não baixa nada
-  sozinho e o app não ganha dependência.
+  sozinho e o app não ganha dependência. Como o mount do AppImage é
+  somente leitura (e o .deb instala em `/usr/bin`), os dados caem para
+  `~/.local/share/meetingpanel` quando a pasta do executável não é
+  gravável; cópia portátil continua guardando ao lado do exe. Avisos:
+  AppImage pede libfuse2 (Ubuntu 22.04+: `libfuse2t64`, ou rode com
+  `--appimage-extract-and-run`) e o binário herda a glibc do build —
+  gerar no ambiente mais antigo suportado.
 - **Instalador Windows NSIS**: `packaging/meetingpanel.nsi` (NSIS é
   open source). Instala por usuário em `%LOCALAPPDATA%\MeetingPanel`,
   sem pedir administrador, para o self-update continuar podendo trocar
@@ -42,10 +48,15 @@ gratuitas — e o que não dá para resolver grátis, dito sem rodeio.
   Mitigação honesta: a página de download explica o aviso antes
   (“Mais informações → Executar assim mesmo”, só vindo da página/GitHub
   oficial) e o código é aberto para qualquer um conferir.
-- **SignPath** assina grátis projetos open source aprovados, mas exige
-  candidatura, política de assinatura e aprovação deles — caminho
-  possível no futuro, sem garantia e sem custo; não é pré-requisito
-  para publicar.
+- **SignPath** assina grátis projetos open source aprovados (o projeto
+  se enquadra: MIT, já lançado, mantido), mas exige candidatura, MFA,
+  papéis nomeados, aprovação manual por release e página de política
+  de assinatura — caminho possível, sem garantia e sem custo; não é
+  pré-requisito para publicar. Pré-requisito técnico nosso: embutir
+  VERSIONINFO + ícone no exe (hoje não há), pois é essa identidade que
+  o SmartScreen e o SignPath usam. Assinar exe e instalador. Azure
+  Trusted Signing não serve hoje (indivíduo só EUA/Canadá) e EV não
+  pula mais o SmartScreen desde 2024 — não comprar nenhum dos dois.
 - Antivírus: falso positivo se combate com o mesmo pacote — código
   aberto, checksum publicado, atestação de proveniência e, se um
   antivírus bloquear, enviar o arquivo para análise no portal gratuito
@@ -57,18 +68,24 @@ Hoje o update lê só `releases/latest`, que o GitHub já filtra para a
 release estável mais recente (pre-release nunca entra). Canal dev
 seguro, quando for feito:
 
-1. Preferência opt-in desligada por padrão (“receber versões de teste”),
-   guardada nas configurações locais; só o PC pode mudar.
-2. Ligado, o check lê a lista de releases e aceita a mais nova
-   incluindo pre-release; desligado, comportamento atual intacto.
-3. Comparação de versão precisa entender sufixo (`2.6.0-dev.3` <
-   `2.6.0` e > `2.5.0`): hoje `version_tuple` descarta o sufixo, então
-   implementar o canal sem corrigir isso quebraria a ordem — por isso
-   ficou documentado antes de ligado.
+1. Preferência `settings.updateChannel: "stable"|"dev"`, padrão
+   `"stable"`, só o PC muda; o cliente nunca escolhe tag/canal no
+   pedido de aplicar — quem decide é o servidor, pela preferência.
+2. Ligado, o check lê a lista de releases, ignora rascunhos e tags fora
+   de `vX.Y.Z(-dev.N)?` (a legada `v1.1.0-ps1` fica fora) e escolhe a
+   maior por SemVer completo, nunca por data; desligado, comportamento
+   atual intacto.
+3. Comparação precisa entender sufixo (`2.6.0-dev.3` < `2.6.0` e >
+   `2.5.0`, e dev.4 > dev.3): hoje `version_tuple` descarta o sufixo e
+   o health-check exige a versão da tag, então o binário de teste
+   precisa nascer com `Cargo.toml` em `X.Y.Z-dev.N`. Sem isso o canal
+   não funciona — por isso ficou documentado antes de ligado. Também
+   só faz sentido junto da automação de release por tag no workflow.
 4. Digest SHA-256, health-check, rollback e limpeza do `.old.exe`
-   valem igual nos dois canais; voltar para o estável é desligar a
-   opção e atualizar quando sair release estável mais nova (sem
-   downgrade automático).
+   valem igual nos dois canais. Risco do canal dev é qualidade, não
+   segurança: avisar na tela ao ligar e fazer backup antes do primeiro
+   apply. Voltar ao estável é desligar a opção e esperar release
+   estável maior que o dev instalado (sem downgrade automático).
 
 ## Checklist de release (grátis, manual)
 

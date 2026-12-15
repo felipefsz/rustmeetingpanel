@@ -1,5 +1,5 @@
 ; Meeting Panel installer (NSIS, free/open source — makensis).
-; Per-user install in %LOCALAPPDATA% so the in-panel self-update can
+; Per-user install in %LOCALAPPDATA%\Programs so the in-panel self-update can
 ; replace the exe beside itself without admin rights.
 ; Build: makensis -DVERSION=2.5.0 -DEXE=path\to\meetingpanel.exe packaging\meetingpanel.nsi
 Unicode True
@@ -13,7 +13,7 @@ Unicode True
 
 Name "Meeting Panel"
 OutFile "MeetingPanel-${VERSION}-setup.exe"
-InstallDir "$LOCALAPPDATA\MeetingPanel"
+InstallDir "$LOCALAPPDATA\Programs\MeetingPanel"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 

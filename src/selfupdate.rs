@@ -326,6 +326,12 @@ fn spawn_panel(exe: &Path, state: &crate::AppState) -> std::io::Result<std::proc
 }
 
 async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
+    // The release asset is the Windows exe; on Linux/AppImage the swap
+    // would install a binary that cannot run here. Update by downloading
+    // the new Linux binary/AppImage/.deb instead.
+    if !cfg!(windows) || std::env::var_os("APPIMAGE").is_some() {
+        return Err("Atualização automática é só no Windows; no Linux baixe a versão nova na página de download.".into());
+    }
     let current = env!("CARGO_PKG_VERSION");
     let release = fetch_latest().await?;
     if !is_newer(&release.version, current) {
