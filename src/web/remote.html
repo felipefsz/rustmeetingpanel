@@ -30,6 +30,7 @@
   .thumbbar{position:fixed;left:0;right:0;bottom:0;z-index:4;display:grid;grid-template-columns:1.25fr 1fr 1fr 1.25fr;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:color-mix(in oklch,var(--surface) 92%,transparent);backdrop-filter:blur(12px);border-top:1px solid var(--ui-hairline)}
   .thumbbar button{min-height:56px;padding:8px 6px;font-size:15px}
   body.busy section button,body.busy .thumbbar button{opacity:.6}
+  body.readonly section button,body.readonly .thumbbar button{opacity:.45;pointer-events:none}
   button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
   .empty{color:var(--muted);margin:2px 0 8px}
   h1{font-size:19px;margin:0} .sub{color:var(--muted);font-size:13px;margin:2px 0 0}
@@ -60,6 +61,8 @@
   <div class="seals">
     <span class="conn" id="connSeal" role="status" aria-live="polite"><i aria-hidden="true"></i><span id="connLabel">Conectando…</span></span>
     <span class="onair off" id="onAir">Nada no ar</span>
+    <span class="onair" id="rehearsalSeal" hidden>ENSAIO — nada vai ao ar</span>
+    <span class="conn" id="roleSeal" hidden></span>
   </div>
 </header>
 
@@ -72,7 +75,9 @@
   <h2>Cronômetro</h2>
   <div class="clock" id="clock">--:--</div>
   <div class="row">
+    <button id="timerMinus" type="button">−1 min</button>
     <button id="timerToggle" class="primary" type="button">Iniciar</button>
+    <button id="timerPlus" type="button">+1 min</button>
     <button id="timerReset" type="button">Zerar</button>
   </div>
 </section>
@@ -81,6 +86,8 @@
   <h2>Apresentação</h2>
   <div class="row">
     <button id="coverBtn" type="button">Capa</button>
+    <button id="timerBtn" type="button">Cronômetro</button>
+    <button id="qrBtn" type="button">QR</button>
     <button id="hideBtn" type="button">Ocultar</button>
   </div>
 </section>
@@ -101,6 +108,11 @@
     <button id="songPause" type="button">Pausar</button>
     <button id="songStop" type="button">Parar</button>
   </div>
+</section>
+
+<section aria-label="Mídias">
+  <h2>Mídias</h2>
+  <div id="media"></div>
 </section>
 
 <section aria-label="Lower thirds">
@@ -209,6 +221,7 @@ function render() {
   const label = video.url ? (video.title || "Vídeo") : ov.visible ? ({ cover: "Capa", part: "Parte", timer: "Cronômetro", qr: "QR" }[ov.mode] || ov.mode) : "";
   air.textContent = label ? "No ar: " + label : "Nada no ar";
   air.classList.toggle("off", !label);
+  $("rehearsalSeal").hidden = !state.operation?.rehearsal;
   const coverOn = Boolean(ov.visible && ov.mode === "cover");
   $("coverBtn").classList.toggle("active", coverOn);
   $("thumbCover").classList.toggle("active", coverOn);
@@ -241,6 +254,16 @@ function render() {
     sp.append(itemButton(speaker.name, speaker.description || "", activeIdx.includes(i),
       () => post("/api/speaker", { action: "toggle", index: i })));
   });
+  const mediaBox = $("media"); mediaBox.replaceChildren();
+  (m?.mediaLibrary || []).filter((i) => i && (i.url || i.videoUrl) && !String(i.role || "").toLowerCase().includes("song")).slice(0, 40).forEach((item) => {
+    const active = Boolean(video.url) && (video.sourceId === (item.id || item.sourceId) || video.url === (item.url || item.videoUrl));
+    mediaBox.append(itemButton(item.title || item.name || "Mídia", active ? "no ar" : (item.partTitle || ""), active, () => post("/api/video", {
+      action: "play", id: item.id || "", sourceId: item.sourceId || item.id || "",
+      url: item.url || item.videoUrl || "", title: item.title || item.name || "Mídia",
+      poster: item.poster || item.videoPoster || "", duration: Number(item.duration) || 0, sectionKey: "media"
+    })));
+  });
+  if (!mediaBox.children.length) mediaBox.innerHTML = "<p class=\"empty\">Nenhuma mídia carregada.</p>";
   if (!sp.children.length) sp.innerHTML = "<p class=\"empty\">Nenhum nome cadastrado no PC.</p>";
   applyConnButtons();
 }
@@ -262,6 +285,10 @@ function apply(next, mode) {
 $("timerToggle").addEventListener("click", () =>
   post("/api/timer", { action: state?.timer?.status === "running" ? "pause" : "start" }));
 $("timerReset").addEventListener("click", () => post("/api/timer", { action: "reset" }));
+$("timerMinus").addEventListener("click", () => post("/api/timer", { action: "adjust", value: -60 }));
+$("timerPlus").addEventListener("click", () => post("/api/timer", { action: "adjust", value: 60 }));
+$("timerBtn").addEventListener("click", () => post("/api/action", { action: "timer" }));
+$("qrBtn").addEventListener("click", () => post("/api/action", { action: "qr" }));
 $("coverBtn").addEventListener("click", () =>
   post("/api/action", { action: state?.overlay?.visible && state.overlay.mode === "cover" ? "hide" : "cover" }));
 $("hideBtn").addEventListener("click", () => post("/api/action", { action: "hide" }));
@@ -355,7 +382,15 @@ function connectEvents() {
 function retryNow() {
   browserOffline = false;
   setConn("connecting");
-  connectEvents();
+  fetch("/api/session").then((r) => r.json()).then((s) => {
+  const seal = $("roleSeal");
+  if (s.local) { seal.hidden = true; return; }
+  seal.hidden = false;
+  const until = s.sessionExpiresAt ? " até " + new Date(s.sessionExpiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+  seal.textContent = (s.role === "operate" ? "Pode operar" : "Só ver") + until;
+  if (s.role !== "operate") document.body.classList.add("readonly");
+}).catch(() => {});
+connectEvents();
   fetch("/api/state").then((r) => r.json()).then((d) => { apply(d); setConn("ok"); })
     .catch(() => { setConn("down"); startPolling(); });
 }
