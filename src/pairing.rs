@@ -65,20 +65,11 @@ fn now_iso() -> String {
 }
 
 /// 32 random bytes as hex from the OS CSPRNG (getrandom, all platforms
-/// including Windows). The hash fallback only runs if the OS RNG fails.
-fn random_token() -> String {
+/// including Windows). Fail closed: no predictable fallback token.
+fn random_token() -> Option<String> {
     let mut bytes = [0u8; 32];
-    if getrandom::fill(&mut bytes).is_ok() {
-        return hex(&bytes);
-    }
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let seed = format!(
-        "{}-{}-{}",
-        SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0),
-        std::process::id(),
-        COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-    );
-    hex(&sha256(seed.as_bytes()))
+    getrandom::fill(&mut bytes).ok()?;
+    Some(hex(&bytes))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -277,7 +268,9 @@ pub async fn pair_token(State(app): State<std::sync::Arc<AppState>>, raw: Bytes)
         Some("operate") => "operate",
         _ => "view",
     };
-    let token = random_token();
+    let Some(token) = random_token() else {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "Não foi possível gerar o código de pareamento.", "rngUnavailable");
+    };
     {
         let mut pending = pending().lock().unwrap_or_else(|e| e.into_inner());
         let now = now_secs();
@@ -330,10 +323,12 @@ pub async fn pair_claim(
     let Some(role) = role.filter(|_| !token.is_empty()) else {
         return error(StatusCode::UNAUTHORIZED, "Código de pareamento inválido ou expirado.", "pairingInvalid");
     };
-    let session = random_token();
+    let (Some(session), Some(device_token)) = (random_token(), random_token()) else {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "Não foi possível criar a sessão.", "rngUnavailable");
+    };
     let ttl = session_ttl_secs(role);
     let device = json!({
-        "id": &random_token()[..16],
+        "id": &device_token[..16],
         "name": if name.is_empty() { "Celular".into() } else { name },
         "role": role,
         "createdAt": now_iso(),
@@ -459,7 +454,7 @@ mod tests {
 
     #[test]
     fn tokens_are_unique_and_hashed() {
-        let (a, b) = (random_token(), random_token());
+        let (a, b) = (random_token().unwrap(), random_token().unwrap());
         assert_ne!(a, b);
         assert_eq!(a.len(), 64);
         assert_ne!(token_hash(&a), a);

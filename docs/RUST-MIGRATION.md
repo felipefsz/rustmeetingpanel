@@ -243,6 +243,6 @@ pareamento QR com papéis operar/ver, prontidão por item e progresso de
 upload. DESIGN.md corrigido: comentários iniciais = 1 min.
 
 
-## Corte v2.0.0 (2026-12-14)
+## Corte v2.0.1 (2026-12-14)
 
-Rust oficial, Cargo na raiz, PS1 em `legacy/ps1/`, versão 2.0.0 em todo o código. Releases: `v2.0.0` (exe) e `v1.1.0-ps1` (legado sem Rust).
+Rust oficial, Cargo na raiz, PS1 em `legacy/ps1/`, versão 2.0.1 em todo o código. Releases: `v2.0.1` (exe) e `v1.1.0-ps1` (legado sem Rust).

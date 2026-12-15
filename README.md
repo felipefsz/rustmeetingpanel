@@ -1,14 +1,14 @@
 # Meeting Panel - Reuniões de Meio de Semana e Fim de Semana
 
-**v2.0.0**
+**v2.0.1**
 
 Painel local para anunciar, no OBS Studio, a capa da semana, as partes das reuniões, o relógio, mídia e até quatro pessoas. O conteúdo oficial pode ser carregado em português ou inglês.
 
-> **Estado atual:** v2.0.0 — backend **Rust oficial** (Cargo na raiz, `meetingpanel.exe` único). PowerShell v1.1.0 arquivado em `legacy/ps1/` e como pacote baixável nas Releases. Testes Rust: 95/95 (`cargo test` na raiz).
+> **Estado atual:** v2.0.1 — backend **Rust oficial** (Cargo na raiz, `meetingpanel.exe` único). PowerShell v1.1.0 arquivado em `legacy/ps1/` e como pacote baixável nas Releases. Testes Rust: 95/95 (`cargo test` na raiz).
 
-## Como iniciar (versão oficial, PowerShell)
+## Como iniciar
 
-1. Abra `Start-Panel.cmd`. O CMD inicia o servidor em segundo plano, espera a confirmação de que ele está pronto e só então oferece o painel; nenhuma tecla precisa ser digitada para liberar o navegador. A primeira sincronização acontece depois que o listener local sobe, com uma cópia disponível e uma barra de progresso no painel. O terminal mostra semana, leitura, apostila, URLs e o aviso de independência, pergunta se deseja abrir o painel e oferece o menu `[1] abrir painel`, `[2] abrir saída do OBS para teste`, `[3] atualizar`, `[4] informações` e `[0] encerrar servidor`. Se o servidor já estiver ativo, o mesmo menu continua disponível.
+1. Baixe `meetingpanel.exe` (Windows) ou `meetingpanel` (Linux) da release mais recente e execute. No Windows abre a janela do app e fica na bandeja; o painel abre em http://127.0.0.1:9387/panel.html.
 2. No OBS, adicione uma fonte Navegador com a URL http://127.0.0.1:9387/overlay.html.
 3. Defina 1920 x 1080. Para o perfil Leve use 30 FPS; o perfil Completo pode usar 60 FPS em um PC confortável.
 4. Mantenha o CSS personalizado vazio e não marque Arquivo local.
@@ -17,7 +17,7 @@ Painel local para anunciar, no OBS Studio, a capa da semana, as partes das reuni
 
 Por padrão o painel e a fonte funcionam no mesmo PC, só em loopback (`127.0.0.1:9387`); nenhuma outra máquina acessa a porta. No app Rust, a rede local é **opt-in** (desligada por padrão; ligar/desligar vale ao reiniciar o servidor): com ela ligada, um celular pareado por QR code pode ver ou operar pelo controle remoto — ver "App Rust" abaixo. Nunca exponha a porta diretamente na internet.
 
-## App Rust (branch `rust-migration`, prévia do corte)
+## App Rust (oficial)
 
 1. Execute `meetingpanel.exe`. No Windows ele abre a janela do app (status, semana ativa, QR de pareamento, aparelhos pareados, atualização e OBS) e fica na bandeja do sistema; fechar a janela destrói o WebView (nada de Chromium residente ao lado do OBS) e a bandeja a reabre sob demanda. O painel e o overlay abrem no navegador do operador, nas mesmas URLs de sempre.
 2. Painel, overlay e remoto sincronizam por SSE (`GET /api/events`), com polling de `/api/state` apenas como fallback.
@@ -116,7 +116,7 @@ Identificadores internos, nomes de arquivos e pastas ficam em inglês. Somente o
 
 ## Versões
 
-A versão pública atual é `2.0.0`. As versões públicas seguem o formato `x.y.z` (semver). O número inteiro `version` em `storage/state.json` é uma migração interna do formato dos dados e pode mudar independentemente.
+A versão pública atual é `2.0.1`. As versões públicas seguem o formato `x.y.z` (semver). O número inteiro `version` em `storage/state.json` é uma migração interna do formato dos dados e pode mudar independentemente.
 
 Versões aprovadas ficam na pasta `releases/` do repositório, seguindo o padrão GitHub:
 
@@ -144,24 +144,19 @@ Capas de publicação ficam em `cache/shared/covers/`; imagens editoriais ficam 
 
 ## Atualização da aplicação
 
-Na versão oficial (PowerShell) não há atualização automática: substitua os
-arquivos manualmente, preserve o estado necessário e reinicie o servidor na
-mesma porta. No app Rust há atualização automática pelas releases do GitHub
+No app Rust há atualização automática pelas releases do GitHub
 (verificação e aplicação pela janela do app, com digest SHA-256 obrigatório,
-health-check do binário novo e rollback para `.old.exe`). Em ambos, o
-endpoint `/api/refresh` atualiza apenas os dados da reunião selecionada.
+health-check do binário novo e rollback para `.old.exe`). O endpoint `/api/refresh` atualiza apenas os dados da reunião selecionada.
 
 ## Estrutura
 
-- `Start-Panel.ps1`: bootstrap e laço principal do servidor local oficial; a lógica (atualização WOL/JW, cache, troca de semana, rotas) fica em `src/server/`.
-- `rust/`: backend Rust do branch `rust-migration` (`src/*.rs`, um módulo por domínio; `Cargo.toml`/`Cargo.lock` versionados). Compila o `meetingpanel.exe` único com o frontend embutido; janela do app/bandeja só no Windows (`wry`/`tao`/`tray-icon`).
+- `src/*.rs`: backend Rust oficial, um módulo por domínio; `Cargo.toml`/`Cargo.lock` na raiz.
+- `legacy/ps1/`: PowerShell v1.1.0 arquivado, sem manutenção.
 - `src/web/app.html`: janela do app Rust (status, pareamento QR, aparelhos, atualização, OBS). `src/web/remote.html` e `src/web/pair.html`: controle remoto e pareamento do celular; `src/web/manifest.webmanifest` e `src/web/sw.js`: PWA (shell apenas).
 - `src/web/vendor/qrcode/`: gerador de QR local `qrcode-generator`, distribuído sob licença MIT.
 - `src/web/vendor/plyr/`: player offline Plyr, distribuído sob licença MIT.
 - `THIRD-PARTY-NOTICES.md`: avisos e textos de licença das dependências distribuídas.
-- `Control-Panel.ps1`: comandos seguros para saúde, abertura, atualização, informações e encerramento do servidor já ativo.
 - `config/source-languages.json`: perfis centrais de idioma, caminhos atuais e legados WOL/JW, semântica, localidade, catálogo bibliográfico e aliases de mídia.
-- `src/server/WolCatalog.ps1`: catálogo WOL compacto por idioma, interpretação de referências e metadados para reuniões e playlists.
 - `src/web/project-notice.txt`: texto único compartilhado pelo rodapé do painel e pelo menu do CMD.
 - `src/web/panel.html`: dock de controle do OBS.
 - `src/web/overlay.html`: fonte Browser 1920 x 1080 do OBS; fica transparente quando ocultada.

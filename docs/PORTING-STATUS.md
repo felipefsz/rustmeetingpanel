@@ -19,6 +19,6 @@ remote no celular funcionando. CI verde; cargo test 95/95; clippy limpo.
 - Corte: Rust oficial, PS1 legado, primeira release (decisão do Andrey)
 
 
-## Corte v2.0.0 (2026-12-14)
+## Corte v2.0.1 (2026-12-14)
 
-Rust oficial, Cargo na raiz, PS1 em `legacy/ps1/`, versão 2.0.0 em todo o código. Releases: `v2.0.0` (exe) e `v1.1.0-ps1` (legado sem Rust).
+Rust oficial, Cargo na raiz, PS1 em `legacy/ps1/`, versão 2.0.1 em todo o código. Releases: `v2.0.1` (exe) e `v1.1.0-ps1` (legado sem Rust).

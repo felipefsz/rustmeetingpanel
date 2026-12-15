@@ -3,7 +3,7 @@
 ## Visão Geral
 
 - **Nome do Projeto**: Meeting Panel - Reunião do Meio de Semana e Fim de Semana
-- **Versão Atual**: 2.0.0
+- **Versão Atual**: 2.0.1
 - **Objetivo**: Painel local para OBS Studio exibir conteúdo de reuniões
 - **Público‑alvo**: Condutores de reuniões nas congregações
 - **Principais Funcionalidades**:
@@ -528,7 +528,7 @@ Documenta arquitetura completa de vídeo.
 - [ ] Picker de data no calendário
 - [ ] Modo de apresentação automática (timer + slides)
 
-### Fase 5 - Longo Prazo (v2.0.0+)
+### Fase 5 - Longo Prazo (v2.0.1+)
 - [ ] JW Library-like completo
 - [ ] Notas pessoais por reunião
 - [x] Compartilhamento em rede local (Rust: LAN opt-in + QR + papéis)
@@ -541,7 +541,7 @@ Documenta arquitetura completa de vídeo.
 
 ### Project Quick Start
 - Path: `<repo-root>`
-- Current version: 2.0.0
+- Current version: 2.0.1
 - Port: 9387
 - Language: PowerShell (backend oficial) + Rust na raiz (branch rust-migration, aguardando corte), HTML/CSS/JS (frontend)
 - No runtime frameworks; npm is used for checks and tests only

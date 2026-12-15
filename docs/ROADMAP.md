@@ -1,12 +1,12 @@
-# Roteiro — Meeting Panel pós-v2.0.0
+# Roteiro — Meeting Panel pós-v2.0.1
 
 Atualizado 2026-12-14. Camadas em ordem: cada uma só começa com a anterior
 estável. Funcional primeiro; Android é luxo pra depois (pausado).
 
 ## Camada 0 — Correções imediatas (v2.0.1)
-- [ ] Token de pareamento sem fallback previsível: CSPRNG falhou, falhar
+- [x] Token de pareamento sem fallback previsível: CSPRNG falhou, falhar
       fechado (src/pairing.rs), sem emitir token.
-- [ ] README/docs sem contradição pós-corte (oficial = Rust; PS1 legado).
+- [x] README/docs sem contradição pós-corte (oficial = Rust; PS1 legado).
 - [ ] Apagar branch rust-migration e PS1 duplicado da raiz no GitHub.
 - [ ] Release legada v1.1.0-ps1 publicada (sem marcar latest).
 

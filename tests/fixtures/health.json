@@ -7,7 +7,7 @@
     "appId": "meetingpanel",
     "appName": "Meeting Panel",
     "port": "<volatile>",
-    "releaseVersion": "2.0.0",
+    "releaseVersion": "2.0.1",
     "apiVersion": 3,
     "schemaVersion": 9,
     "capabilities": {
