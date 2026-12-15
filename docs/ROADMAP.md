@@ -58,7 +58,7 @@ contrato/formato. Push sem release não sobe versão.
 ## Camada 5 — Distribuição
 - [ ] Assinatura de código Windows (SmartScreen/antivírus) e instalador.
 - [ ] Pacote Linux (.deb/AppImage) além do binário solto.
-- [ ] CHANGELOG por versão e canal dev (pre-release) para self-update.
+- [x] CHANGELOG por versão. [ ] Canal dev (pre-release) para self-update.
 - [ ] Site/página simples de download PT+EN com prints.
 
 ## Camada 6 — Plataformas (luxo, depois)

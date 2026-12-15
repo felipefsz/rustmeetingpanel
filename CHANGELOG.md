@@ -1,0 +1,30 @@
+# Changelog — Meeting Panel
+
+Versão: SemVer disciplinado (minor ao fechar camada, patch para correções).
+
+## Não publicado (pós-v2.1.0)
+- Congregação do hub nas configurações, horários oficiais e aviso de mudança.
+- Selo único: Celebração, assembleia do circuito, congresso, visita do viajante.
+- Texto diário velho marcado como offline; semana automática segura.
+- Status único Pronto/Atualizando/Cache/Falhou; alvos ao vivo ≥44px.
+- Relatório da reunião copiável; dica de primeira execução.
+- API de sessão (papel/expiração); OBS com backoff e status no painel.
+- Auditoria de acessibilidade (contraste, zoom 200%, alvos).
+
+## v2.1.0 — Camada 1: confiabilidade
+- Playlist em streaming via disco com progresso; quota de cache com medidor.
+- Backup/restore com resumo e undo; diagnóstico copiável redigido.
+- Teto de conexões SSE; varredura de arquivos temporários no boot.
+- CI de frontend e cargo-deny; soak test acelerado.
+
+## v2.0.1
+- Token de pareamento e sessão falham fechado sem CSPRNG.
+- README oficial Rust.
+
+## v2.0.0
+- Corte para Rust: exe único Windows/Linux, janela própria, bandeja.
+- LAN opt-in com pareamento QR, controle remoto mobile/PWA.
+- obs-websocket opcional; self-update pelo GitHub Releases.
+
+## v1.1.0-ps1 (legado)
+- Última versão PowerShell, arquivada em `legacy/ps1/`.
