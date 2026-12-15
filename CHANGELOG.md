@@ -2,7 +2,7 @@
 
 Versão: SemVer disciplinado (minor ao fechar camada, patch para correções).
 
-## Não publicado (pós-v2.1.0)
+## v2.2.0 — Camadas 2–4: domínio, interface, integrações
 - Congregação do hub nas configurações, horários oficiais e aviso de mudança.
 - Selo único: Celebração, assembleia do circuito, congresso, visita do viajante.
 - Texto diário velho marcado como offline; semana automática segura.
@@ -11,7 +11,7 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções).
 - API de sessão (papel/expiração); OBS com backoff e status no painel.
 - Auditoria de acessibilidade (contraste, zoom 200%, alvos).
 
-## v2.1.0 — Camada 1: confiabilidade
+## v2.1.0 — Camada 1: confiabilidade (incluída na v2.2.0)
 - Playlist em streaming via disco com progresso; quota de cache com medidor.
 - Backup/restore com resumo e undo; diagnóstico copiável redigido.
 - Teto de conexões SSE; varredura de arquivos temporários no boot.
