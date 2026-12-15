@@ -81,7 +81,9 @@ pub fn default_state() -> Value {
     let now = crate::clock::now_iso_frac();
     let speaker = json!({"name": "", "description": "", "showDescription": true});
     json!({
-        "version": 8,
+        "version": 9,
+        "profiles": [],
+        "activeProfileId": "",
         "revision": 0,
         "meeting": null,
         "mediaItems": [],
@@ -333,8 +335,8 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
     repair_mojibake(state);
     // Notification history belongs to this server session only.
     state["notifications"] = json!([]);
-    if as_i64(&state["version"]) < 8 {
-        state["version"] = json!(8);
+    if as_i64(&state["version"]) < 9 {
+        state["version"] = json!(9);
     }
 
     let program_ids: Vec<String> = state["meeting"]["program"].as_array()
@@ -565,6 +567,8 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
             clamp_field(options, "wolCatalogRefreshDays", 1, 30);
         }
     }
+
+    crate::profiles::normalize_profiles(state);
 
     // A saved week is usable offline, honestly labeled as local cache.
     if state["meeting"].is_object() && state["activity"]["onlineStatus"] == "unknown" {
@@ -865,7 +869,7 @@ mod tests {
             cover_midweek_missing: true, cover_weekend_missing: true,
             speaker_slot_count_missing: false,
         });
-        assert_eq!(state["version"], 8);
+        assert_eq!(state["version"], 9);
         assert_eq!(state["notifications"].as_array().unwrap().len(), 0);
         assert_eq!(state["overlay"]["visible"], false);
         assert_eq!(state["overlay"]["mode"], "cover");

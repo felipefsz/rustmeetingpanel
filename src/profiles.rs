@@ -1,0 +1,425 @@
+//! Congregation profiles ("who's watching" picker): 2+ congregations on
+//! the same PC. Profiles live at the state root; the live singleton
+//! (meeting/overlay/timer/timeline) is shared. The legacy flat settings
+//! fields mirror the active profile, so every existing reader keeps
+//! working and an older build downgrades cleanly.
+
+use crate::AppState;
+use axum::{body::Bytes, extract::State, http::StatusCode, response::{IntoResponse, Response}, Json};
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+pub const PROFILE_COLORS: [&str; 6] =
+    ["#2a6b77", "#942924", "#ab7800", "#577375", "#4f2b0f", "#345050"];
+const MAX_PROFILES: usize = 8;
+
+fn trunc(value: &Value, max: usize) -> String {
+    value.as_str().unwrap_or("").trim().chars().take(max).collect()
+}
+
+fn valid_week(value: &str) -> bool {
+    value.len() == 8
+        && value.as_bytes()[4] == b'-'
+        && value.as_bytes()[5] == b'W'
+        && value[..4].chars().all(|c| c.is_ascii_digit())
+        && value[6..].parse::<u32>().is_ok_and(|w| (1..=53).contains(&w))
+}
+
+fn valid_date(value: &str) -> bool {
+    value.parse::<jiff::civil::Date>().is_ok()
+}
+
+fn sanitize_congregation(value: &Value) -> Value {
+    if !value.is_object() || trunc(&value["guid"], 64).is_empty() && trunc(&value["name"], 120).is_empty() {
+        return Value::Null;
+    }
+    json!({
+        "guid": trunc(&value["guid"], 64),
+        "id": value["id"].as_i64().unwrap_or(0),
+        "name": trunc(&value["name"], 120),
+    })
+}
+
+fn sanitize_profile(raw: &Value, index: usize, fallback_id: &str) -> Value {
+    let mut id: String = trunc(&raw["id"], 40)
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    if id.is_empty() {
+        id = fallback_id.to_string();
+    }
+    let congregation = sanitize_congregation(&raw["congregation"]);
+    let mut name = trunc(&raw["name"], 60);
+    if name.is_empty() {
+        name = congregation["name"].as_str().unwrap_or("").to_string();
+    }
+    if name.is_empty() {
+        name = format!("Congregação {}", index + 1);
+    }
+    let color = raw["color"].as_str().unwrap_or("");
+    let color = if PROFILE_COLORS.contains(&color) {
+        color
+    } else {
+        PROFILE_COLORS[index % PROFILE_COLORS.len()]
+    };
+    let group = raw["circuitGroup"].as_str().unwrap_or("").to_uppercase();
+    let visit = trunc(&raw["circuitVisitWeek"], 8);
+    let convention = trunc(&raw["conventionDate"], 10);
+    let assembly = trunc(&raw["assemblyDate"], 10);
+    let cover = |field: &str| {
+        if raw[field].as_str() == Some("banner") { "banner" } else { "publication" }
+    };
+    let times = &raw["meetingTimes"];
+    let day = |field: &str| times[field].as_i64().filter(|d| (0..=6).contains(d));
+    let time = |field: &str| {
+        let t = trunc(&times[field], 5);
+        let ok = t.len() == 5
+            && t.as_bytes()[2] == b':'
+            && t[..2].parse::<u32>().is_ok_and(|h| h < 24)
+            && t[3..].parse::<u32>().is_ok_and(|m| m < 60);
+        if ok { json!(t) } else { Value::Null }
+    };
+    json!({
+        "id": id,
+        "name": name,
+        "color": color,
+        "congregation": congregation,
+        "circuitSection": trunc(&raw["circuitSection"], 16).to_uppercase(),
+        "circuitGroup": if group == "A" || group == "B" { group } else { String::new() },
+        "circuitVisitWeek": if valid_week(&visit) { visit } else { String::new() },
+        "conventionDate": if valid_date(&convention) { convention } else { String::new() },
+        "assemblyDate": if valid_date(&assembly) { assembly } else { String::new() },
+        "coverSourceMidweek": cover("coverSourceMidweek"),
+        "coverSourceWeekend": cover("coverSourceWeekend"),
+        "weekendOpeningSongs": if raw["weekendOpeningSongs"].is_object() {
+            raw["weekendOpeningSongs"].clone()
+        } else { json!({}) },
+        "meetingTimes": {
+            "midweekDay": day("midweekDay"), "midweekTime": time("midweekTime"),
+            "weekendDay": day("weekendDay"), "weekendTime": time("weekendTime"),
+        },
+    })
+}
+
+/// Build a profile from the legacy flat settings (migration / reset).
+fn profile_from_settings(settings: &Value, index: usize) -> Value {
+    sanitize_profile(
+        &json!({
+            "id": format!("p{}", index + 1),
+            "name": settings["congregation"]["name"].clone(),
+            "congregation": settings["congregation"].clone(),
+            "circuitSection": settings["circuitSection"].clone(),
+            "circuitGroup": settings["circuitGroup"].clone(),
+            "circuitVisitWeek": settings["circuitVisitWeek"].clone(),
+            "conventionDate": settings["conventionDate"].clone(),
+            "assemblyDate": settings["assemblyDate"].clone(),
+            "coverSourceMidweek": settings["coverSourceMidweek"].clone(),
+            "coverSourceWeekend": settings["coverSourceWeekend"].clone(),
+            "weekendOpeningSongs": settings["weekendOpeningSongs"].clone(),
+        }),
+        index,
+        &format!("p{}", index + 1),
+    )
+}
+
+/// Mirror the active profile into the legacy flat settings fields.
+pub fn apply_active(state: &mut Value) {
+    let active_id = state["activeProfileId"].as_str().unwrap_or("").to_string();
+    let Some(profile) = state["profiles"]
+        .as_array()
+        .and_then(|list| list.iter().find(|p| p["id"].as_str() == Some(active_id.as_str())))
+        .cloned()
+    else {
+        return;
+    };
+    let settings = &mut state["settings"];
+    for field in [
+        "congregation", "circuitSection", "circuitGroup", "circuitVisitWeek",
+        "conventionDate", "assemblyDate", "coverSourceMidweek",
+        "coverSourceWeekend", "weekendOpeningSongs",
+    ] {
+        settings[field] = profile[field].clone();
+    }
+}
+
+/// Fold legacy flat settings edits back into the active profile
+/// (settings screen still edits the flat fields).
+pub fn fold_settings_into_active(state: &mut Value) {
+    let active_id = state["activeProfileId"].as_str().unwrap_or("").to_string();
+    let settings = state["settings"].clone();
+    if let Some(profile) = state["profiles"]
+        .as_array_mut()
+        .and_then(|list| list.iter_mut().find(|p| p["id"].as_str() == Some(active_id.as_str())))
+    {
+        for field in [
+            "congregation", "circuitSection", "circuitGroup", "circuitVisitWeek",
+            "conventionDate", "assemblyDate", "coverSourceMidweek",
+            "coverSourceWeekend", "weekendOpeningSongs",
+        ] {
+            if !settings[field].is_null() || field == "congregation" {
+                profile[field] = settings[field].clone();
+            }
+        }
+        // Keep the display name in sync until the operator renames it:
+        // only while it still equals the congregation name or default.
+        let cong_name = profile["congregation"]["name"].as_str().unwrap_or("");
+        let current = profile["name"].as_str().unwrap_or("").to_string();
+        if !cong_name.is_empty()
+            && (current.is_empty() || current.starts_with("Congregação "))
+        {
+            profile["name"] = json!(cong_name);
+        }
+    }
+    normalize_profiles(state);
+}
+
+/// Sanitize/migrate profiles and re-mirror. Idempotent.
+pub fn normalize_profiles(state: &mut Value) {
+    let raw = state["profiles"].as_array().cloned().unwrap_or_default();
+    let mut profiles: Vec<Value> = Vec::new();
+    for (index, item) in raw.iter().take(MAX_PROFILES).enumerate() {
+        if !item.is_object() {
+            continue;
+        }
+        let mut profile = sanitize_profile(item, profiles.len(), &format!("p{}", index + 1));
+        // Dedupe ids deterministically.
+        let base = profile["id"].as_str().unwrap_or("p1").to_string();
+        let mut id = base.clone();
+        let mut suffix = 2;
+        while profiles.iter().any(|p| p["id"].as_str() == Some(id.as_str())) {
+            id = format!("{base}-{suffix}");
+            suffix += 1;
+        }
+        profile["id"] = json!(id);
+        profiles.push(profile);
+    }
+    if profiles.is_empty() {
+        profiles.push(profile_from_settings(&state["settings"].clone(), 0));
+    }
+    let active = state["activeProfileId"].as_str().unwrap_or("").to_string();
+    state["activeProfileId"] = json!(if profiles.iter().any(|p| p["id"].as_str() == Some(active.as_str())) {
+        active
+    } else {
+        profiles[0]["id"].as_str().unwrap_or("p1").to_string()
+    });
+    state["profiles"] = Value::Array(profiles);
+    apply_active(state);
+}
+
+/// Reasons a profile switch must be confirmed (something is live).
+pub fn live_reasons(state: &Value) -> Vec<&'static str> {
+    let mut reasons = Vec::new();
+    if state["overlay"]["visible"].as_bool() == Some(true) {
+        reasons.push("overlay");
+    }
+    if matches!(state["timer"]["status"].as_str(), Some("running" | "paused" | "waiting")) {
+        reasons.push("timer");
+    }
+    if matches!(
+        state["operation"]["timeline"]["phase"].as_str(),
+        Some("running" | "media" | "waiting" | "paused" | "ready")
+    ) {
+        reasons.push("timeline");
+    }
+    if state["overlay"]["video"]["playing"].as_bool() == Some(true) {
+        reasons.push("video");
+    }
+    reasons
+}
+
+fn error(status: StatusCode, code: &str, message: &str) -> Response {
+    (status, Json(json!({"ok": false, "code": code, "errorCode": code, "error": message})))
+        .into_response()
+}
+
+/// POST /api/profiles {action: create|update|delete|switch, id?, profile?,
+/// confirmLive?} — localhost-only (auth.rs), like /api/settings.
+pub async fn profiles_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
+    let body: Value = match serde_json::from_slice(&raw) {
+        Ok(value) => value,
+        Err(_) => return error(StatusCode::BAD_REQUEST, "badRequest", "Solicitação inválida."),
+    };
+    let action = body["action"].as_str().unwrap_or("");
+    let id = trunc(&body["id"], 40);
+    let before = app.store.snapshot().await;
+    let profiles = before["profiles"].as_array().cloned().unwrap_or_default();
+    let active_id = before["activeProfileId"].as_str().unwrap_or("").to_string();
+
+    match action {
+        "create" => {
+            if profiles.len() >= MAX_PROFILES {
+                return error(StatusCode::BAD_REQUEST, "profileLimit", "Limite de perfis atingido.");
+            }
+        }
+        "update" | "delete" | "switch" => {
+            if !profiles.iter().any(|p| p["id"].as_str() == Some(id.as_str())) {
+                return error(StatusCode::NOT_FOUND, "profileNotFound", "Perfil não encontrado.");
+            }
+            if action == "delete" && (profiles.len() <= 1 || id == active_id) {
+                return error(
+                    StatusCode::BAD_REQUEST,
+                    "profileInUse",
+                    "Troque de perfil antes de excluir o ativo; o último perfil não pode ser excluído.",
+                );
+            }
+            if action == "switch" && id != active_id && body["confirmLive"] != json!(true) {
+                let reasons = live_reasons(&before);
+                if !reasons.is_empty() {
+                    return (
+                        StatusCode::CONFLICT,
+                        Json(json!({
+                            "ok": false, "code": "liveMeeting", "errorCode": "liveMeeting",
+                            "reasons": reasons,
+                            "error": "Há uma reunião em andamento. Confirme para trocar de perfil mesmo assim.",
+                        })),
+                    )
+                        .into_response();
+                }
+            }
+        }
+        _ => return error(StatusCode::BAD_REQUEST, "badAction", "Ação de perfil inválida."),
+    }
+
+    let incoming = body["profile"].clone();
+    let state = app
+        .store
+        .update(|state| {
+            normalize_profiles(state);
+            match action {
+                "create" => {
+                    let index = state["profiles"].as_array().map_or(0, Vec::len);
+                    let mut profile = sanitize_profile(&incoming, index, &format!("p{}", index + 1));
+                    if profile["id"].as_str().is_none_or(|pid| {
+                        state["profiles"].as_array().is_some_and(|list| {
+                            list.iter().any(|p| p["id"].as_str() == Some(pid))
+                        })
+                    }) {
+                        profile["id"] = json!(format!(
+                            "p{}-{}",
+                            index + 1,
+                            crate::clock::now().timestamp().as_millisecond() % 100_000
+                        ));
+                    }
+                    if let Some(list) = state["profiles"].as_array_mut() {
+                        list.push(profile);
+                    }
+                }
+                "update" => {
+                    if let Some(profile) = state["profiles"].as_array_mut().and_then(|list| {
+                        list.iter_mut().find(|p| p["id"].as_str() == Some(id.as_str()))
+                    }) {
+                        let mut merged = profile.clone();
+                        if let (Some(dst), Some(src)) =
+                            (merged.as_object_mut(), incoming.as_object())
+                        {
+                            for (key, value) in src {
+                                if key != "id" {
+                                    dst.insert(key.clone(), value.clone());
+                                }
+                            }
+                        }
+                        *profile = sanitize_profile(&merged, 0, &id);
+                        profile["id"] = json!(id);
+                    }
+                }
+                "delete" => {
+                    if let Some(list) = state["profiles"].as_array_mut() {
+                        list.retain(|p| p["id"].as_str() != Some(id.as_str()));
+                    }
+                }
+                "switch" => {
+                    state["activeProfileId"] = json!(id);
+                }
+                _ => {}
+            }
+            normalize_profiles(state);
+        })
+        .await;
+    Json(json!({
+        "ok": true,
+        "profiles": state["profiles"].clone(),
+        "activeProfileId": state["activeProfileId"].clone(),
+    }))
+    .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn legacy_state() -> Value {
+        json!({
+            "version": 8,
+            "settings": {
+                "congregation": {"guid": "g1", "id": 10132, "name": "Central"},
+                "circuitSection": "CE-021", "circuitVisitWeek": "2026-W50",
+                "coverSourceMidweek": "banner", "coverSourceWeekend": "publication",
+                "weekendOpeningSongs": {"2026-50": 12}
+            }
+        })
+    }
+
+    #[test]
+    fn migrates_legacy_settings_to_first_profile() {
+        let mut state = legacy_state();
+        normalize_profiles(&mut state);
+        assert_eq!(state["profiles"].as_array().unwrap().len(), 1);
+        assert_eq!(state["profiles"][0]["name"], "Central");
+        assert_eq!(state["activeProfileId"], "p1");
+        // Mirror invariant.
+        assert_eq!(state["settings"]["congregation"]["guid"], "g1");
+        assert_eq!(state["settings"]["coverSourceMidweek"], "banner");
+        // Idempotent.
+        let once = state.clone();
+        normalize_profiles(&mut state);
+        assert_eq!(state, once);
+    }
+
+    #[test]
+    fn corrupt_profiles_heal_and_dedupe() {
+        let mut state = legacy_state();
+        state["profiles"] = json!([
+            {"id": "a", "name": "Um", "circuitGroup": "b", "conventionDate": "2026-13-40"},
+            {"id": "a", "name": "Dois"},
+            "lixo",
+            {"name": ""}
+        ]);
+        state["activeProfileId"] = json!("sumiu");
+        normalize_profiles(&mut state);
+        let profiles = state["profiles"].as_array().unwrap();
+        assert_eq!(profiles.len(), 3);
+        assert_eq!(profiles[0]["circuitGroup"], "B");
+        assert_eq!(profiles[0]["conventionDate"], "");
+        assert_ne!(profiles[0]["id"], profiles[1]["id"]);
+        assert_eq!(state["activeProfileId"], profiles[0]["id"]);
+    }
+
+    #[test]
+    fn switch_mirrors_active_profile() {
+        let mut state = legacy_state();
+        normalize_profiles(&mut state);
+        state["profiles"].as_array_mut().unwrap().push(json!({
+            "id": "p2", "name": "Leste",
+            "congregation": {"guid": "g2", "id": 74799, "name": "Leste"},
+            "circuitSection": "CE-021", "circuitGroup": "A",
+            "circuitVisitWeek": "", "conventionDate": "2027-07-16",
+            "assemblyDate": "", "coverSourceMidweek": "publication",
+            "coverSourceWeekend": "banner", "weekendOpeningSongs": {}
+        }));
+        state["activeProfileId"] = json!("p2");
+        normalize_profiles(&mut state);
+        assert_eq!(state["settings"]["congregation"]["guid"], "g2");
+        assert_eq!(state["settings"]["circuitGroup"], "A");
+        assert_eq!(state["settings"]["conventionDate"], "2027-07-16");
+    }
+
+    #[test]
+    fn live_gate_reasons() {
+        let mut state = json!({"overlay": {"visible": false, "video": {"playing": false}},
+            "timer": {"status": "idle"}, "operation": {"timeline": {"phase": "idle"}}});
+        assert!(live_reasons(&state).is_empty());
+        state["overlay"]["visible"] = json!(true);
+        state["timer"]["status"] = json!("running");
+        assert_eq!(live_reasons(&state), vec!["overlay", "timer"]);
+    }
+}

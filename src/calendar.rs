@@ -147,9 +147,25 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
         .ok()
         .and_then(|text| serde_json::from_str(text.trim_start_matches('\u{feff}')).ok());
     let today = crate::clock::now().strftime("%Y-%m-%d").to_string();
+    // Calendar cache is per congregation profile: switching profiles must
+    // never serve the other congregation's assembly/times.
+    let (profile_key, manual) = {
+        let state = app.store.snapshot().await;
+        let active = state["activeProfileId"].as_str().unwrap_or("");
+        let profile = state["profiles"].as_array()
+            .and_then(|list| list.iter().find(|p| p["id"].as_str() == Some(active)))
+            .cloned().unwrap_or(Value::Null);
+        let key = format!("{}|{}|{}{}",
+            active,
+            state["settings"]["congregation"]["guid"].as_str().unwrap_or(""),
+            state["settings"]["circuitSection"].as_str().unwrap_or(""),
+            state["settings"]["circuitGroup"].as_str().unwrap_or(""));
+        (key, profile)
+    };
 
     if let Some(cache) = &cache {
         let fresh = cache["fetchedOn"].as_str() == Some(today.as_str())
+            && cache["profileKey"].as_str() == Some(profile_key.as_str())
             && cache["memorialDate"].as_str().is_some_and(|d| !d.is_empty());
         if fresh {
             return Json(json!({"ok": true, "calendar": cache})).into_response();
@@ -165,6 +181,7 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
     };
     let mut info = json!({
         "fetchedOn": today,
+        "profileKey": profile_key,
         "memorialDate": cached_str("memorialDate"),
         "memorialDays": Value::Null,
         "yearText": cached_str("yearText"),
@@ -270,7 +287,15 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
                     for item in value["items"].as_array().into_iter().flatten() {
                         for assembly in item["assemblies"].as_array().into_iter().flatten() {
                             let section = assembly["circuitSectionName"].as_str().unwrap_or("");
-                            if section.starts_with(&circuit) {
+                            // Exact section when a group is set (CE-021A must
+                            // not match CE-021B); prefix only without group.
+                            let group = manual["circuitGroup"].as_str().unwrap_or("");
+                            let matches = if group.is_empty() {
+                                section.starts_with(&circuit)
+                            } else {
+                                section.replace(' ', "") == format!("{circuit}{group}")
+                            };
+                            if matches {
                                 events.push(json!({
                                     "kind": "assembly",
                                     "date": assembly["date"].clone(),
@@ -341,6 +366,39 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
                     }
                 }
             }
+        }
+    }
+    // Manual dates from the profile win over hub events of the same kind.
+    {
+        let mut events = info["events"].as_array().cloned().unwrap_or_default();
+        if let Ok(start) = manual["conventionDate"].as_str().unwrap_or("").parse::<jiff::civil::Date>() {
+            events.retain(|e| e["kind"].as_str() != Some("convention"));
+            events.push(json!({
+                "kind": "convention", "date": start.to_string(),
+                "endDate": (start + jiff::Span::new().days(2)).to_string(),
+                "label": "Congresso", "venue": "", "manual": true,
+            }));
+        }
+        if let Ok(date) = manual["assemblyDate"].as_str().unwrap_or("").parse::<jiff::civil::Date>() {
+            events.retain(|e| e["kind"].as_str() != Some("assembly"));
+            let group = manual["circuitGroup"].as_str().unwrap_or("");
+            events.push(json!({
+                "kind": "assembly", "date": date.to_string(),
+                "label": format!("{}{}", manual["circuitSection"].as_str().unwrap_or(""), group),
+                "venue": "", "manual": true,
+            }));
+        }
+        events.sort_by(|a, b| a["date"].as_str().cmp(&b["date"].as_str()));
+        info["events"] = json!(events);
+        let times = &manual["meetingTimes"];
+        if times["midweekTime"].is_string() && times["weekendTime"].is_string() {
+            info["meetingTimes"] = json!({
+                "midweekDay": times["midweekDay"].clone(),
+                "midweekTime": times["midweekTime"].clone(),
+                "weekendDay": times["weekendDay"].clone(),
+                "weekendTime": times["weekendTime"].clone(),
+                "manual": true,
+            });
         }
     }
     info["dailyStale"] = json!(info["dailyDate"].as_str() != Some(today.as_str()));

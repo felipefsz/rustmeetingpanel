@@ -161,6 +161,9 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
                 },
                 "all" => {
                     state["settings"] = defaults;
+                    state["profiles"] = json!([]);
+                    state["activeProfileId"] = json!("");
+                    crate::profiles::normalize_profiles(state);
                     state["overlay"]["performanceMode"] = json!("full");
                     state["overlay"]["activeSpeakerIndices"] = json!([]);
                     // Cache folders deletion intentionally left out (see header).
@@ -185,6 +188,14 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
         int_field(&settings, state, "cacheMaxGb", 2, 64);
         if has(&settings, "circuitSection") {
             state["settings"]["circuitSection"] = json!(trunc(&s(&settings["circuitSection"]), 16));
+        }
+        enum_field(&settings, state, "circuitGroup", &["", "A", "B"]);
+        for field in ["conventionDate", "assemblyDate"] {
+            if has(&settings, field) {
+                let date = s(&settings[field]);
+                let valid = date.parse::<jiff::civil::Date>().is_ok();
+                state["settings"][field] = json!(if valid { date } else { String::new() });
+            }
         }
         if has(&settings, "circuitVisitWeek") {
             let week = s(&settings["circuitVisitWeek"]);
@@ -377,6 +388,7 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
             }
             state["settings"]["shortcuts"] = json!(shortcuts);
         }
+        crate::profiles::fold_settings_into_active(state);
     }).await;
     // Remove-OldWeekCache after every settings save (cacheWeeks retention).
     let expired = crate::weekcache::prune_for_state(&app.root, &state);

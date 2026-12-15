@@ -31,6 +31,8 @@ fn backup_of(state: &Value) -> Value {
         "version": env!("CARGO_PKG_VERSION"),
         "createdAt": crate::clock::now_iso_frac(),
         "settings": state["settings"].clone(),
+        "profiles": state["profiles"].clone(),
+        "activeProfileId": state["activeProfileId"].clone(),
         "mediaItems": state["mediaItems"].clone(),
         "speakers": state["overlay"]["speakers"].clone(),
     })
@@ -98,11 +100,21 @@ pub async fn restore(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
     }
     let media_items = backup["mediaItems"].clone();
     let speakers = backup["speakers"].clone();
+    let profiles = backup["profiles"].clone();
+    let active_profile = backup["activeProfileId"].clone();
     app.store
         .update(|state| {
             state["mediaItems"] = media_items;
             if speakers.is_array() {
                 state["overlay"]["speakers"] = speakers;
+            }
+            if profiles.is_array() {
+                state["profiles"] = profiles;
+                state["activeProfileId"] = active_profile;
+                crate::profiles::normalize_profiles(state);
+            } else {
+                state["profiles"] = json!([]);
+                state["activeProfileId"] = json!("");
             }
         })
         .await;

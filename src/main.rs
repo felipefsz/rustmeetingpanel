@@ -29,6 +29,7 @@ mod playlist;
 mod preflight;
 mod upload;
 mod program;
+mod profiles;
 mod update;
 mod appstatus;
 mod backup;
@@ -146,6 +147,7 @@ const API_ROUTES: &[(&str, &[&str])] = &[
     ("/api/song-catalog", &["GET"]),
     ("/api/notification", &["POST"]),
     ("/api/settings", &["POST"]),
+    ("/api/profiles", &["POST"]),
     ("/api/backup", &["GET"]),
     ("/api/backup/restore", &["POST"]),
     ("/api/backup/undo", &["POST"]),
@@ -338,6 +340,7 @@ async fn serve(port: u16) {
         .route("/api/video/state", get(ops::video_state))
         .route("/api/video", post(video::video))
         .route("/api/settings", post(update::settings_post))
+        .route("/api/profiles", post(profiles::profiles_post))
         .route("/api/backup", get(backup::export))
         .route("/api/backup/restore", post(backup::restore))
         .route("/api/backup/undo", post(backup::undo_restore))
