@@ -11,8 +11,8 @@ estável. Funcional primeiro; Android é luxo pra depois (pausado).
 - [ ] Release legada v1.1.0-ps1 publicada (sem marcar latest).
 
 ## Camada 1 — Confiabilidade do núcleo
-- [ ] Teto de conexões SSE por cliente + métricas simples no log.
-- [ ] Quota de disco do cache + varredura de .part órfãos no boot.
+- [x] Teto de conexões SSE global (64) + por IP (8; loopback 32).
+- [~] Varredura de .part órfãos no boot feita; quota em bytes pendente.
 - [ ] Playlist em streaming (sem buffer de até 2 GiB em RAM).
 - [ ] CI de frontend: check JS/i18n/encoding/layout em todo push.
 - [ ] cargo-deny como job no CI; Dependabot/Renovate para crates.

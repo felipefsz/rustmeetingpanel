@@ -14,20 +14,71 @@
 
 use crate::AppState;
 use axum::{
-    extract::State,
+    extract::{ConnectInfo, Extension, State},
     http::header,
     response::{
         sse::{Event, Sse},
         IntoResponse, Response,
     },
 };
-use std::{convert::Infallible, sync::Arc, time::Duration};
+use std::{
+    convert::Infallible,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 
-pub async fn events(State(app): State<Arc<AppState>>) -> Response {
+/// Hard cap on simultaneous SSE clients (panel + overlay + remotes).
+const MAX_SSE_CLIENTS: usize = 64;
+static SSE_CLIENTS: AtomicUsize = AtomicUsize::new(0);
+
+struct SseGuard {
+    ip: std::net::IpAddr,
+}
+impl Drop for SseGuard {
+    fn drop(&mut self) {
+        SSE_CLIENTS.fetch_sub(1, Ordering::SeqCst);
+        if let Ok(mut map) = SSE_PER_IP.lock() {
+            if let Some(count) = map.get_mut(&self.ip) {
+                *count = count.saturating_sub(1);
+                if *count == 0 { map.remove(&self.ip); }
+            }
+        }
+    }
+}
+
+static SSE_PER_IP: std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, usize>> =
+    std::sync::Mutex::new(std::collections::HashMap::new());
+
+pub async fn events(
+    State(app): State<Arc<AppState>>,
+    connect: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
+) -> Response {
+    let ip = connect.map(|Extension(ConnectInfo(addr))| addr.ip())
+        .unwrap_or(std::net::IpAddr::from([127, 0, 0, 1]));
+    let per_ip_cap = if ip.is_loopback() { 32 } else { 8 };
+    {
+        let mut map = SSE_PER_IP.lock().unwrap_or_else(|e| e.into_inner());
+        let count = map.entry(ip).or_insert(0);
+        if *count >= per_ip_cap {
+            return (axum::http::StatusCode::TOO_MANY_REQUESTS, "Muitas conexões ao vivo deste aparelho.").into_response();
+        }
+        *count += 1;
+    }
+    if SSE_CLIENTS.fetch_add(1, Ordering::SeqCst) >= MAX_SSE_CLIENTS {
+        SSE_CLIENTS.fetch_sub(1, Ordering::SeqCst);
+        if let Ok(mut map) = SSE_PER_IP.lock() {
+            if let Some(count) = map.get_mut(&ip) { *count = count.saturating_sub(1); }
+        }
+        return (axum::http::StatusCode::TOO_MANY_REQUESTS, "Muitas conexões ao vivo.").into_response();
+    }
+    let guard = SseGuard { ip };
     // (receiver, last revision sent, first emission pending)
     let stream = futures_util::stream::unfold(
-        (app.store.subscribe(), None::<i64>, true),
-        |(mut rx, mut last, first)| async move {
+        (app.store.subscribe(), None::<i64>, true, guard),
+        |(mut rx, mut last, first, guard)| async move {
             if !first && rx.changed().await.is_err() {
                 return None;
             }
@@ -44,7 +95,7 @@ pub async fn events(State(app): State<Arc<AppState>>) -> Response {
                     .id(published.revision.to_string())
                     .data(published.video_json.as_ref())
             };
-            Some((Ok::<Event, Infallible>(event), (rx, last, false)))
+            Some((Ok::<Event, Infallible>(event), (rx, last, false, guard)))
         },
     );
 
