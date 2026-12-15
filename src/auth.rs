@@ -128,7 +128,7 @@ fn is_view_api(path: &str) -> bool {
     matches!(
         path,
         "/api/health" | "/api/state" | "/api/events" | "/api/video/state"
-            | "/api/calendar" | "/api/languages" | "/api/song-catalog" | "/api/preflight"
+            | "/api/calendar" | "/api/languages" | "/api/session" | "/api/song-catalog" | "/api/preflight"
     )
 }
 

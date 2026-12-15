@@ -411,7 +411,28 @@ pub fn authenticate(app: &AppState, session_token: &str) -> Option<Value> {
     }
     Some(json!({
         "id": device["id"], "name": device["name"], "role": device["role"],
+        "sessionExpiresAt": session_expiry(&device),
     }))
+}
+
+/// GET /api/session — role and expiry for the calling device (or local).
+pub async fn session_info(
+    State(app): State<std::sync::Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    let cookie = headers.get(header::COOKIE).and_then(|v| v.to_str().ok());
+    let authorization = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok());
+    let token = crate::auth::session_token(cookie, authorization).unwrap_or_default();
+    match authenticate(&app, &token) {
+        Some(device) => Json(json!({
+            "ok": true, "local": false,
+            "role": device["role"], "name": device["name"],
+            "sessionExpiresAt": device["sessionExpiresAt"],
+        }))
+        .into_response(),
+        None => Json(json!({"ok": true, "local": true, "role": "operate", "sessionExpiresAt": Value::Null}))
+            .into_response(),
+    }
 }
 
 #[cfg(test)]

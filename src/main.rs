@@ -131,6 +131,7 @@ const API_ROUTES: &[(&str, &[&str])] = &[
     ("/api/pair/token", &["POST"]),
     ("/api/pair/claim", &["POST"]),
     ("/api/pair/devices", &["GET"]),
+    ("/api/session", &["GET"]),
     ("/api/shutdown", &["POST"]),
     ("/api/state", &["GET", "HEAD", "POST"]),
     ("/api/video/state", &["GET", "HEAD"]),
@@ -302,6 +303,7 @@ async fn serve(port: u16) {
         .route("/api/pair/token", post(pairing::pair_token))
         .route("/api/pair/claim", post(pairing::pair_claim))
         .route("/api/pair/devices", get(pairing::pair_devices))
+        .route("/api/session", get(pairing::session_info))
         .route("/api/pair/devices/{id}", axum::routing::delete(pairing::pair_revoke))
         .route("/api/state", get(state).post(update::state_post))
         .route("/api/timer", post(ops::timer))
