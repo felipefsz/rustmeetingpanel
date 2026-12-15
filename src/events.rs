@@ -40,10 +40,12 @@ struct SseGuard {
 impl Drop for SseGuard {
     fn drop(&mut self) {
         SSE_CLIENTS.fetch_sub(1, Ordering::SeqCst);
-        if let Ok(mut map) = SSE_PER_IP.lock() {
-            if let Some(count) = map.get_mut(&self.ip) {
-                *count = count.saturating_sub(1);
-                if *count == 0 { map.remove(&self.ip); }
+        if let Ok(mut map) = SSE_PER_IP.lock()
+            && let Some(count) = map.get_mut(&self.ip)
+        {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                map.remove(&self.ip);
             }
         }
     }
@@ -57,11 +59,14 @@ pub async fn events(
     State(app): State<Arc<AppState>>,
     connect: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
 ) -> Response {
-    let ip = connect.map(|Extension(ConnectInfo(addr))| addr.ip())
-        .unwrap_or(std::net::IpAddr::from([127, 0, 0, 1]));
+    let ip = connect.map_or(std::net::IpAddr::from([127, 0, 0, 1]), |Extension(ConnectInfo(addr))| {
+        addr.ip()
+    });
     let per_ip_cap = if ip.is_loopback() { 32 } else { 8 };
     {
-        let mut map = SSE_PER_IP.lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = SSE_PER_IP
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let count = map.entry(ip).or_insert(0);
         if *count >= per_ip_cap {
             return (axum::http::StatusCode::TOO_MANY_REQUESTS, "Muitas conexões ao vivo deste aparelho.").into_response();
@@ -70,8 +75,10 @@ pub async fn events(
     }
     if SSE_CLIENTS.fetch_add(1, Ordering::SeqCst) >= MAX_SSE_CLIENTS {
         SSE_CLIENTS.fetch_sub(1, Ordering::SeqCst);
-        if let Ok(mut map) = SSE_PER_IP.lock() {
-            if let Some(count) = map.get_mut(&ip) { *count = count.saturating_sub(1); }
+        if let Ok(mut map) = SSE_PER_IP.lock()
+            && let Some(count) = map.get_mut(&ip)
+        {
+            *count = count.saturating_sub(1);
         }
         return (axum::http::StatusCode::TOO_MANY_REQUESTS, "Muitas conexões ao vivo.").into_response();
     }

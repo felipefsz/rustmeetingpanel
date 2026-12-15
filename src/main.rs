@@ -481,18 +481,24 @@ async fn auth_middleware(
     }
 }
 
-/// Append one line to storage/meetingpanel.log (and stdout when a console
-/// exists), rotating at 1 MiB to meetingpanel.log.1 (one generation kept).
-
 /// Remove orphaned partial downloads from a previous crash/close.
 fn sweep_part_files(root: &std::path::Path) {
     fn walk(dir: &std::path::Path, depth: usize) {
-        if depth > 6 { return; }
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        if depth > 6 {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() { walk(&path, depth + 1); }
-            else if path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.contains(".part")) {
+            if path.is_dir() {
+                walk(&path, depth + 1);
+            } else if path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.contains(".part"))
+            {
                 let _ = std::fs::remove_file(&path);
             }
         }
@@ -501,6 +507,8 @@ fn sweep_part_files(root: &std::path::Path) {
     walk(&root.join("storage"), 0);
 }
 
+/// Append one line to storage/meetingpanel.log (and stdout when a console
+/// exists), rotating at 1 MiB to meetingpanel.log.1 (one generation kept).
 fn log_line(root: &std::path::Path, message: &str) {
     println!("{message}");
     let dir = root.join("storage");

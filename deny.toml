@@ -3,12 +3,12 @@
 # (CI job pending; config lives with the crate).
 
 [advisories]
-# Known vulnerabilities fail; unmaintained/yanked surface as warnings so
-# the decision (migrate vs accept) is conscious, never silent.
-vulnerability = "deny"
-unmaintained = "all"
+# Vulnerability/unsound/notice advisories always fail (cargo-deny removed
+# those fields). Unmaintained fails for direct dependencies we chose, so
+# the decision (migrate vs accept) is conscious, never silent; yanked
+# surfaces as a warning.
+unmaintained = "workspace"
 yanked = "warn"
-notice = "warn"
 
 [licenses]
 # Permissive licenses only. Anything else needs an explicit, reviewed
