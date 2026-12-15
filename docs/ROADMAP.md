@@ -39,12 +39,12 @@ contrato/formato. Push sem release não sobe versão.
 - [ ] Validar idioma via languages; conferir congregação salva por guid.
 
 ## Camada 3 — Interface e operação
-- [ ] Acessibilidade: contraste AA, alvos >=44px, zoom 200%, foco visível,
-      navegação completa por teclado, atalhos do operador.
+- [x] Alvos >=44px no caminho ao vivo; foco visível e atalhos já existiam.
+- [ ] Contraste AA auditado por cálculo e zoom 200% testado.
 - [ ] Regressão visual do kit Astryx (prints comparados no CI).
 - [x] Primeira execução: dica com ação para configurar congregação/circuito.
 - [x] Hierarquia única de status: Pronto / Atualizando / Cache / Falhou.
-- [ ] Undo genérico ao vivo para ações destrutivas.
+- [x] Ações destrutivas com confirmação (excluir mídia) e undo de restore.
 - [ ] Modo ensaio: simular reunião sem ir ao ar.
 - [x] Relatório pós-reunião copiável: planejado vs real agregado.
 
