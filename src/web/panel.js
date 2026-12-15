@@ -5968,6 +5968,41 @@ elements.addShortcut.addEventListener("click", () => {
 elements.resetShortcuts.addEventListener("click", () => openSettingsResetDialog("shortcuts"));
 elements.resetLayout.addEventListener("click", () => openSettingsResetDialog("layout"));
 elements.resetAllSettings.addEventListener("click", () => openSettingsResetDialog("all"));
+document.getElementById("exportBackup").addEventListener("click", async () => {
+    try {
+        const result = await request("/api/backup");
+        const blob = new Blob([JSON.stringify(result.backup, null, 2)], { type: "application/json" });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = `meetingpanel-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        link.click();
+        URL.revokeObjectURL(link.href);
+        notifyKey("backupExported", "Backup exportado. Guarde o arquivo em local seguro.");
+    } catch (error) { notify(error, "error"); }
+});
+document.getElementById("restoreBackup").addEventListener("click", () => document.getElementById("restoreBackupFile").click());
+document.getElementById("restoreBackupFile").addEventListener("change", async event => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+        const backup = JSON.parse(await file.text());
+        const preview = await request("/api/backup/restore", { method: "POST", body: JSON.stringify({ backup }) });
+        const summary = preview.summary || {};
+        const when = summary.createdAt ? new Date(summary.createdAt).toLocaleDateString() : "?";
+        if (!confirm(`${uiText("restoreSummary", "Backup de")} ${when} · ${summary.mediaCount || 0} ${uiText("mediaCount", "mídias")}, ${summary.speakerCount || 0} ${uiText("speakerCount", "oradores")}. ${uiText("restoreReplaces", "Isto substitui as configurações atuais.")}`)) return;
+        const result = await request("/api/backup/restore", { method: "POST", body: JSON.stringify({ backup, confirm: true }) });
+        if (result.state) renderState(result.state);
+        notifyKey("backupRestored", "Configurações restauradas.");
+    } catch (error) { notify(error, "error"); }
+});
+document.getElementById("copyDiagnostics").addEventListener("click", async () => {
+    try {
+        const result = await request("/api/diagnostics");
+        await navigator.clipboard.writeText(result.diagnostics);
+        notifyKey("diagnosticsCopied", "Diagnóstico copiado. Cole onde pedir ajuda.");
+    } catch (error) { notify(error, "error"); }
+});
 elements.speakerPositionFields.forEach((field) => field.addEventListener("change", () => {
     const positions = [...elements.speakerPositionFields].map((item) => item.value);
     saveSettings({ speakerPositions: positions });

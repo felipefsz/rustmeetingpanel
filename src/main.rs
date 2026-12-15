@@ -30,6 +30,7 @@ mod upload;
 mod program;
 mod update;
 mod appstatus;
+mod backup;
 mod auth;
 mod selfupdate;
 mod theme;
@@ -142,6 +143,10 @@ const API_ROUTES: &[(&str, &[&str])] = &[
     ("/api/song-catalog", &["GET"]),
     ("/api/notification", &["POST"]),
     ("/api/settings", &["POST"]),
+    ("/api/backup", &["GET"]),
+    ("/api/backup/restore", &["POST"]),
+    ("/api/backup/undo", &["POST"]),
+    ("/api/diagnostics", &["GET"]),
     ("/api/timer", &["POST"]),
     ("/api/speaker", &["POST"]),
     ("/api/program", &["POST"]),
@@ -304,6 +309,10 @@ async fn serve(port: u16) {
         .route("/api/video/state", get(ops::video_state))
         .route("/api/video", post(video::video))
         .route("/api/settings", post(update::settings_post))
+        .route("/api/backup", get(backup::export))
+        .route("/api/backup/restore", post(backup::restore))
+        .route("/api/backup/undo", post(backup::undo_restore))
+        .route("/api/diagnostics", get(backup::diagnostics))
         .route("/api/action", post(action::action))
         .route("/api/program", post(program::program))
         .route("/api/meeting-type", post(program::meeting_type))

@@ -890,6 +890,10 @@
                     <section class="settings-page" data-settings-panel="reset" hidden>
                         <div class="settings-page-heading"><p class="eyebrow">Restaurar</p><h3>Voltar aos padrões</h3><p>Apaga todo o cache e restaura todas as configurações. A semana será recarregada automaticamente.</p></div>
                         <div class="settings-reset-panel">
+                            <button class="button button-reset" id="exportBackup" type="button"><strong data-i18n="exportBackup">Exportar backup</strong><span data-i18n="exportBackupHint">Configurações, oradores e mídias. Sem cache, senhas nem pareamentos.</span></button>
+                            <button class="button button-reset" id="restoreBackup" type="button"><strong data-i18n="restoreBackup">Restaurar de arquivo</strong><span data-i18n="restoreBackupHint">Mostra um resumo antes de substituir.</span></button>
+                            <input id="restoreBackupFile" type="file" accept=".json,application/json" hidden>
+                            <button class="button button-reset" id="copyDiagnostics" type="button"><strong data-i18n="copyDiagnostics">Copiar diagnóstico</strong><span data-i18n="copyDiagnosticsHint">Versão, semana, cache e estado — sem dados pessoais.</span></button>
                             <button class="button button-reset" id="resetShortcuts" type="button"><strong>Atalhos</strong><span>Restaura apenas as teclas.</span></button>
                             <button class="button button-reset" id="resetLayout" type="button"><strong>Ordem e grade</strong><span>Restaura posição e largura das seções.</span></button>
                             <button class="button button-reset-danger" id="resetAllSettings" type="button"><strong>Tudo</strong><span>Cache, aparência, grade e atalhos. A semana é recarregada.</span></button>
