@@ -3524,8 +3524,8 @@ function syncSettingsDraftForm() {
     elements.quickCacheWeeks.value = String(settings.cacheWeeks);
     elements.quickCacheMaxGb.value = String([2, 4, 8, 16, 32, 64].includes(Number(settings.cacheMaxGb)) ? Number(settings.cacheMaxGb) : 8);
     refreshCacheMeter();
-    document.getElementById("circuitVisitWeek").value = settings.circuitVisitWeek || "";
     document.getElementById("circuitSection").value = settings.circuitSection || "";
+    syncProfileDateFields(settings);
     document.getElementById("congregationCurrent").textContent = settings.congregation?.name || "";
     elements.videoQuality.value = settings.videoQuality || "1080p";
     elements.outputResolution.value = settings.outputResolution || "auto";
@@ -4241,6 +4241,7 @@ function renderState(nextState) {
     if (Number.isFinite(nextRevision) && lastKnownRevision >= 0 && nextRevision < lastKnownRevision) return state;
     const viewAnchor = captureViewAnchor();
     state = nextState;
+    renderProfileTrigger(state);
     const settings = state.settings && typeof state.settings === "object" ? state.settings : {};
     lastKnownRevision = Number(state.revision || 0);
     window.PanelI18n?.sync(state.settings?.sourceLanguage || "pt");
@@ -4257,6 +4258,8 @@ function renderState(nextState) {
         elements.sourceLink.hidden = !meeting.sourceUrl;
         elements.weekYear.value = meeting.year;
         elements.weekNumber.value = meeting.week;
+        const monday = isoWeekMonday(meeting.year, meeting.week);
+        if (monday) document.getElementById("weekDate").value = monday;
     }
     else {
         elements.meetingTitle.textContent = state.lastError || uiText("noWeek", "Não há uma semana disponível.");
@@ -6024,9 +6027,7 @@ document.getElementById("restoreBackupFile").addEventListener("change", async ev
 document.getElementById("circuitSection").addEventListener("change", event => {
     if (settingsDraft) { settingsDraft.settings.circuitSection = event.target.value.trim().toUpperCase(); markSettingsDraft(); }
 });
-document.getElementById("circuitVisitWeek").addEventListener("change", event => {
-    if (settingsDraft) { settingsDraft.settings.circuitVisitWeek = event.target.value; markSettingsDraft(); }
-});
+// Visit/convention/assembly dates use the kit calendar (see profile dates below).
 document.getElementById("congregationSearchBtn").addEventListener("click", async () => {
     const query = document.getElementById("congregationSearch").value.trim();
     const box = document.getElementById("congregationResults");
@@ -6749,7 +6750,7 @@ async function showCalendarNotice() {
         const badge = document.getElementById("calendarBadge");
         const visitWeek = state?.settings?.circuitVisitWeek;
         const now = new Date();
-        const isoWeek = `${now.getFullYear()}-W${String(Math.ceil((((now - new Date(now.getFullYear(), 0, 1)) / 86400000) + new Date(now.getFullYear(), 0, 1).getDay() + 1) / 7)).padStart(2, "0")}`;
+        const isoWeek = isoWeekOf(now.toISOString().slice(0, 10));
         if (calendar.memorialDate && calendar.memorialDays >= 0 && calendar.memorialDays <= 60) {
             const date = new Date(`${calendar.memorialDate}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" });
             badge.textContent = `Celebração · ${date} · sem reunião`;
@@ -6757,11 +6758,14 @@ async function showCalendarNotice() {
         } else if (calendar.events?.length) {
             const event = calendar.events[0];
             const date = new Date(`${event.date}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-            badge.textContent = event.kind === "assembly" ? `Assembleia ${event.label} · ${date}` : `Congresso · ${date}`;
+            const end = event.endDate ? ` a ${new Date(`${event.endDate}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" })}` : "";
+            badge.textContent = event.kind === "assembly" ? `Assembleia ${event.label} · ${date} · sem reunião local` : `Congresso · ${date}${end} · sem reunião local`;
             badge.hidden = false;
         } else if (visitWeek && visitWeek >= isoWeek) {
             badge.textContent = `Visita do viajante · semana ${visitWeek.slice(6)}/${visitWeek.slice(0, 4)}`;
             badge.hidden = false;
+        } else {
+            badge.hidden = true;
         }
         if (calendar.memorialDate && calendar.memorialDays >= 0 && calendar.memorialDays <= 60) {
             const date = new Date(`${calendar.memorialDate}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
@@ -6822,4 +6826,272 @@ document.getElementById("updateApply")?.addEventListener("click", async (event) 
         status.textContent = error?.message || "A atualização falhou; nada foi alterado.";
         event.currentTarget.disabled = false;
     }
+});
+
+// ---- Congregation profiles (Netflix-style picker) + profile calendar dates ----
+const PROFILE_COLORS = ["#2a6b77", "#942924", "#ab7800", "#577375", "#4f2b0f", "#345050"];
+let profilesManageMode = false;
+let profileEditingId = null;
+
+function activeProfileOf(source) {
+    const list = source?.profiles || [];
+    return list.find(p => p.id === source?.activeProfileId) || list[0] || null;
+}
+function profileInitial(profile) {
+    return (profile?.name || "C").trim().charAt(0).toUpperCase() || "C";
+}
+function renderProfileTrigger(source) {
+    const profile = activeProfileOf(source);
+    if (!profile) return;
+    const avatar = document.getElementById("profileAvatar");
+    avatar.textContent = profileInitial(profile);
+    avatar.style.background = profile.color || PROFILE_COLORS[0];
+    document.getElementById("profileTriggerName").textContent = profile.name;
+    // First open with 2+ profiles: ask who's using the panel (once/session).
+    if ((source.profiles || []).length > 1
+        && !sessionStorage.getItem("mp-profile-chosen")
+        && !document.getElementById("profilesDialog").open) {
+        openProfilesDialog();
+    }
+}
+function profileSubtitle(profile) {
+    const parts = [];
+    if (profile.congregation?.name && profile.congregation.name !== profile.name) parts.push(profile.congregation.name);
+    if (profile.circuitSection) parts.push(`${profile.circuitSection}${profile.circuitGroup ? " " + profile.circuitGroup : ""}`);
+    return parts.join(" · ");
+}
+function renderProfilesGrid() {
+    const grid = document.getElementById("profilesGrid");
+    grid.replaceChildren();
+    (state?.profiles || []).forEach((profile, index) => {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "profile-card" + (profile.id === state.activeProfileId ? " is-active" : "");
+        card.style.setProperty("--profile-index", index);
+        const avatar = document.createElement("span");
+        avatar.className = "profile-avatar";
+        avatar.style.background = profile.color || PROFILE_COLORS[index % PROFILE_COLORS.length];
+        avatar.textContent = profileInitial(profile);
+        const name = document.createElement("strong");
+        name.textContent = profile.name;
+        card.append(avatar, name);
+        const sub = profileSubtitle(profile);
+        if (sub) { const small = document.createElement("small"); small.textContent = sub; card.append(small); }
+        if (profile.id === state.activeProfileId) {
+            const badge = document.createElement("span");
+            badge.className = "profile-active-badge";
+            badge.textContent = uiText("profileActive", "Em uso");
+            card.append(badge);
+        }
+        card.addEventListener("click", () => {
+            if (profilesManageMode) openProfileEditor(profile);
+            else switchProfile(profile);
+        });
+        grid.append(card);
+    });
+}
+function openProfilesDialog() {
+    renderProfilesGrid();
+    showDialog(document.getElementById("profilesDialog"));
+}
+async function profilesAction(payload) {
+    const result = await request("/api/profiles", { method: "POST", body: JSON.stringify(payload) });
+    if (state) { state.profiles = result.profiles; state.activeProfileId = result.activeProfileId; }
+    renderProfileTrigger(state);
+    renderProfilesGrid();
+    return result;
+}
+async function switchProfile(profile) {
+    sessionStorage.setItem("mp-profile-chosen", "1");
+    if (profile.id === state?.activeProfileId) {
+        closeDialog(document.getElementById("profilesDialog"));
+        return;
+    }
+    if (settingsDraftDirty) {
+        notify(uiText("profileDraftDirty", "Salve ou descarte as configurações em edição antes de trocar de perfil."), "error");
+        return;
+    }
+    try {
+        await profilesAction({ action: "switch", id: profile.id });
+    } catch (error) {
+        if (error.code !== "liveMeeting") { notify(error, "error"); return; }
+        const ok = window.confirm(uiText("profileLiveConfirm",
+            "Há uma reunião em andamento. Trocar de congregação mesmo assim? A cena no ar não muda; capa e horários novos valem na próxima atualização."));
+        if (!ok) return;
+        try { await profilesAction({ action: "switch", id: profile.id, confirmLive: true }); }
+        catch (retryError) { notify(retryError, "error"); return; }
+    }
+    closeDialog(document.getElementById("profilesDialog"));
+    notify(uiTextFormat("profileSwitched", "Perfil ativo: {name}.", { name: profile.name }), "success");
+    showCalendarNotice?.();
+}
+function openProfileEditor(profile) {
+    profileEditingId = profile.id;
+    const editor = document.getElementById("profileEditor");
+    editor.hidden = false;
+    document.getElementById("profileEditorName").value = profile.name;
+    const colors = document.getElementById("profileEditorColors");
+    colors.replaceChildren();
+    for (const color of PROFILE_COLORS) {
+        const swatch = document.createElement("button");
+        swatch.type = "button";
+        swatch.className = "profile-color-swatch";
+        swatch.style.background = color;
+        swatch.dataset.color = color;
+        swatch.setAttribute("aria-pressed", String(color === profile.color));
+        swatch.setAttribute("aria-label", color);
+        swatch.addEventListener("click", () => {
+            colors.querySelectorAll(".profile-color-swatch").forEach(el =>
+                el.setAttribute("aria-pressed", String(el === swatch)));
+        });
+        colors.append(swatch);
+    }
+    document.getElementById("profileEditorDelete").disabled =
+        profile.id === state?.activeProfileId || (state?.profiles || []).length <= 1;
+    document.getElementById("profileEditorName").focus();
+}
+document.getElementById("profileTrigger").addEventListener("click", openProfilesDialog);
+document.getElementById("profilesClose").addEventListener("click", () => {
+    sessionStorage.setItem("mp-profile-chosen", "1");
+    closeDialog(document.getElementById("profilesDialog"));
+});
+document.getElementById("profilesManage").addEventListener("click", event => {
+    profilesManageMode = !profilesManageMode;
+    event.currentTarget.setAttribute("aria-pressed", String(profilesManageMode));
+    if (!profilesManageMode) document.getElementById("profileEditor").hidden = true;
+    notify(profilesManageMode
+        ? uiText("profilesManageHint", "Toque num perfil para renomear, mudar a cor ou excluir.")
+        : uiText("profilesPickHint", "Toque num perfil para usar o painel com ele."));
+});
+document.getElementById("profileCreate").addEventListener("click", async () => {
+    try {
+        const result = await profilesAction({ action: "create", profile: {} });
+        const created = result.profiles[result.profiles.length - 1];
+        profilesManageMode = true;
+        openProfileEditor(created);
+        notify(uiText("profileCreated", "Perfil criado. Renomeie e depois busque a congregação em Configurações › Fontes."));
+    } catch (error) { notify(error, "error"); }
+});
+document.getElementById("profileEditorCancel").addEventListener("click", () => {
+    document.getElementById("profileEditor").hidden = true;
+});
+document.getElementById("profileEditorDelete").addEventListener("click", async () => {
+    if (!profileEditingId) return;
+    if (!window.confirm(uiText("profileDeleteConfirm", "Excluir este perfil? A congregação e as datas dele serão removidas deste computador."))) return;
+    try {
+        await profilesAction({ action: "delete", id: profileEditingId });
+        document.getElementById("profileEditor").hidden = true;
+    } catch (error) { notify(error, "error"); }
+});
+document.getElementById("profileEditor").addEventListener("submit", async event => {
+    event.preventDefault();
+    const color = document.querySelector("#profileEditorColors .profile-color-swatch[aria-pressed='true']")?.dataset.color;
+    try {
+        await profilesAction({ action: "update", id: profileEditingId, profile: {
+            name: document.getElementById("profileEditorName").value.trim(),
+            ...(color ? { color } : {})
+        } });
+        document.getElementById("profileEditor").hidden = true;
+    } catch (error) { notify(error, "error"); }
+});
+
+// Profile calendar dates: same kit calendar as the meeting week picker.
+function isoWeekMonday(year, week) {
+    const jan4 = new Date(year, 0, 4);
+    const monday = new Date(year, 0, 4 - ((jan4.getDay() + 6) % 7) + (week - 1) * 7);
+    return monday.toISOString().slice(0, 10);
+}
+function dateLabel(iso) {
+    if (!iso) return "";
+    return new Intl.DateTimeFormat(document.documentElement.lang || "pt-BR",
+        { weekday: "short", day: "numeric", month: "short", year: "numeric" })
+        .format(new Date(iso + "T12:00:00"));
+}
+function addDaysIso(iso, days) {
+    const date = new Date(iso + "T12:00:00");
+    date.setDate(date.getDate() + days);
+    return date.toISOString().slice(0, 10);
+}
+function isoWeekOf(iso) {
+    const date = new Date(iso + "T12:00:00");
+    const monday = new Date(date); monday.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+    const thursday = new Date(monday); thursday.setDate(monday.getDate() + 3);
+    const first = new Date(thursday.getFullYear(), 0, 4);
+    const firstMonday = new Date(first); firstMonday.setDate(first.getDate() - ((first.getDay() + 6) % 7));
+    const week = 1 + Math.round((monday - firstMonday) / 604800000);
+    return `${thursday.getFullYear()}-W${String(week).padStart(2, "0")}`;
+}
+function syncProfileDateFields(settings) {
+    const visitWeek = settings.circuitVisitWeek || "";
+    if (visitWeek) {
+        const [year, week] = visitWeek.split("-W").map(Number);
+        document.getElementById("circuitVisitDate").value = isoWeekMonday(year, week);
+    } else document.getElementById("circuitVisitDate").value = "";
+    document.getElementById("conventionDateInput").value = settings.conventionDate || "";
+    document.getElementById("assemblyDateInput").value = settings.assemblyDate || "";
+    document.querySelectorAll("[data-circuit-group]").forEach(button =>
+        button.setAttribute("aria-pressed", String(button.dataset.circuitGroup === (settings.circuitGroup || ""))));
+    updateProfileDateSummaries(settings);
+}
+function updateProfileDateSummaries(settings) {
+    const visit = settings.circuitVisitWeek || "";
+    document.getElementById("circuitVisitTrigger").textContent = visit
+        ? uiTextFormat("visitWeekLabel", "Semana de {date}", { date: dateLabel(document.getElementById("circuitVisitDate").value) })
+        : uiText("chooseWeek", "Escolher semana");
+    document.getElementById("circuitVisitSummary").textContent = visit
+        ? uiText("visitWeekEffect", "A semana aparece marcada no selo do calendário.")
+        : "";
+    const convention = settings.conventionDate || "";
+    document.getElementById("conventionTrigger").textContent = convention
+        ? `${dateLabel(convention)} → ${dateLabel(addDaysIso(convention, 2))}`
+        : uiText("informDate", "Informar data");
+    document.getElementById("conventionSummary").textContent = convention
+        ? uiText("conventionEffect", "Congresso de 3 dias: sem reunião local nesse fim de semana.")
+        : uiText("conventionHint", "Informe o primeiro dia (sexta); os 3 dias são calculados.");
+    const assembly = settings.assemblyDate || "";
+    document.getElementById("assemblyTrigger").textContent = assembly
+        ? dateLabel(assembly) : uiText("informDate", "Informar data");
+    document.getElementById("assemblySummary").textContent = assembly
+        ? uiText("assemblyEffect", "Sem reunião local nesse fim de semana.")
+        : uiText("assemblyHint", "Se não informar, a data vem do hub pelo circuito e grupo.");
+}
+function draftDateChange(field, value) {
+    if (!settingsDraft) return;
+    settingsDraft.settings[field] = value;
+    markSettingsDraft();
+    updateProfileDateSummaries(settingsDraft.settings);
+}
+document.getElementById("circuitVisitDate").addEventListener("change", event => {
+    draftDateChange("circuitVisitWeek", event.target.value ? isoWeekOf(event.target.value) : "");
+    document.getElementById("circuitVisitResult").textContent = event.target.value
+        ? uiTextFormat("visitWeekRange", "{start} a {end}", {
+            start: dateLabel(addDaysIso(event.target.value, -((new Date(event.target.value + "T12:00:00").getDay() + 6) % 7))),
+            end: dateLabel(addDaysIso(event.target.value, 6 - ((new Date(event.target.value + "T12:00:00").getDay() + 6) % 7))) })
+        : "";
+});
+document.getElementById("conventionDateInput").addEventListener("change", event => {
+    draftDateChange("conventionDate", event.target.value);
+    document.getElementById("conventionResult").textContent = event.target.value
+        ? `${dateLabel(event.target.value)} → ${dateLabel(addDaysIso(event.target.value, 2))}` : "";
+});
+document.getElementById("assemblyDateInput").addEventListener("change", event => {
+    draftDateChange("assemblyDate", event.target.value);
+    document.getElementById("assemblyResult").textContent = dateLabel(event.target.value);
+});
+for (const [clearId, inputId, field] of [
+    ["circuitVisitClear", "circuitVisitDate", "circuitVisitWeek"],
+    ["conventionClear", "conventionDateInput", "conventionDate"],
+    ["assemblyClear", "assemblyDateInput", "assemblyDate"]
+]) {
+    document.getElementById(clearId).addEventListener("click", () => {
+        document.getElementById(inputId).value = "";
+        draftDateChange(field, "");
+    });
+}
+document.querySelectorAll("[data-circuit-group]").forEach(button => {
+    button.addEventListener("click", () => {
+        document.querySelectorAll("[data-circuit-group]").forEach(el =>
+            el.setAttribute("aria-pressed", String(el === button)));
+        draftDateChange("circuitGroup", button.dataset.circuitGroup);
+    });
 });

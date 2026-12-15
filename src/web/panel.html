@@ -19,6 +19,11 @@
                 <h1 data-i18n="panelTitle">Painel da Reunião</h1>
             </div>
             <div class="header-tools">
+                <button class="profile-trigger" id="profileTrigger" type="button" aria-haspopup="dialog" title="Trocar de congregação">
+                    <span class="profile-avatar" id="profileAvatar" aria-hidden="true">C</span>
+                    <span class="profile-trigger-name" id="profileTriggerName">Congregação</span>
+                    <svg class="ui-collapsible-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+                </button>
                 <button class="header-icon-button search-trigger" id="openSearch" type="button" aria-label="Abrir busca" title="Buscar no painel">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4.6 4.6"/></svg>
                 </button>
@@ -846,8 +851,51 @@
                             <p class="settings-group-heading" data-i18n="congregationGroup">Congregação</p>
                             <label><span data-i18n="findCongregation">Buscar congregação</span><span class="settings-number-field"><input id="congregationSearch" type="search" minlength="3" placeholder="Nome da congregação"><button class="button" id="congregationSearchBtn" type="button" data-i18n="search">Buscar</button></span><small id="congregationCurrent"></small></label>
                             <div id="congregationResults"></div>
-                            <label><span data-i18n="circuitVisitWeek">Semana da visita do viajante</span><input id="circuitVisitWeek" type="week"></label>
+                            <div class="settings-date-field"><span data-i18n="circuitVisitWeek">Semana da visita do viajante</span>
+                                <div class="date-picker" data-ui-popover>
+                                    <button class="button button-secondary date-picker-trigger" id="circuitVisitTrigger" type="button" data-ui-trigger>Escolher semana</button>
+                                    <div class="week-picker-form" data-ui-panel data-ui-position="css" aria-label="Semana da visita do viajante">
+                                        <div data-ui-calendar="circuitVisitDate" data-week-label="Sem" data-prev-label="Mês anterior" data-next-label="Próximo mês"></div>
+                                        <input id="circuitVisitDate" class="ui-switch-source" type="date" tabindex="-1" aria-hidden="true">
+                                        <p class="week-date-result" id="circuitVisitResult"></p>
+                                        <button class="button button-compact button-secondary" id="circuitVisitClear" type="button">Limpar</button>
+                                    </div>
+                                </div>
+                                <small id="circuitVisitSummary"></small>
+                            </div>
                             <label><span data-i18n="circuitSection">Circuito (ex.: CE-021)</span><input id="circuitSection" type="text" maxlength="16" placeholder="CE-021"></label>
+                            <div class="settings-date-field"><span data-i18n="circuitGroup">Grupo do circuito</span>
+                                <div class="circuit-group-options" role="group" aria-label="Grupo do circuito" data-ui-segmented>
+                                    <button type="button" data-circuit-group="">Sem grupo</button>
+                                    <button type="button" data-circuit-group="A">A</button>
+                                    <button type="button" data-circuit-group="B">B</button>
+                                </div>
+                                <small data-i18n="circuitGroupHelp">A assembleia do circuito segue o grupo escolhido.</small>
+                            </div>
+                            <div class="settings-date-field"><span data-i18n="conventionDate">Congresso (3 dias)</span>
+                                <div class="date-picker" data-ui-popover>
+                                    <button class="button button-secondary date-picker-trigger" id="conventionTrigger" type="button" data-ui-trigger>Informar data</button>
+                                    <div class="week-picker-form" data-ui-panel data-ui-position="css" aria-label="Data do congresso">
+                                        <div data-ui-calendar="conventionDateInput" data-week-label="Sem" data-prev-label="Mês anterior" data-next-label="Próximo mês"></div>
+                                        <input id="conventionDateInput" class="ui-switch-source" type="date" tabindex="-1" aria-hidden="true">
+                                        <p class="week-date-result" id="conventionResult"></p>
+                                        <button class="button button-compact button-secondary" id="conventionClear" type="button">Limpar</button>
+                                    </div>
+                                </div>
+                                <small id="conventionSummary"></small>
+                            </div>
+                            <div class="settings-date-field"><span data-i18n="assemblyDate">Assembleia do circuito</span>
+                                <div class="date-picker" data-ui-popover>
+                                    <button class="button button-secondary date-picker-trigger" id="assemblyTrigger" type="button" data-ui-trigger>Informar data</button>
+                                    <div class="week-picker-form" data-ui-panel data-ui-position="css" aria-label="Data da assembleia">
+                                        <div data-ui-calendar="assemblyDateInput" data-week-label="Sem" data-prev-label="Mês anterior" data-next-label="Próximo mês"></div>
+                                        <input id="assemblyDateInput" class="ui-switch-source" type="date" tabindex="-1" aria-hidden="true">
+                                        <p class="week-date-result" id="assemblyResult"></p>
+                                        <button class="button button-compact button-secondary" id="assemblyClear" type="button">Limpar</button>
+                                    </div>
+                                </div>
+                                <small id="assemblySummary"></small>
+                            </div>
                             <p class="settings-group-heading" data-i18n="settingsGroupContent">Conteúdo</p>
                             <label>Idioma do conteúdo<select id="sourceLanguage" aria-describedby="sourceLanguageHelp"></select><small id="sourceLanguageHelp">Altera a fonte usada na próxima atualização da semana.</small></label>
                             <label>Prioridade da fonte<select id="officialFirst"><option value="true">Oficial primeiro</option><option value="false">Preferir complemento quando disponível</option></select></label>
@@ -1067,6 +1115,26 @@
             <div class="preflight-list" id="preflightList" aria-live="polite" aria-busy="false" data-ui-scrollable></div>
             <footer class="modal-actions"><span class="control-help" id="preflightCheckedAt"></span><button type="button" class="button button-secondary" id="preflightRefresh" data-i18n="refresh">Atualizar</button><button type="button" class="button button-modal-cancel" id="preflightCancel" data-i18n="back">Voltar</button></footer>
         </form>
+    </dialog>
+    <dialog id="profilesDialog" class="modal profiles-dialog" aria-labelledby="profilesTitle">
+        <header class="modal-heading">
+            <div><p class="eyebrow" data-i18n="profilesEyebrow">Congregações neste computador</p><h2 id="profilesTitle" data-i18n="profilesTitle">Quem vai usar o painel?</h2></div>
+            <button type="button" class="icon-button modal-close" id="profilesClose" aria-label="Fechar perfis"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+        </header>
+        <div class="profiles-grid" id="profilesGrid"></div>
+        <form class="profile-editor" id="profileEditor" hidden>
+            <label><span data-i18n="profileName">Nome do perfil</span><input id="profileEditorName" type="text" maxlength="60"></label>
+            <div class="profile-colors" id="profileEditorColors" role="group" aria-label="Cor do perfil"></div>
+            <div class="modal-actions">
+                <button type="button" class="button button-danger" id="profileEditorDelete" data-i18n="delete">Excluir</button>
+                <button type="button" class="button button-secondary" id="profileEditorCancel" data-i18n="cancel">Cancelar</button>
+                <button type="submit" class="button" data-i18n="save">Salvar</button>
+            </div>
+        </form>
+        <footer class="modal-actions">
+            <button type="button" class="button button-secondary" id="profileCreate" data-i18n="profileCreate">Nova congregação</button>
+            <button type="button" class="button button-secondary" id="profilesManage" aria-pressed="false" data-i18n="profilesManage">Gerenciar</button>
+        </footer>
     </dialog>
     <script src="/vendor/motion/motion-mini.min.js"></script>
     <script src="/i18n.js"></script>

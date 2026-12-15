@@ -309,11 +309,15 @@ body[data-motion="off"] .ui-switch, body[data-motion="off"] .ui-switch-thumb { t
 .ui-number-step:active:not(:disabled) { background: var(--ui-pressed); }
 .ui-number-step:disabled { opacity: .45; cursor: not-allowed; }
 .ui-number-step svg { width: 10px; height: 7px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+/* One clear button only: hide the native search cancel (blue x) — the kit
+   provides its own SVG clear with label and focus. */
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
 .ui-search-field { position: relative; display: block; width: 100%; min-width: 0; }
 .ui-search-field > input { width: 100%; padding-right: 38px !important; }
 .ui-search-clear {
     position: absolute; top: 50%; right: 6px; display: grid; place-items: center;
-    width: 26px; height: 26px; padding: 0; translate: 0 -50%;
+    width: 34px; height: 34px; padding: 0; translate: 0 -50%;
     border: 0; border-radius: var(--ui-radius-full); background: transparent; color: var(--ink-soft); cursor: pointer;
 }
 .ui-search-clear[hidden] { display: none !important; }
