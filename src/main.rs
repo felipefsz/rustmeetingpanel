@@ -263,6 +263,15 @@ fn run_server(port: u16) {
         .block_on(serve(port));
 }
 
+fn page_asset(name: &str) -> axum::response::Response {
+    match WebAssets::get(name) {
+        Some(page) => (StatusCode::OK,
+            [(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")],
+            page.data.into_owned()).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
 async fn serve(port: u16) {
     // AppRoot = folder of the exe (Start-Panel.ps1: Split-Path of the
     // script), never the cwd a shortcut/terminal happened to launch from.
@@ -296,8 +305,11 @@ async fn serve(port: u16) {
     }
     let app_state = Arc::new(AppState::new(root.clone(), port, lan_bound, store));
     let app = Router::new()
-        .route("/", get(|| async { Redirect::permanent("/panel.html") }))
-        .route("/remote", get(|| async { Redirect::temporary("/remote.html") }))
+        .route("/", get(|| async { Redirect::permanent("/panel") }))
+        .route("/remote", get(|| async { page_asset("remote.html") }))
+        .route("/panel", get(|| async { page_asset("panel.html") }))
+        .route("/overlay", get(|| async { page_asset("overlay.html") }))
+        .route("/app", get(|| async { page_asset("app.html") }))
         .route("/favicon.ico", get(|| async {
             (StatusCode::NO_CONTENT,
              [(axum::http::header::CONTENT_TYPE, "image/x-icon")], "")

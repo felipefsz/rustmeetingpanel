@@ -117,7 +117,7 @@ fn is_localhost_only(method: &str, path: &str) -> bool {
         "/api/pair/token" | "/api/shutdown" | "/api/app/status" | "/api/settings" | "/api/backup" | "/api/backup/restore" | "/api/backup/undo" | "/api/diagnostics" | "/api/congregations" | "/api/rehearsal" | "/api/cache/prune" | "/api/obs/scenes"
         | "/api/media" | "/api/media/upload" | "/api/video/upload" | "/api/refresh"
         | "/api/catalog/refresh" | "/api/program" | "/api/meeting-type"
-        | "/api/weekend-opening-song" | "/api/obs/password" | "/app.html" | "/overlay.html" => true,
+        | "/api/weekend-opening-song" | "/api/obs/password" | "/app.html" | "/overlay.html" | "/app" | "/overlay" => true,
         "/api/state" => method != "GET" && method != "HEAD",
         _ => false,
     }
