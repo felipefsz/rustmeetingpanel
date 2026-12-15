@@ -6,7 +6,7 @@
 # Known vulnerabilities fail; unmaintained/yanked surface as warnings so
 # the decision (migrate vs accept) is conscious, never silent.
 vulnerability = "deny"
-unmaintained = "warn"
+unmaintained = "all"
 yanked = "warn"
 notice = "warn"
 

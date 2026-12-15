@@ -49,8 +49,9 @@ impl Drop for SseGuard {
     }
 }
 
-static SSE_PER_IP: std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, usize>> =
-    std::sync::Mutex::new(std::collections::HashMap::new());
+static SSE_PER_IP: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, usize>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
 
 pub async fn events(
     State(app): State<Arc<AppState>>,
