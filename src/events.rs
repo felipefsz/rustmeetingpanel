@@ -40,12 +40,15 @@ struct SseGuard {
 impl Drop for SseGuard {
     fn drop(&mut self) {
         SSE_CLIENTS.fetch_sub(1, Ordering::SeqCst);
-        if let Ok(mut map) = SSE_PER_IP.lock()
-            && let Some(count) = map.get_mut(&self.ip)
-        {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                map.remove(&self.ip);
+        if let Ok(mut map) = SSE_PER_IP.lock() {
+            match map.get_mut(&self.ip) {
+                Some(count) => {
+                    *count = count.saturating_sub(1);
+                    if *count == 0 {
+                        map.remove(&self.ip);
+                    }
+                }
+                None => {}
             }
         }
     }
@@ -75,10 +78,11 @@ pub async fn events(
     }
     if SSE_CLIENTS.fetch_add(1, Ordering::SeqCst) >= MAX_SSE_CLIENTS {
         SSE_CLIENTS.fetch_sub(1, Ordering::SeqCst);
-        if let Ok(mut map) = SSE_PER_IP.lock()
-            && let Some(count) = map.get_mut(&ip)
-        {
-            *count = count.saturating_sub(1);
+        if let Ok(mut map) = SSE_PER_IP.lock() {
+            match map.get_mut(&ip) {
+                Some(count) => *count = count.saturating_sub(1),
+                None => {}
+            }
         }
         return (axum::http::StatusCode::TOO_MANY_REQUESTS, "Muitas conexões ao vivo.").into_response();
     }
