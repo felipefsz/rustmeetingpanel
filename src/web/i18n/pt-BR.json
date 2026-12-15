@@ -216,6 +216,7 @@
     "mediaEditor": "Editar mídia",
     "addMedia": "Adicionar mídia",
     "uploadFile": "Enviando arquivo: {percent}%",
+    "readingPlaylist": "Lendo a playlist...",
     "finishingUpload": "Concluindo gravação...",
     "fileReady": "Arquivo pronto. Salve a mídia para incluí-la no painel.",
     "uploadFailed": "Falha no envio.",

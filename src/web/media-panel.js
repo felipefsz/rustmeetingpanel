@@ -1252,17 +1252,38 @@ function showPlaylistReview(result) {
     showDialog(document.getElementById("playlistReviewDialog"));
 }
 
-async function importPlaylistFile(file) {
+function importPlaylistFile(file) {
     if (!file) return notifyKey("choosePlaylistFile", "Escolha um arquivo .jwlplaylist.", "error");
     const button = document.getElementById("mediaImportFileBtn");
     button.disabled = true;
-    try {
-        const response = await fetch("/api/import-playlist/upload", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) }, body: file });
-        const result = await response.json();
-        if (!response.ok || !result.ok) throw Error(result.error || "Não foi possível ler a playlist.");
-        showPlaylistReview(result);
-    } catch (error) { notify(error, "error"); }
-    finally { button.disabled = false; }
+    const progress = mediaElements.mediaUploadProgress;
+    const status = mediaElements.mediaUploadStatus;
+    progress.hidden = false;
+    progress.value = 0;
+    status.textContent = uiText("readingPlaylist", "Lendo a playlist...");
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/import-playlist/upload");
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
+    xhr.upload.onprogress = event => {
+        if (!event.lengthComputable) return;
+        const percent = Math.round(event.loaded / event.total * 100);
+        progress.value = percent;
+        status.textContent = percent < 100
+            ? uiTextFormat("uploadFile", `Enviando arquivo: ${percent}%`, { percent })
+            : uiText("readingPlaylist", "Lendo a playlist...");
+    };
+    xhr.onload = () => {
+        try {
+            const result = JSON.parse(xhr.responseText);
+            if (xhr.status < 200 || xhr.status >= 300 || !result.ok) throw Error(result.error || "Não foi possível ler a playlist.");
+            status.textContent = "";
+            showPlaylistReview(result);
+        } catch (error) { status.textContent = ""; notify(error, "error"); }
+    };
+    xhr.onerror = () => { status.textContent = ""; notifyKey("connectionInterrupted", "Conexão interrompida. Tente novamente.", "error"); };
+    xhr.onloadend = () => { progress.hidden = true; button.disabled = false; };
+    xhr.send(file);
 }
 
 document.getElementById("mediaImportFileBtn").addEventListener("click", () => importPlaylistFile(document.getElementById("playlistFileInput").files?.[0]));

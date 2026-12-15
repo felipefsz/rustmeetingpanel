@@ -216,6 +216,7 @@
     "mediaEditor": "Edit media",
     "addMedia": "Add media",
     "uploadFile": "Uploading file: {percent}%",
+    "readingPlaylist": "Reading the playlist...",
     "finishingUpload": "Finishing upload...",
     "fileReady": "File ready. Save the media to add it to the panel.",
     "uploadFailed": "Upload failed.",

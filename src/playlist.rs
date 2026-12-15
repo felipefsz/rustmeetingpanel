@@ -293,21 +293,47 @@ fn copy_asset(
     if entry.size() == 0 || entry.size() > MAX_ASSET_BYTES {
         return None;
     }
-    let mut bytes = Vec::with_capacity(entry.size().min(16 * 1024 * 1024) as usize);
-    entry
-        .by_ref()
-        .take(MAX_ASSET_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() as u64 > MAX_ASSET_BYTES
-        || signature_kind(&bytes[..bytes.len().min(512)]) != expected_kind(&extension)
-    {
-        return None;
-    }
     std::fs::create_dir_all(staging).ok()?;
     let file_name = format!("{}{}", guid(), extension);
-    std::fs::write(staging.join(&file_name), &bytes).ok()?;
-    mirror_file(&staging.join(&file_name), &public.join(&file_name)).ok()?;
+    let part_path = staging.join(format!("{file_name}.part"));
+    let copied = (|| -> Option<()> {
+        let mut out = std::fs::File::create(&part_path).ok()?;
+        let mut limited = entry.by_ref().take(MAX_ASSET_BYTES + 1);
+        let mut head = [0u8; 512];
+        let mut head_len = 0usize;
+        let mut total: u64 = 0;
+        let mut buffer = [0u8; 64 * 1024];
+        loop {
+            let read = limited.read(&mut buffer).ok()?;
+            if read == 0 {
+                break;
+            }
+            if head_len < head.len() {
+                let take = (head.len() - head_len).min(read);
+                head[head_len..head_len + take].copy_from_slice(&buffer[..take]);
+                head_len += take;
+            }
+            total = total.checked_add(read as u64)?;
+            if total > MAX_ASSET_BYTES {
+                return None;
+            }
+            out.write_all(&buffer[..read]).ok()?;
+        }
+        if signature_kind(&head[..head_len]) != expected_kind(&extension) {
+            return None;
+        }
+        out.flush().ok()?;
+        drop(out);
+        std::fs::rename(&part_path, staging.join(&file_name)).ok()
+    })();
+    if copied.is_none() {
+        let _ = std::fs::remove_file(&part_path);
+        return None;
+    }
+    if mirror_file(&staging.join(&file_name), &public.join(&file_name)).is_err() {
+        let _ = std::fs::remove_file(staging.join(&file_name));
+        return None;
+    }
     Some(Asset {
         url: format!("/cache/external/staged/{token}/{file_name}"),
         staged_file: file_name,
@@ -429,7 +455,7 @@ fn import_playlist_file(
         if name.split('/').any(|part| part == "..") || name.starts_with('/') {
             return Err("A playlist contém um caminho de arquivo inválido.".into());
         }
-        uncompressed += entry.size();
+        uncompressed = uncompressed.saturating_add(entry.size());
         if uncompressed > MAX_UNCOMPRESSED {
             return Err("A playlist excede o limite de descompactação de 4 GB.".into());
         }
@@ -439,7 +465,7 @@ fn import_playlist_file(
         .ok()
         .and_then(|mut entry| {
             let mut text = String::new();
-            entry.read_to_string(&mut text).ok()?;
+            entry.by_ref().take(1024 * 1024).read_to_string(&mut text).ok()?;
             serde_json::from_str::<Value>(&text).ok()
         })
         .and_then(|manifest| {
@@ -464,8 +490,13 @@ fn import_playlist_file(
         }
         let mut bytes = Vec::with_capacity(entry.size() as usize);
         entry
+            .by_ref()
+            .take(MAX_DB_BYTES + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| "Banco de dados da playlist ausente ou muito grande.".to_string())?;
+        if bytes.len() as u64 > MAX_DB_BYTES {
+            return Err("Banco de dados da playlist ausente ou muito grande.".into());
+        }
         bytes
     };
     let runtime = root.join("storage/runtime").join(runtime_scope(state));
@@ -821,10 +852,15 @@ pub async fn import_playlist(State(app): State<Arc<AppState>>, raw: Bytes) -> Re
     }
 }
 
+static IMPORT_PERMIT: std::sync::LazyLock<tokio::sync::Semaphore> =
+    std::sync::LazyLock::new(|| tokio::sync::Semaphore::new(1));
+
 pub async fn import_playlist_upload(
     State(app): State<Arc<AppState>>,
     request: Request,
 ) -> Response {
+    use axum::body::HttpBody;
+    use tokio::io::AsyncWriteExt;
     let filename = request
         .headers()
         .get("x-filename")
@@ -835,24 +871,73 @@ pub async fn import_playlist_upload(
     if extension_of(&filename) != ".jwlplaylist" {
         return error("Selecione um arquivo .jwlplaylist.");
     }
-    let bytes = match axum::body::to_bytes(request.into_body(), MAX_UPLOAD_BYTES).await {
-        Ok(bytes) if !bytes.is_empty() => bytes,
-        _ => return error("A playlist deve ter até 512 MB."),
+    let Ok(_permit) = IMPORT_PERMIT.try_acquire() else {
+        return error("Outra playlist já está sendo importada. Aguarde terminar.");
     };
     let state = app.store.snapshot().await;
-    let state_clone = state.clone();
     let root = app.root.clone();
+    let runtime = root.join("storage/runtime").join(runtime_scope(&state));
+    if tokio::fs::create_dir_all(&runtime).await.is_err() {
+        return error("Não foi possível gravar a playlist enviada.");
+    }
+    let temporary = runtime.join(format!("playlist-upload-{}.jwlplaylist", guid()));
+    let part_path = runtime.join(format!(
+        "{}.part",
+        temporary.file_name().unwrap_or_default().to_string_lossy()
+    ));
+    let mut output = match tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&part_path)
+        .await
+    {
+        Ok(file) => file,
+        Err(_) => return error("Não foi possível gravar a playlist enviada."),
+    };
+    let mut body = request.into_body();
+    let mut size: u64 = 0;
+    loop {
+        let frame = std::future::poll_fn(|cx| std::pin::Pin::new(&mut body).poll_frame(cx)).await;
+        let data = match frame {
+            None => break,
+            Some(Err(_)) => {
+                drop(output);
+                let _ = tokio::fs::remove_file(&part_path).await;
+                return error("Não foi possível gravar a playlist enviada.");
+            }
+            Some(Ok(frame)) => match frame.into_data() {
+                Ok(data) => data,
+                Err(_) => continue,
+            },
+        };
+        size += data.len() as u64;
+        if size > MAX_UPLOAD_BYTES as u64 {
+            drop(output);
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return error("A playlist deve ter até 512 MB.");
+        }
+        if output.write_all(&data).await.is_err() {
+            drop(output);
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return error("Não foi possível gravar a playlist enviada.");
+        }
+    }
+    if size == 0 || output.flush().await.is_err() {
+        drop(output);
+        let _ = tokio::fs::remove_file(&part_path).await;
+        return error("A playlist deve ter até 512 MB.");
+    }
+    drop(output);
+    if tokio::fs::rename(&part_path, &temporary).await.is_err() {
+        let _ = tokio::fs::remove_file(&part_path).await;
+        return error("Não foi possível gravar a playlist enviada.");
+    }
     let playlist_name = Path::new(&filename)
         .file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())
         .unwrap_or_default();
+    let state_clone = state.clone();
     let result = tokio::task::spawn_blocking(move || {
-        let runtime = root.join("storage/runtime").join(runtime_scope(&state_clone));
-        std::fs::create_dir_all(&runtime).map_err(|e| e.to_string())?;
-        let temporary = runtime.join(format!("playlist-upload-{}.jwlplaylist", guid()));
-        let mut file = std::fs::File::create(&temporary).map_err(|e| e.to_string())?;
-        file.write_all(&bytes).map_err(|e| e.to_string())?;
-        drop(file);
         let result = import_playlist_file(&root, &state_clone, &temporary, &playlist_name);
         let _ = std::fs::remove_file(&temporary);
         result
