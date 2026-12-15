@@ -1,185 +1,64 @@
-# Roadmap - Reuniões e Mídias
+# Roteiro — Meeting Panel pós-v2.0.0
 
-## Fase 1: Vídeos + Fim de Semana (implementada - v1.0.0)
-- [x] Infraestrutura de vídeo (Get-MediaUrl, /api/video)
-- [x] Player overlay (HTML5 video)
-- [x] Mini-player no painel (barra inferior + modal tela cheia)
-- [x] Scraping da Sentinela (Get-WeekendWatchtower)
-- [x] Detecção automática fim de semana (sábado/domingo)
-- [x] Entry manual discurso público
-- [x] Importação JWLPLAYLIST
-- [x] Configuração de qualidade (1080p padrão)
+Atualizado 2026-12-14. Camadas em ordem: cada uma só começa com a anterior
+estável. Funcional primeiro; Android é luxo pra depois (pausado).
 
-## Fase 2: Mídia Completa (implementada - v1.0.0)
-- [x] Resolução de vídeos via GETPUBMEDIALINKS
-- [x] Cânticos oficiais disponíveis como mídia da reunião
-- [x] Galeria de imagens por parte, estudos e Sentinela
-- [x] Ordem editorial, posters e importação revisável de playlists
-- [x] Visão geral com anúncio e exclusão segura de mídia externa
-- [x] Players nativo/Plyr configuráveis no painel e overlay
-- [ ] Sincronização de áudio com marcadores
-- [ ] Player de áudio dedicado para arquivos de áudio
+## Camada 0 — Correções imediatas (v2.0.1)
+- [ ] Token de pareamento sem fallback previsível: CSPRNG falhou, falhar
+      fechado (src/pairing.rs), sem emitir token.
+- [ ] README/docs sem contradição pós-corte (oficial = Rust; PS1 legado).
+- [ ] Apagar branch rust-migration e PS1 duplicado da raiz no GitHub.
+- [ ] Release legada v1.1.0-ps1 publicada (sem marcar latest).
 
-## Fase 3: Fontes e biblioteca (próximos incrementos)
-- [ ] Interface de seleção de publicações
-- [ ] Navegador de Bíblia com referências cruzadas
-- [ ] Notas de estudo da Bíblia
-- [ ] Suporte a JWPUB completo, somente quando houver fonte e licença adequadas
-- [ ] Modo apresentação (slides com texto + mídia)
+## Camada 1 — Confiabilidade do núcleo
+- [ ] Teto de conexões SSE por cliente + métricas simples no log.
+- [ ] Quota de disco do cache + varredura de .part órfãos no boot.
+- [ ] Playlist em streaming (sem buffer de até 2 GiB em RAM).
+- [ ] CI de frontend: check JS/i18n/encoding/layout em todo push.
+- [ ] cargo-deny como job no CI; Dependabot/Renovate para crates.
+- [ ] Teste de longa duração: reunião simulada de 2h (timer, SSE, mídia,
+      reconexão) sem vazamento de memória/handle.
+- [ ] Backup/restore do estado e das configurações (exportar/importar).
+- [ ] Log estruturado com rotação e tela de diagnóstico copiável.
 
-## Fase 4: Multi-idioma (base implementada)
-- [x] Perfis PT e EN e troca sem perder a semana selecionada
-- [x] Download de publicações e mídia no idioma escolhido
-- [x] Interface base traduzida
-- [ ] Perfis adicionais conforme disponibilidade oficial
+## Camada 2 — Domínio correto
+- [ ] Selo único no calendário: Celebração (sem reunião), assembleia A/B,
+      congresso, circuito, visita do viajante.
+- [ ] Busca de congregação por nome/ID (hub) nas configurações.
+- [ ] Texto do ano e diário com cache offline e idade visível.
+- [ ] Semana ativa automática com virada segura (não no meio da reunião).
+- [ ] Regras de tempo por tipo de parte configuráveis por congregação.
 
-## Fase 5: Resiliência e governança
-- [x] Registro de fontes, fallbacks e validação de identidade
-- [x] Catálogo WOL complementar por idioma
-- [x] Cache separado por semana, idioma e tipo de reunião
-- [x] Documentação, licença e orientações de segurança
-- [ ] Busca sob demanda no catálogo de publicações
-- [x] Acesso autenticado opcional na rede local (LAN opt-in + pareamento QR, branch rust-migration)
+## Camada 3 — Interface e operação
+- [ ] Acessibilidade: contraste AA, alvos >=44px, zoom 200%, foco visível,
+      navegação completa por teclado, atalhos do operador.
+- [ ] Regressão visual do kit Astryx (prints comparados no CI).
+- [ ] Primeira execução guiada (OBS, overlay, LAN, QR) em 3 passos.
+- [ ] Hierarquia única de status: Pronto / Atualizando / Cache / Falhou.
+- [ ] Undo genérico ao vivo para ações destrutivas.
+- [ ] Modo ensaio: simular reunião sem ir ao ar.
+- [ ] Relatório pós-reunião: tempos reais por parte vs planejado.
 
-## Fase 6: Operação assistida (implementada - v1.0.0)
-- [x] Busca local de partes, mídias, cânticos, pessoas, QR, configurações e comandos
-- [x] Próxima deixa com modos de preparação e apresentação configuráveis
-- [x] Linha do tempo automática com âncora editorial, timer inicial e ritmo baseado em durações conhecidas
-- [x] Multiview de imagens e metadados para prévia e programa sem duplicar players
-- [x] Checklist pontual de reunião, cache, fontes, mídias e oradores
-- [x] Gestos de toque opt-in com limiares seguros e fallback de mouse/teclado
-- [x] Marcadores de áudio condicionais quando fornecidos por metadados reais
-- [x] Atalhos editáveis para as ferramentas de operação
+## Camada 4 — Integrações
+- [ ] OBS: cenas nomeadas por papel, reconexão com backoff, status no painel.
+- [ ] Stream Deck / atalhos globais (teclas de mídia, próximo cue).
+- [ ] API de papel/expiração da sessão para o app mobile mostrar.
+- [ ] Descoberta do PC na LAN (mDNS) atrás de opt-in, pareamento continua QR.
+- [ ] HTTPS na LAN com certificado local guiado (decisão de fricção x ganho).
 
-O plugin nativo do Stream Deck e feedback bidirecional continuam
-futuros. A migração do backend foi para **Rust** (não C#/Go) e está
-implementada no branch `rust-migration`, aguardando o corte (Fase 7).
-A busca do catálogo WOL sob demanda continua separada da busca local.
+## Camada 5 — Distribuição
+- [ ] Assinatura de código Windows (SmartScreen/antivírus) e instalador.
+- [ ] Pacote Linux (.deb/AppImage) além do binário solto.
+- [ ] CHANGELOG por versão e canal dev (pre-release) para self-update.
+- [ ] Site/página simples de download PT+EN com prints.
 
----
+## Camada 6 — Plataformas (luxo, depois)
+- [ ] Android nativo: retomar apps/android-native (checklist, notificação,
+      Tile, biometria opt-in, tablet) — servidor intacto.
+- [ ] Tauri desktop se a janela wry ficar curta.
+- [ ] iOS via PWA melhorado (depende de HTTPS LAN).
 
-## APIs Disponíveis
-
-### GETPUBMEDIALINKS (Confirmado)
-```
-https://b.jw-cdn.org/apis/pub-media/GETPUBMEDIALINKS
-  ?output=json&pub={code}&fileformat=MP4&langwritten={lang}
-```
-
-### CDN de Imagens
-```
-https://cms-imgp.jw-cdn.org/img/p/{pub}/{issue}/{lang}/{locale}/...
-https://assetsnffrgf-a.akamaihd.net/img/p/{docid}/univ/art/...
-```
-
-### APIs Mortas/Restritas
-- `data.jw-api.org` — 404
-- `/apis/medialinks/v1/` — 403
-- WOL é SPA — scraping via HTML
-
----
-
-## Códigos de Publicação
-
-| Código | Publicação | Tipo |
-|--------|-----------|------|
-| `mwb` | Apostila Vida e Ministério | Meio semana |
-| `mwbv` | Vídeos da apostila | Meio semana |
-| `sjjm` | Cânticos (vídeo) | Músicas |
-| `w26` | A Sentinela Estudo 2026 | Fim semana |
-| `wt` | A Sentinela | Geral |
-| `bhs` | O que a Bíblia Ensina? | Estudo |
-| `nwtsty` | NWT Estudo | Bíblia |
-
----
-
-## Estrutura das Reuniões
-
-### Meio de semana (implementado)
-```
-Cântico 27 e oração
-├── TESOUROS DA PALAVRA DE DEUS
-│   ├── Parte 1 (10 min)
-│   ├── Parte 2 (10 min)
-│   └── Leitura da Bíblia (4 min)
-├── FAÇA SEU MELHOR NO MINISTÉRIO
-│   ├── Parte 4 (3 min)
-│   ├── Parte 5 (4 min)
-│   └── Parte 6 (5 min)
-└── NOSSA VIDA CRISTÃ
-    ├── Cântico 67
-    ├── Parte 7 (15 min) [vídeo]
-    └── Estudo bíblico (30 min)
-Cântico 132 e oração
-```
-
-### Fim de semana (implementado)
-```
-Cântico 89 e oração
-├── DISCURSO PÚBLICO (30 min) [entrada manual]
-└── ESTUDO DA SENTINELA (60 min)
-    ├── Artigo com ~18 parágrafos
-    ├── Imagens ilustrativas
-    ├── Referências cruzadas
-    └── Perguntas de revisão
-Cântico 61 e oração
-```
-
----
-
-## JWLPLAYLIST - Formato analisado
-
-### Estrutura do arquivo
-- `manifest.json` — metadados
-- `userData.db` — SQLite (Location, PlaylistItem, IndependentMedia, etc.)
-- UUID-named files — imagens (thumbnails)
-- `default_thumbnail.png` — miniatura padrão
-
-### Tabelas Principais
-- **Location**: Referências JW (KeySymbol, DocumentId, Track, Type)
-- **PlaylistItem**: Itens da playlist (Label, Accuracy, EndAction, ThumbnailFilePath)
-- **PlaylistItemLocationMap**: Mapeia itens a JW content
-- **IndependentMedia**: Mídia local (imagens UUID-named)
-- **InputField**: Campos customizados (nome do orador)
-
-A thumbnail de cada item é o arquivo GUID sem extensão referenciado por
-`PlaylistItem.ThumbnailFilePath` -> `IndependentMedia.FilePath`; o importador a
-extrai (extensão pelo MimeType) e usa como pôster na revisão e na visão geral.
-Detalhes em `docs/JW-LIBRARY-NOTES.md`. No PowerShell a leitura SQLite
-usa `winsqlite3.dll` (importar exige Windows); o backend Rust
-(rusqlite bundled) já remove esse limite.
-
-O importador trata o arquivo como dados: não executa scripts, valida caminhos, limita a descompactação e mantém avisos para referências sem mídia.
-
----
-
-## Comparativo com Concorrentes
-
-| Projeto | JW-specífico | Overlay | Timer | OBS |
-|---------|-------------|---------|-------|-----|
-| M3 | ✅ | ❌ | ✅ | Scene switching |
-| Bible Song Pro | ❌ | ✅ | ❌ | Browser source |
-| FreeShow | ❌ | ✅ | ❌ | NDI+Web |
-| **Nosso** | ✅ | ✅ | ✅ | **Browser source** |
-
----
-
-## Padrão de Cores
-- `--month-line: #577375` (teal)
-- `--month-primary: #4f2b0f` (marrom)
-- `--month-meta: #686868` (cinza)
-- `--paper: #ffffff` (fundo)
-
-- [x] Sincronização completa painel/overlay (play/pause, seek, volume, barra de tempo e ícones)
-- [x] Modal nativo do painel responsivo e sem áudio local
-- [x] Plyr do overlay em tela cheia responsiva e sem controles visíveis
-
-## Fase 7: Backend Rust e calendário (implementada, aguardando corte)
-- [x] Migração do servidor PowerShell para Rust (docs/RUST-MIGRATION.md;
-      95/95 testes, SSE, janela/tray, LAN+QR, remote/PWA, self-update,
-      obs-websocket opcional) — falta validação Windows/OBS e o corte
-- [x] Calendário de domínio: Celebração sem reunião, texto do
-      ano/diário; visita do viajante e assembleia/congresso conforme
-      docs/DOMAIN-NOTES.md
-- [x] Design Astryx completo + refinamentos OKLCH/hairline/concêntrico/dvh
-- [x] Thumbs de playlist na revisão e na visão geral de mídias
+## Não fazer (decisões)
+- Não reescrever UI em Rust/React; frontend web é a vantagem.
+- Não virar serviço em nuvem; local-first, sem conta, sem telemetria.
+- Não adicionar configuração sem necessidade operacional real.
