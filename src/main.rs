@@ -445,7 +445,7 @@ async fn serve(port: u16) {
         SocketAddr::from(([127, 0, 0, 1], port))
     };
     log_line(&app_state.root, &format!(
-        "Meeting Panel (Rust) em http://127.0.0.1:{port}/panel.html{}",
+        "Meeting Panel (Rust) em http://127.0.0.1:{port}/panel{}",
         if lan_bound { " (rede local ligada: aparelhos pareados podem entrar)" } else { "" }));
     // Self-update restart: the old process exits ~600 ms after spawning us,
     // so retry the bind briefly instead of panicking on the busy port.
@@ -584,7 +584,7 @@ fn open_browser(port: u16) {
     if std::env::var_os("MEETINGPANEL_NO_BROWSER").is_some() {
         return;
     }
-    let url = format!("http://127.0.0.1:{port}/panel.html");
+    let url = format!("http://127.0.0.1:{port}/panel");
     #[cfg(windows)]
     let _ = std::process::Command::new("cmd").args(["/C", "start", "", &url]).spawn();
     #[cfg(target_os = "macos")]

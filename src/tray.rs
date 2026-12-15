@@ -1,6 +1,6 @@
 //! Windows shell: tray icon + the exe's own window (wry/tao, the
 //! ArtCraft model — Rust core, web UI in a thin shell). The window
-//! shows /app.html (status, active week, pairing QR, devices, update);
+//! shows /app (status, active week, pairing QR, devices, update);
 //! closing it destroys the webview so no Chromium stays resident next
 //! to OBS, and the tray recreates it on demand. The panel/overlay open
 //! in the operator's browser. Opt out with MEETINGPANEL_NO_TRAY=1
@@ -13,7 +13,7 @@
 #[cfg(any(windows, test))]
 #[derive(Debug, PartialEq, Eq)]
 enum Navigation {
-    /// Stay in the app window (/app.html, about:blank).
+    /// Stay in the app window (/app, about:blank).
     Internal,
     /// Open in the operator's browser (panel/overlay), canonical path.
     Browser(&'static str),
@@ -47,9 +47,9 @@ fn parse_navigation(url: &str, port: u16) -> Navigation {
         return Navigation::Block;
     }
     match format!("/{path}").as_str() {
-        "/app.html" => Navigation::Internal,
-        "/panel.html" => Navigation::Browser("/panel.html"),
-        "/overlay.html" => Navigation::Browser("/overlay.html"),
+        "/app" | "/app.html" => Navigation::Internal,
+        "/panel" | "/panel.html" => Navigation::Browser("/panel"),
+        "/overlay" | "/overlay.html" => Navigation::Browser("/overlay"),
         _ => Navigation::Block,
     }
 }
@@ -90,14 +90,14 @@ pub fn run(port: u16) {
     /// `path` is always one of our own constants (menu items or the
     /// navigation allowlist), never a URL from the webview.
     fn open_browser(port: u16, path: &'static str) {
-        debug_assert!(matches!(path, "/panel.html" | "/overlay.html"));
+        debug_assert!(matches!(path, "/panel" | "/overlay"));
         let url = format!("http://127.0.0.1:{port}{path}");
         let _ = std::process::Command::new("cmd")
             .args(["/C", "start", "", &url])
             .spawn();
     }
 
-    /// Create the app window + webview. Only /app.html stays inside;
+    /// Create the app window + webview. Only /app stays inside;
     /// panel/overlay links go to the operator's browser, where the
     /// meeting operation lives.
     fn open_window(
@@ -110,7 +110,7 @@ pub fn run(port: u16) {
             .with_min_inner_size(LogicalSize::new(560.0, 520.0))
             .build(target)
             .ok()?;
-        let app_url = format!("http://127.0.0.1:{port}/app.html");
+        let app_url = format!("http://127.0.0.1:{port}/app");
         let webview = wry::WebViewBuilder::new()
             .with_url(&app_url)
             .with_navigation_handler(move |url: String| {
@@ -229,8 +229,8 @@ pub fn run(port: u16) {
                     None if server_ready => app_window = open_window(target, port),
                     None => want_window = true,
                 },
-                "panel" => open_browser(port, "/panel.html"),
-                "overlay" => open_browser(port, "/overlay.html"),
+                "panel" => open_browser(port, "/panel"),
+                "overlay" => open_browser(port, "/overlay"),
                 // Clean exit: ask the server to flush state, then leave
                 // even if it does not answer.
                 "quit" => {
@@ -278,23 +278,23 @@ mod tests {
     fn navigation_allowlist_is_strict() {
         let port = 9387;
         assert_eq!(parse_navigation("about:blank", port), Navigation::Internal);
-        assert_eq!(parse_navigation("http://127.0.0.1:9387/app.html", port), Navigation::Internal);
-        assert_eq!(parse_navigation("http://localhost:9387/panel.html", port),
-                   Navigation::Browser("/panel.html"));
-        assert_eq!(parse_navigation("http://[::1]:9387/overlay.html", port),
-                   Navigation::Browser("/overlay.html"));
+        assert_eq!(parse_navigation("http://127.0.0.1:9387/app", port), Navigation::Internal);
+        assert_eq!(parse_navigation("http://localhost:9387/panel", port),
+                   Navigation::Browser("/panel"));
+        assert_eq!(parse_navigation("http://[::1]:9387/overlay", port),
+                   Navigation::Browser("/overlay"));
         for blocked in [
-            "https://127.0.0.1:9387/panel.html",
-            "http://127.0.0.1:9999/panel.html",
-            "http://192.168.0.10:9387/panel.html",
-            "http://127.0.0.1.evil.com:9387/panel.html",
-            "http://user@127.0.0.1:9387/panel.html",
-            "http://127.0.0.1:9387/panel.html?x=1",
+            "https://127.0.0.1:9387/panel",
+            "http://127.0.0.1:9999/panel",
+            "http://192.168.0.10:9387/panel",
+            "http://127.0.0.1.evil.com:9387/panel",
+            "http://user@127.0.0.1:9387/panel",
+            "http://127.0.0.1:9387/panel?x=1",
             "http://127.0.0.1:9387/%70anel.html",
-            "http://127.0.0.1:9387/app.html/../panel.html",
+            "http://127.0.0.1:9387/app/../panel",
             "file:///C:/Windows/System32/calc.exe",
             "ms-msdt:/id PCWDiagnostic",
-            "http://127.0.0.1:9387\\@evil.com/panel.html",
+            "http://127.0.0.1:9387\\@evil.com/panel",
         ] {
             assert_eq!(parse_navigation(blocked, port), Navigation::Block, "{blocked}");
         }

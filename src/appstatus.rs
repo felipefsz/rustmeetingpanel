@@ -1,4 +1,4 @@
-//! Status for the exe's own page (/app.html): version, uptime, active
+//! Status for the exe's own page (/app): version, uptime, active
 //! week, downloads and recent log lines. Read-only; the page's actions
 //! reuse the existing update/shutdown routes with their CSRF guard.
 
@@ -80,7 +80,7 @@ pub async fn status(State(state): State<Arc<crate::AppState>>) -> Json<Value> {
         "mdnsEnabled": snapshot["settings"]["mdnsEnabled"].as_bool().unwrap_or(false),
         "lanBound": state.lan_bound,
         "lanUrl": if state.lan_bound {
-            format!("http://{}:{}/panel.html", crate::pairing::lan_ip(), state.port)
+            format!("http://{}:{}/panel", crate::pairing::lan_ip(), state.port)
         } else { String::new() },
         "revision": snapshot["revision"].as_i64().unwrap_or(0),
         "meeting": meeting_summary(&snapshot),
