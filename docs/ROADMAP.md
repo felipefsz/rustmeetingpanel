@@ -40,7 +40,7 @@ contrato/formato. Push sem release não sobe versão.
 
 ## Camada 3 — Interface e operação
 - [x] Alvos >=44px no caminho ao vivo; foco visível e atalhos já existiam.
-- [ ] Contraste AA auditado por cálculo e zoom 200% testado.
+- [x] Contraste AA e zoom 200% auditados (tests/a11y-audit.cjs: 15,51:1, sem overflow).
 - [ ] Regressão visual do kit Astryx (prints comparados no CI).
 - [x] Primeira execução: dica com ação para configurar congregação/circuito.
 - [x] Hierarquia única de status: Pronto / Atualizando / Cache / Falhou.
