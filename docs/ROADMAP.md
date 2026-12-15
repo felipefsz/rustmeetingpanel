@@ -35,7 +35,7 @@ contrato/formato. Push sem release não sobe versão.
 
 ## Camada 2 — extras do hub (2026-12-15)
 - [x] Horários oficiais da congregação (meeting-search) + aviso de mudança.
-- [ ] Memorial local (horário/local) no selo.
+- [ ] Memorial local: hub só expõe perto da data; rever na época.
 - [ ] Validar idioma via languages; conferir congregação salva por guid.
 
 ## Camada 3 — Interface e operação
@@ -50,7 +50,7 @@ contrato/formato. Push sem release não sobe versão.
 
 ## Camada 4 — Integrações
 - [x] OBS: cenas por papel, reconexão com backoff 5→60s, status no painel.
-- [ ] Stream Deck / atalhos globais (teclas de mídia, próximo cue).
+- [x] Stream Deck via `POST /api/action` local (docs/STREAM-DECK.md). Atalho global: sem dep nova por ora.
 - [x] API de papel/expiração da sessão (`GET /api/session`).
 - [ ] Descoberta do PC na LAN (mDNS) atrás de opt-in, pareamento continua QR.
 - [ ] HTTPS na LAN: adiado (críticos: fricção > ganho; TTL curto mitiga).
