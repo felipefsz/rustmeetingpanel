@@ -6207,6 +6207,7 @@ async function start() {
         }
     }
     void showCalendarNotice();
+    window.setTimeout(checkWeekRollover, 3000);
     void refreshPreflightBadge();
     clockTimer = window.setInterval(() => {
         if (state?.timer?.displayMode === "clock") elements.timerDisplay.textContent = formatClock();
@@ -6668,6 +6669,19 @@ function closeFullscreenModal() {
     renderVideoHud();
     syncPanelPreview();
 }
+
+// Safe automatic week rollover: only when nothing is on air.
+function checkWeekRollover() {
+    const meeting = state?.meeting;
+    if (!meeting?.year || !meeting?.week) return;
+    if (state?.timer?.running || state?.overlay?.visible) return;
+    const today = new Date();
+    const identity = isoWeekForDate(today.toISOString().slice(0, 10));
+    if (identity && (identity.year !== meeting.year || identity.week !== meeting.week)) {
+        refreshWeek(identity);
+    }
+}
+window.setInterval(checkWeekRollover, 5 * 60 * 1000);
 
 // Domain calendar notice (Memorial, year text, daily text) once per panel load.
 async function showCalendarNotice() {

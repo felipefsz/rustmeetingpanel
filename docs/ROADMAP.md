@@ -30,8 +30,8 @@ contrato/formato. Push sem release não sobe versão.
       (hub por circuito/UF), visita do viajante manual.
 - [x] Busca de congregação por nome (hub) nas configurações; ID exibido.
 - [x] Texto do ano e diário com cache offline; diário velho marcado.
-- [ ] Semana ativa automática com virada segura (não no meio da reunião).
-- [ ] Regras de tempo por tipo de parte configuráveis por congregação.
+- [x] Semana ativa automática com virada segura (só sem timer/overlay).
+- [ ] Regras de tempo por tipo de parte (adiado: baixo valor, críticos).
 
 ## Camada 3 — Interface e operação
 - [ ] Acessibilidade: contraste AA, alvos >=44px, zoom 200%, foco visível,
