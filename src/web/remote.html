@@ -226,6 +226,11 @@ function render() {
   $("coverBtn").classList.toggle("active", coverOn);
   $("thumbCover").classList.toggle("active", coverOn);
   renderClock();
+  const program = m?.program || [];
+  const currentIdx = program.findIndex((part) => part.id === ov.selectedPartId);
+  const nextPart = program[currentIdx + 1];
+  $("thumbNext").textContent = nextPart ? "Próxima: " + (nextPart.title || "parte") + " →" : "Próxima →";
+  $("nextPart").textContent = nextPart ? "Próxima: " + (nextPart.title || "parte") + " →" : "Próxima →";
 
   const parts = $("parts"); parts.replaceChildren();
   (m?.program || []).forEach((part) => {

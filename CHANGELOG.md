@@ -6,6 +6,7 @@
 - Atualização tenta de novo quando o Windows bloqueia o exe novo (erro 4551).
 - Conferência da congregação salva pelo guid no hub.
 - Página de download PT/EN.
+- Remoto com mais controle: papel/expiração da sessão, selo de ensaio, ±1 min, cronômetro/QR na TV, mídias e próxima parte nomeada; app no mesmo kit visual do painel.
 
 ## v2.3.0
 - Modo ensaio: nada vai ao ar (overlay e OBS bloqueados no servidor).
