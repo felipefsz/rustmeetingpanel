@@ -5,46 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f6f5f2">
 <title>Meeting Panel</title>
+<script src="/mobile-kit.js"></script>
 <link rel="stylesheet" href="/ui-kit.css">
+<link rel="stylesheet" href="/mobile-kit.css">
 <style>
-  /* Janela do app com a cara do painel: paleta/tokens de DESIGN.md + ui-kit.css,
-     anatomia Astryx (Section/Card, List, Segmented, Banner, BottomSheet, Skeleton).
-     Tema: sistema por padrão; panelTheme do status, se vier, sincroniza com o painel. */
-  :root{
-    color-scheme:light dark;
-    --paper:#f6f5f2;--surface:#ffffff;--surface-soft:#fbfaf8;--ink:#292929;--ink-soft:#66625d;
-    --line:#d9d5cf;--teal:#2a6b77;--teal-soft:#e7f0f1;--gold:#ab7800;--gold-soft:#f7f0dc;
-    --wine:#942924;--wine-soft:#f7e7e5;--month-line:#577375;--accent-text:var(--teal);
-    --danger-text:var(--wine);--ok:#2e7d4f;
-    --shadow:0 1px 2px rgba(41,41,41,.06),0 8px 24px rgba(41,41,41,.07);
-    --ease:cubic-bezier(.2,.9,.3,1);
-  }
-  @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){
-    color-scheme:dark;
-    --paper:#171a1b;--surface:#222627;--surface-soft:#2b3030;--ink:#f4f1ea;--ink-soft:#bcc3c0;
-    --line:#485150;--teal-soft:#263e40;--gold-soft:#3a2f14;--wine-soft:#452827;--month-line:#b8d4d2;
-    --accent-text:#b8d4d2;--danger-text:color-mix(in oklch,var(--wine) 45%,#fff);--ok:#7fc79b;
-    --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35);
-  }}
-  :root[data-theme="dark"]{
-    color-scheme:dark;
-    --paper:#171a1b;--surface:#222627;--surface-soft:#2b3030;--ink:#f4f1ea;--ink-soft:#bcc3c0;
-    --line:#485150;--teal-soft:#263e40;--gold-soft:#3a2f14;--wine-soft:#452827;--month-line:#b8d4d2;
-    --accent-text:#b8d4d2;--danger-text:color-mix(in oklch,var(--wine) 45%,#fff);--ok:#7fc79b;
-    --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35);
-  }
-  :root[data-theme="light"]{color-scheme:light}
+  /* App: tokens/tema/movimento de mobile-kit.css (tema por aparelho) + ui-kit.css. */
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   [hidden]{display:none!important}
   body{margin:0;background:var(--paper);color:var(--ink);
     font:15px/1.5 "Segoe UI","Helvetica Neue",Arial,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-  main{max-width:880px;margin:0 auto;padding:24px 18px calc(40px + env(safe-area-inset-bottom));display:grid;gap:14px}
+  main{max-width:880px;margin:0 auto;padding:18px 18px calc(104px + env(safe-area-inset-bottom));display:grid;gap:14px;width:100%}
+  .view{display:grid;gap:14px;align-content:start}
   svg.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-  .hero{display:flex;align-items:flex-start;gap:16px;padding:4px 2px 2px;animation:rise 420ms var(--ease) both}
-  .mark{width:52px;height:52px;flex:none;border-radius:var(--ui-radius-element);background:var(--teal);
+  .hero{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:14px;
+    margin:-18px -18px 0;padding:calc(12px + env(safe-area-inset-top)) 18px 12px;
+    background:color-mix(in oklch,var(--paper) 88%,transparent);backdrop-filter:blur(12px);
+    border-bottom:1px solid var(--line);animation:mp-rise var(--motion-duration-scene) var(--ease) both}
+  .hero-copy{flex:1;min-width:0}
+  .mark{width:44px;height:44px;flex:none;border-radius:var(--ui-radius-element);background:var(--teal);
     display:grid;place-items:center;box-shadow:var(--shadow)}
   .mark i{width:22px;height:22px;border-radius:var(--ui-radius-inner);background:#fff;display:block}
-  h1{font-size:24px;letter-spacing:-.01em;margin:0;line-height:1.15}
+  h1{font-size:20px;letter-spacing:-.01em;margin:0;line-height:1.15}
   .sub{color:var(--ink-soft);margin:6px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .seal{display:inline-flex;align-items:center;gap:7px;min-height:28px;padding:3px 11px;border-radius:999px;
     border:1px solid var(--line);background:var(--surface);font-size:12.5px;font-weight:700;color:var(--ink-soft)}
@@ -55,12 +36,11 @@
   .dot.off{background:var(--wine);box-shadow:0 0 0 4px color-mix(in oklch,var(--wine) 22%,transparent)}
   .updated{color:var(--ink-soft);font-size:12.5px}
 
-  section{background:var(--surface);border:1px solid var(--line);border-top:3px solid var(--teal);
+  section{min-width:0;background:var(--surface);border:1px solid var(--line);border-top:3px solid var(--teal);
     border-radius:var(--ui-radius-editorial);padding:18px;box-shadow:var(--shadow);
-    animation:rise 420ms var(--ease) both;animation-delay:calc(var(--i,0)*60ms)}
+    animation:mp-rise var(--motion-duration-scene) var(--ease) both;animation-delay:calc(var(--i,0)*var(--motion-stagger-medium))}
   section[data-tone="gold"]{border-top-color:var(--gold)}
   section[data-tone="wine"]{border-top-color:var(--wine)}
-  @keyframes rise{from{opacity:0;translate:0 10px}}
   .sec-head{display:flex;align-items:center;gap:10px;margin:0 0 14px}
   .sec-head .chip{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:var(--ui-radius-inner);
     background:var(--teal-soft);color:var(--accent-text)}
@@ -76,8 +56,8 @@
   .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   button,a.btn,select{font:inherit;font-weight:650;color:var(--ink);background:var(--surface-soft);
     border:1px solid var(--line);border-radius:var(--ui-radius-inner);padding:9px 15px;cursor:pointer;
-    text-decoration:none;min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px;
-    transition:background 140ms var(--ease),border-color 140ms var(--ease),scale 90ms var(--ease)}
+    text-decoration:none;min-height:48px;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    transition:background var(--motion-duration-quick) var(--ease),border-color var(--motion-duration-quick) var(--ease),scale 90ms var(--ease)}
   button:active,a.btn:active{scale:.975}
   @media(hover:hover) and (pointer:fine){button:not(:disabled):hover,a.btn:hover{background:var(--ui-hover)}}
   button:focus-visible,a.btn:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{
@@ -111,7 +91,7 @@
     white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface-soft);border:1px solid var(--line);
     border-radius:var(--ui-radius-inner);padding:12px}
   .foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
-    color:var(--ink-soft);font-size:13px;padding:2px;animation:rise 420ms var(--ease) both;animation-delay:calc(var(--i,6)*60ms)}
+    color:var(--ink-soft);font-size:13px;padding:2px;animation:mp-rise var(--motion-duration-scene) var(--ease) both;animation-delay:calc(var(--i,6)*var(--motion-stagger-medium))}
   .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 16px;padding:0;list-style:none}
   @media(max-width:640px){.steps{grid-template-columns:1fr}}
   .steps li{display:flex;gap:9px;align-items:flex-start;color:var(--ink-soft);font-size:13.5px}
@@ -132,7 +112,7 @@
   /* Segmented (Astryx): trilho + segmento selecionado; o <select> segue fonte da verdade */
   .seg{display:inline-flex;gap:4px;padding:4px;background:var(--surface-soft);border:1px solid var(--line);
     border-radius:var(--ui-radius-element)}
-  .seg button{min-height:44px;padding:6px 16px;border-color:transparent;background:transparent;border-radius:var(--ui-radius-inner)}
+  .seg button{min-height:48px;padding:6px 16px;border-color:transparent;background:transparent;border-radius:var(--ui-radius-inner)}
   .seg button[aria-pressed="true"]{background:var(--surface);border-color:var(--accent-text);box-shadow:var(--shadow)}
   .ui-switch-source{position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;
     margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);opacity:0;pointer-events:none}
@@ -144,37 +124,75 @@
   dialog.sheet p{color:var(--ink-soft);margin:0 0 16px}
   @media(max-width:640px){
     dialog.sheet{margin:auto 0 0;width:100%;max-width:none;border-radius:var(--ui-radius-container) var(--ui-radius-container) 0 0;
-      padding-bottom:calc(20px + env(safe-area-inset-bottom));animation:sheet-in 320ms var(--ease) both}
-    @keyframes sheet-in{from{translate:0 24px;opacity:0}}
+      padding-bottom:calc(20px + env(safe-area-inset-bottom));animation:mp-sheet-in var(--motion-duration-standard) var(--ease) both}
   }
   .ui-skeleton-row{min-height:20px;margin:4px 0;border-radius:var(--ui-radius-inner)}
-  @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+  .seg{position:relative} .seg button{position:relative;z-index:1}
+  .seg button[aria-pressed="true"]{border-color:var(--accent-text)}
+  button[aria-pressed="true"].toggle-on{background:var(--teal-soft);border-color:var(--accent-text);color:var(--ink)}
+  @media(max-width:360px){main{padding-left:10px;padding-right:10px}.hero{margin:-18px -10px 0;padding-left:10px;padding-right:10px}
+    section{padding:14px 10px}.qr{width:150px;height:150px}h1{font-size:18px}}
+  @media(min-width:600px){.view[data-view="home"]{grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr)}
+    .view[data-view="server"]{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+  @media(min-width:768px){
+    body{padding-left:calc(96px + env(safe-area-inset-left))}
+    main{max-width:1060px;padding-bottom:48px}
+    .hero{margin-left:calc(-114px - env(safe-area-inset-left));padding-left:calc(114px + env(safe-area-inset-left))}
+  }
+  @media(min-width:1024px){
+    body{padding-left:calc(236px + env(safe-area-inset-left))}
+    .hero{margin-left:calc(-254px - env(safe-area-inset-left));padding-left:calc(254px + env(safe-area-inset-left))}
+  }
+  @media(orientation:landscape) and (max-height:500px) and (min-width:560px){
+    body{padding-left:calc(88px + env(safe-area-inset-left))}
+    main{padding-bottom:24px}
+    .hero{margin-left:calc(-106px - env(safe-area-inset-left));padding-left:calc(106px + env(safe-area-inset-left));
+      padding-top:calc(6px + env(safe-area-inset-top));padding-bottom:6px}
+    .mark{width:36px;height:36px}
+  }
 </style>
 </head>
 <body>
 <main>
   <header class="hero">
     <div class="mark" aria-hidden="true"><i></i></div>
-    <div>
-      <h1>Meeting Panel</h1>
+    <div class="hero-copy">
+      <h1 id="viewTitle">Meeting Panel</h1>
       <p class="sub"><span class="seal" id="seal" role="status" aria-live="polite"><span class="dot" id="dot"></span><span id="headline">Carregando…</span></span>
       <span class="seal" id="profileSeal" hidden><span class="pdot" id="profileDot" aria-hidden="true"></span><span id="profileName"></span></span>
       <span class="updated" id="updatedAt"></span>
       <button id="retryStatus" type="button" hidden>Tentar de novo</button></p>
     </div>
+    <div class="top-actions">
+      <div class="top-menu-wrap">
+        <button id="topMenuBtn" class="icon-btn" type="button" aria-label="Menu" aria-haspopup="true" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg>
+        </button>
+        <div class="top-menu" id="topMenu" role="menu" hidden>
+          <h3>Tema deste aparelho</h3>
+          <div class="theme-seg" data-theme-seg data-choice="system" role="group" aria-label="Tema deste aparelho">
+            <span class="seg-thumb" aria-hidden="true"></span>
+            <button type="button" data-theme-choice="system" aria-pressed="true">Sistema</button>
+            <button type="button" data-theme-choice="light" aria-pressed="false">Claro</button>
+            <button type="button" data-theme-choice="dark" aria-pressed="false">Escuro</button>
+          </div>
+          <p class="menu-note">Vale só neste aparelho, independente do painel.</p>
+        </div>
+      </div>
+    </div>
   </header>
 
+  <div class="view" data-view="home">
   <section aria-labelledby="weekTitle" style="--i:1">
     <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><h2 id="weekTitle">Semana ativa</h2></div>
     <p class="week" id="meetingWeek"><span class="ui-skeleton ui-skeleton-row" style="display:block;width:min(320px,80%)" aria-hidden="true">&nbsp;</span></p>
     <p class="week-sub" id="meetingDetail">—</p>
     <div class="row" style="margin-top:16px">
       <a class="btn primary" href="/panel"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v3M8.5 20.5h7"/></svg>Abrir painel</a>
+      <a class="btn" href="/remote"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg>Controle no celular</a>
       <a class="btn" href="/overlay"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 8 6 4-6 4z"/><rect x="3" y="5" width="18" height="14" rx="2"/></svg>Overlay (OBS)</a>
     </div>
   </section>
-
-  <div class="grid">
     <section aria-labelledby="serverTitle" style="--i:2">
       <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></span><h2 id="serverTitle">Servidor</h2></div>
       <dl>
@@ -184,17 +202,8 @@
         <div><dt>Downloads</dt><dd id="download">—</dd></div>
       </dl>
     </section>
-
-    <section aria-labelledby="updateTitle" data-tone="gold" style="--i:3">
-      <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span><h2 id="updateTitle">Atualização</h2></div>
-      <div class="row">
-        <button id="checkUpdate" type="button">Verificar atualização</button>
-        <button id="applyUpdate" type="button" class="primary" hidden>Atualizar agora</button>
-      </div>
-      <p class="msg" id="updateMsg"></p>
-    </section>
   </div>
-
+  <div class="view" data-view="pair" hidden>
   <section aria-labelledby="pairTitle" style="--i:4">
     <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg></span><h2 id="pairTitle">Celular — pareamento</h2></div>
     <p class="warn" role="note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.5 20h19z"/><path d="M12 10v4.5M12 17.5h.01"/></svg><span><strong>Atenção:</strong> na rede local a conexão é
@@ -237,7 +246,16 @@
     <ul class="devices" id="devices"></ul>
     <p class="msg" id="devicesMsg">Nenhum celular pareado.</p>
   </section>
-
+  </div>
+  <div class="view" data-view="server" hidden>
+    <section aria-labelledby="updateTitle" data-tone="gold" style="--i:3">
+      <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span><h2 id="updateTitle">Atualização</h2></div>
+      <div class="row">
+        <button id="checkUpdate" type="button">Verificar atualização</button>
+        <button id="applyUpdate" type="button" class="primary" hidden>Atualizar agora</button>
+      </div>
+      <p class="msg" id="updateMsg"></p>
+    </section>
   <section aria-labelledby="obsTitle" data-tone="wine" style="--i:5">
     <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg></span><h2 id="obsTitle">OBS — trocar cena automaticamente</h2></div>
     <p class="msg" id="obsMsg">Desligado.</p>
@@ -256,20 +274,39 @@
     </div>
     <p class="msg">Cena vazia = não trocar naquele momento. A senha fica em arquivo separado, nunca nas configurações.</p>
   </section>
-
   <section style="--i:6">
     <details>
       <summary><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>Registro recente</summary>
       <pre id="log">—</pre>
     </details>
   </section>
-
+  </div>
+  <div class="view" data-view="more" hidden>
+  <section aria-label="Aparência" style="--i:1">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg></span><h2>Tema deste aparelho</h2></div>
+    <div class="theme-seg" data-theme-seg data-choice="system" role="group" aria-label="Tema deste aparelho">
+      <span class="seg-thumb" aria-hidden="true"></span>
+      <button type="button" data-theme-choice="system" aria-pressed="true">Sistema</button>
+      <button type="button" data-theme-choice="light" aria-pressed="false">Claro</button>
+      <button type="button" data-theme-choice="dark" aria-pressed="false">Escuro</button>
+    </div>
+    <p class="msg">Vale só neste aparelho, independente do tema do painel.</p>
+  </section>
   <footer class="foot">
     <span id="footInfo">Fechar esta janela não encerra o servidor — ele continua na bandeja.</span>
     <button id="shutdown" type="button" class="danger">Encerrar servidor</button>
   </footer>
   <p class="msg" id="shutdownMsg"></p>
+  </div>
 </main>
+
+<nav class="tabbar" id="tabbar" aria-label="Seções do aplicativo">
+  <span class="tab-thumb" aria-hidden="true"></span>
+  <button type="button" data-tab="home" aria-current="page"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 11 8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg>Início</button>
+  <button type="button" data-tab="pair"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg>Parear</button>
+  <button type="button" data-tab="server"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>Servidor</button>
+  <button type="button" data-tab="more"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>Mais</button>
+</nav>
 
 <dialog class="sheet" id="shutdownDialog" aria-labelledby="shutdownTitle">
   <h2 id="shutdownTitle">Encerrar o servidor?</h2>
@@ -289,16 +326,11 @@ function uptimeText(seconds) {
         m = Math.floor(seconds % 3600 / 60), s = seconds % 60;
   return [d && d + "d", h && h + "h", m && m + "min", s + "s"].filter(Boolean).join(" ");
 }
-// Tema: sistema por padrão; panelTheme do status (se vier) sincroniza com o painel.
-function applyTheme(theme) {
-  if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-  else if (theme !== undefined) delete document.documentElement.dataset.theme;
-  const dark = document.documentElement.dataset.theme === "dark"
-    || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
-  document.querySelector('meta[name="theme-color"]').content = dark ? "#171a1b" : "#f6f5f2";
-}
-matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => applyTheme());
-applyTheme();
+// Tema por aparelho + navegação/menu: mobile-kit.js (independente do PC).
+const VIEW_TITLES = { home: "Meeting Panel", pair: "Parear celular", server: "Servidor", more: "Mais" };
+MobileKit.bindTabs($("tabbar"), (name) => { $("viewTitle").textContent = VIEW_TITLES[name] || "Meeting Panel"; });
+MobileKit.bindTopMenu("topMenuBtn", "topMenu");
+MobileKit.bindThemeSegs(document);
 const PROFILE_COLORS = ["#2a6b77", "#942924", "#ab7800", "#577375", "#4f2b0f", "#345050"];
 function renderProfile(d) {
   const profiles = Array.isArray(d.profiles) ? d.profiles : [];
@@ -324,7 +356,6 @@ async function refresh() {
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
     lastOkAt = Date.now();
-    applyTheme(d.panelTheme || d.settings?.panelTheme);
     renderProfile(d);
     $("dot").classList.remove("off");
     $("seal").className = "seal ok";
@@ -367,6 +398,10 @@ async function refresh() {
     mdnsEnabled = !!d.mdnsEnabled;
     $("mdnsToggle").textContent = mdnsEnabled ? "Desligar descoberta (mDNS)" : "Ligar descoberta (mDNS)";
     $("lanToggle").textContent = lanEnabled ? "Desligar rede local" : "Ligar rede local";
+    $("mdnsToggle").setAttribute("aria-pressed", String(mdnsEnabled));
+    $("lanToggle").setAttribute("aria-pressed", String(lanEnabled));
+    $("mdnsToggle").classList.toggle("toggle-on", mdnsEnabled);
+    $("lanToggle").classList.toggle("toggle-on", lanEnabled);
     $("pairNew").disabled = !d.lanBound;
     $("stepLan").classList.toggle("done", !!d.lanBound);
     set("lanMsg", d.lanBound

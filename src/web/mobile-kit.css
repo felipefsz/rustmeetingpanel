@@ -59,7 +59,7 @@ html.theme-animating .item,html.theme-animating input,html.theme-animating .seal
 
 /* ---- Top app bar + menu (Astryx TopBar/Menu) ---- */
 .top-actions{display:flex;align-items:center;gap:8px;flex:none}
-.icon-btn{width:44px;height:44px;min-height:44px;padding:0;border-radius:999px;position:relative}
+.icon-btn{width:48px;height:48px;min-height:48px;padding:0;border-radius:999px;position:relative}
 .icon-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .top-menu-wrap{position:relative}
 .top-menu{position:absolute;top:calc(100% + 8px);right:0;z-index:30;min-width:min(280px,calc(100vw - 28px));
@@ -110,3 +110,37 @@ html.theme-animating .item,html.theme-animating input,html.theme-animating .seal
 }
 body[data-motion="off"] *,body[data-motion="off"] *::before,body[data-motion="off"] *::after{
   animation:none!important;transition:none!important}
+
+/* ---- Shell: Tab Bar flutuante → rail (tablet) → SideNav (1024+) ---- */
+.tabbar{position:fixed;left:12px;right:12px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:8;
+  display:grid;grid-template-columns:repeat(var(--tab-count,4),1fr);max-width:616px;margin:0 auto;padding:4px 8px;
+  background:color-mix(in oklch,var(--surface) 94%,transparent);backdrop-filter:blur(12px);
+  border:1px solid var(--line);border-radius:var(--ui-radius-container);box-shadow:var(--ui-shadow-popover)}
+.tabbar button{flex-direction:column;gap:2px;min-height:56px;padding:6px 2px;border:0;
+  border-radius:var(--ui-radius-element);color:var(--ink-soft);font-size:12px;font-weight:700}
+.tabbar button[aria-current="page"]{color:var(--accent-text)}
+@media(min-width:600px){.tabbar{max-width:520px}}
+@media(min-width:768px){
+  .tabbar{left:12px;right:auto;top:50%;bottom:auto;transform:translateY(-50%);width:72px;
+    grid-template-columns:1fr;padding:8px 6px}
+  .tabbar .tab-thumb{top:8px;bottom:auto;left:6px;width:calc(100% - 12px);
+    height:calc((100% - 16px)/var(--tab-count));
+    transform:translateY(calc(var(--tab-index)*100%));box-shadow:inset 2px 0 0 var(--teal)}
+  .tabbar button{min-height:62px}
+}
+@media(min-width:1024px){
+  .tabbar{width:208px;padding:10px}
+  .tabbar button{flex-direction:row;justify-content:flex-start;gap:12px;min-height:52px;
+    padding:8px 14px;font-size:14px}
+  .tab-badge{left:auto;right:12px;top:50%;transform:translateY(-50%)}
+}
+@media(orientation:landscape) and (max-height:500px) and (min-width:560px){
+  .tabbar{left:10px;right:auto;top:50%;bottom:auto;transform:translateY(-50%);width:68px;
+    grid-template-columns:1fr;padding:6px}
+  .tabbar .tab-thumb{top:6px;bottom:auto;left:6px;width:calc(100% - 12px);
+    height:calc((100% - 12px)/var(--tab-count));
+    transform:translateY(calc(var(--tab-index)*100%));box-shadow:inset 2px 0 0 var(--teal)}
+  .tabbar button{min-height:54px;font-size:11px}
+}
+
+html,body{overflow-x:clip}

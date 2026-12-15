@@ -1,0 +1,169 @@
+"use strict";
+/* Remote + app mobile: tema por aparelho, nav/top menu animados e layout
+   celular pequeno → tablet → paisagem. Servidor estático + API mockada:
+     npm run test:mobile */
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+const { chromeExecutable } = require("./browser-path.cjs");
+
+const root = path.join(__dirname, "..", "src", "web");
+const types = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png" };
+const server = http.createServer((req, res) => {
+  const url = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  const file = path.join(root, url);
+  if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    res.writeHead(404); return res.end("nf");
+  }
+  res.writeHead(200, { "content-type": types[path.extname(file)] || "application/octet-stream" });
+  fs.createReadStream(file).pipe(res);
+});
+
+const state = {
+  revision: 1,
+  profiles: [{ id: "p1", name: "Congregação 1", color: "#2a6b77" }],
+  activeProfileId: "p1",
+  operation: { rehearsal: true },
+  overlay: { visible: true, mode: "part", selectedPartId: "p1", activePartId: "p1",
+    speakers: [{ name: "Irmão A", description: "Leitura" }], activeSpeakerIndices: [], video: {} },
+  settings: { panelTheme: "light" }, // tema do PC NÃO pode mandar no aparelho
+  timer: { status: "running", displayMode: "timer", durationSeconds: 600, startedAt: new Date().toISOString() },
+  meeting: { dateRange: "15–21 de dezembro", publication: { label: "Apostila" },
+    program: [
+      { id: "p1", title: "Comentários iniciais", duration: "1 min", section: "Tesouros" },
+      { id: "p2", title: "Joias espirituais com um título bem longo para testar duas linhas", duration: "10 min", section: "Tesouros" }
+    ],
+    songs: [{ number: 12, title: "Cântico 12" }],
+    mediaLibrary: [{ id: "m1", title: "Vídeo da parte", url: "/x.mp4", duration: 95, partTitle: "Joias" }] }
+};
+const appStatus = { port: 9387, version: "2.4.0", uptimeSeconds: 3600, lanEnabled: true, lanBound: true,
+  lanUrl: "http://192.168.0.10:9387", mdnsEnabled: false, profiles: state.profiles, activeProfileId: "p1",
+  meeting: { type: "midweek", week: 51, year: 2026, dateRange: "15–21 de dezembro", publicationTitle: "Apostila" },
+  mediaDownload: {}, obs: { enabled: false }, obsConfig: {}, logLines: ["start"] };
+
+async function mock(page, role) {
+  await page.route("**/api/**", async (route) => {
+    const url = new URL(route.request().url()).pathname;
+    if (url === "/api/events") {
+      return route.fulfill({ status: 200, contentType: "text/event-stream", body: "event: ping\ndata: {}\n\n" });
+    }
+    const body = url === "/api/session"
+      ? { local: false, role: role || "operate", sessionExpiresAt: Date.now() + 3600e3 }
+      : url === "/api/app/status" ? appStatus
+      : url === "/api/pair/devices" ? { devices: [] }
+      : url === "/api/obs/scenes" ? { scenes: [] }
+      : state;
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  });
+}
+
+const VIEWPORTS = [
+  [320, 640], [360, 740], [390, 844], [430, 932], [600, 900],
+  [768, 1024], [834, 1112], [1024, 768], [1280, 800], [844, 390]
+];
+
+(async () => {
+  await new Promise((r) => server.listen(0, r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch({ executablePath: chromeExecutable() });
+  try {
+    for (const pageName of ["remote.html", "app.html"]) {
+      for (const [w, h] of VIEWPORTS) {
+        for (const scheme of ["light", "dark"]) {
+          const page = await browser.newPage({ viewport: { width: w, height: h }, colorScheme: scheme });
+          const errors = [];
+          page.on("pageerror", (e) => errors.push(e.message));
+          await mock(page);
+          await page.goto(`${base}/${pageName}`);
+          await page.waitForTimeout(450);
+          const m = await page.evaluate(() => ({
+            overflow: document.documentElement.scrollWidth - innerWidth,
+            theme: document.documentElement.dataset.theme || "system",
+            small: [...document.querySelectorAll("button, a.btn")]
+              .filter((el) => el.offsetParent && el.getBoundingClientRect().height < 44 && el.id !== "profileSeal")
+              .map((el) => el.id || el.textContent.trim().slice(0, 24))
+          }));
+          assert.equal(m.overflow, 0, `${pageName} ${w}x${h} ${scheme}: overflow ${m.overflow}px`);
+          assert.deepEqual(m.small, [], `${pageName} ${w}x${h} ${scheme}: alvos <44px ${m.small}`);
+          assert.deepEqual(errors, [], `${pageName} ${w}x${h}: ${errors}`);
+          // Tema do PC (light no estado) não sobrescreve o aparelho.
+          assert.equal(m.theme, "system", `${pageName}: panelTheme vazou para o aparelho`);
+          await page.close();
+        }
+      }
+    }
+
+    // Tema independente: escolher escuro persiste e sobrevive a reload,
+    // mesmo com o PC em claro; sistema volta a seguir o aparelho.
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: "light" });
+    await mock(page);
+    await page.goto(`${base}/remote.html`);
+    await page.waitForTimeout(400);
+    await page.click("#topMenuBtn");
+    await page.click('#topMenu [data-theme-choice="dark"]');
+    await page.waitForTimeout(350);
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
+    assert.equal(await page.evaluate(() => localStorage.getItem("mp-device-theme")), "dark");
+    await page.reload(); await page.waitForTimeout(400);
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark", "tema não persistiu");
+    // Nav: indicador desliza (transform muda), título contextual, dock fora do início.
+    const before = await page.evaluate(() =>
+      getComputedStyle(document.querySelector(".tab-thumb")).transform);
+    await page.click('[data-tab="parts"]');
+    await page.waitForTimeout(400);
+    const after = await page.evaluate(() => ({
+      thumb: getComputedStyle(document.querySelector(".tab-thumb")).transform,
+      title: document.getElementById("viewTitle").textContent,
+      dock: document.body.classList.contains("dock-on"),
+      badge: !document.getElementById("badgeParts").hidden
+    }));
+    assert.notEqual(after.thumb, before, "indicador da nav não deslizou");
+    assert.equal(after.title, "Partes");
+    assert.equal(after.dock, true);
+    assert.equal(after.badge, true, "badge de parte no ar ausente");
+    // Busca em partes + um X só.
+    await page.fill("#partsSearch", "joias");
+    await page.waitForTimeout(150);
+    const visible = await page.evaluate(() =>
+      [...document.querySelectorAll("#parts .item")].filter((el) => !el.hidden).length);
+    assert.equal(visible, 1);
+    await page.close();
+
+    // Somente-leitura: controles desabilitados de verdade, tema/nav livres.
+    const ro = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await mock(ro, "view");
+    await ro.goto(`${base}/remote.html`);
+    await ro.waitForTimeout(500);
+    const roState = await ro.evaluate(() => ({
+      timer: document.getElementById("timerToggle").disabled,
+      tab: document.querySelector('[data-tab="media"]').disabled
+    }));
+    assert.equal(roState.timer, true, "view deveria desabilitar o cronômetro");
+    assert.equal(roState.tab, false, "view não pode travar a navegação");
+    await ro.close();
+
+    // App: abas completas e tema próprio.
+    const app = await browser.newPage({ viewport: { width: 768, height: 1024 }, colorScheme: "dark" });
+    await mock(app);
+    await app.goto(`${base}/app.html`);
+    await app.waitForTimeout(500);
+    for (const tab of ["pair", "server", "more", "home"]) {
+      await app.click(`[data-tab="${tab}"]`);
+      await app.waitForTimeout(320);
+      const shown = await app.evaluate((t) =>
+        !document.querySelector(`.view[data-view="${t}"]`).hidden, tab);
+      assert.equal(shown, true, `app: vista ${tab} não abriu`);
+    }
+    await app.click('[data-tab="more"]');
+    await app.click('.view[data-view="more"] [data-theme-choice="light"]');
+    await app.waitForTimeout(350);
+    assert.equal(await app.evaluate(() => document.documentElement.dataset.theme), "light");
+    await app.close();
+    console.log("mobile-responsive: ok (remote+app, 10 viewports × claro/escuro, tema/nav/readonly)");
+  } finally {
+    await browser.close();
+    server.close();
+  }
+})().catch((e) => { console.error(e); process.exit(1); });
