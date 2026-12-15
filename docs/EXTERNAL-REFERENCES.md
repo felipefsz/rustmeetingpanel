@@ -21,6 +21,16 @@ no ambiente do agente (ex.: `skills-lock.json`), fora do entregue.
 | Graphify (`Graphify-Labs/graphify`, Apache-2.0) | Grafo de conhecimento do repo | **Ignorar por ora.** Repo conhecido e documentado; custo de gerar/manter supera o ganho. Reavaliar se a migração Rust crescer muito |
 | yt-dlp (Unlicense) | Baixador genérico de vídeo | **Ignorar.** Mídia oficial vem da API pub-media, caminho correto e estável; embutir criaria superfície de atualização e termos de uso |
 | Headroom (`headroomlabs-ai/headroom`, Apache-2.0) | Compressão de contexto via proxy/MCP | **Ignorar.** Proxy interceptando tráfego do agente é ponto sensível; nosso ambiente já compacta contexto |
+| Superpowers (`obra/superpowers`, MIT, ~338k★) | Framework de skills/metodologia SDLC p/ agentes | **Adaptar ideias.** Brainstorming/TDD/subagentes já são nosso fluxo; instalar o pacote traria cerimônia e hooks. Prompt sim, pacote não |
+| Frontend Design (`anthropics/skills`, ~208k★) | Skill oficial Anthropic de design frontend | **Referência.** Sobrepõe Impeccable; manter uma só (regra 1) |
+| Webapp Testing (`anthropics/skills`) | Testes Playwright de webapp | **Adaptar ideias.** Já temos Playwright próprio (a11y, visual, soak) |
+| Vercel React Best Practices (`vercel-labs/agent-skills`, ~36k★) | Performance React/Next | **Ignorar.** Painel é HTML/CSS/JS puro, sem React (decisão registrada) |
+| Grill Me (`mattpocock/skills`, MIT, ~348k★) | Interrogatório de requisitos | **Adaptar ideia.** Útil em decisão grande; nosso crítico já faz papel parecido |
+| Find Skills (`vercel-labs/skills`, MIT, ~44k★) | Descobrir/instalar skills | **Já registrado acima:** descobrir sim, instalar só com leitura e commit fixado |
+| Agent Browser | Automação de navegador p/ agentes | **Ignorar.** Já temos navegador próprio + Playwright; não localizar/instalar outro |
+| TDD | Test-driven development | **Já praticamos:** teste antes/junto, cargo test + checks a cada bloco; sem skill nova |
+| Improve Codebase Architecture | Refatoração guiada | **Adaptar ideia** via críticos de engenharia; sem pacote |
+| Skill Creator (`openai/codex`, Apache-2.0, ~139k★) | Criar skills no formato Codex | **Referência de formato.** Nossas custom skills já seguem SKILL.md |
 | gstack (`garrytan/gstack`, MIT) | Stack de processo para agentes | **Ignorar como pacote** (custo alto de tokens/cerimônia, como o Andrey suspeitou). Guarda contra comando destrutivo e evidência na entrega já existem no nosso fluxo |
 
 ## Regras que ficam
