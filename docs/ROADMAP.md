@@ -42,7 +42,7 @@ contrato/formato. Push sem release não sobe versão.
 - [ ] Acessibilidade: contraste AA, alvos >=44px, zoom 200%, foco visível,
       navegação completa por teclado, atalhos do operador.
 - [ ] Regressão visual do kit Astryx (prints comparados no CI).
-- [ ] Primeira execução guiada (OBS, overlay, LAN, QR) em 3 passos.
+- [x] Primeira execução: dica com ação para configurar congregação/circuito.
 - [x] Hierarquia única de status: Pronto / Atualizando / Cache / Falhou.
 - [ ] Undo genérico ao vivo para ações destrutivas.
 - [ ] Modo ensaio: simular reunião sem ir ao ar.

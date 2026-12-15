@@ -249,6 +249,7 @@
     "copyReport": "Copiar relatório da reunião",
     "copyReportHint": "Partes, planejado e tempo real.",
     "reportCopied": "Relatório copiado.",
+    "firstRunHint": "Primeira vez? Configure sua congregação e circuito para ver assembleias e horários oficiais.",
     "finishingUpload": "Concluindo gravação...",
     "fileReady": "Arquivo pronto. Salve a mídia para incluí-la no painel.",
     "uploadFailed": "Falha no envio.",

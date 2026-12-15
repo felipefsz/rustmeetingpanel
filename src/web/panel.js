@@ -6235,6 +6235,14 @@ async function start() {
         }
     }
     void showCalendarNotice();
+    window.setTimeout(() => {
+        if (!state?.settings?.congregation && !state?.settings?.circuitSection) {
+            notify(uiText("firstRunHint", "Primeira vez? Configure sua congregação e circuito para ver assembleias e horários oficiais."), "info", {
+                duration: 12000,
+                action: { label: uiText("settings", "Configurações"), onClick: () => openSettingsDialog() }
+            });
+        }
+    }, 4000);
     window.setTimeout(checkWeekRollover, 3000);
     void refreshPreflightBadge();
     clockTimer = window.setInterval(() => {
