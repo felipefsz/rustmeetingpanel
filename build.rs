@@ -42,7 +42,7 @@ fn ico_bytes() -> Vec<u8> {
     let sizes = [16u32, 24, 32, 48, 64, 128, 256];
     let mut images: Vec<Vec<u8>> = Vec::new();
     for size in sizes {
-        let mask_row = ((size + 31) / 32) * 4;
+        let mask_row = size.div_ceil(32) * 4;
         let image_size = size * size * 4 + mask_row * size;
         let mut dib = Vec::with_capacity(40 + image_size as usize);
         dib.extend_from_slice(&40u32.to_le_bytes());
