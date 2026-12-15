@@ -1,5 +1,12 @@
 # Changelog — Meeting Panel
 
+## v2.4.0
+
+- URLs limpas: /panel, /overlay, /app e /remote (o .html antigo continua).
+- Atualização tenta de novo quando o Windows bloqueia o exe novo (erro 4551).
+- Conferência da congregação salva pelo guid no hub.
+- Página de download PT/EN.
+
 ## v2.3.0
 - Modo ensaio: nada vai ao ar (overlay e OBS bloqueados no servidor).
 - Descoberta automática na rede local (mDNS), opt-in.
