@@ -1,7 +1,12 @@
 # Roteiro — Meeting Panel pós-v2.0.1
 
-Atualizado 2026-12-14. Camadas em ordem: cada uma só começa com a anterior
+Atualizado 2026-12-15. Camadas em ordem: cada uma só começa com a anterior
 estável. Funcional primeiro; Android é luxo pra depois (pausado).
+
+Versão (SemVer disciplinado, decisão 2026-12-15): minor só ao fechar
+camada/bloco grande (2.1 = Camada 1, 2.2 = Camada 2); patch para
+correções e microatualizações (2.1.1, 2.1.2); major só quebrando
+contrato/formato. Push sem release não sobe versão.
 
 ## Camada 0 — Correções imediatas (v2.0.1)
 - [x] Token de pareamento sem fallback previsível: CSPRNG falhou, falhar
