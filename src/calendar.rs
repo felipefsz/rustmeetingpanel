@@ -359,6 +359,29 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
 pub async fn congregations(
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> Response {
+    // ?guid=<uuid> verifies the saved congregation still exists on hub.
+    if let Some(guid) = params.get("guid").map(|g| g.trim().to_string()).filter(|g| {
+        g.len() == 36 && g.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+    }) {
+        let client = reqwest::Client::builder()
+            .user_agent("MeetingPanel")
+            .build()
+            .unwrap_or_default();
+        let url = format!("https://hub.jw.org/meetings/api/congregations/{guid}");
+        return match fetch_text(&client, &url).await {
+            Some(text) => {
+                let value: Value = serde_json::from_str(&text).unwrap_or(json!({}));
+                Json(json!({
+                    "ok": true,
+                    "exists": value["congregationGuid"].as_str() == Some(guid.as_str()),
+                    "name": value["name"].clone(),
+                    "formattedName": value["formattedName"].clone(),
+                }))
+                .into_response()
+            }
+            None => Json(json!({"ok": false, "error": "Sem conexão com o hub."})).into_response(),
+        };
+    }
     let query = params.get("q").map(|q| q.trim().to_string()).unwrap_or_default();
     if query.chars().count() < 3 {
         return Json(json!({"ok": true, "congregations": []})).into_response();

@@ -185,15 +185,46 @@ async fn health_check_staged(staged: &Path, expected_version: &str) -> Result<()
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root)
         .map_err(|e| format!("Sem pasta temporária para testar a atualização: {e}"))?;
-    let mut child = std::process::Command::new(staged)
-        .env("MEETINGPANEL_NO_BROWSER", "1")
-        .env("MEETINGPANEL_NO_TRAY", "1")
-        .env("MEETINGPANEL_PORT", port.to_string())
-        .env("MEETINGPANEL_ROOT", &root)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map_err(|e| format!("A nova versão não abriu no teste: {e}"))?;
+    // Windows App Control (os error 4551) sometimes blocks a brand-new
+    // exe on the first launch and lets it through seconds later, so
+    // retry the spawn a few times before giving up.
+    let mut child = None;
+    let mut last_error = None;
+    for attempt in 0..4 {
+        match std::process::Command::new(staged)
+            .env("MEETINGPANEL_NO_BROWSER", "1")
+            .env("MEETINGPANEL_NO_TRAY", "1")
+            .env("MEETINGPANEL_PORT", port.to_string())
+            .env("MEETINGPANEL_ROOT", &root)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        {
+            Ok(spawned) => {
+                child = Some(spawned);
+                break;
+            }
+            Err(error) => {
+                let blocked = error.raw_os_error() == Some(4551);
+                last_error = Some(error);
+                if !blocked || attempt == 3 {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            }
+        }
+    }
+    let mut child = match child {
+        Some(child) => child,
+        None => {
+            let error = last_error.expect("spawn error recorded");
+            return Err(if error.raw_os_error() == Some(4551) {
+                "O Windows bloqueou a nova versão no teste (Controle de Aplicativo). Tente atualizar de novo em alguns segundos; nada foi alterado.".into()
+            } else {
+                format!("A nova versão não abriu no teste: {error}")
+            });
+        }
+    };
     let probe = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(2))
         .build()
