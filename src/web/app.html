@@ -190,9 +190,10 @@
       <label class="field">Endereço <input id="obsHost" placeholder="127.0.0.1"></label>
       <label class="field">Porta <input id="obsPort" inputmode="numeric" placeholder="4455"></label>
       <label class="field">Senha <input id="obsPassword" type="password" autocomplete="off" placeholder="sem alteração"></label>
-      <label class="field">Cena da capa <input id="obsSceneCover"></label>
-      <label class="field">Cena da parte <input id="obsScenePart"></label>
-      <label class="field">Cena ao ocultar <input id="obsSceneHidden"></label>
+      <label class="field">Cena da capa <input id="obsSceneCover" list="obsScenes"></label>
+      <label class="field">Cena da parte <input id="obsScenePart" list="obsScenes"></label>
+      <label class="field">Cena ao ocultar <input id="obsSceneHidden" list="obsScenes">
+      <datalist id="obsScenes"></datalist></label>
     </div>
     <div class="row" style="margin-top:14px">
       <button id="obsSave" type="button" class="primary">Salvar OBS</button>
@@ -252,6 +253,14 @@ async function refresh() {
       $("obsHost").value = oc.host || "";
       $("obsPort").value = oc.port || 4455;
       $("obsSceneCover").value = oc.sceneCover || "";
+      fetch("/api/obs/scenes").then(r => r.json()).then(data => {
+        const list = $("obsScenes");
+        list.replaceChildren(...(data.scenes || []).map(name => {
+          const option = document.createElement("option");
+          option.value = name;
+          return option;
+        }));
+      }).catch(() => {});
       $("obsScenePart").value = oc.scenePart || "";
       $("obsSceneHidden").value = oc.sceneHidden || "";
       $("obsPassword").placeholder = oc.passwordSet ? "senha guardada" : "sem senha";

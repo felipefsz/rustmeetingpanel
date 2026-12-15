@@ -7,6 +7,7 @@
 - Liberar espaço do cache agora, nas configurações.
 - Log de arranque estruturado; Dependabot semanal.
 - Regressão visual do painel e auditoria de acessibilidade nos testes.
+- Desfazer restauração de backup pelo aviso; cenas do OBS listadas na configuração.
 
 Versão: SemVer disciplinado (minor ao fechar camada, patch para correções).
 

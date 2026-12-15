@@ -142,6 +142,26 @@ fn read_password(root: &Path) -> String {
 /// POST /api/obs/password {password}: set (or clear with "") the OBS
 /// password. Localhost-only (auth.rs) + CSRF header/Origin, like
 /// shutdown/update. The value is never echoed back or put in state.
+/// GET /api/obs/scenes — scene names from OBS (localhost-only), so the
+/// settings screen can offer them instead of free typing.
+pub async fn scenes(State(app): State<Arc<crate::AppState>>) -> axum::response::Response {
+    let state = app.store.snapshot().await;
+    let config = config_from(&state, &app.root);
+    let result = async {
+        let mut ws = WsClient::connect(&config).await?;
+        ws.scene_list().await
+    }
+    .await;
+    match result {
+        Ok(scenes) => Json(json!({"ok": true, "scenes": scenes})).into_response(),
+        Err(error) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({"ok": false, "error": error, "errorCode": crate::error_code(&error)})),
+        )
+            .into_response(),
+    }
+}
+
 pub async fn set_password(
     State(app): State<Arc<crate::AppState>>,
     headers: axum::http::HeaderMap,
@@ -506,6 +526,33 @@ impl WsClient {
             }
         }
         Err("OBS não confirmou a troca de cena".into())
+    }
+
+    async fn scene_list(&mut self) -> Result<Vec<String>, String> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let request = json!({"op": 6, "d": {
+            "requestType": "GetSceneList",
+            "requestId": id.to_string(),
+        }});
+        self.send_text(&request.to_string()).await?;
+        for _ in 0..16 {
+            let message = self.read_message().await?;
+            if message["op"].as_u64() == Some(7)
+                && message["d"]["requestId"].as_str() == Some(&id.to_string())
+            {
+                let scenes = message["d"]["responseData"]["scenes"]
+                    .as_array()
+                    .map(|list| {
+                        list.iter()
+                            .filter_map(|s| s["sceneName"].as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                return Ok(scenes);
+            }
+        }
+        Err("OBS não respondeu à lista de cenas".into())
     }
 
     async fn send_text(&mut self, text: &str) -> Result<(), String> {
