@@ -78,3 +78,15 @@ aviso de Celebração/texto do ano/diário no painel via `GET /api/calendar`
 Não implementado: suprimir reunião automaticamente no dia da Celebração,
 busca de congregação/circuito no hub, assembleia/congresso no calendário
 e marcação de visita do viajante — seguem como plano acima.
+
+### Varredura da API do hub (2026-12-15)
+Chunks do app Angular conferidos: rotas públicas são só
+`api/meeting-search`, `api/memorial`, `api/congregations`
+(+ `congregations/<guid>`), `api/languages`, `api/analytics`,
+`api/redirect`. Sem OpenAPI/swagger. `meeting-search` exige bounds
+(`northEastLatitude/Longitude`, `southWestLatitude/Longitude`),
+`eventTypes` repetido por tipo; resposta `items[]` com
+`congregationMeetings` (dias/horários/endereço), `assemblies`
+(`circuitSectionName`, data, local), `conventions` (início/fim, tema).
+Congregação não informa circuito nem coordenadas na busca por nome —
+circuito é configuração manual; bounds derivam da UF do circuito.
