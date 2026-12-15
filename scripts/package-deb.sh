@@ -5,7 +5,8 @@ BIN="${1:-target/release/meetingpanel}"
 VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
 ROOT="$(mktemp -d)"
 trap 'rm -rf "$ROOT"' EXIT
-mkdir -p "$ROOT/DEBIAN" && chmod 755 "$ROOT" "$ROOT/DEBIAN" "$ROOT/usr/bin" "$ROOT/usr/share/applications"
+mkdir -p "$ROOT/DEBIAN" "$ROOT/usr/bin" "$ROOT/usr/share/applications"
+chmod 755 "$ROOT" "$ROOT/DEBIAN"
 install -m 755 "$BIN" "$ROOT/usr/bin/meetingpanel"
 cat > "$ROOT/DEBIAN/control" <<EOF
 Package: meetingpanel
