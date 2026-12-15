@@ -4340,6 +4340,17 @@ function renderState(nextState) {
             ? uiText("panelCached", "Painel local · cópia salva") + (cacheAge ? ` (${cacheAge})` : "")
             : uiText("panelOffline", "Painel local · sem fonte online");
     setConnection(onlineStatus === "offline" ? "error" : "online", connectionLabel);
+    const readiness = document.getElementById("readinessBadge");
+    if (readiness) {
+        const startupStatus = state.startup?.status;
+        const label = startupStatus === "preparing" ? uiText("statusUpdating", "Atualizando…")
+            : startupStatus === "error" ? uiText("statusFailed", "Falhou — tente de novo")
+            : onlineStatus === "online" ? uiText("statusReady", "Pronto")
+            : onlineStatus === "cached" ? `${uiText("statusCache", "Cache")}${cacheAge ? ` · ${cacheAge}` : ""}`
+            : uiText("statusOffline", "Sem fonte online");
+        readiness.textContent = label;
+        readiness.hidden = false;
+    }
     // Walking/rewriting every text node on each poll (260-650ms) flickers the
     // screen; dynamic strings already go through uiText, so only re-apply
     // the static catalog when the interface locale actually changes.
