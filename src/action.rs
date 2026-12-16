@@ -1,9 +1,14 @@
 //! POST /api/action — dispatch mirroring Routes.ps1 + Operation.ps1 +
 //! StateUpdates.ps1 (Invoke-PresentationAction / Invoke-SpeakerToggle).
 //!
-//! Timeline hooks wired to crate::timeline (part/hide/timelineStart/Reset).
+//! Every action runs through `apply_action` inside the store lock
+//! (`update_if`): validation reads the locked state (no stale snapshot
+//! races for nextCue/part/cover/qr) and happens BEFORE any mutation, so
+//! an error never stops the video nor touches the overlay — `stop_video`
+//! only runs on the success path. `select` only changes the selected
+//! part (remote Anterior/preview): no air, no video stop, no timeline.
+//!
 //! Left out:
-//! - `nextCue` air: no Set-TimelineActiveEvent yet.
 //! - Save-State action labels / activity (store has no label parameter yet).
 //! - GUIDs are time/pid based, like ops.rs (not random).
 
@@ -19,6 +24,9 @@ use axum::{
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
+
+const PART_NOT_FOUND: &str = "A parte informada não existe na reunião carregada.";
+const QR_URL_INVALID: &str = "O link do código QR deve começar com http:// ou https://.";
 
 fn error(message: &str) -> Response {
     (
@@ -58,6 +66,12 @@ fn part_index(state: &Value, part_id: &str) -> i64 {
         .unwrap_or(-1)
 }
 
+fn find_part(state: &Value, part_id: &str) -> Option<Value> {
+    parts(state)
+        .into_iter()
+        .find(|p| p["id"].as_str().unwrap_or("") == part_id)
+}
+
 fn timeline(state: &mut Value) -> &mut Value {
     if !state["operation"].is_object() {
         state["operation"] = json!({});
@@ -68,8 +82,26 @@ fn timeline(state: &mut Value) -> &mut Value {
     &mut state["operation"]["timeline"]
 }
 
-/// Set-OverlayResource: trim + truncate fields, validate QR url.
-fn set_resource(state: &mut Value, resource: &Value) -> Result<(), Response> {
+/// A resource is valid when absent/null (clears the fields, as before),
+/// an object, and its url is empty or http(s). Checked before mutating.
+fn validate_resource(resource: &Value) -> Result<(), &'static str> {
+    if resource.is_null() {
+        return Ok(());
+    }
+    if !resource.is_object() {
+        return Err("O recurso informado é inválido.");
+    }
+    let url = resource["url"].as_str().unwrap_or("").trim();
+    if !url.is_empty() && !url.starts_with("http://") && !url.starts_with("https://") {
+        return Err(QR_URL_INVALID);
+    }
+    Ok(())
+}
+
+/// Set-OverlayResource: trim + truncate fields, validate QR url first so
+/// an invalid resource mutates nothing.
+fn set_resource(state: &mut Value, resource: &Value) -> Result<(), &'static str> {
+    validate_resource(resource)?;
     for field in ["label", "title", "subtitle", "url", "caption"] {
         let value = resource[field].as_str().unwrap_or("").trim().to_string();
         let limit = match field {
@@ -77,15 +109,6 @@ fn set_resource(state: &mut Value, resource: &Value) -> Result<(), Response> {
             "label" | "caption" => 100,
             _ => 180,
         };
-        if field == "url"
-            && !value.is_empty()
-            && !value.starts_with("http://")
-            && !value.starts_with("https://")
-        {
-            return Err(error(
-                "O link do código QR deve começar com http:// ou https://.",
-            ));
-        }
         let truncated: String = value.chars().take(limit).collect();
         state["overlay"]["resource"][field] = json!(truncated);
     }
@@ -125,6 +148,283 @@ fn program_resource(part: &Value) -> Value {
     json!({})
 }
 
+fn speaker_index(body: &Value) -> Result<i64, &'static str> {
+    let Some(index) = body.get("index").and_then(Value::as_i64) else {
+        return Err("O slot do lower third não foi informado.");
+    };
+    if !(0..=3).contains(&index) {
+        return Err("O slot do lower third deve estar entre 0 e 3.");
+    }
+    Ok(index)
+}
+
+/// Apply one action to the locked state. On `Err` the state is exactly as
+/// it was (validation precedes every mutation, `stop_video` included);
+/// the caller relies on this because `update_if` declining does not roll
+/// back in-place writes.
+fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
+    let name = body["action"].as_str().unwrap_or("");
+    match name {
+        "speaker-toggle" | "toggle-speaker" => {
+            let index = speaker_index(body)?;
+            stop_video(state);
+            let mut active: Vec<i64> = state["overlay"]["activeSpeakerIndices"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_i64)
+                        .filter(|i| (0..=3).contains(i))
+                        .collect()
+                })
+                .unwrap_or_default();
+            active.sort_unstable();
+            active.dedup();
+            if active.contains(&index) {
+                active.retain(|i| *i != index);
+            } else {
+                active.push(index);
+                active.sort_unstable();
+            }
+            state["overlay"]["activeSpeakerIndices"] = json!(active);
+            state["overlay"]["activeSpeakerIndex"] = json!(index);
+            if !active.is_empty() {
+                state["overlay"]["visible"] = json!(false);
+            }
+            Ok(())
+        }
+
+        // Remote Anterior/preview: select only — never airs the part,
+        // stops the video or moves the timeline.
+        "select" => {
+            let Some(part_id) = body
+                .get("partId")
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty())
+            else {
+                return Err("Informe a parte a selecionar.");
+            };
+            let part = find_part(state, part_id).ok_or(PART_NOT_FOUND)?;
+            state["overlay"]["selectedPartId"] = part["id"].clone();
+            state["overlay"]["studyMaterialIndex"] = json!(0);
+            Ok(())
+        }
+
+        "nextCue" => {
+            // Next part is decided from the locked state, not a snapshot
+            // taken before the lock (a concurrent select/part wins).
+            if state["meeting"].is_null() {
+                return Err("Não há uma reunião carregada.");
+            }
+            let program = parts(state);
+            if program.is_empty() {
+                return Err("A reunião não possui partes para avançar.");
+            }
+            let current = part_index(
+                state,
+                state["overlay"]["selectedPartId"].as_str().unwrap_or(""),
+            );
+            let next = (current + 1).max(0) as usize;
+            if next >= program.len() {
+                return Err("Você já está na última parte da reunião.");
+            }
+            let next_part = program[next].clone();
+            let air = state["settings"]["nextCueBehavior"] == "air";
+            state["overlay"]["selectedPartId"] = next_part["id"].clone();
+            state["overlay"]["studyMaterialIndex"] = json!(0);
+            if air {
+                stop_video(state);
+                // On air like the `part` path: timeline moves to the part
+                // in `ready` (it counts once it leaves the overlay).
+                let next_id = next_part["id"].as_str().unwrap_or("").to_string();
+                if !timeline::set_active_event(
+                    state,
+                    &next_id,
+                    Some("ready"),
+                    true,
+                    crate::clock::steady_now(),
+                    &guid(),
+                ) {
+                    let tl = timeline(state);
+                    tl["pendingPartId"] = json!("");
+                    tl["pendingPrepareAt"] = json!("");
+                    if tl["phase"] == "waiting" {
+                        tl["phase"] = json!("ready");
+                    }
+                }
+                let show_qr = state["settings"]["qrInPartEnabled"] != false
+                    && state["settings"]["partQrIds"]
+                        .as_array()
+                        .map(|ids| ids.iter().any(|id| *id == next_part["id"]))
+                        .unwrap_or(false);
+                let resource = if show_qr {
+                    program_resource(&next_part)
+                } else {
+                    json!({})
+                };
+                let _ = set_resource(state, &resource);
+                state["overlay"]["visible"] = json!(true);
+                state["overlay"]["mode"] = json!("part");
+                state["overlay"]["activePartId"] = next_part["id"].clone();
+                state["overlay"]["activeSpeakerIndices"] = json!([]);
+            } else {
+                let tl = timeline(state);
+                tl["pendingPartId"] = json!("");
+                tl["pendingPrepareAt"] = json!("");
+                if tl["phase"] == "waiting" {
+                    tl["phase"] = json!("ready");
+                }
+            }
+            Ok(())
+        }
+
+        "timelineStart" | "timelineReset" => {
+            if state["settings"]["timelineEnabled"] == false {
+                return Err("A linha do tempo está desativada nas configurações.");
+            }
+            let anchor = body
+                .get("partId")
+                .and_then(Value::as_str)
+                .unwrap_or_else(|| state["overlay"]["selectedPartId"].as_str().unwrap_or(""))
+                .to_string();
+            if name == "timelineStart" && part_index(state, &anchor) < 0 {
+                return Err("Selecione uma parte válida para iniciar a linha do tempo.");
+            }
+            if !state["meeting"].is_null() {
+                timeline::sync_schedule(state, &[], "Comentários iniciais");
+            }
+            if name == "timelineStart" {
+                let expected_id = timeline::next_event(state, &anchor)
+                    .map(|e| e["id"].as_str().unwrap_or("").to_string())
+                    .unwrap_or_default();
+                let tl = timeline(state);
+                let now_utc = crate::clock::steady_utc_iso_frac();
+                let now_local = crate::clock::steady_now_iso_frac();
+                tl["startedAt"] = json!(now_utc);
+                tl["anchorPartId"] = json!(anchor);
+                tl["sessionId"] = json!(guid());
+                tl["phase"] = json!("running");
+                tl["activeStartedAt"] = json!(now_local);
+                tl["segmentElapsedSeconds"] = json!(0);
+                tl["activeItemId"] = json!(anchor);
+                tl["expectedItemId"] = json!(expected_id);
+                tl["pendingPartId"] = json!("");
+                tl["pendingPrepareAt"] = json!("");
+                tl["lastTransitionAt"] = json!(now_local.to_string());
+            } else {
+                timeline::reset(state);
+            }
+            Ok(())
+        }
+
+        // Invoke-PresentationAction (default branch in Routes.ps1).
+        "cover" | "part" | "timer" | "qr" | "speaker" | "hide" => {
+            // Validate everything against the locked state first; only
+            // the success path below stops the video.
+            let mut valid: Option<Value> = None;
+            let mut speaker: Option<i64> = None;
+            match name {
+                "qr" => {
+                    if state["overlay"]["resource"]["url"]
+                        .as_str()
+                        .unwrap_or("")
+                        .trim()
+                        .is_empty()
+                    {
+                        return Err("Informe um link válido antes de exibir o código QR.");
+                    }
+                }
+                "part" => {
+                    // partId informed but unknown is an error, never the
+                    // stale part; no partId airs the selected one.
+                    match body.get("partId") {
+                        None | Some(Value::Null) => {}
+                        Some(value) => {
+                            let Some(part_id) =
+                                value.as_str().filter(|id| !id.is_empty())
+                            else {
+                                return Err(PART_NOT_FOUND);
+                            };
+                            valid = Some(find_part(state, part_id).ok_or(PART_NOT_FOUND)?);
+                        }
+                    }
+                    if let Some(resource) = body.get("resource") {
+                        validate_resource(resource)?;
+                    }
+                }
+                "speaker" => speaker = Some(speaker_index(body)?),
+                _ => {}
+            }
+
+            stop_video(state);
+            match name {
+                "cover" | "timer" | "qr" => {
+                    state["overlay"]["visible"] = json!(true);
+                    state["overlay"]["mode"] = json!(name);
+                    state["overlay"]["activeSpeakerIndices"] = json!([]);
+                }
+                "part" => {
+                    if let Some(part) = &valid {
+                        state["overlay"]["selectedPartId"] = part["id"].clone();
+                        state["overlay"]["activePartId"] = part["id"].clone();
+                        // On the TV the part does not count yet;
+                        // it starts when it leaves the overlay.
+                        let part_id = part["id"].as_str().unwrap_or("").to_string();
+                        timeline::set_active_event(
+                            state,
+                            &part_id,
+                            Some("ready"),
+                            true,
+                            crate::clock::steady_now(),
+                            &guid(),
+                        );
+                    }
+                    if let Some(resource) = body.get("resource") {
+                        let _ = set_resource(state, resource);
+                    } else if let Some(part) = &valid {
+                        let resource = program_resource(part);
+                        let _ = set_resource(state, &resource);
+                    }
+                    if let Some(index) =
+                        body.get("studyMaterialIndex").and_then(Value::as_i64)
+                    {
+                        state["overlay"]["studyMaterialIndex"] = json!(index.max(0));
+                    }
+                    state["overlay"]["visible"] = json!(true);
+                    state["overlay"]["mode"] = json!("part");
+                    state["overlay"]["activeSpeakerIndices"] = json!([]);
+                }
+                "speaker" => {
+                    let index = speaker.unwrap_or(0);
+                    state["overlay"]["activeSpeakerIndex"] = json!(index);
+                    state["overlay"]["activeSpeakerIndices"] = json!([index]);
+                    state["overlay"]["visible"] = json!(false);
+                }
+                "hide" => {
+                    let previous_mode =
+                        state["overlay"]["mode"].as_str().unwrap_or("").to_string();
+                    state["overlay"]["visible"] = json!(false);
+                    state["overlay"]["activeSpeakerIndices"] = json!([]);
+                    let now = crate::clock::steady_now();
+                    if previous_mode == "cover" {
+                        // Cover removed: opening comments start counting.
+                        timeline::start_opening_comments(state, now, &guid());
+                    } else if !timeline::start_part_timer_after_hide(
+                        state,
+                        now.clone(),
+                        &guid(),
+                    ) {
+                        timeline::schedule_preparation_after_hide(state, now);
+                    }
+                }
+                _ => {}
+            }
+            Ok(())
+        }
+
+        _ => Err("Ação de apresentação inválida."),
+    }
+}
+
 /// POST /api/rehearsal {enabled} — localhost only (auth.rs).
 pub async fn rehearsal(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
     let body: Value = serde_json::from_slice(&raw).unwrap_or(json!({}));
@@ -156,246 +456,154 @@ pub async fn action(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         return crate::ops::timer(State(app), bytes).await.into_response();
     }
 
-    let snapshot = app.store.snapshot().await;
+    // One locked pass: apply_action validates against the current state
+    // and only mutates on success, so declining here leaves no trace
+    // (no revision bump, publish or persist, video untouched).
+    let mut failure: Option<&'static str> = None;
+    let (state, _changed) = app
+        .store
+        .update_if(|state| match apply_action(state, &body) {
+            Ok(()) => true,
+            Err(message) => {
+                failure = Some(message);
+                false
+            }
+        })
+        .await;
+    match failure {
+        Some(message) => error(message),
+        None => ok(state),
+    }
+}
 
-    match name.as_str() {
-        "speaker-toggle" | "toggle-speaker" => {
-            // Invoke-SpeakerToggle: stops video first, even on error.
-            app.store.update_quiet(stop_video).await;
-            let Some(index) = body.get("index").and_then(Value::as_i64) else {
-                return error("O slot do lower third não foi informado.");
-            };
-            if !(0..=3).contains(&index) {
-                return error("O slot do lower third deve estar entre 0 e 3.");
-            }
-            let state = app
-                .store
-                .update(|state| {
-                    let mut active: Vec<i64> = state["overlay"]["activeSpeakerIndices"]
-                        .as_array()
-                        .map(|a| {
-                            a.iter()
-                                .filter_map(Value::as_i64)
-                                .filter(|i| (0..=3).contains(i))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    active.sort_unstable();
-                    active.dedup();
-                    if active.contains(&index) {
-                        active.retain(|i| *i != index);
-                    } else {
-                        active.push(index);
-                        active.sort_unstable();
-                    }
-                    state["overlay"]["activeSpeakerIndices"] = json!(active);
-                    state["overlay"]["activeSpeakerIndex"] = json!(index);
-                    if !active.is_empty() {
-                        state["overlay"]["visible"] = json!(false);
-                    }
-                })
-                .await;
-            ok(state)
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-        "nextCue" => {
-            if snapshot["meeting"].is_null() {
-                return error("Não há uma reunião carregada.");
-            }
-            let program = parts(&snapshot);
-            if program.is_empty() {
-                return error("A reunião não possui partes para avançar.");
-            }
-            let current = part_index(
-                &snapshot,
-                snapshot["overlay"]["selectedPartId"].as_str().unwrap_or(""),
-            );
-            let next = (current + 1).max(0) as usize;
-            if next >= program.len() {
-                return error("Você já está na última parte da reunião.");
-            }
-            let next_part = program[next].clone();
-            let air = snapshot["settings"]["nextCueBehavior"] == "air";
-            let state = app
-                .store
-                .update(|state| {
-                    state["overlay"]["selectedPartId"] = next_part["id"].clone();
-                    state["overlay"]["studyMaterialIndex"] = json!(0);
-                    let tl = timeline(state);
-                    tl["pendingPartId"] = json!("");
-                    tl["pendingPrepareAt"] = json!("");
-                    if tl["phase"] == "waiting" {
-                        tl["phase"] = json!("ready");
-                    }
-                    if air {
-                        stop_video(state);
-                        let show_qr = state["settings"]["qrInPartEnabled"] != false
-                            && state["settings"]["partQrIds"]
-                                .as_array()
-                                .map(|ids| ids.iter().any(|id| *id == next_part["id"]))
-                                .unwrap_or(false);
-                        let resource = if show_qr {
-                            program_resource(&next_part)
-                        } else {
-                            json!({})
-                        };
-                        let _ = set_resource(state, &resource);
-                        state["overlay"]["visible"] = json!(true);
-                        state["overlay"]["mode"] = json!("part");
-                        state["overlay"]["activePartId"] = next_part["id"].clone();
-                        state["overlay"]["activeSpeakerIndices"] = json!([]);
-                    }
-                })
-                .await;
-            ok(state)
-        }
+    /// Video playing on air, p1 selected/active, QR resource without link.
+    fn fixture() -> Value {
+        let mut state = json!({
+            "settings": {"nextCueBehavior": "preview", "timelineEnabled": true,
+                "qrInPartEnabled": true, "partQrIds": []},
+            "overlay": {"visible": true, "mode": "video",
+                "selectedPartId": "p1", "activePartId": "p1",
+                "studyMaterialIndex": 3, "activeSpeakerIndices": [],
+                "resource": {"label": "", "title": "", "subtitle": "",
+                    "url": "", "caption": ""},
+                "video": {"url": "/cache/song.mp4", "title": "Cântico",
+                    "playing": true, "status": "playing", "volume": 80,
+                    "sessionId": "vid1", "currentTime": 42}},
+            "meeting": {"type": "midweek", "openingCommentsSeconds": 60,
+                "program": [
+                    {"id": "p1", "title": "1. Tesouros", "duration": 600},
+                    {"id": "p2", "title": "2. Joias", "duration": 600},
+                    {"id": "p3", "title": "Estudo", "duration": 3600}]},
+            "operation": {},
+        });
+        timeline::sync_schedule(&mut state, &[], "Comentários iniciais");
+        state
+    }
 
-        "timelineStart" | "timelineReset" => {
-            if snapshot["settings"]["timelineEnabled"] == false {
-                return error("A linha do tempo está desativada nas configurações.");
-            }
-            let anchor = body
-                .get("partId")
-                .and_then(Value::as_str)
-                .unwrap_or_else(|| snapshot["overlay"]["selectedPartId"].as_str().unwrap_or(""))
-                .to_string();
-            if name == "timelineStart" && part_index(&snapshot, &anchor) < 0 {
-                return error("Selecione uma parte válida para iniciar a linha do tempo.");
-            }
-            let state = app
-                .store
-                .update(|state| {
-                    if !state["meeting"].is_null() {
-                        timeline::sync_schedule(state, &[], "Comentários iniciais");
-                    }
-                    if name == "timelineStart" {
-                        let expected_id = timeline::next_event(state, &anchor)
-                            .map(|e| e["id"].as_str().unwrap_or("").to_string())
-                            .unwrap_or_default();
-                        let tl = timeline(state);
-                        let now_utc = crate::clock::steady_utc_iso_frac();
-                        let now_local = crate::clock::steady_now_iso_frac();
-                        tl["startedAt"] = json!(now_utc);
-                        tl["anchorPartId"] = json!(anchor);
-                        tl["sessionId"] = json!(guid());
-                        tl["phase"] = json!("running");
-                        tl["activeStartedAt"] = json!(now_local);
-                        tl["segmentElapsedSeconds"] = json!(0);
-                        tl["activeItemId"] = json!(anchor);
-                        tl["expectedItemId"] = json!(expected_id);
-                        tl["pendingPartId"] = json!("");
-                        tl["pendingPrepareAt"] = json!("");
-                        tl["lastTransitionAt"] = json!(now_local.to_string());
-                    } else {
-                        timeline::reset(state);
-                    }
-                })
-                .await;
-            ok(state)
+    #[test]
+    fn errors_leave_state_and_video_untouched() {
+        let bodies = [
+            json!({"action": "speaker-toggle"}),
+            json!({"action": "speaker-toggle", "index": 9}),
+            json!({"action": "speaker", "index": -1}),
+            json!({"action": "qr"}),
+            json!({"action": "part", "partId": "p2",
+                "resource": {"url": "ftp://exemplo", "label": "x"}}),
+            json!({"action": "part", "partId": "p2", "resource": "x"}),
+            json!({"action": "part", "partId": "nope"}),
+            json!({"action": "part", "partId": ""}),
+            json!({"action": "part", "partId": 123}),
+            json!({"action": "select"}),
+            json!({"action": "select", "partId": "nope"}),
+            json!({"action": "bogus"}),
+            json!({"action": ""}),
+        ];
+        for body in bodies {
+            let mut state = fixture();
+            let before = state.clone();
+            assert!(apply_action(&mut state, &body).is_err(), "{body}");
+            assert_eq!(state, before, "error mutated state: {body}");
+            assert_eq!(state["overlay"]["video"]["playing"], true);
         }
+        // nextCue on the last part / without a meeting: also no mutation.
+        let mut state = fixture();
+        state["overlay"]["selectedPartId"] = json!("p3");
+        let before = state.clone();
+        assert!(apply_action(&mut state, &json!({"action": "nextCue"})).is_err());
+        assert_eq!(state, before);
+        let mut state = fixture();
+        state["meeting"] = Value::Null;
+        let before = state.clone();
+        assert!(apply_action(&mut state, &json!({"action": "nextCue"})).is_err());
+        assert_eq!(state, before);
+    }
 
-        // Invoke-PresentationAction (default branch in Routes.ps1).
-        "cover" | "part" | "timer" | "qr" | "speaker" | "hide" => {
-            // Stop-ActiveVideo runs before the switch, even on error.
-            app.store.update_quiet(stop_video).await;
-            if name == "qr"
-                && snapshot["overlay"]["resource"]["url"]
-                    .as_str()
-                    .unwrap_or("")
-                    .trim()
-                    .is_empty()
-            {
-                return error("Informe um link válido antes de exibir o código QR.");
-            }
-            if name == "part" {
-                if let Some(resource) = body.get("resource") {
-                    // Validate URL before mutating (PS mutates field by field).
-                    let url = resource["url"].as_str().unwrap_or("").trim();
-                    if !url.is_empty()
-                        && !url.starts_with("http://")
-                        && !url.starts_with("https://")
-                    {
-                        return error(
-                            "O link do código QR deve começar com http:// ou https://.",
-                        );
-                    }
-                }
-            }
-            let state = app
-                .store
-                .update(|state| {
-                    stop_video(state);
-                    match name.as_str() {
-                        "cover" | "timer" | "qr" => {
-                            state["overlay"]["visible"] = json!(true);
-                            state["overlay"]["mode"] = json!(name);
-                            state["overlay"]["activeSpeakerIndices"] = json!([]);
-                        }
-                        "part" => {
-                            let mut valid: Option<Value> = None;
-                            if let Some(part_id) = body.get("partId").and_then(Value::as_str) {
-                                valid = parts(state)
-                                    .into_iter()
-                                    .find(|p| p["id"].as_str().unwrap_or("") == part_id);
-                                if let Some(part) = &valid {
-                                    state["overlay"]["selectedPartId"] = part["id"].clone();
-                                    state["overlay"]["activePartId"] = part["id"].clone();
-                                    // On the TV the part does not count yet;
-                                    // it starts when it leaves the overlay.
-                                    let part_id = part["id"].as_str().unwrap_or("").to_string();
-                                    timeline::set_active_event(
-                                        state, &part_id, Some("ready"), true,
-                                        crate::clock::steady_now(), &guid(),
-                                    );
-                                }
-                            }
-                            if let Some(resource) = body.get("resource") {
-                                let _ = set_resource(state, resource);
-                            } else if let Some(part) = &valid {
-                                let resource = program_resource(part);
-                                let _ = set_resource(state, &resource);
-                            }
-                            if let Some(index) =
-                                body.get("studyMaterialIndex").and_then(Value::as_i64)
-                            {
-                                state["overlay"]["studyMaterialIndex"] = json!(index.max(0));
-                            }
-                            state["overlay"]["visible"] = json!(true);
-                            state["overlay"]["mode"] = json!("part");
-                            state["overlay"]["activeSpeakerIndices"] = json!([]);
-                        }
-                        "speaker" => {
-                            if let Some(index) = body.get("index").and_then(Value::as_i64) {
-                                if (0..=3).contains(&index) {
-                                    state["overlay"]["activeSpeakerIndex"] = json!(index);
-                                    state["overlay"]["activeSpeakerIndices"] = json!([index]);
-                                    state["overlay"]["visible"] = json!(false);
-                                }
-                            }
-                        }
-                        "hide" => {
-                            let previous_mode = state["overlay"]["mode"].as_str().unwrap_or("").to_string();
-                            state["overlay"]["visible"] = json!(false);
-                            state["overlay"]["activeSpeakerIndices"] = json!([]);
-                            let now = crate::clock::steady_now();
-                            if previous_mode == "cover" {
-                                // Cover removed: opening comments start counting.
-                                timeline::start_opening_comments(state, now, &guid());
-                            } else if !timeline::start_part_timer_after_hide(state, now.clone(), &guid()) {
-                                timeline::schedule_preparation_after_hide(state, now);
-                            }
-                        }
-                        _ => {}
-                    }
-                })
-                .await;
-            ok(state)
-        }
+    #[test]
+    fn part_without_part_id_airs_selected_and_success_stops_video() {
+        let mut state = fixture();
+        apply_action(&mut state, &json!({"action": "part"})).unwrap();
+        assert_eq!(state["overlay"]["selectedPartId"], "p1");
+        assert_eq!(state["overlay"]["visible"], true);
+        assert_eq!(state["overlay"]["mode"], "part");
+        assert_eq!(state["overlay"]["video"]["url"], "");
+        assert_eq!(state["overlay"]["video"]["playing"], false);
+    }
 
-        _ => {
-            // Default branch still stops the video before throwing.
-            app.store.update_quiet(stop_video).await;
-            error("Ação de apresentação inválida.")
-        }
+    #[test]
+    fn part_with_valid_id_moves_timeline_to_ready() {
+        let mut state = fixture();
+        apply_action(&mut state, &json!({"action": "part", "partId": "p2"})).unwrap();
+        assert_eq!(state["overlay"]["selectedPartId"], "p2");
+        assert_eq!(state["overlay"]["activePartId"], "p2");
+        assert_eq!(state["operation"]["timeline"]["activeItemId"], "p2");
+        assert_eq!(state["operation"]["timeline"]["phase"], "ready");
+    }
+
+    #[test]
+    fn select_only_selects() {
+        let mut state = fixture();
+        let operation = state["operation"].clone();
+        apply_action(&mut state, &json!({"action": "select", "partId": "p2"})).unwrap();
+        assert_eq!(state["overlay"]["selectedPartId"], "p2");
+        assert_eq!(state["overlay"]["studyMaterialIndex"], 0);
+        // Nothing airs, the video keeps playing, timeline does not move.
+        assert_eq!(state["overlay"]["activePartId"], "p1");
+        assert_eq!(state["overlay"]["visible"], true);
+        assert_eq!(state["overlay"]["mode"], "video");
+        assert_eq!(state["overlay"]["video"]["url"], "/cache/song.mp4");
+        assert_eq!(state["overlay"]["video"]["playing"], true);
+        assert_eq!(state["operation"], operation);
+    }
+
+    #[test]
+    fn next_cue_preview_prepares_without_air_or_video_stop() {
+        let mut state = fixture();
+        // Selection already moved (concurrent select): next is decided
+        // from the current state inside the lock, so p2 -> p3, not p2.
+        state["overlay"]["selectedPartId"] = json!("p2");
+        apply_action(&mut state, &json!({"action": "nextCue"})).unwrap();
+        assert_eq!(state["overlay"]["selectedPartId"], "p3");
+        assert_eq!(state["overlay"]["activePartId"], "p1");
+        assert_eq!(state["overlay"]["mode"], "video");
+        assert_eq!(state["overlay"]["video"]["playing"], true);
+    }
+
+    #[test]
+    fn next_cue_air_airs_part_and_moves_timeline_to_ready() {
+        let mut state = fixture();
+        state["settings"]["nextCueBehavior"] = json!("air");
+        apply_action(&mut state, &json!({"action": "nextCue"})).unwrap();
+        assert_eq!(state["overlay"]["selectedPartId"], "p2");
+        assert_eq!(state["overlay"]["activePartId"], "p2");
+        assert_eq!(state["overlay"]["visible"], true);
+        assert_eq!(state["overlay"]["mode"], "part");
+        assert_eq!(state["overlay"]["video"]["url"], "");
+        assert_eq!(state["overlay"]["video"]["playing"], false);
+        assert_eq!(state["operation"]["timeline"]["activeItemId"], "p2");
+        assert_eq!(state["operation"]["timeline"]["phase"], "ready");
     }
 }

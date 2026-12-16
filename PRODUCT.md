@@ -71,7 +71,7 @@ As decisões são sustentadas por `README.md`, `docs/PROJECT.md`,
 `docs/TECHNICAL-DOCUMENTATION.md`, `docs/RUST-MIGRATION.md` e
 `docs/APP-PLAN.md`, os fluxos existentes em `src/` (`src/*.rs` +
 `src/web/`), a suíte de regressão em `tests/` e os testes Rust
-(`cargo test` na raiz; 161/161 na última rodada). O projeto também possui exemplos reais de reuniões,
+(`cargo test` na raiz; 180/180 na última rodada). O projeto também possui exemplos reais de reuniões,
 playlists, mídia e uso no OBS documentados e testados localmente.
 
 ## Product Principles

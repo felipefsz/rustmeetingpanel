@@ -37,12 +37,10 @@ foram verificados no código/testes; o restante é o que falta de verdade.
       POSTs de operação (timer/action/video/speaker/notification) seguem
       isentos como superfície Stream Deck documentada. Helpers de POST
       dos testes Node diretos mandam o header.
-- [ ] Workflow rust.yml (colagem manual do Andrey; integração não
-      edita workflow): o texto local já tem paths completos
+- [x] Workflow rust.yml colado pelo Andrey com paths completos
       (build.rs/tests/package.json/config/seed/guide/deny.toml) e
-      `npm run test:cfg` no job frontend — colar por cima do atual
-      e conferir a run; até lá, mudança só nesses arquivos pode
-      não disparar CI e a guarda cfg só roda local.
+      `npm run test:cfg` no job frontend; runs #100 e #104 verdes
+      em 2026-12-16, guarda cfg rodando no CI.
 - [ ] Workflow visual (colagem manual do Andrey): criar
       `.github/workflows/visual.yml` com o texto de
       docs/SOAK-AND-VISUAL-CI.md e disparar `update_baselines`

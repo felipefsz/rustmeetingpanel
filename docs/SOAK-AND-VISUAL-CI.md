@@ -84,9 +84,8 @@ código do repo; só vale se o passo manual virar atrito real.
 ## Workflow pronto para colar
 
 Arquivo novo `.github/workflows/visual.yml` (separado do `rust.yml` de
-propósito: o `rust.yml` só dispara em `src/**`/`Cargo.*`/ele mesmo,
-então mudança só de baseline/teste nunca rodaria o job lá dentro sem
-mexer nos `paths` dele).
+propósito: job visual é lento/opcional e não deve segurar o CI
+principal; texto pronto também em arquivo para colar).
 
 ```yaml
 name: Visual regression

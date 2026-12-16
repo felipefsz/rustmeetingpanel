@@ -254,7 +254,7 @@ upload. DESIGN.md corrigido: comentários iniciais = 1 min.
 
 Rust oficial na `main`, Cargo na raiz, PS1 em `legacy/ps1/`. O corte foi
 a **v2.0.0**; a v2.0.1 foi a Camada 0. Releases no GitHub (sem pasta
-`releases/`): 2.0.0, 2.0.1, 2.2.0, 2.3.0 e 2.4.0 publicadas (Windows +
+`releases/`): 2.0.0, 2.0.1, 2.2.0, 2.3.0, 2.4.0 e 2.5.0 publicadas (Windows +
 Linux); 2.6.0 em desenvolvimento. Notas do plano que **não** se
 confirmaram: `ts-rs`/`specta` não foram adotados (tipos seguem manuais
 dos dois lados) e há instalador (NSIS por usuário, Camada 5, além de

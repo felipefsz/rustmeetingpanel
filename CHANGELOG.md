@@ -4,6 +4,19 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.6.0 (em desenvolvimento; versão pública: 2.5.0)
 
+- Remote praticamente 1:1 com o painel: cenas Capa/Parte/Ocultar
+  (+ Cronômetro/QR) com estado ativo preenchido e mini-prévia do que
+  está no ar (ensaio rotulado como ensaio, nunca "no ar"), dock de
+  uma mão com ícones, estado e próxima parte nomeada, selecionada
+  diferente de no ar nas Partes, Anterior só prepara (nova ação
+  `select` no servidor), fila de toques sem descarte silencioso
+  (timeout, pendente no botão, ±1 min agrupado) e Desfazer por 6 s
+  nas ações de cena. Erro de apresentação não para mais o
+  cântico/vídeo (validação antes de qualquer mutação; parte
+  inexistente é recusada) e o painel não ressuscita capa/lower
+  third ocultado pelo celular (patch-only, fila única, sem toast
+  de sucesso falso).
+
 - Canal de teste (dev) do self-update, desligado por padrão:
   Configurações → Atualização do programa → Canal de atualização.
   Ligado, o programa enxerga pre-releases `vX.Y.Z-dev.N` do GitHub e

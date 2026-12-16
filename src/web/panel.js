@@ -519,15 +519,33 @@ const dirtyDialogSnapshots = new WeakMap();
 let settingsDraft = null;
 let settingsDraftDirty = false;
 let sourceLanguages = [];
-let overlaySaveQueue = Promise.resolve();
-let overlayWritesPending = 0;
-let timerActionQueue = Promise.resolve();
 let settingsSaveQueue = Promise.resolve();
 let weekendSongCatalog = [];
 let weekendSongCatalogStatus = "idle";
 let weekendSongSelectedNumber = 0;
-let outputActionQueue = Promise.resolve();
-let operationActionQueue = Promise.resolve();
+// One FIFO for every presentation mutation (overlay patch, output
+// show/hide, operation/nextCue, speaker, timer, rehearsal, video
+// play/stop): click order is execution order, so nextCue -> Ocultar
+// can never land inverted. Code already running inside the queue
+// must call the *Now variants, never re-enqueue (that would deadlock).
+let presentationQueue = Promise.resolve();
+function enqueuePresentation(taskFn) {
+    const task = presentationQueue.then(taskFn);
+    presentationQueue = task.catch(() => null);
+    return task;
+}
+// Overlay patches applied optimistically but not yet confirmed by the
+// server. Streamed/loaded states re-apply only these fields instead
+// of the whole local overlay, so a cover/lower third hidden from the
+// phone is not resurrected on screen (or sent back) by a local write.
+const pendingOverlayPatches = new Set();
+function overlayWithPendingPatches(serverOverlay) {
+    let overlay = serverOverlay;
+    for (const prepared of pendingOverlayPatches) {
+        overlay = { ...overlay, ...prepared.overlayPatch };
+    }
+    return overlay;
+}
 const textSaveTimers = [null, null, null, null];
 const speakerDraftDirty = new Set();
 let speakerBatchSelection = new Set();
@@ -3471,14 +3489,13 @@ function renderOperationUi() {
 }
 
 async function sendOperationAction(action, extra = {}) {
-    const task = operationActionQueue.then(async () => {
+    const task = enqueuePresentation(async () => {
         const payload = await request("/api/action", { method: "POST", body: JSON.stringify({ action, ...extra }) });
         if (!isStateObject(payload?.state)) throw new Error(uiText("invalidServerResponse", "O servidor enviou uma resposta inválida. Tente novamente."));
         const nextState = requireStatePayload(payload);
         renderState(nextState);
         return nextState;
     });
-    operationActionQueue = task.catch(() => null);
     try {
         return await task;
     }
@@ -4188,7 +4205,7 @@ function runShortcut(action) {
     if (action === "previousPart") return movePart(-1);
     if (action === "nextPart") return movePart(1);
     if (action === "hide") return sendOutputAction("hide");
-    if (action === "timerPlayPause") return timerAction(state?.timer?.status === "running" ? "pause" : "start");
+    if (action === "timerPlayPause") return timerAction("playPause");
     if (action === "nextCue") return performNextCue();
     if (action === "openSearch") return openCommandPalette();
     if (action === "timelineStart") return sendOperationAction("timelineStart");
@@ -4934,8 +4951,8 @@ async function loadState({ force = false, polling = false } = {}) {
             if (previousVideo?.sessionId !== nextVideo?.sessionId || previousVideo?.sourceId !== nextVideo?.sourceId) {
                 videoStateEtag = "";
             }
-            if (overlayWritesPending > 0 && state?.overlay) {
-                nextState.overlay = { ...nextState.overlay, ...state.overlay };
+            if (pendingOverlayPatches.size > 0) {
+                nextState.overlay = overlayWithPendingPatches(nextState.overlay);
             }
             renderState(nextState);
         } else if (nextRevision === lastKnownRevision && nextState?.overlay?.video) {
@@ -4989,8 +5006,8 @@ function applyStreamedState(nextState, { authoritative = false } = {}) {
     if (previousVideo?.sessionId !== nextVideo?.sessionId || previousVideo?.sourceId !== nextVideo?.sourceId) {
         videoStateEtag = "";
     }
-    if (overlayWritesPending > 0 && state?.overlay) {
-        nextState.overlay = { ...nextState.overlay, ...state.overlay };
+    if (pendingOverlayPatches.size > 0) {
+        nextState.overlay = overlayWithPendingPatches(nextState.overlay);
     }
     renderState(nextState);
 }
@@ -5091,62 +5108,89 @@ function connectEventStream() {
     });
 }
 
-async function saveOverlay(patch) {
-    if (!state) return null;
-    overlayWritesPending += 1;
+// Patch-only write: the server (update.rs state_post) applies just the
+// fields present in `overlay`, so sending the whole local overlay
+// would resurrect a cover/lower third the phone just hid. The
+// optimistic apply happens at click time; the request runs in the
+// presentation queue and carries only the changed fields.
+function prepareOverlayPatch(patch) {
     const { expectedStudyMaterialIndex, ...overlayPatch } = patch;
-    const optimisticOverlay = { ...state.overlay, ...overlayPatch };
+    const previousOverlay = state.overlay || {};
+    const optimisticOverlay = { ...previousOverlay, ...overlayPatch };
     delete optimisticOverlay.speaker;
     state = { ...state, overlay: optimisticOverlay };
     renderSpeakerSlots();
     renderActionState();
-    const body = JSON.stringify(expectedStudyMaterialIndex === undefined
-        ? { overlay: optimisticOverlay }
-        : { overlay: optimisticOverlay, expectedStudyMaterialIndex });
-    const task = overlaySaveQueue.then(async () => {
-        try {
-            const responseState = await request("/api/state", { method: "POST", body });
-            const nextState = requireStatePayload({ state: responseState });
-            if (overlayWritesPending > 1 && state?.overlay) {
-                nextState.overlay = { ...nextState.overlay, ...state.overlay };
-            }
-            renderState(nextState);
-            return nextState;
-        }
-        catch (error) {
-            setConnection("error", error.message);
-            notify(error, "error");
-            return null;
-        }
-        finally {
-            overlayWritesPending = Math.max(0, overlayWritesPending - 1);
-        }
-    });
-    overlaySaveQueue = task.catch(() => null);
-    return task;
+    const prepared = { overlayPatch, expectedStudyMaterialIndex, previousOverlay };
+    pendingOverlayPatches.add(prepared);
+    return prepared;
 }
 
-async function sendOutputAction(action, extra = {}) {
-    if (state?.overlay?.video?.url) {
-        await videoAction("stop");
+async function saveOverlayNow(prepared) {
+    const { overlayPatch, expectedStudyMaterialIndex, previousOverlay } = prepared;
+    const body = JSON.stringify(expectedStudyMaterialIndex === undefined
+        ? { overlay: overlayPatch }
+        : { overlay: overlayPatch, expectedStudyMaterialIndex });
+    try {
+        const responseState = await request("/api/state", { method: "POST", body });
+        const nextState = requireStatePayload({ state: responseState });
+        pendingOverlayPatches.delete(prepared);
+        nextState.overlay = overlayWithPendingPatches(nextState.overlay);
+        renderState(nextState);
+        return nextState;
     }
-    const task = outputActionQueue.then(async () => {
-        try {
-            const endpoint = action === "speaker-set" ? "/api/speaker" : "/api/action";
-            const requestAction = action === "speaker-set" ? "set" : action;
-            const payload = await request(endpoint, { method: "POST", body: JSON.stringify({ action: requestAction, ...extra }) });
-            const nextState = requireStatePayload(payload);
-            renderState(nextState);
-            return nextState;
+    catch (error) {
+        pendingOverlayPatches.delete(prepared);
+        // Roll back only fields still holding our optimistic value (a
+        // newer patch or a streamed state may have replaced them),
+        // then heal from the server before the next queued action.
+        if (state?.overlay) {
+            const rolledBack = { ...state.overlay };
+            for (const key of Object.keys(overlayPatch)) {
+                if (rolledBack[key] !== overlayPatch[key]) continue;
+                if (key in previousOverlay) rolledBack[key] = previousOverlay[key];
+                else delete rolledBack[key];
+            }
+            state = { ...state, overlay: rolledBack };
+            renderSpeakerSlots();
+            renderActionState();
         }
-        catch (error) {
-            setConnection("error", error.message);
-            notify(error, "error");
-            return null;
+        setConnection("error", error.message);
+        notify(error, "error");
+        await loadState({ force: true });
+        return null;
+    }
+}
+
+function saveOverlay(patch) {
+    if (!state) return Promise.resolve(null);
+    const prepared = prepareOverlayPatch(patch);
+    return enqueuePresentation(() => saveOverlayNow(prepared));
+}
+
+async function sendOutputActionNow(action, extra = {}) {
+    try {
+        // Stopping the video is part of the queued action: doing it
+        // before enqueueing would let a later click overtake this one.
+        if (state?.overlay?.video?.url) {
+            await videoActionNow("stop");
         }
-    });
-    outputActionQueue = task.catch(() => null);
-    return task;
+        const endpoint = action === "speaker-set" ? "/api/speaker" : "/api/action";
+        const requestAction = action === "speaker-set" ? "set" : action;
+        const payload = await request(endpoint, { method: "POST", body: JSON.stringify({ action: requestAction, ...extra }) });
+        const nextState = requireStatePayload(payload);
+        renderState(nextState);
+        return nextState;
+    }
+    catch (error) {
+        setConnection("error", error.message);
+        notify(error, "error");
+        return null;
+    }
+}
+
+function sendOutputAction(action, extra = {}) {
+    return enqueuePresentation(() => sendOutputActionNow(action, extra));
 }
 
 // Shortcut to the "Parte selecionada" scene, placed on the timeline: show the prepared part,
@@ -5166,14 +5210,11 @@ function renderTimelineNextPart(timelineEnabled) {
     button.title = part ? String(part.title || "") : "";
 }
 
-async function togglePresentation(mode) {
-    if (state?.overlay?.video?.url) {
-        await videoAction("stop");
-    }
+async function togglePresentationNow(mode) {
     if (state?.overlay?.visible && state.overlay.mode === mode) {
-        await sendOutputAction("hide");
-        notifyKey("presentationHidden", "Apresentação ocultada");
-        return;
+        const hidden = await sendOutputActionNow("hide");
+        if (hidden) notifyKey("presentationHidden", "Apresentação ocultada");
+        return hidden;
     }
     let outputExtra = {};
     if (mode === "part") {
@@ -5190,7 +5231,8 @@ async function togglePresentation(mode) {
                 : { label: "", title: "", subtitle: "", url: "", caption: "" }
         };
     }
-    await sendOutputAction(mode, outputExtra);
+    const shown = await sendOutputActionNow(mode, outputExtra);
+    if (!shown) return null;
     const outputNotice = mode === "cover"
         ? ["coverOnAir", "Capa no ar"]
         : mode === "part"
@@ -5199,6 +5241,11 @@ async function togglePresentation(mode) {
                 ? ["qrOnAirToast", "Código QR no ar"]
                 : ["timerOnAir", "Relógio no ar"];
     notifyKey(outputNotice[0], outputNotice[1]);
+    return shown;
+}
+
+function togglePresentation(mode) {
+    return enqueuePresentation(() => togglePresentationNow(mode));
 }
 
 // Study-material rotation (Materiais múltiplos do estudo = Automático):
@@ -5264,28 +5311,43 @@ function studyRotationTick() {
 }
 window.setInterval(studyRotationTick, 1000);
 
-async function toggleResource() {
-    if (state?.overlay?.visible && state.overlay.mode === "qr") return togglePresentation("qr");
+function toggleResource() {
+    // Capture and validate the form at click time; decide show vs
+    // hide at execution time, in queue order with the other actions.
+    const wasQrVisible = Boolean(state?.overlay?.visible && state.overlay.mode === "qr");
     const selected = availableResources().find((resource) => resource.id === elements.resourceSource.value);
     const title = elements.resourceTitle.value.trim();
     const url = elements.resourceUrl.value.trim();
-    if (!title) { notifyKey("titleRequired", "Informe o título do material.", "error"); return; }
-    if (!/^https?:\/\//i.test(url)) { notifyKey("validLinkRequired", "Informe um link válido começando com https://.", "error"); return; }
-    const simple = state?.settings?.qrDisplayMode === "simple";
-    await saveOverlay({ resource: {
-        label: simple ? "" : (selected?.label || "Material para leitura"),
-        title,
-        subtitle: simple ? "" : (selected?.subtitle || "Aponte a câmera para abrir no site"),
-        url,
-        caption: simple ? "" : (selected?.caption || "Leia no site")
-    } });
-    await togglePresentation("qr");
+    let resourcePatch = null;
+    if (title && /^https?:\/\//i.test(url)) {
+        const simple = state?.settings?.qrDisplayMode === "simple";
+        resourcePatch = {
+            label: simple ? "" : (selected?.label || "Material para leitura"),
+            title,
+            subtitle: simple ? "" : (selected?.subtitle || "Aponte a câmera para abrir no site"),
+            url,
+            caption: simple ? "" : (selected?.caption || "Leia no site")
+        };
+    }
+    else if (!wasQrVisible) {
+        if (!title) notifyKey("titleRequired", "Informe o título do material.", "error");
+        else notifyKey("validLinkRequired", "Informe um link válido começando com https://.", "error");
+        return Promise.resolve(null);
+    }
+    return enqueuePresentation(async () => {
+        if (!state) return null;
+        if (state.overlay?.visible && state.overlay.mode === "qr") return togglePresentationNow("qr");
+        if (!resourcePatch) return null;
+        // A failed save must not put the previous resource on air.
+        if (!await saveOverlayNow(prepareOverlayPatch({ resource: resourcePatch }))) return null;
+        return togglePresentationNow("qr");
+    });
 }
 
-async function toggleSpeaker(index) {
-    const wasActive = getActiveSpeakerIndices().includes(index);
-    if (!wasActive && speakerDraftDirty.has(index)) await saveSpeakerNow(index);
-    const task = outputActionQueue.then(async () => {
+function toggleSpeaker(index) {
+    return enqueuePresentation(async () => {
+        const wasActive = getActiveSpeakerIndices().includes(index);
+        if (!wasActive && speakerDraftDirty.has(index)) await saveSpeakerNowInQueue(index);
         try {
             const payload = await request("/api/speaker", { method: "POST", body: JSON.stringify({ action: "toggle", index }) });
             renderState(requireStatePayload(payload));
@@ -5298,21 +5360,23 @@ async function toggleSpeaker(index) {
             notify(error, "error");
         }
     });
-    outputActionQueue = task.catch(() => null);
-    return task;
 }
 
-async function showSelectedSpeakers() {
+function showSelectedSpeakers() {
     const indices = [...speakerBatchSelection].sort((a, b) => a - b);
     if (!indices.length) {
         notifyKey("selectLowerThird", "Selecione pelo menos uma lower third.", "error");
-        return;
+        return Promise.resolve(null);
     }
-    const active = getActiveSpeakerIndices();
-    const sameSelection = active.length === indices.length && active.every((index) => indices.includes(index));
-    await sendOutputAction("speaker-set", { indices: sameSelection ? [] : indices });
-    if (sameSelection) notifyKey("lowerThirdsRemoved", "Lower thirds removidas");
-    else notifyKey("lowerThirdsOnAir", `${indices.length} lower third${indices.length === 1 ? "" : "s"} no ar`, "info", { count: indices.length, suffix: indices.length === 1 ? "" : "s" });
+    return enqueuePresentation(async () => {
+        const active = getActiveSpeakerIndices();
+        const sameSelection = active.length === indices.length && active.every((index) => indices.includes(index));
+        const result = await sendOutputActionNow("speaker-set", { indices: sameSelection ? [] : indices });
+        if (!result) return null;
+        if (sameSelection) notifyKey("lowerThirdsRemoved", "Lower thirds removidas");
+        else notifyKey("lowerThirdsOnAir", `${indices.length} lower third${indices.length === 1 ? "" : "s"} no ar`, "info", { count: indices.length, suffix: indices.length === 1 ? "" : "s" });
+        return result;
+    });
 }
 
 function selectProgramPart(part) {
@@ -5345,7 +5409,9 @@ function markSpeakerDraft(index) {
     renderSpeakerSlots();
 }
 
-async function saveSpeakerNow(index) {
+async function saveSpeakerNowInQueue(index) {
+    // Built at execution time from the freshest speakers, so a queued
+    // save never sends back a stale slot another device changed.
     const speakers = normalizeSpeakers(state.overlay.speakers, state.overlay.speaker);
     const slot = elements.speakerSlots[index];
     speakers[index] = {
@@ -5353,12 +5419,17 @@ async function saveSpeakerNow(index) {
         description: slot.querySelector('[data-speaker-field="description"]').value,
         showDescription: slot.querySelector('[data-speaker-field="showDescription"]').checked
     };
-    const saved = await saveOverlay({ speakers });
+    const saved = await saveOverlayNow(prepareOverlayPatch({ speakers }));
     if (saved) {
         speakerDraftDirty.delete(index);
         renderSpeakerSlots();
     }
     return saved;
+}
+
+function saveSpeakerNow(index) {
+    if (!state) return Promise.resolve(null);
+    return enqueuePresentation(() => saveSpeakerNowInQueue(index));
 }
 
 function parseDuration(value) {
@@ -5372,23 +5443,26 @@ function parseDuration(value) {
     return 0;
 }
 
-async function timerAction(action, value) {
-    const task = timerActionQueue.then(async () => {
-        try {
-            const body = value === undefined ? { action } : { action, value };
-            const payload = await request("/api/timer", { method: "POST", body: JSON.stringify(body) });
-            renderState(requireStatePayload(payload));
-            if (action === "start") notifyKey("clockStarted", "Relógio iniciado");
-            if (action === "pause") notifyKey("clockPaused", "Relógio pausado");
-            if (action === "reset") notifyKey("clockReset", "Relógio zerado");
-        }
-        catch (error) {
-            setConnection("error", error.message);
-            notify(error, "error");
-        }
-    });
-    timerActionQueue = task.catch(() => null);
-    return task;
+async function timerActionNow(action, value) {
+    // Resolve play/pause at execution time: two fast shortcut presses
+    // must toggle twice, not send the same action twice.
+    if (action === "playPause") action = state?.timer?.status === "running" ? "pause" : "start";
+    try {
+        const body = value === undefined ? { action } : { action, value };
+        const payload = await request("/api/timer", { method: "POST", body: JSON.stringify(body) });
+        renderState(requireStatePayload(payload));
+        if (action === "start") notifyKey("clockStarted", "Relógio iniciado");
+        if (action === "pause") notifyKey("clockPaused", "Relógio pausado");
+        if (action === "reset") notifyKey("clockReset", "Relógio zerado");
+    }
+    catch (error) {
+        setConnection("error", error.message);
+        notify(error, "error");
+    }
+}
+
+function timerAction(action, value) {
+    return enqueuePresentation(() => timerActionNow(action, value));
 }
 
 async function refreshWeek(payload = {}) {
@@ -6370,7 +6444,9 @@ elements.showTimer.addEventListener("click", () => togglePresentation("timer"));
 elements.showResource.addEventListener("click", toggleResource);
 elements.onAirPreviewJump.addEventListener("click", jumpToOnAirPanel);
 elements.onAirRibbon.addEventListener("click", jumpToOnAirPanel);
-elements.hideOverlay.addEventListener("click", () => { sendOutputAction("hide"); notifyKey("hideScreen", "Tela ocultada"); });
+elements.hideOverlay.addEventListener("click", async () => {
+    if (await sendOutputAction("hide")) notifyKey("hideScreen", "Tela ocultada");
+});
 elements.previousPart.addEventListener("click", () => movePart(-1));
 elements.nextPart.addEventListener("click", () => movePart(1));
 elements.programSelect.addEventListener("change", () => selectProgramPart((state?.meeting?.program || []).find((part) => part.id === elements.programSelect.value)));
@@ -6672,10 +6748,30 @@ document.getElementById("cachePrune").addEventListener("click", async () => {
     notify(uiTextFormat("spaceFreed", "Espaço liberado: {mb} MB.", { mb: Math.round((result.freedBytes || 0) / 1048576) }), "success");
     refreshCacheMeter();
 });
+let rehearsalTogglePending = false;
 document.getElementById("rehearsalToggle").addEventListener("click", async () => {
+    if (rehearsalTogglePending) return;
     const enabled = !(state?.operation?.rehearsal);
     if (!enabled && !window.confirm(uiText("rehearsalExit", "Sair do modo ensaio?"))) return;
-    await request("/api/rehearsal", { method: "POST", body: JSON.stringify({ enabled }) });
+    rehearsalTogglePending = true;
+    try {
+        // Queued with the other presentation actions and rendered from
+        // the response, not from SSE: state and badge are right even
+        // with the stream down, so the next click really exits.
+        await enqueuePresentation(async () => {
+            const payload = await request("/api/rehearsal", { method: "POST", body: JSON.stringify({ enabled }) });
+            const nextState = requireStatePayload(payload);
+            renderState(nextState);
+            document.getElementById("rehearsalBadge").hidden = !(nextState.operation?.rehearsal);
+        });
+    }
+    catch (error) {
+        setConnection("error", error.message);
+        notify(error, "error");
+    }
+    finally {
+        rehearsalTogglePending = false;
+    }
 });
 function buildMeetingReportText(timeline, dateRange) {
     const schedule = Array.isArray(timeline?.schedule) ? timeline.schedule : [];
@@ -7519,7 +7615,7 @@ function renderVideoPlayer() {
 }
 
 let videoCommandQueue = Promise.resolve();
-function videoAction(action, params = {}) {
+function videoActionNow(action, params = {}) {
     const sessionId = state?.overlay?.video?.sessionId;
     const payload = { action, ...params };
     if (sessionId && action !== "play" && !payload.sessionId) payload.sessionId = sessionId;
@@ -7536,6 +7632,17 @@ function videoAction(action, params = {}) {
     });
     videoCommandQueue = task.catch(() => null);
     return task;
+}
+
+function videoAction(action, params = {}) {
+    // Play/stop change what is on air, so they share the presentation
+    // queue: Ocultar -> play ends with the video on air, play ->
+    // Ocultar ends hidden. Seek/volume/pause stay on the video queue
+    // only, so they never wait behind a presentation action.
+    if (action === "play" || action === "stop") {
+        return enqueuePresentation(() => videoActionNow(action, params));
+    }
+    return videoActionNow(action, params);
 }
 
 function flushPendingVolume() {

@@ -62,7 +62,8 @@ sobe versão.
 ## Camada 5 — Distribuição (tudo sem custo, decisão 2026-12-15)
 - [x] Caminho gratuito documentado (docs/DISTRIBUTION.md): sem
       certificado pago; SmartScreen mitigado com explicação na página
-      de download, checksum e atestação do GitHub. SignPath gratuito
+      de download e checksum (atestação do GitHub ainda não existe
+      no workflow — futuro/manual, ver docs/DISTRIBUTION.md). SignPath gratuito
       para open source fica como possibilidade futura, sem garantia.
 - [x] Instalador Windows NSIS por usuário (packaging/meetingpanel.nsi).
 - [x] Pacote Linux .deb (scripts/package-deb.sh) e AppImage
@@ -81,6 +82,9 @@ sobe versão.
 - [x] Canal dev do self-update, histórico de reuniões por perfil,
       exportar/importar perfil, bump tray-icon/tao/wry (glib advisory
       fora do lock).
+- [x] Remote 1:1 com o painel (cenas Capa/Parte/Ocultar, mini-prévia
+      no ar, dock de uma mão, desfazer, fila de toques) e apresentação
+      sem estado mentiroso (erro não para vídeo, patch-only no painel).
 
 ## Bloco v2.5.0 (publicado em 2026-12-16)
 - [x] Perfis de congregação (2+ no mesmo PC, migração do cadastro

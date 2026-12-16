@@ -62,7 +62,9 @@
     "test:visual": "node ./tests/visual-kit.cjs",
     "test:visual:manifest": "node ./tests/visual-manifest.cjs --check",
     "test:autostart": "node ./tests/autostart-static.cjs",
-    "test:a11y-static": "node ./tests/a11y-static.cjs"
+    "test:a11y-static": "node ./tests/a11y-static.cjs",
+    "test:remote-presentation": "node ./tests/remote-presentation.cjs",
+    "test:panel-presentation": "node ./tests/panel-presentation-static.cjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
