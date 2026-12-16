@@ -127,6 +127,9 @@ pub fn view_projection(state: &Value) -> Value {
     json!({
         "version": state["version"],
         "revision": state["revision"],
+        // Interface language follows the server until the device
+        // picks its own (remote.html); not the settings object.
+        "language": state["settings"]["sourceLanguage"],
         "activeProfileId": state["activeProfileId"],
         "profiles": profiles,
         "meeting": meeting,
@@ -246,7 +249,8 @@ pub fn default_state() -> Value {
             "lowerThirdLayout": "split",
             "speakerPositions": ["left", "center", "right", "right"],
             "speakerSlotCount": 2, "lowerThirdLongName": "shrink",
-            "panelTheme": "dark", "cacheWeeks": 3, "cacheMaxGb": 8, "videoQuality": "1080p",
+            "panelTheme": "dark", "cacheWeeks": 3, "cacheMaxGb": 8, "videoQuality": "720p",
+            "videoQualityChosen": false,
             "outputResolution": "auto", "panelVideoEngine": "plyr",
             "overlayVideoEngine": "plyr",
             "sourceOptions": {"officialFirst": true, "allowPlaylist": true,
@@ -340,6 +344,9 @@ fn seed_missing(state: &mut Value, defaults: &Value) {
             let current = state.as_object_mut().unwrap();
             for (key, base_value) in base {
                 match current.get_mut(key) {
+                    // A saved shortcuts list is authoritative: zip-healing
+                    // it against defaults would resurrect deleted rows.
+                    Some(value) if key == "shortcuts" && value.is_array() => {}
                     Some(value) if !value.is_null() || base_value.is_null() => {
                         seed_missing(value, base_value);
                     }
@@ -662,23 +669,31 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
         enum_field(settings, "qrDisplayMode", &["simple", "detailed"], "detailed");
         enum_field(settings, "studyMaterialRotationMode", &["manual", "auto"], "manual");
         clamp_field(settings, "studyMaterialRotationSeconds", 2, 120);
-        // Shortcuts: keep saved ones with an action, re-add missing defaults.
+        // Shortcuts: a saved list is the operator's list — a deleted
+        // shortcut stays deleted on boot (re-adding missing defaults
+        // resurrected it). Defaults only seed a missing/non-list value
+        // (seed_missing normally already did).
         {
-            let mut items: Vec<Value> = settings["shortcuts"].as_array()
+            let items: Vec<Value> = settings["shortcuts"].as_array()
                 .map(|list| list.iter()
                     .filter(|item| item["action"].is_string()).cloned().collect())
-                .unwrap_or_default();
-            if let Some(defaults_list) = defaults["settings"]["shortcuts"].as_array() {
-                for default in defaults_list {
-                    if !items.iter().any(|item| item["action"] == default["action"]) {
-                        items.push(default.clone());
-                    }
-                }
-            }
+                .unwrap_or_else(|| defaults["settings"]["shortcuts"].as_array()
+                    .cloned().unwrap_or_default());
             settings["shortcuts"] = Value::Array(items);
         }
         enum_field(settings, "videoQuality",
-            &["1080p", "720p", "480p", "360p", "240p"], "1080p");
+            &["1080p", "720p", "480p", "360p", "240p"], "720p");
+        // One-shot migration: the PS1 seeded 1080p for everyone, but
+        // downloads were always 720p — honoring the seed now would
+        // silently double download size. An unchosen 1080p becomes
+        // the 720p that was really downloaded; choosing 1080p in
+        // settings sets videoQualityChosen and sticks.
+        if settings["videoQuality"] == "1080p"
+            && settings["videoQualityChosen"] != json!(true)
+        {
+            settings["videoQuality"] = json!("720p");
+            settings["videoQualityChosen"] = json!(true);
+        }
         enum_field(settings, "outputResolution", &["auto", "720p", "1080p", "4k"], "auto");
         enum_field(settings, "panelVideoEngine", &["native", "plyr"], "plyr");
         enum_field(settings, "overlayVideoEngine", &["native", "plyr"], "plyr");
@@ -923,6 +938,28 @@ mod tests {
     }
 
     #[test]
+    fn seeded_1080p_migrates_once_chosen_1080p_sticks() {
+        let facts = LoadedFacts {
+            version: 9, legacy_cover_source: None,
+            cover_midweek_missing: false, cover_weekend_missing: false,
+            speaker_slot_count_missing: false,
+        };
+        // PS1-seeded 1080p, never chosen: becomes the 720p that was
+        // really downloaded, exactly once.
+        let mut state = json!({"settings": {"videoQuality": "1080p"}});
+        seed_missing(&mut state, &default_state());
+        normalize_state(&mut state, std::path::Path::new("/nonexistent"), &facts);
+        assert_eq!(state["settings"]["videoQuality"], "720p");
+        assert_eq!(state["settings"]["videoQualityChosen"], true);
+        // Explicitly chosen 1080p is respected.
+        let mut state = json!({"settings": {
+            "videoQuality": "1080p", "videoQualityChosen": true}});
+        seed_missing(&mut state, &default_state());
+        normalize_state(&mut state, std::path::Path::new("/nonexistent"), &facts);
+        assert_eq!(state["settings"]["videoQuality"], "1080p");
+    }
+
+    #[test]
     fn seed_and_normalize_heal_divergent_branch_types() {
         let mut state = json!({
             "version": 8, "revision": 5, "meeting": "bogus",
@@ -1035,7 +1072,7 @@ mod tests {
         let shortcuts = state["settings"]["shortcuts"].as_array().unwrap();
         assert!(shortcuts.iter().all(|item| item["action"].is_string()));
         assert_eq!(shortcuts[0]["key"], "X");
-        assert!(shortcuts.len() > 10, "missing defaults re-added");
+        assert_eq!(shortcuts.len(), 1, "deleted shortcuts stay deleted");
         assert_eq!(state["activity"]["onlineStatus"], "cached");
         assert_eq!(state["meeting"]["publication"]["theme"]["line"], "#123456");
         assert_eq!(state["mediaDownload"]["status"], "idle");

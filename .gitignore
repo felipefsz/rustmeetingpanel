@@ -29,3 +29,4 @@ tests/scratch/
 rust/target/
 
 /target/
+tests/visual-baselines/*.actual.png

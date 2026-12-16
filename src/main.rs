@@ -52,6 +52,8 @@ struct AppState {
     port: u16,
     /// True when bound to the LAN (settings.lanEnabled at startup).
     lan_bound: bool,
+    /// True when the mDNS responder actually bound UDP 5353.
+    mdns_bound: bool,
     store: store::Store,
     obs: Arc<dyn obs::ObsControl>,
     started: std::time::Instant,
@@ -59,10 +61,10 @@ struct AppState {
 }
 
 impl AppState {
-    fn new(root: PathBuf, port: u16, lan_bound: bool, store: store::Store) -> Self {
+    fn new(root: PathBuf, port: u16, lan_bound: bool, mdns_bound: bool, store: store::Store) -> Self {
         let obs = obs::spawn(root.clone(), &store);
         Self {
-            root, port, lan_bound, store, obs,
+            root, port, lan_bound, mdns_bound, store, obs,
             started: std::time::Instant::now(),
             started_at: crate::clock::now_iso_secs(),
         }
@@ -134,6 +136,23 @@ pub(crate) fn error_code(message: &str) -> &'static str {
         "mediaDownloadFailed"
     } else if has(&["use vídeo mp4", "use um arquivo mp4", "imagem deve ser jpg"]) {
         "mediaTypeUnsupported"
+    } else if has(&["sem conexão com o hub", "sem conexão com o site oficial"]) {
+        "hubOffline"
+    } else if has(&["recusou a identificação", "senha errada"]) {
+        "obsAuthFailed"
+    } else if text.contains("guardar a senha do obs") {
+        "obsPasswordSaveFailed"
+    } else if text.contains("obs") && has(&["não respondeu", "inacessível", "encerrou a conexão",
+                    "recusou a conexão", "parou de responder", "não confirmou"]) {
+        "obsUnreachable"
+    } else if text.contains("limite de perfis") {
+        "profileLimit"
+    } else if text.contains("perfil não encontrado") {
+        "profileNotFound"
+    } else if text.contains("não é um backup válido") {
+        "backupInvalid"
+    } else if text.contains("não há restauração para desfazer") {
+        "backupUndoEmpty"
     } else {
         ""
     }
@@ -295,12 +314,19 @@ fn already_running(port: u16) -> bool {
     body.contains("\"appId\":\"meetingpanel\"")
 }
 
+/// Plain-language reason shown/logged when the port is taken.
+fn port_busy_message(port: u16) -> String {
+    format!("Porta {port} ocupada por outro programa. Feche o outro programa ou reinicie o computador e abra o Meeting Panel de novo.")
+}
+
 fn main() {
     let port: u16 = std::env::var("MEETINGPANEL_PORT")
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(9387);
     if std::env::var_os("MEETINGPANEL_RESTART").is_none() && already_running(port) {
+        // Second launch: the first instance is the server; just show it.
+        eprintln!("meetingpanel: já está aberto em http://127.0.0.1:{port}/panel — abrindo no navegador.");
         open_browser(port);
         return;
     }
@@ -310,7 +336,9 @@ fn main() {
     if std::env::var_os("MEETINGPANEL_NO_TRAY").is_none() {
         std::thread::spawn(move || {
             // A dead server must not leave a zombie tray icon behind.
-            let _ = std::panic::catch_unwind(move || run_server(port));
+            if std::panic::catch_unwind(move || run_server(port)).is_err() {
+                eprintln!("meetingpanel: o servidor parou com erro; veja storage/meetingpanel.log.");
+            }
             std::process::exit(1);
         });
         tray::run(port);
@@ -415,6 +443,9 @@ fn resolve_root() -> PathBuf {
 
 async fn serve(port: u16) {
     let root = resolve_root();
+    // Stale port-busy marker from a previous boot must not accuse this
+    // one: clear it now, before the bind that may write a fresh one.
+    let _ = std::fs::remove_file(root.join("storage/port-busy.txt"));
     install_log_hook(&root);
     log_line(&root, &format!(
         "start version={} os={} port={port}",
@@ -430,11 +461,9 @@ async fn serve(port: u16) {
         Some("0") => false,
         _ => store.snapshot().await["settings"]["lanEnabled"].as_bool().unwrap_or(false),
     };
-    if lan_bound
+    let mdns_bound = lan_bound
         && store.snapshot().await["settings"]["mdnsEnabled"].as_bool().unwrap_or(false)
-    {
-        mdns::spawn(port);
-    }
+        && mdns::spawn(port, &root);
     // Pre-compress embedded assets off the request path: the first LAN
     // load used to pay ~125 ms of gzip on tokio workers. Dev checkouts
     // serve the disk copy instead; those misses stay lazy (cached).
@@ -445,7 +474,7 @@ async fn serve(port: u16) {
             }
         }
     });
-    let app_state = Arc::new(AppState::new(root.clone(), port, lan_bound, store));
+    let app_state = Arc::new(AppState::new(root.clone(), port, lan_bound, mdns_bound, store));
     let app = Router::new()
         .route("/", get(|| async { Redirect::permanent("/panel") }))
         .route("/remote", get(|headers: axum::http::HeaderMap| async move {
@@ -614,6 +643,10 @@ async fn serve(port: u16) {
     // Self-update restart: the old process exits ~600 ms after spawning us,
     // so retry the bind briefly instead of panicking on the busy port.
     let listener = {
+        // Self-update restart retries briefly (old process exiting);
+        // a port held by another program is a clear, final error —
+        // never a panic, never a tray window waiting on health forever.
+        // The marker file lets the tray shell show the reason and exit.
         let mut attempt = 0;
         loop {
             match tokio::net::TcpListener::bind(addr).await {
@@ -622,7 +655,14 @@ async fn serve(port: u16) {
                     attempt += 1;
                     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
                 }
-                Err(e) => panic!("bind: {e}"),
+                Err(e) => {
+                    let message = port_busy_message(port);
+                    log_line(&app_state.root, &format!("{message} ({e})"));
+                    eprintln!("meetingpanel: {message}");
+                    let _ = std::fs::write(
+                        app_state.root.join("storage/port-busy.txt"), &message);
+                    std::process::exit(2);
+                }
             }
         }
     };
@@ -685,6 +725,7 @@ async fn auth_middleware(
         // Panel/app same-origin fetch/XHR always carries a loopback
         // Origin; app calls also send X-MeetingPanel-Action.
         local_csrf_ok: selfupdate::csrf_ok(headers),
+        accept_html: header("accept").is_some_and(|v| v.contains("text/html")),
     };
     match auth::authorize(&info) {
         auth::Access::Allow => {
@@ -744,7 +785,7 @@ fn sweep_part_files(root: &std::path::Path) {
 
 /// Append one line to storage/meetingpanel.log (and stdout when a console
 /// exists), rotating at 1 MiB to meetingpanel.log.1 (one generation kept).
-fn log_line(root: &std::path::Path, message: &str) {
+pub(crate) fn log_line(root: &std::path::Path, message: &str) {
     println!("{message}");
     let dir = root.join("storage");
     let _ = std::fs::create_dir_all(&dir);
@@ -798,6 +839,12 @@ mod tests {
         migrate_storage_if_needed};
     use std::path::PathBuf;
     use axum::http::StatusCode;
+
+    #[test]
+    fn port_busy_message_is_plain() {
+        let message = super::port_busy_message(9387);
+        assert!(message.contains("Porta 9387 ocupada por outro programa"));
+    }
 
     #[test]
     fn cache_control_only_on_200() {

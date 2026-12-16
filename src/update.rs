@@ -70,7 +70,7 @@ fn default_settings() -> Value {
         "sectionOrder": ["presentation","program","timer","media","resource","speakers","settings"],
         "lowerThirdLayout": "split", "speakerPositions": ["left","center","right","right"],
         "speakerSlotCount": 2, "lowerThirdLongName": "shrink", "panelTheme": "dark",
-        "cacheWeeks": 3, "cacheMaxGb": 8, "videoQuality": "1080p", "outputResolution": "auto",
+        "cacheWeeks": 3, "cacheMaxGb": 8, "videoQuality": "720p", "videoQualityChosen": false, "outputResolution": "auto",
         "panelVideoEngine": "plyr", "overlayVideoEngine": "plyr",
         "sourceOptions": {"officialFirst": true, "allowPlaylist": true, "jwLibraryMode": "off",
             "cacheRevalidateHours": 72, "wolCatalogMode": "suggest", "wolCatalogRefreshDays": 7},
@@ -156,23 +156,39 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
             let defaults = default_settings();
             match s(&settings["reset"]).as_str() {
                 "shortcuts" => state["settings"]["shortcuts"] = defaults["shortcuts"].clone(),
-                "layout" => for key in ["sectionOrder", "sectionLayout", "gridColumns"] {
+                "layout" => for key in ["sectionOrder", "sectionLayout", "sectionHeight",
+                                        "sectionVisibility", "gridColumns"] {
                     state["settings"][key] = defaults[key].clone();
                 },
+                // One reset path, same as the panel's "Tudo": panel
+                // preferences back to defaults; identity (congregation,
+                // circuit, dates), profiles, custom QR items, LAN/OBS
+                // server config, the loaded week and cache files are
+                // preserved. (The old server-only wipe of profiles and
+                // meeting is gone.)
                 "all" => {
+                    let preserved: Vec<(&str, Value)> = [
+                        "congregation", "circuitSection", "circuitGroup",
+                        "circuitVisitWeek", "conventionDate", "assemblyDate",
+                        "memorialDate", "qrCustomItems", "lanEnabled",
+                        // Profile-owned: reset must not rewrite the
+                        // active profile's cover/songs through the
+                        // fold while other profiles keep theirs.
+                        "coverSourceMidweek", "coverSourceWeekend",
+                        "weekendOpeningSongs",
+                        "mdnsEnabled", "obsEnabled", "obsHost", "obsPort",
+                        "obsSceneCover", "obsScenePart", "obsSceneHidden",
+                        "sourceLanguage",
+                    ].iter()
+                        .filter(|key| has(&state["settings"], key))
+                        .map(|key| (*key, state["settings"][*key].clone()))
+                        .collect();
                     state["settings"] = defaults;
-                    state["profiles"] = json!([]);
-                    state["activeProfileId"] = json!("");
-                    crate::profiles::normalize_profiles(state);
+                    for (key, value) in preserved {
+                        state["settings"][key] = value;
+                    }
                     state["overlay"]["performanceMode"] = json!("full");
-                    state["overlay"]["activeSpeakerIndices"] = json!([]);
-                    // Cache folders deletion intentionally left out (see header).
-                    state["meeting"] = Value::Null;
-                    state["overlay"]["resource"] = json!({"label":"","title":"","subtitle":"","url":"",
-                        "caption":"Leia no site","items":[]});
-                    state["overlay"]["selectedPartId"] = json!("");
-                    state["overlay"]["activePartId"] = json!("");
-                    state["overlay"]["studyMaterialIndex"] = json!(0);
+                    crate::profiles::fold_settings_into_active(state);
                 }
                 _ => {}
             }
@@ -215,6 +231,11 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
             };
         }
         enum_field(&settings, state, "videoQuality", &["1080p", "720p", "480p", "360p", "240p"]);
+        if has(&settings, "videoQuality") {
+            // An explicit choice (even 1080p) survives the one-shot
+            // seeded-1080p migration in store.rs.
+            state["settings"]["videoQualityChosen"] = json!(true);
+        }
         enum_field(&settings, state, "outputResolution", &["auto", "720p", "1080p", "4k"]);
         enum_field(&settings, state, "panelVideoEngine", &["native", "plyr"]);
         enum_field(&settings, state, "overlayVideoEngine", &["native", "plyr"]);
@@ -469,10 +490,18 @@ fn ensure_speakers(state: &mut Value) {
     state["overlay"]["speakers"] = Value::Array(speakers);
 }
 
+/// Rotation advance applies only from the index the tab saw.
+fn rotation_applies(current: i64, expected: Option<i64>) -> bool {
+    expected.is_none_or(|expected| expected == current)
+}
+
 pub async fn state_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
     let body = match parse(&raw) { Ok(v) => v, Err(r) => return r };
     if !has(&body, "overlay") { return error("O corpo da solicitação precisa conter overlay."); }
     let overlay = body["overlay"].clone();
+    // Study-material rotation guard: a tab advancing from a stale
+    // index (another tab already advanced) must not advance again.
+    let expected_index = body.get("expectedStudyMaterialIndex").and_then(Value::as_i64);
     // Validate QR url before mutating (PowerShell throws mid-apply).
     if has(&overlay, "resource") {
         let url = s(&overlay["resource"]["url"]).trim().to_string();
@@ -482,6 +511,8 @@ pub async fn state_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Respons
     }
     let state = app.store.update(|state| {
         ensure_speakers(state);
+        let rotation_stale = !rotation_applies(
+            i(&state["overlay"]["studyMaterialIndex"]), expected_index);
         let ov = &mut state["overlay"];
         if has(&overlay, "visible") { ov["visible"] = json!(b(&overlay["visible"])); }
         if let Some(v) = overlay.get("mode").and_then(Value::as_str) {
@@ -513,7 +544,7 @@ pub async fn state_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Respons
                 }
             }
         }
-        if has(&overlay, "studyMaterialIndex") {
+        if has(&overlay, "studyMaterialIndex") && !rotation_stale {
             state["overlay"]["studyMaterialIndex"] = json!(i(&overlay["studyMaterialIndex"]).max(0));
         }
         if has(&overlay, "activeSpeakerIndex") {
@@ -550,7 +581,7 @@ pub async fn state_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Respons
                 }
             }
         }
-        if has(&overlay, "resource") {
+        if has(&overlay, "resource") && !rotation_stale {
             let _ = set_resource(state, &overlay["resource"]);
         }
         if has(&overlay, "speaker") && !has(&overlay, "speakers") {
@@ -584,6 +615,13 @@ pub async fn state_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Respons
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rotation_advance_is_idempotent_across_tabs() {
+        assert!(rotation_applies(0, Some(0)));
+        assert!(!rotation_applies(1, Some(0)), "second tab must not advance again");
+        assert!(rotation_applies(3, None), "manual changes carry no expectation");
+    }
 
     #[test]
     fn ensure_speakers_null_state() {

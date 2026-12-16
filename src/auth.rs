@@ -94,6 +94,8 @@ pub struct RequestInfo<'a> {
     /// X-MeetingPanel-Action header or loopback Origin/Referer present
     /// (selfupdate::csrf_ok); required for mutating localhost-only routes.
     pub local_csrf_ok: bool,
+    /// Accept header asks for HTML (browser navigation, not fetch/API).
+    pub accept_html: bool,
 }
 
 const CSRF: Access = Access::Deny(403, "csrfRejected", "Solicitação recusada por segurança.");
@@ -207,6 +209,16 @@ pub fn authorize(info: &RequestInfo) -> Access {
         return Access::Allow;
     }
     let Some(role) = info.role else {
+        // Browser navigation without a session (expired/revoked cookie,
+        // bookmarked /remote): land on the pairing page with a plain
+        // explanation instead of a raw 401 JSON in the address bar.
+        // API/fetch callers keep the 401 JSON with errorCode.
+        if info.accept_html
+            && matches!(info.method, "GET" | "HEAD")
+            && matches!(info.path, "/" | "/remote" | "/remote.html" | "/panel" | "/panel.html" | "/app" | "/app.html")
+        {
+            return Access::Redirect("/pair?notice=expired");
+        }
         return UNAUTHORIZED;
     };
     // The panel is the operator surface; a view-only device landing on
@@ -276,6 +288,7 @@ mod tests {
             csrf_signal: true,
             origin_ok: true,
             local_csrf_ok: true,
+            accept_html: true,
         }
     }
 
@@ -314,9 +327,21 @@ mod tests {
     fn pairing_flow_is_the_only_public_surface() {
         assert_eq!(authorize(&remote("GET", "/pair", None)), Access::Allow);
         assert_eq!(authorize(&remote("POST", "/api/pair/claim", None)), Access::Allow);
-        assert_eq!(authorize(&remote("GET", "/panel.html", None)), UNAUTHORIZED);
+        // /panel and /app navigations redirect too (accept_html in
+        // this helper); without the HTML accept they stay 401 below.
         assert_eq!(authorize(&remote("GET", "/api/state", None)), UNAUTHORIZED);
         assert_eq!(authorize(&remote("GET", "/cache/x.jpg", None)), UNAUTHORIZED);
+        // Unauthenticated HTML navigation (/, /remote, /panel, /app) redirects to
+        // pairing; the API (and non-HTML fetch) keeps 401 JSON.
+        for path in ["/", "/remote", "/remote.html", "/panel", "/panel.html", "/app", "/app.html"] {
+            assert_eq!(authorize(&remote("GET", path, None)),
+                Access::Redirect("/pair?notice=expired"), "{path}");
+            let mut fetch = remote("GET", path, None);
+            fetch.accept_html = false;
+            assert_eq!(authorize(&fetch), UNAUTHORIZED, "fetch {path}");
+        }
+        assert_eq!(authorize(&remote("GET", "/api/state", None)), UNAUTHORIZED);
+        assert_eq!(authorize(&remote("POST", "/remote", None)), UNAUTHORIZED);
     }
 
     #[test]

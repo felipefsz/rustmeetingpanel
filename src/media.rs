@@ -707,7 +707,7 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
 }
 
 /// GETPUBMEDIALINKS sjjm track resolution (url, poster, duration, title).
-async fn resolve_sjjm(number: i64, language: &str) -> Option<(String, String, f64, String)> {
+async fn resolve_sjjm(number: i64, language: &str, quality: &str) -> Option<(String, String, f64, String)> {
     let written = if language == "en" { "E" } else { "T" };
     let url = format!(
         "https://b.jw-cdn.org/apis/pub-media/GETPUBMEDIALINKS?langwritten={written}&txtCMSLang={written}&alllangs=0&output=json&fileformat=MP4&pub=sjjm&track={number}"
@@ -720,9 +720,7 @@ async fn resolve_sjjm(number: i64, language: &str) -> Option<(String, String, f6
     let response: Value = serde_json::from_str(&text).ok()?;
     let variants = response["files"][written]["MP4"].as_array()
         .or_else(|| response["files"]["T"]["MP4"].as_array())?;
-    let pick = variants.iter()
-        .find(|v| v["label"].as_str() == Some("720p"))
-        .or_else(|| variants.last())?;
+    let pick = crate::refresh::pick_variant(variants, quality)?;
     Some((
         pick["file"]["url"].as_str()?.to_string(),
         pick["trackImage"]["url"].as_str().unwrap_or("").to_string(),
@@ -840,7 +838,8 @@ pub async fn weekend_opening_song(State(app): State<Arc<AppState>>, raw: Bytes) 
             .and_then(|text| serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok())
             .and_then(|v| v.as_array().cloned())
             .and_then(|songs| songs.into_iter().find(|song| i(&song["number"]) == number));
-        let resolved = resolve_sjjm(number, &language).await;
+        let quality = snapshot["settings"]["videoQuality"].as_str().unwrap_or("720p").to_string();
+        let resolved = resolve_sjjm(number, &language, &quality).await;
         if let (Some(entry), Some((url, poster, duration, title))) = (&catalog_entry, &resolved) {
             Some(json!({
                 "number": number,

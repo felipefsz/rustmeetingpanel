@@ -566,8 +566,10 @@ async fn resolve_pending_locations(
     for reference in &pending {
         let key = (reference.pub_code.clone(), reference.issue.clone(), reference.track);
         if !cache.contains_key(&key) {
+            let quality = state["settings"]["videoQuality"].as_str().unwrap_or("720p");
             let resolved = crate::refresh::resolve_media(
                 &client, &reference.pub_code, &reference.issue, reference.track, lang, lang,
+                quality,
             )
             .await;
             cache.insert(key.clone(), resolved);

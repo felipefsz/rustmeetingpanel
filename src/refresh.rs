@@ -137,11 +137,39 @@ fn query_escape(value: &str) -> String {
     }).collect()
 }
 
+/// Pick the variant at or below the operator's videoQuality ceiling
+/// (labels "240p".."1080p"); above-ceiling only when nothing fits
+/// (smallest available), unlabeled variants keep the old last pick.
+/// This is what makes the Qualidade de vídeo setting real: it used
+/// to be stored and ignored, always downloading 720p.
+pub(crate) fn pick_variant<'a>(variants: &'a [Value], quality: &str) -> Option<&'a Value> {
+    let ceiling: i64 = quality.trim_end_matches('p').parse().unwrap_or(720);
+    let height = |v: &Value| -> Option<i64> {
+        v["label"].as_str()?.trim_end_matches('p').parse().ok()
+    };
+    // Only variants that can actually download count: a labeled
+    // variant without file.url used to win and then fail the whole
+    // resolve instead of trying the next variant down.
+    let usable: Vec<&Value> = variants.iter()
+        .filter(|v| v["file"]["url"].as_str()
+            .is_some_and(|url| url.starts_with("https://")))
+        .collect();
+    let labeled: Vec<(i64, &Value)> = usable.iter()
+        .filter_map(|v| height(v).map(|h| (h, *v))).collect();
+    if labeled.is_empty() {
+        return usable.last().copied();
+    }
+    labeled.iter().filter(|(h, _)| *h <= ceiling)
+        .max_by_key(|(h, _)| *h)
+        .or_else(|| labeled.iter().min_by_key(|(h, _)| *h))
+        .map(|(_, v)| *v)
+}
+
 /// Resolve-JwMedia via GETPUBMEDIALINKS (pub/issue/track/lang; empty lang
 /// falls back to the profile written language, T/E).
 pub(crate) async fn resolve_media(
     client: &reqwest::Client, pub_code: &str, issue: &str, track: i64, lang: &str,
-    default_lang: &str,
+    default_lang: &str, quality: &str,
 ) -> Option<ResolvedMedia> {
     if pub_code.is_empty() || track <= 0 { return None; }
     let lang = if lang.is_empty() { default_lang } else { lang };
@@ -154,8 +182,7 @@ pub(crate) async fn resolve_media(
     let variants = response["files"][lang]["MP4"].as_array()
         .or_else(|| response["files"].as_object()
             .and_then(|files| files.values().find_map(|v| v["MP4"].as_array())))?;
-    let pick = variants.iter().find(|v| v["label"].as_str() == Some("720p"))
-        .or_else(|| variants.last())?;
+    let pick = pick_variant(variants, quality)?;
     let url = pick["file"]["url"].as_str().filter(|u| u.starts_with("https://"))?.to_string();
     Some(ResolvedMedia {
         url,
@@ -169,7 +196,7 @@ pub(crate) async fn resolve_media(
 async fn resolve_song(client: &reqwest::Client, number: i64, profile: &Profile)
     -> Option<ResolvedMedia> {
     resolve_media(client, "sjjm", "", number, &profile.written_language,
-        &profile.written_language).await
+        &profile.written_language, &profile.video_quality).await
 }
 
 /// Resolve-JWLank (MeetingData.ps1): finder URL with
@@ -200,10 +227,10 @@ pub(crate) fn parse_lank(url: &str) -> Option<(String, i64, String)> {
 }
 
 pub(crate) async fn resolve_lank(
-    client: &reqwest::Client, url: &str, fallback_lang: &str,
+    client: &reqwest::Client, url: &str, fallback_lang: &str, quality: &str,
 ) -> Option<ResolvedMedia> {
     let (pub_code, track, lang) = parse_lank(url)?;
-    resolve_media(client, &pub_code, "", track, &lang, fallback_lang).await
+    resolve_media(client, &pub_code, "", track, &lang, fallback_lang, quality).await
 }
 
 /// Resolve a video candidate: data-video identity directly, or data-jsonurl
@@ -233,7 +260,7 @@ async fn resolve_candidate_video(
         }
     }
     let media = resolve_media(client, &pub_code, &issue, track, &lang,
-        &profile.written_language).await;
+        &profile.written_language, &profile.video_quality).await;
     if reference.is_empty() {
         reference = media.as_ref().map(|m| m.api.clone()).unwrap_or_default();
     }
@@ -1530,7 +1557,10 @@ async fn run(app: Arc<AppState>, year: i64, week: i64, weekend: bool, generation
     let config = std::fs::read_to_string(app.root.join("config/source-languages.json")).ok()
         .and_then(|text| serde_json::from_str::<Value>(
             text.trim_start_matches('\u{feff}')).ok());
-    let profile = Profile::from_config(&language, config.as_ref());
+    let mut profile = Profile::from_config(&language, config.as_ref());
+    if let Some(quality) = app.store.snapshot().await["settings"]["videoQuality"].as_str() {
+        profile.video_quality = quality.to_string();
+    }
     // Offline parity (Refresh-Meeting/Ensure-CurrentMeeting): a fresh or
     // manually selected snapshot activates without network; any online
     // failure falls back to the snapshot, then to the bundled seed.
@@ -1897,8 +1927,33 @@ pub async fn start(app: Arc<AppState>, year: i64, week: i64, weekend: bool) -> V
 mod tests {
     use super::{cover_source, first_image_uri, html_candidates, image_signature, Profile,
         is_allowed_jw_url_str,
-        official_media_library, parse_lank, parse_study_header, safe_id, url_extension,
+        official_media_library, parse_lank, pick_variant, parse_study_header, safe_id, url_extension,
         valid_official_asset, watchtower_issue, workbook_issue};
+
+    #[test]
+    fn video_quality_picks_at_or_below_ceiling() {
+        let v = |label: &str| serde_json::json!(
+            {"label": label, "file": {"url": format!("https://cdn.example/{label}.mp4")}});
+        let variants = serde_json::json!([v("240p"), v("360p"), v("480p"), v("720p"), v("1080p")]);
+        let list = variants.as_array().unwrap();
+        let label = |q: &str| pick_variant(list, q).unwrap()["label"].as_str().unwrap().to_string();
+        assert_eq!(label("1080p"), "1080p");
+        assert_eq!(label("720p"), "720p");
+        assert_eq!(label("480p"), "480p");
+        assert_eq!(label("240p"), "240p");
+        // Ceiling below everything: smallest available, never nothing.
+        let big = serde_json::json!([v("720p"), v("1080p")]);
+        assert_eq!(pick_variant(big.as_array().unwrap(), "240p").unwrap()["label"], "720p");
+        // Missing 720p falls to the next below, not above the ceiling.
+        let sparse = serde_json::json!([v("480p"), v("1080p")]);
+        assert_eq!(pick_variant(sparse.as_array().unwrap(), "720p").unwrap()["label"], "480p");
+        // A variant without file.url is skipped for the next usable
+        // one instead of failing the whole resolve.
+        let broken = serde_json::json!([v("480p"), {"label": "720p"}, v("1080p")]);
+        assert_eq!(pick_variant(broken.as_array().unwrap(), "720p").unwrap()["label"], "480p");
+        let none_usable = serde_json::json!([{"label": "720p"}]);
+        assert!(pick_variant(none_usable.as_array().unwrap(), "720p").is_none());
+    }
 
     #[test]
     fn lank_parsing() {
@@ -2035,7 +2090,7 @@ mod tests {
     async fn media_library_ids_roles_and_song_occurrences() {
         let root = std::env::temp_dir().join(format!("mp-refresh-test-{}", std::process::id()));
         let app = std::sync::Arc::new(crate::AppState::new(
-            root.clone(), 0, false, crate::store::Store::load(&root).await));
+            root.clone(), 0, false, false, crate::store::Store::load(&root).await));
         let meeting = serde_json::json!({
             "fetchedAt": "2026-12-14T00:00:00-03:00", "sourceUrl": "https://wol.jw.org/a",
             "publication": {"title": "APOSTILA"},

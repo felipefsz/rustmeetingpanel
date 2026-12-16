@@ -178,6 +178,12 @@
             <button type="button" data-theme-choice="light" aria-pressed="false">Claro</button>
             <button type="button" data-theme-choice="dark" aria-pressed="false">Escuro</button>
           </div>
+          <h3 style="margin-top:14px">Idioma deste aparelho</h3>
+          <div class="theme-seg lang-seg" data-lang-seg role="group" aria-label="Idioma deste aparelho">
+            <span class="seg-thumb" aria-hidden="true"></span>
+            <button type="button" data-lang-choice="pt" aria-pressed="true">Português</button>
+            <button type="button" data-lang-choice="en" aria-pressed="false">English</button>
+          </div>
           <p class="menu-note">Vale só neste aparelho, independente do painel.</p>
         </div>
       </div>
@@ -225,7 +231,7 @@
         <p>Aponte a câmera do celular para o código. Ele vale por poucos minutos e só pode ser usado uma vez.</p>
         <div class="row">
           <button id="lanToggle" type="button">Ligar rede local</button>
-          <button id="mdnsToggle" type="button">Descoberta automática (mDNS)</button>
+          <button id="mdnsToggle" type="button">Descoberta automática</button>
           <span class="msg" id="lanMsg" style="margin:0"></span>
         </div>
         <div class="row">
@@ -293,6 +299,13 @@
       <button type="button" data-theme-choice="dark" aria-pressed="false">Escuro</button>
     </div>
     <p class="msg">Vale só neste aparelho, independente do tema do painel.</p>
+    <h2 style="margin-top:16px">Idioma deste aparelho</h2>
+    <div class="theme-seg lang-seg" data-lang-seg role="group" aria-label="Idioma deste aparelho" style="margin-top:8px">
+      <span class="seg-thumb" aria-hidden="true"></span>
+      <button type="button" data-lang-choice="pt" aria-pressed="true">Português</button>
+      <button type="button" data-lang-choice="en" aria-pressed="false">English</button>
+    </div>
+    <p class="msg">Sem escolha aqui, o idioma segue o do PC.</p>
   </section>
   <footer class="foot">
     <span id="footInfo">Fechar esta janela não encerra o servidor — ele continua na bandeja.</span>
@@ -357,6 +370,7 @@ async function refresh() {
     const r = await fetch("/api/app/status");
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
+    MobileKit.followServerLanguage(d.sourceLanguage);
     lastOkAt = Date.now();
     renderProfile(d);
     $("dot").classList.remove("off");
@@ -368,12 +382,21 @@ async function refresh() {
     set("address", "127.0.0.1:" + d.port);
     set("uptime", uptimeText(d.uptimeSeconds || 0));
     const m = d.meeting || {};
-    const type = m.type === "weekend" ? "Fim de semana" : m.type === "midweek" ? "Meio de semana" : "";
-    set("meetingWeek", m.week ? (type ? type + " · " : "") + "Semana " + m.week + "/" + m.year : "Nenhuma semana carregada");
+    const en = MobileKit.isEn();
+    const type = m.type === "weekend" ? (en ? "Weekend" : "Fim de semana")
+      : m.type === "midweek" ? (en ? "Midweek" : "Meio de semana") : "";
+    set("meetingWeek", m.week ? (type ? type + " · " : "") + (en ? "Week " : "Semana ") + m.week + "/" + m.year
+      : (en ? "No week loaded" : "Nenhuma semana carregada"));
+    const startupText = !d.startup ? ""
+      : en ? ({ preparing: "Preparing the meeting…", error: "Could not prepare the meeting. Open the panel for details.",
+                ready: "", idle: "" }[d.startup.status] || "")
+      : (d.startup.message || "");
     set("meetingDetail", [m.dateRange, m.publicationTitle, m.publicationPeriod,
-      d.startup && (d.startup.message || d.startup.status)].filter(Boolean).join(" · "));
+      startupText].filter(Boolean).join(" · "));
     const dl = d.mediaDownload || {};
-    set("download", dl.status ? dl.status + (dl.percent != null ? " · " + dl.percent + "%" : "") : "");
+    const dlLabel = ({ idle: en ? "Idle" : "Parado", running: en ? "Downloading" : "Baixando",
+      done: en ? "Done" : "Concluído", error: en ? "Failed" : "Falhou" })[dl.status] || "";
+    set("download", dlLabel ? dlLabel + (dl.percent != null && dl.status === "running" ? " · " + dl.percent + "%" : "") : "");
     const obs = d.obs || {}, oc = d.obsConfig || {};
     if (document.activeElement?.id?.startsWith("obs") !== true) {
       $("obsEnabled").checked = !!oc.enabled;
@@ -394,11 +417,12 @@ async function refresh() {
     }
     set("obsMsg", !obs.enabled ? "Desligado."
       : obs.connected ? "Conectado ao OBS" + (obs.scene ? " · cena: " + obs.scene : "") + "."
-      : "Ligado, sem conexão: " + (obs.error || "tentando…"));
+      : "Ligado, sem conexão: " + MobileKit.errorText(obs,
+          MobileKit.isEn() ? "trying again…" : (obs.error || "tentando…")));
     $("log").textContent = (d.logLines || []).join("\n") || "Sem registros ainda.";
     lanEnabled = !!d.lanEnabled;
     mdnsEnabled = !!d.mdnsEnabled;
-    $("mdnsToggle").textContent = mdnsEnabled ? "Desligar descoberta (mDNS)" : "Ligar descoberta (mDNS)";
+    $("mdnsToggle").textContent = mdnsEnabled ? "Desligar descoberta automática" : "Ligar descoberta automática";
     $("lanToggle").textContent = lanEnabled ? "Desligar rede local" : "Ligar rede local";
     $("mdnsToggle").setAttribute("aria-pressed", String(mdnsEnabled));
     $("lanToggle").setAttribute("aria-pressed", String(lanEnabled));
@@ -406,11 +430,26 @@ async function refresh() {
     $("lanToggle").classList.toggle("toggle-on", lanEnabled);
     $("pairNew").disabled = !d.lanBound;
     $("stepLan").classList.toggle("done", !!d.lanBound);
-    set("lanMsg", d.lanBound
+    // Desired (settings) vs effective (this boot) for LAN and mDNS,
+    // both directions: toggling either only takes effect on restart.
+    const lanText = d.lanBound && lanEnabled
       ? "Rede local ligada" + (d.lanUrl ? " · " + d.lanUrl : "")
-      : lanEnabled
-        ? "Ligada nas configurações — reinicie o programa para valer."
-        : "Desligada: só este computador acessa. Ligar vale ao reiniciar.");
+        + (d.lanIpValid === false ? " — atenção: este computador não está numa rede local (sem Wi-Fi/cabo, ou só VPN); o QR não vai funcionar até conectar na mesma rede do celular." : "")
+      : d.lanBound && !lanEnabled
+        ? "Rede local ainda ligada neste uso, mas desligada nas configurações — reinicie o programa para desligar de vez."
+        : !d.lanBound && lanEnabled
+          ? "Rede local ligada nas configurações — reinicie o programa para valer."
+          : "Rede local desligada: só este computador acessa. Ligar vale ao reiniciar.";
+    const mdnsText = d.mdnsBound && mdnsEnabled
+      ? " Descoberta automática ativa: o app acha este PC na rede."
+      : d.mdnsBound && !mdnsEnabled
+        ? " Descoberta automática ainda ativa neste uso — reinicie para desligar."
+        : !d.mdnsBound && mdnsEnabled && d.lanBound
+          ? " Descoberta automática ligada nas configurações, mas não subiu (porta 5353 ocupada?); o QR continua valendo."
+          : !d.mdnsBound && mdnsEnabled
+            ? " Descoberta automática ligada nas configurações — vale ao reiniciar com a rede local."
+            : "";
+    set("lanMsg", lanText + mdnsText);
   } catch {
     $("dot").classList.add("off");
     $("seal").className = "seal down";
@@ -456,8 +495,8 @@ async function refreshDevices() {
       const seen = device.lastSeenAt ? new Date(device.lastSeenAt) : null;
       const exp = device.sessionExpiresAt ? new Date(device.sessionExpiresAt * 1000) : null;
       meta.textContent = [
-        seen && !Number.isNaN(seen) ? "visto " + seen.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "",
-        exp && !Number.isNaN(exp) ? "expira " + exp.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "",
+        seen && !Number.isNaN(seen) ? "visto " + seen.toLocaleString(MobileKit.isEn() ? "en-US" : "pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "",
+        exp && !Number.isNaN(exp) ? "expira " + exp.toLocaleString(MobileKit.isEn() ? "en-US" : "pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "",
       ].filter(Boolean).join(" · ");
       li.append(lead, name, badge, meta, spacer, revoke);
       list.append(li);
@@ -483,7 +522,7 @@ $("lanToggle").addEventListener("click", async () => {
       body: JSON.stringify({ settings: { lanEnabled: !lanEnabled } }),
     });
     const d = await r.json();
-    if (!d.ok) throw new Error(d.error || "Falha ao salvar.");
+    if (!d.ok) throw new Error(MobileKit.errorText(d));
     await refresh();
   } catch (e) { set("lanMsg", e.message); }
   $("lanToggle").disabled = false;
@@ -499,7 +538,7 @@ $("pairNew").addEventListener("click", async () => {
       body: JSON.stringify({ role: $("pairRole").value }),
     });
     const d = await r.json();
-    if (!d.ok) throw new Error(d.error || "Falha ao gerar o código.");
+    if (!d.ok) throw new Error(MobileKit.errorText(d));
     const box = $("qrBox");
     box.replaceChildren();
     const code = window.qrcode(0, "M");
@@ -525,8 +564,12 @@ $("pairNew").addEventListener("click", async () => {
         return;
       }
       $("qrExpiryBar").style.width = Math.round(left / total * 100) + "%";
-      set("pairMsg", "Válido por " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")
-        + " · " + (d.role === "operate" ? "operar" : "só ver"));
+      const roleLabel = MobileKit.isEn()
+        ? (d.role === "operate" ? "operate" : "view only")
+        : (d.role === "operate" ? "operar" : "só ver");
+      set("pairMsg", (MobileKit.isEn() ? "Valid for " : "Válido por ")
+        + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")
+        + " · " + roleLabel);
       left -= 1;
     };
     clearInterval(pairTimer);
@@ -548,12 +591,12 @@ $("obsSave").addEventListener("click", async () => {
       obsSceneHidden: $("obsSceneHidden").value.trim(),
     } }) });
     const d = await r.json();
-    if (!d.ok) throw new Error(d.error || "Falha ao salvar.");
+    if (!d.ok) throw new Error(MobileKit.errorText(d));
     if ($("obsPassword").value) {
       const pr = await fetch("/api/obs/password", { method: "POST", headers,
         body: JSON.stringify({ password: $("obsPassword").value }) });
       const pd = await pr.json();
-      if (!pd.ok) throw new Error(pd.error || "Falha ao guardar a senha.");
+      if (!pd.ok) throw new Error(MobileKit.errorText(pd, MobileKit.isEn() ? "Could not save the OBS password." : "Falha ao guardar a senha."));
       $("obsPassword").value = "";
     }
     await refresh();
@@ -566,7 +609,7 @@ $("checkUpdate").addEventListener("click", async () => {
   try {
     const r = await fetch("/api/update/check");
     const d = await r.json();
-    if (!d.ok) throw new Error(d.error || "Falha na consulta.");
+    if (!d.ok) throw new Error(MobileKit.errorText(d, MobileKit.isEn() ? "Update check failed. Check the internet and try again." : "Falha na consulta."));
     if (d.updateAvailable) {
       set("updateMsg", "Versão " + d.latestVersion + " disponível (atual: " + d.currentVersion + ").");
       $("applyUpdate").hidden = false;
@@ -583,7 +626,7 @@ $("applyUpdate").addEventListener("click", async () => {
   try {
     const r = await fetch("/api/update/apply", { method: "POST", headers: { "X-MeetingPanel-Action": "1" } });
     const d = await r.json();
-    if (!d.ok) throw new Error(d.error || "Falha na atualização.");
+    if (!d.ok) throw new Error(MobileKit.errorText(d));
     set("updateMsg", "Atualizado para " + d.version + ". Recarregando em alguns segundos…");
     setTimeout(() => location.reload(), 4000);
   } catch (e) { set("updateMsg", e.message); $("applyUpdate").disabled = false; }
@@ -614,6 +657,114 @@ refreshDevices();
 setInterval(refresh, 5000);
 setInterval(refreshDevices, 15000);
 document.addEventListener("visibilitychange", () => { refresh(); refreshDevices(); });
+
+MobileKit.i18n({
+  "Carregando…": "Loading…",
+  "Tentar de novo": "Try again",
+  "Tema deste aparelho": "Theme on this device",
+  "Idioma deste aparelho": "Language on this device",
+  "Sem escolha aqui, o idioma segue o do PC.": "With no choice here, the language follows the PC.",
+  "Sistema": "System",
+  "Claro": "Light",
+  "Escuro": "Dark",
+  "Vale só neste aparelho, independente do painel.": "Applies only on this device, independent of the panel.",
+  "Vale só neste aparelho, independente do tema do painel.": "Applies only on this device, independent of the panel theme.",
+  "Semana ativa": "Active week",
+  "Servidor": "Server",
+  "Versão": "Version",
+  "Endereço": "Address",
+  "No ar há": "Running for",
+  "Downloads": "Downloads",
+  "Celular — pareamento": "Phone — pairing",
+  "Atenção:": "Attention:",
+  "na rede local a conexão é": "on the local network the connection is",
+  "HTTP, sem criptografia": "HTTP, unencrypted",
+  "Como parear": "How to pair",
+  "Ligue a rede local e reinicie o programa.": "Turn on the local network and restart the program.",
+  "Gere o código QR.": "Generate the QR code.",
+  "Aponte a câmera do celular, no mesmo Wi-Fi.": "Point the phone camera, on the same Wi-Fi.",
+  "Gere um código para parear o celular.": "Generate a code to pair the phone.",
+  "Aponte a câmera do celular para o código. Ele vale por poucos minutos e só pode ser usado uma vez.": "Point the phone camera at the code. It is valid for a few minutes and can be used only once.",
+  "Ligar rede local": "Turn on local network",
+  "Desligar rede local": "Turn off local network",
+  "Descoberta automática": "Automatic discovery",
+  "Ligar descoberta automática": "Turn on automatic discovery",
+  "Desligar descoberta automática": "Turn off automatic discovery",
+  "Permissão": "Permission",
+  "Só ver": "View only",
+  "Operar": "Operate",
+  "Gerar código": "Generate code",
+  "Copiar endereço": "Copy address",
+  "Nenhum celular pareado.": "No phones paired.",
+  "Atualização": "Update",
+  "Verificar atualização": "Check for updates",
+  "Atualizar agora": "Update now",
+  "OBS — trocar cena automaticamente": "OBS — switch scenes automatically",
+  "Desligado.": "Off.",
+  "Ligar (obs-websocket)": "Enable (obs-websocket)",
+  "Porta": "Port",
+  "Senha": "Password",
+  "sem alteração": "unchanged",
+  "senha guardada": "password saved",
+  "sem senha": "no password",
+  "Cena da capa": "Cover scene",
+  "Cena da parte": "Part scene",
+  "Cena ao ocultar": "Scene when hiding",
+  "Salvar OBS": "Save OBS",
+  "Cena vazia = não trocar naquele momento. A senha fica em arquivo separado, nunca nas configurações.": "Empty scene = do not switch at that moment. The password stays in a separate file, never in settings.",
+  "Registro": "Log",
+  "Aparência": "Appearance",
+  "Fechar esta janela não encerra o servidor — ele continua na bandeja.": "Closing this window does not stop the server — it keeps running in the tray.",
+  "Seções do aplicativo": "App sections",
+  "Início": "Home",
+  "Parear celular": "Pair phone",
+  "Mais": "More",
+  "Encerrar servidor": "Stop server",
+  "Encerrar o servidor?": "Stop the server?",
+  "O painel, o overlay e o controle pelo celular param até você abrir o programa de novo.": "The panel, overlay and phone control stop until you open the program again.",
+  "Cancelar": "Cancel",
+  "atualizado agora": "updated just now",
+  "Fim de semana": "Weekend",
+  "Meio de semana": "Midweek",
+  "Nenhuma semana carregada": "No week loaded",
+  "Sem registros ainda.": "No log entries yet.",
+  "Conectado ao OBS": "Connected to OBS",
+  "Gerando código…": "Generating code…",
+  "Código expirado. Gere outro.": "Code expired. Generate another.",
+  "Revogar": "Revoke",
+  "Celular": "Phone",
+  "Consultando o GitHub…": "Checking GitHub…",
+  "Baixando e instalando… o servidor reinicia sozinho.": "Downloading and installing… the server restarts by itself.",
+  "Endereço copiado.": "Address copied.",
+  "Não deu para copiar — copie o endereço acima.": "Could not copy — copy the address above.",
+  "Servidor encerrado. Abra o exe para ligar de novo.": "Server stopped. Open the exe to start it again.",
+  "Servidor encerrado.": "Server stopped.",
+  "Encerrar o servidor do Meeting Panel?": "Stop the Meeting Panel server?",
+  "Servidor não respondeu — tentando de novo…": "Server did not respond — trying again…",
+  "Abrir painel": "Open panel",
+  "Abrir overlay (OBS)": "Open overlay (OBS)",
+  "Rede local": "Local network"
+}, [
+  [/^Rodando em (.+)$/, "Running at $1"],
+  [/^Rede local ligada · (.+)$/, "Local network on \u00b7 $1"],
+  [/^Rede local ligada$/, "Local network on"],
+  [/^Rede local ainda ligada neste uso, mas desligada nas configurações — reinicie o programa para desligar de vez\.$/, "Local network still on in this run, but off in settings \u2014 restart the program to turn it off."],
+  [/^Rede local ligada nas configurações — reinicie o programa para valer\.$/, "Local network on in settings \u2014 restart the program for it to take effect."],
+  [/^Rede local desligada: só este computador acessa\. Ligar vale ao reiniciar\.$/, "Local network off: only this computer can access. Turning it on takes effect on restart."],
+  [/Descoberta automática ativa: o app acha este PC na rede\./, "Automatic discovery active: the app finds this PC on the network."],
+  [/Descoberta automática ainda ativa neste uso — reinicie para desligar\./, "Automatic discovery still active in this run \u2014 restart to turn it off."],
+  [/Descoberta automática ligada nas configurações, mas não subiu \(porta 5353 ocupada\?\); o QR continua valendo\./, "Automatic discovery is on in settings but did not start (port 5353 busy?); the QR code still works."],
+  [/Descoberta automática ligada nas configurações — vale ao reiniciar com a rede local\./, "Automatic discovery on in settings \u2014 takes effect on restart with the local network."],
+  [/atenção: este computador não está numa rede local \(sem Wi-Fi\/cabo, ou só VPN\); o QR não vai funcionar até conectar na mesma rede do celular\./, "attention: this computer is not on a local network (no Wi-Fi/cable, or VPN only); the QR code will not work until it joins the same network as the phone."],
+  [/^Ligado, sem conexão: (.+)$/, "On, not connected: $1"],
+  [/^Conectado ao OBS · cena: (.+)\.$/, "Connected to OBS \u00b7 scene: $1."],
+  [/^Versão (.+) disponível \(atual: (.+)\)\.$/, "Version $1 available (current: $2)."],
+  [/^Já está na versão mais recente \((.+)\)\.$/, "Already on the latest version ($1)."],
+  [/^Atualizado para (.+)\. Recarregando em alguns segundos…$/, "Updated to $1. Reloading in a few seconds\u2026"],
+  [/^último contato há (.+)$/, "last contact $1 ago"],
+  [/^visto (.+)$/, "seen $1"],
+  [/^expira (.+)$/, "expires $1"]
+]);
 </script>
 </body>
 </html>

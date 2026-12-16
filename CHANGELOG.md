@@ -88,6 +88,40 @@
 - Dependências: 6 updates seguros no lock; advisories restantes são
   só da stack GTK que não compila no binário (decisão futura registrada
   em `docs/PENDING-FIXES.md`).
+- Pareamento/LAN mais honestos: celular sem sessão abrindo o painel/
+  remote cai na tela de parear (PT/EN, aviso de sessão expirada) em vez
+  de erro cru; mDNS responde com o IP atual (registro A) e o app mostra
+  desejado × efetivo de LAN/mDNS; sem endereço de rede útil, erro claro
+  em vez de QR inútil; limite de tentativas conta só falhas e o QR não
+  é gasto se salvar o aparelho falhar. Porta ocupada por outro programa
+  avisa em linguagem simples (sem travar janela nem fechar mudo) e a
+  bandeja restaura a janela minimizada com um clique.
+- Busca (Ctrl+K) completa: perfis, visita/congresso/assembleia/
+  Celebração/circuito com foco no campo, guia, relatório, tema, ensaio,
+  backup, LAN/OBS, atualizar semana e cada campo das configurações pelo
+  nome; busca por palavras com ranking, tecla remapeável, alterna
+  abrindo/fechando e nunca descarta rascunho de configurações.
+  Checklist/multiview desligados não aparecem como comando morto.
+- Opções que não faziam nada agora fazem: qualidade de vídeo é o teto
+  dos próximos downloads (padrão 720p, como já baixava) e a rotação
+  automática alterna os materiais do estudo no overlay. Reset "Tudo"
+  com rótulo honesto do que apaga/preserva, padrão por página
+  (Geral/Operação/QR) como rascunho e Aplicar enviando só o que mudou.
+- Textos PT/EN completos em remote/app/parear/404 e painel sem PT
+  vazando no inglês; erros frequentes (site oficial, OBS, perfis,
+  backup) com código estável e próximo passo, sem jargão
+  (hub/fallback/dock viraram site oficial/reserva/tela inicial).
+- Regressão visual de verdade: matriz painel claro/escuro + remote/
+  app/parear/guia com diff de pixel (`npm run test:visual`), e o
+  check de i18n varre o HTML do painel e detecta chave duplicada.
+- Rodada dos críticos: QR de pareamento vale para um aparelho mesmo
+  em paralelo e o limite conta tentativas em voo; Aplicar das
+  configurações não reverte mudança concorrente; bandeja não mata
+  início lento e mostra o motivo quando a porta está ocupada;
+  1080p semeado pelo antigo PS1 vira 720p uma vez (escolha explícita
+  fica); Reset "Tudo" é o do servidor, na hora; rotação de materiais
+  sem avanço duplo com duas abas; idioma do celular segue o PC ou a
+  escolha do aparelho (PT/EN); baseline visual ausente reprova.
 
 ## v2.4.0
 

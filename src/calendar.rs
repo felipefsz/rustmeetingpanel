@@ -620,7 +620,7 @@ pub async fn congregations(
                 }))
                 .into_response()
             }
-            None => Json(json!({"ok": false, "error": "Sem conexão com o hub."})).into_response(),
+            None => Json(json!({"ok": false, "error": "Sem conexão com o site oficial. Confira a internet e tente de novo.", "errorCode": "hubOffline"})).into_response(),
         };
     }
     let query = params.get("q").map(|q| q.trim().to_string()).unwrap_or_default();
@@ -638,7 +638,7 @@ pub async fn congregations(
         urlencoding(&query)
     );
     let Some(text) = fetch_text(&client, &url).await else {
-        return Json(json!({"ok": false, "error": "Sem conexão com o hub. Tente de novo.", "congregations": []}))
+        return Json(json!({"ok": false, "error": "Sem conexão com o site oficial. Confira a internet e tente de novo.", "errorCode": "hubOffline", "congregations": []}))
             .into_response();
     };
     let value: Value = serde_json::from_str(&text).unwrap_or(json!([]));

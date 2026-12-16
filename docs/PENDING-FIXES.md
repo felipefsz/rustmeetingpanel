@@ -75,3 +75,133 @@ foram verificados no código/testes; o restante é o que falta de verdade.
 - [ ] Labels/detalhes do checklist ainda vêm PT do servidor (ids
       existem para mapear no front); `copyDiagnostics` ainda sem o
       fallback de clipboard do relatório.
+
+## Auditoria v2.5.0 — bloco 1 (pareamento/LAN/janela)
+
+- [ ] Iniciar com o Windows: NÃO existe hoje (sem chave Run, sem tarefa
+      agendada, sem atalho na pasta Inicializar; o instalador NSIS também
+      não cria). Não implementado nesta rodada por decisão expressa —
+      quando for feito, precisa ser opt-in na tela do servidor, sem
+      admin (HKCU\...\Run ou pasta Inicializar do usuário), removível
+      pela mesma tela, e respeitar MEETINGPANEL_NO_TRAY/NO_WINDOW.
+- [x] Sem sessão, navegação HTML `/` e `/remote` redireciona para
+      `/pair?notice=expired` (PT/EN por navigator.language, erro por
+      errorCode); API segue 401 JSON.
+- [x] mDNS responde PTR/SRV + A (IP atual) e consulta A de
+      meetingpanel.local; falha de bind/multicast logada; `mdnsBound`
+      no status e app.html mostra desejado × efetivo de LAN e mDNS
+      nos dois sentidos.
+- [x] `lan_ip` validado privado/link-local; sem endereço útil o QR
+      não é gerado (erro `lanNoAddress` acionável).
+- [x] Rate-limit de pareamento conta só falha, sucesso limpa, 429 com
+      Retry-After; QR excedente despeja só o mais antigo; token só é
+      gasto após salvar o aparelho.
+- [x] Porta ocupada: sem panic, mensagem clara "Porta 9387 ocupada por
+      outro programa" (log/console/marcador p/ bandeja), janela não
+      espera health para sempre (15 s), segunda instância avisa e abre
+      o painel. Bandeja: restore desminimiza/mostra/foca, clique
+      simples restaura, sem bandeja fechar encerra.
+
+## Auditoria v2.5.0 — bloco 2 (busca/atalhos/configurações)
+
+- [x] Paleta: comandos de perfis, Fontes (congregação/visita/congresso/
+      assembleia/Celebração/circuito com foco no campo), guia, relatório,
+      tema, ensaio, backup, LAN/OBS, atualizar semana e todos os campos
+      de configurações por label; keywords PT/EN, tokens AND, ranking
+      título > keyword, títulos de página i18n. Checklist/multiview
+      desligados não listam comando. Ctrl+K (ou tecla remapeada) alterna
+      e não descarta rascunho sujo; Home/End não roubam o caret.
+- [x] Atalhos: abrir-busca remapeado vale; captura recusa Tab/F5/Esc/
+      Ctrl+W/T/N com aviso; setas no seletor aprimorado não trocam de
+      parte; Shift+letra não dispara atalho de tecla única; atalho
+      excluído não ressuscita no boot; linhas de mídia sempre visíveis.
+- [x] `videoQuality` implementado de verdade (teto nos downloads via
+      pick_variant; padrão 720p = tamanho que já baixava; 1080p salvo
+      passa a valer). `studyMaterialRotationMode/Seconds` implementado:
+      no modo automático, materiais do estudo da parte no ar alternam
+      no overlay a cada N segundos; manual preserva a escolha.
+- [x] Reset "Tudo" um caminho só (UI e servidor com a mesma semântica):
+      apaga preferências, preserva identidade/datas/perfis/QR custom/
+      LAN/OBS/semana/cache, rótulo honesto. Padrão por página
+      (Geral/Operação/QR) como rascunho pendente. Enter em Buscar
+      congregação/Circuito não aplica/fecha. Aplicar envia só o diff;
+      restore/undo resincroniza o rascunho. Grade inclui Mídia
+      (largura/altura); reset de layout restaura altura/visibilidade.
+      Controle QR duplicado removido (mesmo bit da visibilidade em
+      Painéis; as duas chaves seguem sincronizadas).
+
+## Auditoria v2.5.0 — bloco 3 (textos/i18n/visual)
+
+- [x] remote/app/pair/404 PT/EN por navigator.language (dicionário no
+      mobile-kit), erro do servidor mapeado por errorCode, nunca PT cru
+      no EN. Painel EN sem PT estático: data-i18n nos nós apontados
+      (guia, Visão geral, atualização, modais de mídia, alça) + strings
+      faltantes; check-i18n varre texto/atributos do panel.html e
+      detecta chave duplicada (provado reprovando duplicata temporária).
+- [x] mediaDownloadFailed duplicada corrigida: lote virou
+      mediaDownloadBatchFailed acionável; mídia única mantém a sua.
+- [x] setConnection passa por friendlyError; códigos novos
+      hubOffline/obsUnreachable/obsAuthFailed/obsPasswordSaveFailed/
+      profileLimit/profileNotFound/backupInvalid/backupUndoEmpty com
+      próximo passo; {e} cru saiu das mensagens (fica no log/detalhe).
+- [x] Jargão suavizado: hub→site oficial, fallback→reserva,
+      dock→tela inicial; guia com bullet do relatório e
+      quota/SHA-256/chmod explicados em linguagem simples.
+- [x] Regressão visual: matriz painel claro/escuro + remote/app/pair/
+      guide (estado semeado, reducedMotion), diff de pixel com
+      tolerância por canal e orçamento de 0,1% (`npm run test:visual`,
+      baselines em tests/visual-baselines/). Provado: quebrar o token
+      --paper reprova (34,4% dos pixels); revertido, volta a passar.
+- [ ] Iniciar com o Windows: continua não existindo (ver bloco 1);
+      nada implementado nesta rodada, por decisão registrada.
+
+## Críticos v2.5.0 — rodada final (eng 7,0 / design 7,8)
+
+- [x] Pareamento: token reservado atomicamente (`claimed` sob lock;
+  paralelo com o mesmo QR pareia 1 aparelho; falha de save/RNG libera
+  para o mesmo QR tentar de novo) e rate-limit conta tentativas em voo
+  (slot RAII; sucesso decrementa e limpa falhas, falha do servidor não
+  penaliza). Teste concorrente com 8 threads.
+- [x] Configurações: Aplicar diffa rascunho × base (snapshot ao abrir),
+  nunca rascunho × vivo; mudança concorrente não é revertida (teste
+  palette com cacheMaxGb mudando com a janela aberta).
+- [x] Bandeja: health >15 s avisa (tooltip/log) e continua tentando,
+  nunca mata o processo; marcador port-busy apagado no boot antes do
+  bind e só marcador novo é fatal, com motivo em janela visível
+  (claro/escuro), não tooltip+exit. Conferir no Windows real/CI: o
+  check cross não roda aqui (sem lib.exe).
+- [x] `videoQuality`: migração one-shot do 1080p semeado pelo PS1 para
+  720p (`videoQualityChosen` marca escolha explícita, que fica);
+  `pick_variant` pula variante sem `file.url` para a próxima usável.
+- [x] Reset "Tudo" chama `reset:"all"` do servidor na hora (sem simular
+  no rascunho), fold do perfil coerente (capa/cântico do perfil
+  preservados), rótulo/confirm honestos com escopo curto.
+- [x] mDNS só resolve IP depois de `parse_query` aceitar a consulta.
+- [x] Sem sessão, navegação HTML `/panel` e `/app` (e `.html`) também
+  redireciona ao parear; API/fetch segue 401 JSON.
+- [x] Rotação de materiais: aba líder por lease (visível rouba de
+  oculta/estrangulada) + guarda no servidor
+  (`expectedStudyMaterialIndex`): sem avanço duplo com 2 abas.
+  Só aba oculta aberta continua degradada pelo estrangulamento do
+  navegador (avança no tick que conseguir rodar).
+- [x] Visual: baseline ausente reprova fora de `UPDATE_BASELINE=1`;
+  versão/porta/relógio mascarados; matriz enxuta ganhou remote
+  escuro, remote EN e app EN escuro.
+- [x] Design: paleta pré-seleciona o cântico no seletor (meta diz
+  selecionar/abrir), título de imagem só com imagem ativa, resultados
+  `tabindex=-1` + `aria-expanded` dinâmico, sem eco chip/meta,
+  tooltip da busca cita a tecla (remapeável), rodapé ↑↓.
+- [x] Reset por página em todas as páginas aplicáveis (Fontes com nota
+  do que é do perfil); idioma mobile segue o servidor sem escolha e
+  tem seletor PT/EN persistente no aparelho (remote/app/parear);
+  EN sem "hub"/jargão mDNS, app EN preserva meio/fim de semana e
+  papel, status/erros por código; pair é form (Enter confirma) com
+  texto pré-renderizado; 404 escuro.
+- [ ] mDNS unicast/2 PCs: respostas vão só para o grupo multicast e o
+  nome genérico `meetingpanel.local` colide com 2 PCs na mesma rede
+  (sem cache-flush de propósito). Responder unicast ao consultante e
+  nome por instância ficam para rodada própria com teste em rede real.
+- [ ] Atalhos novos em update: lista salva do operador é autoritativa
+  (excluído não ressuscita), então atalho novo de versão futura não
+  aparece sozinho para quem já tem lista salva; falta migração que
+  adicione só ações novas sem ressuscitar excluídas.

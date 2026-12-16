@@ -54,7 +54,9 @@
     "test:report-checklist": "node ./tests/report-checklist.cjs",
     "test:week-calendar": "node ./tests/week-calendar.cjs",
     "test:media-hard": "node ./tests/media-hard.cjs",
-    "test:seek-timer": "node ./tests/seek-timer.cjs"
+    "test:seek-timer": "node ./tests/seek-timer.cjs",
+    "test:palette": "node ./tests/palette-settings.cjs",
+    "test:visual": "node ./tests/visual-kit.cjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

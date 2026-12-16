@@ -57,6 +57,7 @@ impl ObsControl for ObsHandle {
             "enabled": s.enabled, "connected": s.connected,
             "host": s.host, "port": s.port,
             "scene": s.scene, "error": s.error,
+            "errorCode": crate::error_code(&s.error),
         })
     }
 }
@@ -196,7 +197,9 @@ pub async fn set_password(
         Ok(()) => Json(json!({"ok": true, "passwordSet": !password.is_empty()})).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({
             "ok": false, "code": "obsPasswordWriteFailed",
-            "error": format!("Não foi possível guardar a senha do OBS: {e}"),
+            "error": "Não foi possível guardar a senha do OBS neste computador. Tente de novo; se continuar, reinicie o programa.",
+            "errorCode": "obsPasswordSaveFailed",
+            "detail": format!("{e}"),
         }))).into_response(),
     }
 }
@@ -472,7 +475,7 @@ impl WsClient {
         let mut stream = tokio::time::timeout(Duration::from_secs(3), TcpStream::connect(&addr))
             .await
             .map_err(|_| format!("OBS não respondeu em {addr} (obs-websocket ligado?)"))?
-            .map_err(|e| format!("OBS inacessível em {addr}: {e}"))?;
+            .map_err(|e| { eprintln!("OBS inacessível em {addr}: {e}"); format!("OBS inacessível em {addr}") })?;
         let mut key = [0u8; 16];
         getrandom::fill(&mut key).map_err(|_| "aleatoriedade indisponível".to_string())?;
         let request = format!(

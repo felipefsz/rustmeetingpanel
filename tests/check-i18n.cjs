@@ -42,4 +42,62 @@ for (const file of fs.readdirSync(webDir)) {
 const missing = [...usedKeys].filter((key) => !(key in catalogs.pt.keys)).sort();
 assert.deepEqual(missing, [], `i18n keys used but missing from catalogs: ${missing.join(", ")}`);
 
+
+// Duplicate keys in a catalog silently shadow each other in JSON.parse
+// (mediaDownloadFailed once carried both the single-media and the
+// batch message). Scan the raw text per section.
+for (const [code, file] of Object.entries(files)) {
+  const raw = fs.readFileSync(file, "utf8");
+  for (const section of ["keys", "strings"]) {
+    const start = raw.indexOf(`"${section}": {`);
+    if (start < 0) continue;
+    const rest = raw.slice(start);
+    const end = rest.indexOf("\n  }");
+    const body = end > 0 ? rest.slice(0, end) : rest;
+    const seen = new Map();
+    for (const match of body.matchAll(/^\s+"((?:[^"\\]|\\.)*)"\s*:/gm)) {
+      seen.set(match[1], (seen.get(match[1]) || 0) + 1);
+    }
+    const duplicates = [...seen].filter(([, count]) => count > 1).map(([key]) => key);
+    assert.deepEqual(duplicates, [], `Duplicate i18n keys in ${code}/${section}: ${duplicates.join(", ")}`);
+  }
+}
+
+// Static PT in panel.html must be translatable: either covered by
+// data-i18n / data-i18n-attr or present in the EN strings map (the
+// exact-string translator in i18n.js). Anything else leaks PT into EN.
+{
+  const strings = catalogs.en.strings || {};
+  // Proper names that stay in PT in both languages.
+  const allowlist = new Set(["Cante de Coração para Jeová — Reuniões"]);
+  let html = fs.readFileSync(path.join(webDir, "panel.html"), "utf8")
+    .replace(/<script[\s\S]*?<\/script>/g, "")
+    .replace(/<style[\s\S]*?<\/style>/g, "");
+  const withoutCovered = html.replace(
+    /<(\w+)[^>]*\bdata-i18n="[^"]+"[^>]*>[^<]*<\/\1>/g, "");
+  const missing = new Set();
+  const looksPt = (text) => /[À-ÿ]/.test(text);
+  for (const match of withoutCovered.matchAll(/>([^<]+)</g)) {
+    const text = match[1].replace(/\s+/g, " ").trim();
+    if (text && looksPt(text) && !(text in strings) && !allowlist.has(text)) {
+      missing.add(text);
+    }
+  }
+  for (const match of html.matchAll(/<[^>]+>/g)) {
+    const tag = match[0];
+    const covered = new Set();
+    const attrDecl = tag.match(/data-i18n-attr="([^"]+)"/);
+    if (attrDecl) {
+      for (const part of attrDecl[1].split(",")) covered.add(part.split(":")[0].trim());
+    }
+    for (const attr of tag.matchAll(/(title|aria-label|placeholder)="([^"]+)"/g)) {
+      if (covered.has(attr[1])) continue;
+      const text = attr[2].trim();
+      if (looksPt(text) && !(text in strings) && !allowlist.has(text)) missing.add(text);
+    }
+  }
+  assert.deepEqual([...missing].sort(), [],
+    `panel.html PT without EN translation: ${[...missing].sort().join(" | ")}`);
+}
+
 console.log("I18n catalog checks passed.");

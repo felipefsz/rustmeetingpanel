@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#171512">
-<title>Meeting Panel — parear celular</title>
+<title>Meeting Panel</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icons/icon-192.png">
 <link rel="stylesheet" href="/ui-kit.css">
@@ -21,39 +21,95 @@
   button:disabled{opacity:.5}
   .msg{min-height:1.5em;margin:14px 0 0;font-weight:600}
   .msg.error{color:var(--wine)}
+  .lang{display:flex;gap:8px;justify-content:flex-end;margin:0 0 14px}
+  .lang button{width:auto;padding:8px 14px;background:var(--bg);color:var(--ink);border-color:var(--ui-hairline)}
+  .lang button[aria-pressed="true"]{background:var(--teal);color:#fff;border-color:var(--teal)}
 </style>
 </head>
 <body>
 <main>
-  <h1>Parear este celular</h1>
-  <p>Confirme para controlar a reunião por este aparelho. O código do QR vale uma vez e expira em minutos.</p>
-  <label for="deviceName">Nome do aparelho</label>
-  <input id="deviceName" autocomplete="off" maxlength="60" placeholder="Ex.: Celular do operador">
-  <button id="claim" type="button">Parear e abrir o controle</button>
+  <div class="lang" role="group" aria-label="Idioma / Language">
+    <button type="button" data-lang="pt">Português</button>
+    <button type="button" data-lang="en">English</button>
+  </div>
+  <h1 id="title">Parear este celular</h1>
+  <p id="intro">Confirme para controlar a reunião por este aparelho. O código do QR vale uma vez e expira em minutos.</p>
+  <form id="pairForm">
+    <label for="deviceName" id="nameLabel">Nome do aparelho</label>
+    <input id="deviceName" autocomplete="off" maxlength="60" placeholder="Ex.: Celular do operador">
+    <button id="claim" type="submit">Parear e abrir o controle</button>
+  </form>
   <p class="msg" id="msg" role="status"></p>
 </main>
 <script>
 "use strict";
-const token = new URLSearchParams(location.search).get("token") || "";
+// Pairing page has no PanelI18n (it must work before any session):
+// small PT/EN dictionary by navigator.language, server errors mapped
+// by errorCode — never raw server PT on an EN phone.
+const savedLang = (() => { try { return localStorage.getItem("mp-device-lang"); } catch (_) { return ""; } })();
+const EN = savedLang === "en" || (savedLang !== "pt" && !/^pt\b/i.test(navigator.language || "pt"));
+document.querySelectorAll("[data-lang]").forEach((b) => {
+  b.setAttribute("aria-pressed", String((b.dataset.lang === "en") === EN));
+  b.addEventListener("click", () => {
+    try { localStorage.setItem("mp-device-lang", b.dataset.lang); } catch (_) {}
+    location.reload();
+  });
+});
+const T = EN ? {
+  title: "Pair this phone", intro: "Confirm to control the meeting from this device. The QR code works once and expires in minutes.",
+  name: "Device name", placeholder: "E.g.: Operator phone", claim: "Pair and open the control",
+  expired: "This device is not paired (the session may have expired). Scan a new QR code shown on the PC.",
+  noToken: "Link without a code. Generate a new QR code on the PC and scan it again.",
+  pairing: "Pairing…", paired: "Paired. Opening the control…", device: "Phone",
+  errors: { pairingInvalid: "Invalid or expired pairing code. Generate a new QR code on the PC.",
+    rateLimited: "Too many pairing attempts. Wait a minute and try again.",
+    rngUnavailable: "The PC could not create the session. Try again.",
+    deviceSaveFailed: "The PC could not save this device. Try again with the same QR code.",
+    badRequest: "Invalid request. Scan the QR code again." },
+  fallback: "Pairing failed. Generate a new QR code on the PC and try again."
+} : {
+  title: "Parear este celular", intro: "Confirme para controlar a reunião por este aparelho. O código do QR vale uma vez e expira em minutos.",
+  name: "Nome do aparelho", placeholder: "Ex.: Celular do operador", claim: "Parear e abrir o controle",
+  expired: "Este aparelho não está pareado (a sessão pode ter expirado). Leia um novo QR code na tela do PC.",
+  noToken: "Link sem código. Gere um novo QR no PC e escaneie de novo.",
+  pairing: "Pareando…", paired: "Pareado. Abrindo o controle…", device: "Celular",
+  errors: { pairingInvalid: "Código de pareamento inválido ou expirado. Gere um novo QR no PC.",
+    rateLimited: "Muitas tentativas de pareamento. Aguarde um minuto e tente de novo.",
+    rngUnavailable: "Não foi possível criar a sessão. Tente de novo.",
+    deviceSaveFailed: "Não foi possível salvar o aparelho. Tente de novo com o mesmo QR.",
+    badRequest: "Solicitação inválida. Escaneie o QR de novo." },
+  fallback: "Não foi possível parear. Gere um novo QR no PC e tente de novo."
+};
+document.documentElement.lang = EN ? "en" : "pt-BR";
+document.title = "Meeting Panel — " + T.title;
+document.getElementById("title").textContent = T.title;
+document.getElementById("intro").textContent = T.intro;
+document.getElementById("nameLabel").textContent = T.name;
+document.getElementById("deviceName").placeholder = T.placeholder;
+const params = new URLSearchParams(location.search);
+const token = params.get("token") || "";
 const msg = document.getElementById("msg");
 const button = document.getElementById("claim");
-if (!token) {
-  msg.textContent = "Link sem código. Gere um novo QR no PC e escaneie de novo.";
-  msg.classList.add("error"); button.disabled = true;
+button.textContent = T.claim;
+if (params.get("notice") === "expired" && !token) {
+  msg.textContent = T.expired; msg.classList.add("error"); button.disabled = true;
+} else if (!token) {
+  msg.textContent = T.noToken; msg.classList.add("error"); button.disabled = true;
 }
-button.addEventListener("click", async () => {
-  button.disabled = true; msg.classList.remove("error"); msg.textContent = "Pareando…";
+document.getElementById("pairForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  button.disabled = true; msg.classList.remove("error"); msg.textContent = T.pairing;
   try {
     const r = await fetch("/api/pair/claim", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token, deviceName: document.getElementById("deviceName").value.trim() || "Celular" })
+      body: JSON.stringify({ token, deviceName: document.getElementById("deviceName").value.trim() || T.device })
     });
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || "Código inválido ou expirado. Gere um novo QR no PC.");
-    msg.textContent = "Pareado. Abrindo o controle…";
+    if (!r.ok) throw new Error(T.errors[data.errorCode] || T.fallback);
+    msg.textContent = T.paired;
     location.replace("/remote");
   } catch (e) {
-    msg.textContent = e.message; msg.classList.add("error"); button.disabled = false;
+    msg.textContent = e.message || T.fallback; msg.classList.add("error"); button.disabled = false;
   }
 });
 </script>

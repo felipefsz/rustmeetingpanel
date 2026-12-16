@@ -212,7 +212,8 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                 .timeout(std::time::Duration::from_secs(20))
                 .user_agent(concat!("MeetingPanel/", env!("CARGO_PKG_VERSION")))
                 .build().unwrap_or_default();
-            match crate::refresh::resolve_lank(&client, &url, written_language(&current)).await {
+            let quality = current["settings"]["videoQuality"].as_str().unwrap_or("720p").to_string();
+            match crate::refresh::resolve_lank(&client, &url, written_language(&current), &quality).await {
                 Some(resolved) => {
                     url = crate::download::local_media_url(&app.root, &resolved.url)
                         .unwrap_or(resolved.url);

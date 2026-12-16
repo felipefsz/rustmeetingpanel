@@ -214,6 +214,12 @@
             <button type="button" data-theme-choice="light" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Claro</button>
             <button type="button" data-theme-choice="dark" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg>Escuro</button>
           </div>
+          <h3 style="margin-top:14px">Idioma deste aparelho</h3>
+          <div class="theme-seg lang-seg" data-lang-seg role="group" aria-label="Idioma deste aparelho">
+            <span class="seg-thumb" aria-hidden="true"></span>
+            <button type="button" data-lang-choice="pt" aria-pressed="true">Português</button>
+            <button type="button" data-lang-choice="en" aria-pressed="false">English</button>
+          </div>
           <p class="menu-note" id="menuProfile">Congregação: —</p>
           <p class="menu-note" id="menuRole">Permissão: —</p>
           <button id="menuReconnect" type="button" style="width:100%;margin-top:10px">Reconectar</button>
@@ -323,6 +329,13 @@
       <button type="button" data-theme-choice="dark" aria-pressed="false">Escuro</button>
     </div>
     <p class="note">Vale só neste celular/tablet, independente do tema do PC.</p>
+    <h3>Idioma deste aparelho</h3>
+    <div class="theme-seg lang-seg" data-lang-seg role="group" aria-label="Idioma deste aparelho">
+      <span class="seg-thumb" aria-hidden="true"></span>
+      <button type="button" data-lang-choice="pt" aria-pressed="true">Português</button>
+      <button type="button" data-lang-choice="en" aria-pressed="false">English</button>
+    </div>
+    <p class="note">Sem escolha aqui, o idioma segue o do PC.</p>
   </section>
 
   <section aria-label="Histórico" style="--i:2">
@@ -386,7 +399,7 @@ function applyConnButtons() {
   // Somente-leitura desabilita de verdade (teclado incluso), mas tema, menu,
   // abas e busca continuam utilizáveis neste aparelho.
   document.querySelectorAll("section button, .thumbbar button").forEach((b) => {
-    if (b.closest("[data-theme-seg]") || b.id === "moreReconnect") return;
+    if (b.closest("[data-theme-seg], [data-lang-seg]") || b.id === "moreReconnect") return;
     let off = connState === "down" || readonly;
     if (b.id === "songPause" || b.id === "songStop") off = off || !state?.overlay?.video?.url;
     if (b.id === "homeNext" || b.id === "nextPart" || b.id === "thumbNext") {
@@ -449,7 +462,7 @@ async function post(path, body) {
   try {
     const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || ("Erro " + r.status));
+    if (!r.ok) throw new Error(MobileKit.errorText(data));
     const next = data.state || data;
     if (next && typeof next === "object" && "revision" in next) apply(next);
     navigator.vibrate?.(10);
@@ -693,6 +706,7 @@ function apply(next, mode) {
     else return;
   } else if (Number.isFinite(rev)) lowerRevisionPolls = 0;
   if (Number.isFinite(rev)) revision = rev;
+  MobileKit.followServerLanguage(next.language || next.settings?.sourceLanguage);
   state = next; render();
 }
 $("timerToggle").addEventListener("click", () =>
@@ -825,6 +839,96 @@ loadSession();
 connectEvents();
 fetch("/api/state").then((r) => r.json()).then(apply).then(() => setConn("ok")).catch(() => { $("meetingLabel").textContent = "Sem conexão com o PC"; setConn("down"); startPolling(); });
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
+
+MobileKit.i18n({
+  "Meeting Panel — controle": "Meeting Panel — control",
+  "Conectando…": "Connecting…",
+  "Conectado": "Connected",
+  "Reconectando…": "Reconnecting…",
+  "Tema deste aparelho": "Theme on this device",
+  "Idioma deste aparelho": "Language on this device",
+  "Sem escolha aqui, o idioma segue o do PC.": "With no choice here, the language follows the PC.",
+  "Congregação: —": "Congregation: —",
+  "Permissão: —": "Permission: —",
+  "Reconectar": "Reconnect",
+  "Nada no ar": "Nothing on air",
+  "ENSAIO — nada vai ao ar": "REHEARSAL — nothing goes on air",
+  "Perfil ativo — abrir menu": "Active profile — open menu",
+  "Sem conexão com o PC. Reconectando sozinho…": "No connection to the PC. Reconnecting automatically…",
+  "Tentar agora": "Try now",
+  "Cronômetro": "Timer",
+  "Parado": "Stopped",
+  "Pausado": "Paused",
+  "Rodando": "Running",
+  "Tirar 1 minuto": "Remove 1 minute",
+  "Adicionar 1 minuto": "Add 1 minute",
+  "Iniciar": "Start",
+  "Pausar": "Pause",
+  "Zerar": "Reset",
+  "Apresentação": "Presentation",
+  "O que mostrar na tela": "What to show on screen",
+  "Próxima parte": "Next part",
+  "Partes": "Parts",
+  "Buscar parte": "Search part",
+  "Limpar busca": "Clear search",
+  "Nada encontrado para essa busca.": "Nothing found for that search.",
+  "Cânticos": "Songs",
+  "Mídias": "Media",
+  "Buscar cântico ou mídia": "Search song or media",
+  "Aparência": "Appearance",
+  "Sistema": "System",
+  "Claro": "Light",
+  "Escuro": "Dark",
+  "Vale só neste celular/tablet, independente do tema do PC.": "Applies only on this phone/tablet, independent of the PC theme.",
+  "Histórico": "History",
+  "Nesta sessão": "This session",
+  "Nenhuma ação ainda.": "No actions yet.",
+  "Estado": "Status",
+  "Congregação": "Congregation",
+  "Reunião": "Meeting",
+  "No ar": "On air",
+  "Nada": "Nothing",
+  "Permissão": "Permission",
+  "Conexão": "Connection",
+  "Configurações, envio de arquivos, ensaio e atualização ficam só no PC.": "Settings, file uploads, rehearsal and updates stay on the PC.",
+  "Reconectar ao PC": "Reconnect to the PC",
+  "Ações rápidas": "Quick actions",
+  "Capa": "Cover",
+  "Ocultar": "Hide",
+  "Próxima": "Next",
+  "Seções do controle": "Control sections",
+  "Início": "Home",
+  "Mais": "More",
+  "mídia no ar": "media on air",
+  "Este aparelho está pareado só para ver. Para operar: no PC, revogue este aparelho e pareie de novo escolhendo Operar.": "This device is paired view-only. To operate: on the PC, revoke this device and pair again choosing Operate.",
+  "Ação enviada": "Action sent",
+  "Mídia/cântico": "Media/song",
+  "Falha de conexão": "Connection failed",
+  "Reunião carregada": "Meeting loaded",
+  "Sem reunião carregada no PC": "No meeting loaded on the PC",
+  "Parte": "Part",
+  "Vídeo": "Video",
+  "Nenhuma — fim do programa": "None — end of the program",
+  "no ar": "on air",
+  "próxima": "next",
+  "concluída": "done",
+  "Nenhum cântico carregado.": "No songs loaded.",
+  "Mídia": "Media",
+  "Nenhuma mídia carregada.": "No media loaded.",
+  "Neste PC": "On this PC",
+  "Permissão: neste PC": "Permission: on this PC",
+  "Pode operar": "Can operate",
+  "Só ver": "View only",
+  "Sem conexão com o PC": "No connection to the PC",
+  "QR": "QR",
+  "Lower thirds": "Lower thirds"
+}, [
+  [/^Congregação: (.+) \(troca só no PC\)$/, "Congregation: $1 (switch on the PC)"],
+  [/^Permissão: (.+)$/, "Permission: $1"],
+  [/^Próxima: (.+)$/, "Next: $1"],
+  [/^Cântico (\d+)$/, "Song $1"],
+  [/^(.+) até (.+)$/, "$1 until $2"]
+]);
 </script>
 </body>
 </html>

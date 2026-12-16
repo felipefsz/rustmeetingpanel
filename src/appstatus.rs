@@ -82,11 +82,16 @@ pub async fn status(State(state): State<Arc<crate::AppState>>) -> Json<Value> {
         "startedAt": state.started_at,
         "uptimeSeconds": state.started.elapsed().as_secs(),
         "tray": cfg!(windows),
+        "sourceLanguage": text(&snapshot["settings"], "sourceLanguage"),
         "lanEnabled": snapshot["settings"]["lanEnabled"].as_bool().unwrap_or(false),
         "mdnsEnabled": snapshot["settings"]["mdnsEnabled"].as_bool().unwrap_or(false),
         "lanBound": state.lan_bound,
+        "mdnsBound": state.mdns_bound,
+        "lanIpValid": crate::pairing::lan_ip().is_some(),
         "lanUrl": if state.lan_bound {
-            format!("http://{}:{}/panel", crate::pairing::lan_ip(), state.port)
+            crate::pairing::lan_ip()
+                .map(|ip| format!("http://{ip}:{}/panel", state.port))
+                .unwrap_or_default()
         } else { String::new() },
         "revision": snapshot["revision"].as_i64().unwrap_or(0),
         "meeting": meeting_summary(&snapshot),

@@ -3,9 +3,9 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Meeting Panel - Recurso não encontrado</title>
+    <title>Meeting Panel</title>
     <style>
-        :root { color-scheme: light; font-family: system-ui, sans-serif; color: #2b2927; background: #f3efe8; }
+        :root { color-scheme: light dark; font-family: system-ui, sans-serif; color: #2b2927; background: #f3efe8; }
         body { display: grid; min-height: 100vh; margin: 0; place-items: center; }
         main { width: min(520px, calc(100vw - 40px)); padding: 32px; border: 1px solid #d7cec3; border-radius: 8px; background: #fffaf4; box-shadow: 0 18px 50px rgba(43, 41, 39, .14); }
         h1 { margin: 0 0 10px; font-size: clamp(1.5rem, 5vw, 2.4rem); }
@@ -13,14 +13,33 @@
         nav { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
         a { padding: 10px 14px; border-radius: 6px; color: #fff; background: #2a6b77; text-decoration: none; font-weight: 700; transition: scale 90ms cubic-bezier(.2,.8,.2,1), background-color 140ms ease; } a:hover { background: #225863; } a:active { scale: .975; } a:focus-visible { outline: 2px solid #577375; outline-offset: 2px; } @media (prefers-reduced-motion: reduce) { a { transition: none; } }
         a:last-child { color: #2b2927; background: #e3d5c5; }
+        @media (prefers-color-scheme: dark) {
+            :root { color: #f0efe9; background: #171a1b; }
+            main { border-color: #3a3f40; background: #22201c; box-shadow: 0 18px 50px rgba(0, 0, 0, .45); }
+            a:last-child { color: #f0efe9; background: #3a3f40; }
+        }
     </style>
 </head>
 <body>
     <main>
         <p>MEETING PANEL</p>
-        <h1>Recurso não encontrado</h1>
-        <p>Essa rota não pertence ao painel. Use uma das telas oficiais abaixo.</p>
-        <nav><a href="/panel.html">Abrir painel</a><a href="/overlay.html">Abrir saída OBS</a></nav>
+        <h1 id="title">Recurso não encontrado</h1>
+        <p id="body">Essa rota não pertence ao painel. Use uma das telas oficiais abaixo.</p>
+        <nav><a href="/panel" id="panelLink">Abrir painel</a><a href="/overlay" id="overlayLink">Abrir saída OBS</a></nav>
     </main>
+<script>
+"use strict";
+const savedLang = (() => { try { return localStorage.getItem("mp-device-lang"); } catch (_) { return ""; } })();
+if (savedLang === "en" || (savedLang !== "pt" && !/^pt\b/i.test(navigator.language || "pt"))) {
+  document.documentElement.lang = "en";
+  document.title = "Meeting Panel - Not found";
+  document.getElementById("title").textContent = "Page not found";
+  document.getElementById("body").textContent = "This address is not part of the panel. Use one of the official screens below.";
+  document.getElementById("panelLink").textContent = "Open panel";
+  document.getElementById("overlayLink").textContent = "Open OBS output";
+} else {
+  document.title = "Meeting Panel - Recurso não encontrado";
+}
+</script>
 </body>
 </html>

@@ -453,7 +453,7 @@ function localizeSourceDiagnostic(message) {
     if (interfaceLocale() !== "en-US") return raw;
     const incompatible = raw.match(/^A fonte retornou uma reunião incompatível com (\d+)\/(\d+) no idioma ([^.]+)\. Os dados válidos foram preservados\.$/i);
     if (incompatible) return uiTextFormat("sourceIncompatible", "The source returned an incompatible meeting for {week}/{year} in language {language}. Valid data was preserved.", { week: incompatible[1], year: incompatible[2], language: incompatible[3] });
-    if (/^Cache local será consultado apenas como fallback\.$/i.test(raw)) return uiText("jwLibraryFallback", "Local cache will only be consulted as a fallback.");
+    if (/^Cache local será consultado apenas como fallback\.$/i.test(raw)) return uiText("jwLibraryFallback", "Local cache will only be consulted as a backup.");
     if (/^Cache local detectado, mas desativado por configuração\.$/i.test(raw)) return uiText("jwLibraryDisabled", "Local cache detected but disabled by configuration.");
     return raw;
 }
@@ -586,7 +586,8 @@ function defaultPanelSettings() {
         panelTheme: "dark",
         cacheWeeks: 3,
         cacheMaxGb: 8,
-        videoQuality: "1080p",
+        videoQuality: "720p",
+        videoQualityChosen: false,
         outputResolution: "auto",
         panelVideoEngine: "plyr",
         overlayVideoEngine: "plyr",
@@ -869,6 +870,8 @@ function friendlyError(error, fallback = uiText("unableAction", "Não foi possí
     const raw = String(error?.message || error || "").trim();
     if (!raw) return fallback;
     if (error?.code) return errorDisplayText(error.code, raw, error.params || {});
+    const inferred = inferErrorCode(raw, "error");
+    if (inferred && inferred !== "serverRequestFailed") return errorDisplayText(inferred, raw, {});
     if (/formatar uma cadeia|índice \(baseado em zero\)|lista de argumentos/i.test(raw)) {
         return uiText("weekReadFailed", "Não foi possível ler essa semana. Tente atualizar novamente.");
     }
@@ -884,7 +887,11 @@ function friendlyError(error, fallback = uiText("unableAction", "Não foi possí
 function setConnection(status, label) {
     elements.connectionStatus.classList.toggle("is-online", status === "online");
     elements.connectionStatus.classList.toggle("is-error", status === "error");
-    const text = label || (status === "error" ? uiText("serverUnavailable", "Servidor indisponível") : "");
+    // Error labels may carry a raw server message: route through
+    // friendlyError so EN never shows raw PT and the text is actionable.
+    const text = status === "error"
+        ? friendlyError(label || uiText("serverUnavailable", "Servidor indisponível"))
+        : (label || "");
     if (text && elements.connectionLabel.textContent !== text) elements.connectionLabel.textContent = text;
 }
 
@@ -1144,6 +1151,14 @@ function inferErrorCode(message, tone) {
     if (/dados de outra semana|reunião .* não foi substituída/i.test(message)) return "wrongWeek";
     if (/link da miniatura.*inválido/i.test(message)) return "thumbnailInvalid";
     if (/referência oficial não possui uma mídia reproduzível/i.test(message)) return "officialMediaUnavailable";
+    if (/sem conexão com o (hub|site oficial)/i.test(message)) return "hubOffline";
+    if (/recusou a identificação|senha errada/i.test(message)) return "obsAuthFailed";
+    if (/guardar a senha do OBS/i.test(message)) return "obsPasswordSaveFailed";
+    if (/OBS/i.test(message) && /não respondeu|inacessível|encerrou a conexão|recusou a conexão|parou de responder|não confirmou/i.test(message)) return "obsUnreachable";
+    if (/limite de perfis/i.test(message)) return "profileLimit";
+    if (/perfil não encontrado/i.test(message)) return "profileNotFound";
+    if (/não é um backup válido/i.test(message)) return "backupInvalid";
+    if (/não há restauração para desfazer/i.test(message)) return "backupUndoEmpty";
     return interfaceLocale() === "en-US" && /[À-ÿ]|não|erro|fonte|semana|servidor/i.test(message) ? "serverRequestFailed" : "";
 }
 
@@ -1839,9 +1854,9 @@ function renderWeekendSongList() {
     list.setAttribute("aria-busy", String(weekendSongCatalogStatus === "loading" && !filtered.length));
 }
 
-async function openWeekendSongPicker(source = document.activeElement) {
+async function openWeekendSongPicker(source = document.activeElement, preselectedNumber = 0) {
     if (state?.meeting?.type !== "weekend") return;
-    weekendSongSelectedNumber = Number(weekendOpeningSong()?.number || 0);
+    weekendSongSelectedNumber = Number(preselectedNumber) || Number(weekendOpeningSong()?.number || 0);
     if (elements.weekendSongSearch) elements.weekendSongSearch.value = "";
     if (elements.weekendSongList) {
         elements.weekendSongList.setAttribute("aria-busy", "true");
@@ -2270,9 +2285,9 @@ function renderMediaDownload(download) {
     const done = status === "done";
     const title = done
         ? uiText("mediaDownloadDone", "Mídias salvas neste computador")
-        : uiText("mediaDownloadFailed", "Download das mídias incompleto");
+        : uiText("mediaDownloadBatchFailed", "Download das mídias incompleto. Confira a conexão e atualize a semana para tentar de novo.");
     const detail = done ? "" : String(download.message || "");
-    notify({ code: done ? "mediaDownloadDone" : "mediaDownloadFailed", message: title },
+    notify({ code: done ? "mediaDownloadDone" : "mediaDownloadBatchFailed", message: title },
         done ? "success" : "error", {
             key: "media-download",
             id: "mediaDownloadToast",
@@ -2318,6 +2333,7 @@ function addSearchEntry(entries, entry) {
     entries.push({
         ...entry,
         title,
+        titleSearch: searchNormalize(title),
         search: searchNormalize([title, entry.meta, entry.keywords, entry.category].filter(Boolean).join(" "))
     });
 }
@@ -2388,27 +2404,93 @@ function buildCommandPaletteIndex() {
     });
 
     const pages = [
-        ["general", "Geral"], ["panels", "Painéis"], ["layout", "Grade e painel"],
-        ["lower-thirds", "Lower thirds"], ["qr-codes", "Códigos QR"], ["graphs", "Gráficos"],
-        ["sources", "Fontes"], ["operation", uiText("operationEyebrow", "Operação")],
-        ["shortcuts", "Atalhos"], ["reset", "Restaurar"]
+        ["general", uiText("settingsPageGeneral", "Geral"), "geral general aparencia appearance tema theme desempenho performance capa cover cache qualidade quality"],
+        ["panels", uiText("settingsPagePanels", "Painéis"), "paineis panels cartoes cards mostrar ocultar show hide"],
+        ["layout", uiText("settingsPageLayout", "Grade e painel"), "grade grid layout ordem order tamanho size altura height"],
+        ["lower-thirds", uiText("settingsPageLowerThirds", "Lower thirds"), "lower thirds nomes names oradores speakers"],
+        ["qr-codes", uiText("settingsPageQr", "Códigos QR"), "qr codigo code materiais materials estudo study"],
+        ["graphs", uiText("settingsPageGraphs", "Gráficos"), "graficos graphics saida output player resolucao resolution"],
+        ["sources", uiText("settingsPageSources", "Fontes"), "fontes sources congregacao congregation circuito circuit visita visit congresso convention assembleia assembly celebracao memorial idioma language"],
+        ["operation", uiText("operationEyebrow", "Operação"), "operacao operation linha tempo timeline checklist multiview toque touch"],
+        ["shortcuts", uiText("settingsPageShortcuts", "Atalhos"), "atalhos shortcuts teclado keyboard teclas keys"],
+        ["reset", uiText("settingsPageReset", "Restaurar"), "restaurar restore backup padrao defaults relatorio report diagnostico diagnostics"]
     ];
-    pages.forEach(([page, label]) => addSearchEntry(entries, {
+    pages.forEach(([page, label, keywords]) => addSearchEntry(entries, {
         id: `settings:${page}`,
         kind: "settings",
         refId: page,
         title: label,
-        meta: uiText("searchSettingsMeta", "Abrir configurações"),
-        keywords: uiText("settings", "Configurações"),
+        meta: "",
+        keywords: `${keywords} configuracoes settings preferencias preferences`,
         category: "settings"
     }));
 
+    // Every settings field by its visible label (+ id words), so the
+    // palette is also "search inside settings": activating opens the
+    // page and focuses the field, preserving any dirty draft.
+    document.querySelectorAll("#settingsDialog [data-settings-panel]").forEach((panel) => {
+        const page = panel.dataset.settingsPanel;
+        panel.querySelectorAll("label").forEach((label) => {
+            const field = label.querySelector("input[id], select[id], button[id]");
+            if (!field || field.type === "hidden" || field.type === "file") return;
+            const labelClone = label.cloneNode(true);
+            labelClone.querySelectorAll("input, select, button, small, .ui-selector, .ui-switch, .settings-number-field")
+                .forEach((node) => node.remove());
+            const title = labelClone.textContent.replace(/\s+/g, " ").trim();
+            if (!title) return;
+            addSearchEntry(entries, {
+                id: `settings-field:${field.id}`,
+                kind: "settings-field",
+                refId: field.id,
+                page,
+                title,
+                meta: "",
+                keywords: `${field.id.replace(/([a-z])([A-Z])/g, "$1 $2")} configuracoes settings`,
+                category: "settings"
+            });
+        });
+    });
+
+    const settingsNow = state?.settings || {};
     const commands = [
-        ["nextCue", uiText("nextCue", "Próxima deixa"), uiText("nextCueSearchMeta", "Preparar a próxima parte")],
-        ["openPreflight", uiText("preflight", "Checklist"), uiText("preflightSearchMeta", "Verificar a reunião antes de começar")],
-        ["toggleMultiview", uiText("multiview", "Multiview"), uiText("multiviewSearchMeta", "Abrir prévia e programa")],
-        ["openSettings", uiText("settings", "Configurações"), uiText("settingsSearchMeta", "Personalizar o painel")]
+        ["nextCue", uiText("nextCue", "Próxima deixa"), uiText("nextCueSearchMeta", "Preparar a próxima parte"), "proxima deixa next cue parte part"],
+        ["openSettings", uiText("settings", "Configurações"), uiText("settingsSearchMeta", "Personalizar o painel"), "configuracoes settings preferencias preferences"],
+        ["openProfiles", uiText("commandProfiles", "Perfis de congregação"), "", "perfis profiles congregacao congregation trocar switch conta account"],
+        ["openGuide", uiText("commandGuide", "Guia rápido"), "", "guia guide ajuda help manual tutorial"],
+        ["copyReport", uiText("commandReport", "Copiar relatório da reunião"), "", "relatorio report tempos times copiar copy"],
+        ["toggleTheme", uiText("commandTheme", "Alternar tema claro/escuro"), "", "tema theme claro escuro light dark modo mode"],
+        ["toggleRehearsal", uiText("commandRehearsal", "Modo ensaio"), "", "ensaio rehearsal teste test nada ao ar"],
+        ["exportBackup", uiText("commandBackup", "Exportar backup"), "", "backup exportar export salvar save copia copy"],
+        ["restoreBackup", uiText("commandRestoreBackup", "Restaurar backup de arquivo"), "", "backup restaurar restore importar import arquivo file"],
+        ["openServerScreen", uiText("commandLanObs", "Rede local, celular e OBS (tela do servidor)"), "", "rede local lan celular phone parear pair qr obs servidor server wifi"],
+        ["refreshWeek", uiText("commandRefreshWeek", "Atualizar a semana"), "", "atualizar refresh semana week recarregar reload baixar download"]
     ];
+    // Dead commands are not listed: disabled features stay out.
+    if (settingsNow.preflightEnabled !== false) {
+        commands.push(["openPreflight", uiText("preflight", "Checklist"), uiText("preflightSearchMeta", "Verificar a reunião antes de começar"), "checklist verificar check antes reuniao preflight"]);
+    }
+    if (settingsNow.multiviewEnabled !== false) {
+        commands.push(["toggleMultiview", uiText("multiview", "Multiview"), uiText("multiviewSearchMeta", "Abrir prévia e programa"), "multiview previa preview programa program"]);
+    }
+    // Identity/date commands open Fontes and focus the field.
+    const sourceCommands = [
+        ["congregationSearch", uiText("commandCongregation", "Buscar congregação"), "congregacao congregation buscar find nome name"],
+        ["circuitVisitTrigger", uiText("commandCircuitVisit", "Semana da visita do viajante"), "visita visit viajante overseer circuito circuit semana week"],
+        ["conventionTrigger", uiText("commandConvention", "Data do congresso"), "congresso convention data date"],
+        ["assemblyTrigger", uiText("commandAssembly", "Data da assembleia"), "assembleia assembly data date"],
+        ["memorialTrigger", uiText("commandMemorial", "Data da Celebração"), "celebracao memorial data date"],
+        ["circuitSection", uiText("commandCircuit", "Circuito (ex.: CE-021)"), "circuito circuit secao section grupo group"]
+    ];
+    sourceCommands.forEach(([fieldId, title, keywords]) => addSearchEntry(entries, {
+        id: `settings-field:${fieldId}`,
+        kind: "settings-field",
+        refId: fieldId,
+        page: "sources",
+        title,
+        meta: uiText("settingsPageSources", "Fontes"),
+        keywords,
+        category: "settings"
+    }));
     if (!elements.timelineReset?.disabled) {
         commands.push(["timelineReset", uiText("timelineReset", "Reiniciar linha do tempo"), uiText("timelineResetSearchMeta", "Limpar o marco de início")]);
     }
@@ -2417,17 +2499,20 @@ function buildCommandPaletteIndex() {
             ["mediaPlayPause", uiText("mediaPlayPauseShortcut", "Reproduzir ou pausar mídia"), uiText("mediaShortcutSearchMeta", "Controle da mídia ativa")],
             ["mediaRewind10", uiText("mediaRewind10Shortcut", "Voltar 10 segundos"), uiText("mediaShortcutSearchMeta", "Controle da mídia ativa")],
             ["mediaForward15", uiText("mediaForward15Shortcut", "Avançar 15 segundos"), uiText("mediaShortcutSearchMeta", "Controle da mídia ativa")],
-            ["mediaStop", uiText("mediaStopShortcut", "Parar mídia"), uiText("mediaShortcutSearchMeta", "Controle da mídia ativa")],
-            ["mediaTitle", uiText("mediaTitleShortcut", "Alternar título da imagem"), uiText("mediaShortcutSearchMeta", "Disponível para imagem ativa")]
+            ["mediaStop", uiText("mediaStopShortcut", "Parar mídia"), uiText("mediaShortcutSearchMeta", "Controle da mídia ativa")]
         );
+        // Image title exists only while an image is actually on air.
+        if (state.overlay.video.mediaType === "image") {
+            commands.push(["mediaTitle", uiText("mediaTitleShortcut", "Alternar título da imagem"), uiText("mediaShortcutSearchMeta", "Disponível para imagem ativa")]);
+        }
     }
-    commands.forEach(([action, title, meta]) => addSearchEntry(entries, {
+    commands.forEach(([action, title, meta, keywords]) => addSearchEntry(entries, {
         id: `command:${action}`,
         kind: "command",
         refId: action,
         title,
         meta,
-        keywords: [action, "Ctrl K", "Enter"].join(" "),
+        keywords: [action, keywords || "", "Enter"].join(" "),
         category: "command"
     }));
 
@@ -2437,7 +2522,9 @@ function buildCommandPaletteIndex() {
         kind: "song",
         refId: String(openingSong.number || ""),
         title: songDisplayTitle(openingSong),
-        meta: uiText("openingSong", "Cântico de abertura"),
+        meta: state?.meeting?.type === "weekend"
+            ? uiText("songSelectMeta", "Selecionar como cântico de abertura")
+            : uiText("songOpenMeta", "Abrir o seletor de cântico de abertura"),
         keywords: uiText("songs", "Cânticos"),
         category: "songs"
     });
@@ -2446,7 +2533,9 @@ function buildCommandPaletteIndex() {
         kind: "song",
         refId: String(song.number),
         title: songDisplayTitle(song),
-        meta: uiText("songs", "Cânticos"),
+        meta: state?.meeting?.type === "weekend"
+            ? uiText("songSelectMeta", "Selecionar como cântico de abertura")
+            : uiText("songOpenMeta", "Abrir o seletor de cântico de abertura"),
         keywords: `${song.number} ${song.title || ""}`,
         category: "songs"
     }));
@@ -2504,15 +2593,25 @@ function activateCommandPaletteResult(entry) {
     }
     if (entry.kind === "song") {
         closeDialog(dialog);
-        window.setTimeout(() => openWeekendSongPicker(), 190);
+        // The picked song arrives pre-selected in the picker (the
+        // operator confirms with Salvar), not a bare list to hunt in.
+        window.setTimeout(() => openWeekendSongPicker(document.activeElement, Number(entry.refId) || 0), 190);
         return;
     }
-    if (entry.kind === "settings") {
+    if (entry.kind === "settings" || entry.kind === "settings-field") {
         closeDialog(dialog);
         window.setTimeout(() => {
-            openSettingsDialog();
-            setSettingsPage(entry.refId);
-        }, 190);
+            // Reuses a dirty draft instead of discarding it (Ctrl+K
+            // over Configurações, then picking a page/field).
+            openSettingsDialog(entry.kind === "settings" ? entry.refId : entry.page);
+            if (entry.kind === "settings-field") {
+                const field = document.getElementById(entry.refId);
+                const trigger = field?._uiSelector?.trigger
+                    || field?.closest("label")?.querySelector(".ui-selector-trigger");
+                (trigger || field)?.focus?.({ preventScroll: false });
+                (trigger || field)?.scrollIntoView?.({ block: "center" });
+            }
+        }, 60);
         return;
     }
     if (entry.kind === "command") {
@@ -2522,7 +2621,16 @@ function activateCommandPaletteResult(entry) {
             case "openPreflight": openPreflightDialog(); break;
             case "toggleMultiview": toggleMultiviewPanel(); break;
             case "timelineReset": focusOperationControl("timelineReset"); break;
-            case "openSettings": window.setTimeout(() => openSettingsDialog(), 190); break;
+            case "openSettings": window.setTimeout(() => openSettingsDialog(), 60); break;
+            case "openProfiles": window.setTimeout(() => openProfilesDialog(), 60); break;
+            case "openGuide": window.open("/guide", "_blank", "noopener"); break;
+            case "copyReport": document.getElementById("copyReport")?.click(); break;
+            case "toggleTheme": elements.themeToggle?.click(); break;
+            case "toggleRehearsal": document.getElementById("rehearsalToggle")?.click(); break;
+            case "exportBackup": document.getElementById("exportBackup")?.click(); break;
+            case "restoreBackup": window.setTimeout(() => { openSettingsDialog("reset"); document.getElementById("restoreBackup")?.focus(); }, 60); break;
+            case "openServerScreen": window.open("/app", "_blank", "noopener"); break;
+            case "refreshWeek": refreshWeek(); break;
             case "mediaPlayPause": runShortcut("mediaPlayPause"); break;
             case "mediaRewind10": runShortcut("mediaRewind10"); break;
             case "mediaForward15": runShortcut("mediaForward15"); break;
@@ -2536,16 +2644,34 @@ function activateCommandPaletteResult(entry) {
 function renderCommandPaletteResults(query = "") {
     if (!elements.commandPaletteResults) return;
     const normalizedQuery = searchNormalize(query.trim());
-    const cacheKey = [state?.revision || 0, interfaceLocale(), state?.settings?.meetingMode || "auto", state?.overlay?.video?.url ? "media" : "no-media", weekendSongCatalog.length].join("|");
+    const cacheKey = [state?.revision || 0, interfaceLocale(), state?.settings?.meetingMode || "auto", state?.overlay?.video?.url ? `media-${state.overlay.video.mediaType || ""}` : "no-media", weekendSongCatalog.length, state?.settings?.preflightEnabled !== false, state?.settings?.multiviewEnabled !== false].join("|");
     if (commandPaletteIndexCache.key !== cacheKey) {
         commandPaletteIndexCache = { key: cacheKey, entries: buildCommandPaletteIndex() };
     }
     const entries = commandPaletteIndexCache.entries;
-    const matches = normalizedQuery
-        ? entries.filter((entry) => entry.search.includes(normalizedQuery)).slice(0, 30)
-        : entries.filter((entry) => entry.kind === "command").slice(0, 8);
+    // Token AND matching with ranking: every token must hit, title
+    // hits (prefix > inside) outrank keyword/meta hits.
+    const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
+    const matches = tokens.length
+        ? entries
+            .map((entry, order) => {
+                let score = 0;
+                for (const token of tokens) {
+                    if (entry.titleSearch.startsWith(token)) score += 40;
+                    else if (entry.titleSearch.includes(token)) score += 25;
+                    else if (entry.search.includes(token)) score += 8;
+                    else return null;
+                }
+                return { entry, score, order };
+            })
+            .filter(Boolean)
+            .sort((a, b) => b.score - a.score || a.order - b.order)
+            .slice(0, 30)
+            .map((hit) => hit.entry)
+        : entries.filter((entry) => entry.kind === "command").slice(0, 12);
     commandPaletteResults = matches;
     commandPaletteIndex = matches.length ? Math.min(Math.max(commandPaletteIndex, 0), matches.length - 1) : -1;
+    elements.commandPaletteInput?.setAttribute("aria-expanded", String(matches.length > 0));
     elements.commandPaletteResults.replaceChildren();
     elements.commandPaletteEmpty.hidden = matches.length > 0;
     elements.commandPaletteEmpty.textContent = normalizedQuery
@@ -2558,6 +2684,7 @@ function renderCommandPaletteResults(query = "") {
         result.className = "command-palette-result";
         result.id = `command-palette-result-${controlToken(entry.id, String(index))}`;
         result.dataset.commandIndex = String(index);
+        result.tabIndex = -1;
         result.setAttribute("role", "option");
         result.setAttribute("aria-selected", String(index === commandPaletteIndex));
         const category = document.createElement("span");
@@ -2568,7 +2695,11 @@ function renderCommandPaletteResults(query = "") {
         const title = document.createElement("strong");
         title.textContent = entry.title;
         const meta = document.createElement("small");
-        meta.textContent = entry.meta || "";
+        // No chip/meta echo ("Cânticos" chip + "Cânticos" meta,
+        // "Comando" + "Comando"): the chip already says it.
+        const metaText = entry.meta || "";
+        meta.textContent = searchNormalize(metaText) === searchNormalize(searchCategoryLabel(entry))
+            ? "" : metaText;
         copy.append(title, meta);
         const arrow = document.createElement("span");
         arrow.className = "command-palette-result-arrow";
@@ -3523,7 +3654,9 @@ function normalizedShortcutKey(event) {
     const modifiers = [];
     if (event.ctrlKey) modifiers.push("Ctrl");
     if (event.altKey) modifiers.push("Alt");
-    if (event.shiftKey && event.key.length > 1) modifiers.push("Shift");
+    // Shift counts even for single characters: Shift+C must not fire
+    // the plain "C" shortcut while typing capitals elsewhere.
+    if (event.shiftKey) modifiers.push("Shift");
     if (event.metaKey) modifiers.push("Meta");
     return [...modifiers, base].join("+");
 }
@@ -3609,7 +3742,7 @@ function syncSettingsDraftForm() {
     document.getElementById("circuitSection").value = settings.circuitSection || "";
     syncProfileDateFields(settings);
     document.getElementById("congregationCurrent").textContent = settings.congregation?.name || "";
-    elements.videoQuality.value = settings.videoQuality || "1080p";
+    elements.videoQuality.value = settings.videoQuality || "720p";
     elements.outputResolution.value = settings.outputResolution || "auto";
     elements.panelVideoEngine.value = settings.panelVideoEngine || "plyr";
     elements.overlayVideoEngine.value = settings.overlayVideoEngine || "plyr";
@@ -3628,7 +3761,7 @@ function syncSettingsDraftForm() {
     elements.performanceAnimations.value = performanceOptions.animations;
     elements.performanceOnlineFonts.value = String(performanceOptions.onlineFonts);
     elements.performanceFastUpdates.value = String(performanceOptions.fastUpdates);
-    elements.qrPanelEnabled.value = String(qrCardVisible(settings));
+    if (elements.qrPanelEnabled) elements.qrPanelEnabled.value = String(qrCardVisible(settings));
     elements.qrSelectionMode.value = settings.qrSelectionMode === "selected" ? "selected" : "all";
     elements.qrDisplayMode.value = settings.qrDisplayMode === "simple" ? "simple" : "detailed";
     elements.qrInPartEnabled.value = String(settings.qrInPartEnabled !== false);
@@ -3697,7 +3830,7 @@ async function loadSourceLanguages() {
         const help = document.getElementById("sourceLanguageHelp");
         if (help) {
             help.textContent = payload.hubLanguageCheck?.status === "mismatch"
-                ? uiText("hubLanguageMismatch", "Aviso: este idioma não apareceu na lista oficial do hub. A reunião não é bloqueada; confira o idioma do conteúdo.")
+                ? uiText("hubLanguageMismatch", "Aviso: este idioma não apareceu na lista oficial do site. A reunião não é bloqueada; confira o idioma do conteúdo.")
                 : uiText("sourceLanguageHelp", "Altera a fonte usada na próxima atualização da semana.");
         }
         const remote = Array.isArray(payload.languages) ? payload.languages : [];
@@ -3709,17 +3842,35 @@ async function loadSourceLanguages() {
     }
 }
 
-function openSettingsDialog() {
+function openSettingsDialog(page = "general") {
+    // Already open (or a draft survived, e.g. palette over the dialog):
+    // keep the draft exactly as-is, only switch page. Recreating it
+    // here silently discarded unsaved changes.
+    if (settingsDraft && elements.settingsDialog.open) {
+        setSettingsPage(page);
+        return;
+    }
+    if (settingsDraft) {
+        setSettingsPage(page);
+        showDialog(elements.settingsDialog);
+        return;
+    }
     const defaults = defaultPanelSettings();
+    const draftSettings = { ...defaults, ...cloneValue(state?.settings || {}), performanceOptions: { ...defaults.performanceOptions, ...cloneValue(state?.settings?.performanceOptions || {}) }, sourceOptions: { ...defaults.sourceOptions, ...cloneValue(state?.settings?.sourceOptions || {}) }, sectionLayout: { ...defaults.sectionLayout, ...cloneValue(state?.settings?.sectionLayout || {}) }, sectionHeight: { ...defaults.sectionHeight, ...cloneValue(state?.settings?.sectionHeight || {}) } };
     settingsDraft = {
-        settings: { ...defaults, ...cloneValue(state?.settings || {}), performanceOptions: { ...defaults.performanceOptions, ...cloneValue(state?.settings?.performanceOptions || {}) }, sourceOptions: { ...defaults.sourceOptions, ...cloneValue(state?.settings?.sourceOptions || {}) }, sectionLayout: { ...defaults.sectionLayout, ...cloneValue(state?.settings?.sectionLayout || {}) }, sectionHeight: { ...defaults.sectionHeight, ...cloneValue(state?.settings?.sectionHeight || {}) } },
-        performanceMode: normalizePerformance(state?.overlay?.performanceMode)
+        settings: draftSettings,
+        // Snapshot at open: Apply diffs draft x base, never draft x
+        // live — a concurrent change (theme, LAN, another tab) made
+        // while the dialog is open is not "reverted" by stale fields.
+        baseSettings: cloneValue(draftSettings),
+        performanceMode: normalizePerformance(state?.overlay?.performanceMode),
+        basePerformanceMode: normalizePerformance(state?.overlay?.performanceMode)
     };
     settingsDraftDirty = false;
     elements.settingsDraftStatus.textContent = uiText("noPendingChanges", "Nenhuma alteração pendente");
     elements.settingsDraftStatus.classList.remove("is-dirty");
     syncSettingsDraftForm();
-    setSettingsPage("general");
+    setSettingsPage(page);
     showDialog(elements.settingsDialog);
     refreshJwLibraryStatus();
     refreshWolCatalogStatus();
@@ -3771,6 +3922,30 @@ async function refreshWolCatalog() {
     }
 }
 
+// After restore/undo the open draft is stale: rebuild it from the
+// restored state instead of letting Aplicar overwrite the restore.
+function resyncSettingsDraft(nextState) {
+    if (!settingsDraft || !elements.settingsDialog.open) return;
+    const defaults = defaultPanelSettings();
+    const draftSettings = { ...defaults, ...cloneValue(nextState?.settings || {}),
+            performanceOptions: { ...defaults.performanceOptions, ...cloneValue(nextState?.settings?.performanceOptions || {}) },
+            sourceOptions: { ...defaults.sourceOptions, ...cloneValue(nextState?.settings?.sourceOptions || {}) },
+            sectionLayout: { ...defaults.sectionLayout, ...cloneValue(nextState?.settings?.sectionLayout || {}) },
+            sectionHeight: { ...defaults.sectionHeight, ...cloneValue(nextState?.settings?.sectionHeight || {}) } };
+    settingsDraft = {
+        settings: draftSettings,
+        baseSettings: cloneValue(draftSettings),
+        performanceMode: normalizePerformance(nextState?.overlay?.performanceMode),
+        basePerformanceMode: normalizePerformance(nextState?.overlay?.performanceMode)
+    };
+    settingsDraftDirty = false;
+    elements.settingsDraftStatus.textContent = uiText("noPendingChanges", "Nenhuma alteração pendente");
+    elements.settingsDraftStatus.classList.remove("is-dirty");
+    shortcutSignature = "";
+    syncSettingsDraftForm();
+    notifyKey("draftResynced", "Configurações restauradas; o rascunho foi atualizado com os valores restaurados.");
+}
+
 function discardSettingsDialog() {
     settingsDraft = null;
     settingsDraftDirty = false;
@@ -3788,9 +3963,22 @@ async function applySettingsDialog(event) {
     const loading = showLoading("Aplicando configurações", "Organizando o painel e salvando suas preferências.");
     let completed = false;
     try {
+        // Send only what the operator changed vs the base snapshot
+        // taken when the dialog opened. Diffing vs live settings
+        // would "change back" every concurrent edit (theme toggle,
+        // LAN switch on /app, another tab) the draft never touched.
+        const base = settingsDraft.baseSettings || {};
+        const diff = {};
+        for (const [key, value] of Object.entries(settingsDraft.settings)) {
+            if (JSON.stringify(value) !== JSON.stringify(base[key])) diff[key] = value;
+        }
+        const body = { settings: diff };
+        if (settingsDraft.performanceMode !== settingsDraft.basePerformanceMode) {
+            body.performanceMode = settingsDraft.performanceMode;
+        }
         const settingsPayload = await request("/api/settings", {
             method: "POST",
-            body: JSON.stringify({ settings: settingsDraft.settings, performanceMode: settingsDraft.performanceMode })
+            body: JSON.stringify(body)
         });
         const nextState = requireStatePayload(settingsPayload);
         settingsDraft = null;
@@ -3822,9 +4010,10 @@ function updateShortcut(id, patch) {
 
 function renderShortcutRows(shortcuts = []) {
     const normalized = Array.isArray(shortcuts) ? shortcuts : [];
-    const mediaActions = new Set(["mediaPlayPause", "mediaRewind10", "mediaForward15", "mediaStop", "mediaTitle"]);
-    const visible = normalized.filter((shortcut) => shortcut.action !== "timelineStart" && (!mediaActions.has(shortcut.action) || Boolean(state?.overlay?.video?.url)));
-    const signature = JSON.stringify({ shortcuts: visible, media: Boolean(state?.overlay?.video?.url) });
+    // Media rows always listed: hiding them until a video played made
+    // them impossible to configure ahead of the meeting.
+    const visible = normalized.filter((shortcut) => shortcut.action !== "timelineStart");
+    const signature = JSON.stringify({ shortcuts: visible });
     if (signature === shortcutSignature) return;
     shortcutSignature = signature;
     elements.shortcutList.replaceChildren();
@@ -3862,6 +4051,14 @@ function renderShortcutRows(shortcuts = []) {
             event.preventDefault();
             event.stopPropagation();
             const nextKey = ["Backspace", "Delete"].includes(event.key) ? "" : normalizedShortcutKey(event);
+            // Reserved browser/system keys can never work as shortcuts;
+            // refuse at capture instead of saving a dead binding.
+            const reserved = ["Tab", "F5", "Escape"].includes(event.key)
+                || (event.ctrlKey && ["w", "t", "n"].includes(event.key.toLowerCase()));
+            if (reserved && nextKey) {
+                notifyKey("reservedKey", `A tecla ${nextKey} é reservada do navegador/sistema e não pode ser atalho. Escolha outra.`, "error", { key: nextKey });
+                return;
+            }
             if (!nextKey && !["Backspace", "Delete"].includes(event.key)) return;
             const duplicate = (settingsDraft?.settings?.shortcuts || []).find((item) => item.id !== shortcut.id && String(item.key).toLowerCase() === nextKey.toLowerCase() && nextKey);
             if (duplicate) {
@@ -4334,6 +4531,15 @@ function renderState(nextState) {
     const settings = state.settings && typeof state.settings === "object" ? state.settings : {};
     lastKnownRevision = Number(state.revision || 0);
     window.PanelI18n?.sync(state.settings?.sourceLanguage || "pt");
+    // Search tooltip names the (remappable) shortcut, not a fixed Ctrl+K.
+    const searchKey = (settings.shortcuts || []).find((item) => item.action === "openSearch")?.key || "Ctrl+K";
+    const searchTip = uiTextFormat("searchTooltip", "Buscar no painel ({key})", { key: searchKey });
+    for (const button of [elements.openSearch, elements.openSearchRail]) {
+        if (!button) continue;
+        // ui-kit moves title into its own tooltip; write there.
+        button.dataset.uiTooltip = searchTip;
+        button.removeAttribute("title");
+    }
     const meeting = state.meeting;
     applyMeetingTheme(meeting);
     if (meeting) {
@@ -4755,12 +4961,15 @@ function connectEventStream() {
 async function saveOverlay(patch) {
     if (!state) return null;
     overlayWritesPending += 1;
-    const optimisticOverlay = { ...state.overlay, ...patch };
+    const { expectedStudyMaterialIndex, ...overlayPatch } = patch;
+    const optimisticOverlay = { ...state.overlay, ...overlayPatch };
     delete optimisticOverlay.speaker;
     state = { ...state, overlay: optimisticOverlay };
     renderSpeakerSlots();
     renderActionState();
-    const body = JSON.stringify({ overlay: optimisticOverlay });
+    const body = JSON.stringify(expectedStudyMaterialIndex === undefined
+        ? { overlay: optimisticOverlay }
+        : { overlay: optimisticOverlay, expectedStudyMaterialIndex });
     const task = overlaySaveQueue.then(async () => {
         try {
             const responseState = await request("/api/state", { method: "POST", body });
@@ -4858,6 +5067,69 @@ async function togglePresentation(mode) {
                 : ["timerOnAir", "Relógio no ar"];
     notifyKey(outputNotice[0], outputNotice[1]);
 }
+
+// Study-material rotation (Materiais múltiplos do estudo = Automático):
+// while a part with several study materials is on air (part or QR
+// scene), advance the shown material every N seconds. Manual mode
+// keeps the operator's pick. Any manual change of part/material
+// resets the clock so rotation never fights the operator.
+let studyRotationKey = "";
+let studyRotationAt = 0;
+// Leader lease: with two panel tabs open only one advances the
+// rotation. A visible tab steals the lease from a hidden/throttled
+// leader (background timers can stall to 1/min), and the server
+// guard (expectedStudyMaterialIndex) makes a double advance
+// impossible even across browsers.
+const studyRotationTabId = Math.random().toString(36).slice(2);
+function studyRotationIsLeader() {
+    const now = Date.now();
+    const visible = document.visibilityState === "visible";
+    try {
+        const lease = JSON.parse(localStorage.getItem("mp-rotation-leader") || "null");
+        const mine = lease?.id === studyRotationTabId;
+        const fresh = lease && now - lease.at < 3500;
+        if (fresh && !mine && (lease.visible || !visible)) return false;
+        if (fresh && !mine && !lease.visible && visible && now - lease.at < 1500) return false;
+        localStorage.setItem("mp-rotation-leader",
+            JSON.stringify({ id: studyRotationTabId, at: now, visible }));
+        return true;
+    } catch {
+        return true; // no storage: server guard still prevents doubles
+    }
+}
+function studyRotationTick() {
+    if (!studyRotationIsLeader()) return;
+    const settings = state?.settings || {};
+    if (settings.studyMaterialRotationMode !== "auto") { studyRotationKey = ""; return; }
+    if (!state?.overlay?.visible || !["part", "qr"].includes(state.overlay.mode)) {
+        studyRotationKey = ""; return;
+    }
+    const part = (state.meeting?.program || [])
+        .find((item) => item.id === state.overlay.selectedPartId);
+    const materials = part ? resourcesForPart(part) : [];
+    if (materials.length < 2) { studyRotationKey = ""; return; }
+    const currentIndex = Number(state.overlay.studyMaterialIndex) || 0;
+    const key = `${part.id}|${state.overlay.mode}|${currentIndex}`;
+    const seconds = Math.max(2, Math.min(120, Number(settings.studyMaterialRotationSeconds) || 5));
+    if (key !== studyRotationKey) {
+        studyRotationKey = key;
+        studyRotationAt = Date.now();
+        return;
+    }
+    if (Date.now() - studyRotationAt < seconds * 1000) return;
+    const next = materials.find((item) => item.materialIndex > currentIndex) || materials[0];
+    studyRotationKey = "";
+    const simple = settings.qrDisplayMode === "simple";
+    saveOverlay({ studyMaterialIndex: next.materialIndex || 0,
+        expectedStudyMaterialIndex: currentIndex, resource: {
+        label: simple ? "" : next.label,
+        title: next.title,
+        subtitle: simple ? "" : (next.subtitle || ""),
+        url: next.url,
+        caption: simple ? "" : next.caption
+    } });
+}
+window.setInterval(studyRotationTick, 1000);
 
 async function toggleResource() {
     if (state?.overlay?.visible && state.overlay.mode === "qr") return togglePresentation("qr");
@@ -5340,8 +5612,55 @@ function openSettingsResetDialog(target) {
     if (!labels[target]) return;
     pendingSettingsReset = target;
     elements.confirmTitle.textContent = uiTextFormat("resetConfirm", `Redefinir ${labels[target]}?`, { label: labels[target] });
-    elements.confirmMessage.textContent = uiText("resetPending", "A mudança ficará pendente até você clicar em Aplicar. O programa, a semana e os nomes serão preservados.");
+    elements.confirmMessage.textContent = target === "all"
+        ? uiText("resetAllHonest", "Apaga já as preferências do painel, sem esperar o Aplicar. Preserva congregação, circuito e datas, perfis, QR personalizados, rede local/OBS, a semana carregada e os arquivos em cache.")
+            + (settingsDraftDirty ? " " + uiText("resetDraftDiscarded", "Alterações ainda não aplicadas nesta janela serão descartadas.") : "")
+        : target === "shortcuts"
+            ? uiText("resetScopeShortcuts", "Só as teclas de atalho voltam ao padrão, como rascunho até o Aplicar.")
+            : uiText("resetScopeLayout", "Só ordem, largura, altura, visibilidade e grade voltam ao padrão, como rascunho até o Aplicar.");
     showDialog(elements.confirmDialog);
+}
+
+const PAGE_DEFAULT_KEYS = {
+    general: ["panelTheme", "panelScale", "overlayScale", "coverSourceMidweek",
+        "coverSourceWeekend", "autoCoverDelaySeconds", "videoQuality",
+        "cacheWeeks", "cacheMaxGb", "performanceOptions"],
+    panels: ["sectionVisibility"],
+    layout: ["sectionOrder", "sectionLayout", "sectionHeight", "gridColumns",
+        "liveIndicatorStyle", "liveIndicatorPosition"],
+    "lower-thirds": ["lowerThirdLayout", "speakerPositions", "speakerSlotCount",
+        "lowerThirdLongName"],
+    "qr-codes": ["qrPanelEnabled", "qrInPartEnabled", "qrSelectionMode",
+        "qrDisplayMode", "studyMaterialRotationMode", "studyMaterialRotationSeconds",
+        "qrPartIds", "partQrIds", "partImageHiddenIds", "partStudyDetailsIds"],
+    graphs: ["outputResolution", "panelVideoEngine", "overlayVideoEngine",
+        "performanceOptions"],
+    // Identity/dates are the profile's (no page default); only the
+    // source options reset here — the note on the page says so.
+    sources: ["sourceOptions", "mediaDownloadEnabled"],
+    operation: ["nextCueBehavior", "timelineEnabled", "timelineAutomatic",
+        "timelineOpeningSeconds", "timelineAutoPrepare", "timelineAutoStartOnHide",
+        "mediaDownloadEnabled", "timelineSongCompletePercent",
+        "timelinePrepareLeadSeconds", "timelinePrepareAfterHideSeconds",
+        "timelineUnknownPolicy", "timelinePacingToleranceSeconds",
+        "timelinePacingWarningSeconds", "multiviewEnabled", "preflightEnabled",
+        "touchGestures", "touchLongPressMs", "touchSwipeThreshold", "waveformMarkers"],
+    shortcuts: ["shortcuts"]
+};
+function restorePageDefaults(page) {
+    if (!settingsDraft || !PAGE_DEFAULT_KEYS[page]) return;
+    const defaults = defaultPanelSettings();
+    for (const key of PAGE_DEFAULT_KEYS[page]) {
+        settingsDraft.settings[key] = cloneValue(defaults[key]);
+    }
+    if (page === "general") settingsDraft.performanceMode = "full";
+    if (page === "qr-codes") {
+        settingsDraft.settings.sectionVisibility = {
+            ...(settingsDraft.settings.sectionVisibility || {}), resource: true };
+    }
+    markSettingsDraft();
+    syncSettingsDraftForm();
+    notifyKey("pageDefaultsLoaded", "Padrões da página carregados; clique em Aplicar para confirmar.");
 }
 
 function applySettingsResetToDraft(target) {
@@ -5351,11 +5670,9 @@ function applySettingsResetToDraft(target) {
     if (target === "layout") {
         settingsDraft.settings.sectionOrder = defaults.sectionOrder;
         settingsDraft.settings.sectionLayout = defaults.sectionLayout;
+        settingsDraft.settings.sectionHeight = defaults.sectionHeight;
+        settingsDraft.settings.sectionVisibility = defaults.sectionVisibility;
         settingsDraft.settings.gridColumns = defaults.gridColumns;
-    }
-    if (target === "all") {
-        settingsDraft.settings = defaults;
-        settingsDraft.performanceMode = "full";
     }
     markSettingsDraft();
     syncSettingsDraftForm();
@@ -5373,8 +5690,26 @@ async function confirmDelete(event) {
     if (pendingSettingsReset) {
         const target = pendingSettingsReset;
         pendingSettingsReset = "";
-        applySettingsResetToDraft(target);
         closeDialog(elements.confirmDialog);
+        if (target === "all") {
+            // The real server reset, not a draft simulation: one
+            // semantics (profile fold included), applied now, and
+            // the open draft resyncs from the returned state.
+            try {
+                const payload = await request("/api/settings", {
+                    method: "POST",
+                    body: JSON.stringify({ settings: { reset: "all" } })
+                });
+                const nextState = requireStatePayload(payload);
+                renderState(nextState);
+                resyncSettingsDraft(nextState);
+                notifyKey("resetAllDone", "Preferências redefinidas no servidor.");
+            } catch (error) {
+                notify(error, "error");
+            }
+            return;
+        }
+        applySettingsResetToDraft(target);
         notifyKey("defaultsLoaded", "Padrões carregados; clique em Aplicar para confirmar");
         return;
     }
@@ -5801,6 +6136,9 @@ elements.commandPaletteDialog?.addEventListener("keydown", (event) => {
     // convention is Escape closes, like every other modal.
     if (event.key === "Escape") { event.preventDefault(); requestDialogClose(elements.commandPaletteDialog); return; }
     if (!commandPaletteResults.length || !["ArrowDown", "ArrowUp", "Home", "End", "PageDown", "PageUp"].includes(event.key)) return;
+    // Home/End move the text caret while there is a query; they only
+    // jump in the result list when the input is empty.
+    if (["Home", "End"].includes(event.key) && elements.commandPaletteInput?.value) return;
     event.preventDefault();
     const last = commandPaletteResults.length - 1;
     if (event.key === "Home") commandPaletteIndex = 0;
@@ -6017,7 +6355,7 @@ elements.quickAutoCoverDelay.addEventListener("input", () => {
     settingsDraft.settings.autoCoverDelaySeconds = Math.max(0, Math.min(120, Number(elements.quickAutoCoverDelay.value) || 0));
     markSettingsDraft();
 });
-elements.qrPanelEnabled.addEventListener("change", () => { if (settingsDraft) { const on = elements.qrPanelEnabled.value === "true"; settingsDraft.settings.qrPanelEnabled = on; settingsDraft.settings.sectionVisibility = { ...(settingsDraft.settings.sectionVisibility || {}), resource: on }; elements.sectionVisibilityFields.forEach((f) => { if (f.dataset.sectionVisibility === "resource") f.value = String(on); }); markSettingsDraft(); } });
+elements.qrPanelEnabled?.addEventListener("change", () => { if (settingsDraft) { const on = elements.qrPanelEnabled.value === "true"; settingsDraft.settings.qrPanelEnabled = on; settingsDraft.settings.sectionVisibility = { ...(settingsDraft.settings.sectionVisibility || {}), resource: on }; elements.sectionVisibilityFields.forEach((f) => { if (f.dataset.sectionVisibility === "resource") f.value = String(on); }); markSettingsDraft(); } });
 elements.qrSelectionMode.addEventListener("change", () => {
     if (!settingsDraft) return;
     settingsDraft.settings.qrSelectionMode = elements.qrSelectionMode.value;
@@ -6036,7 +6374,7 @@ elements.studyMaterialRotationSeconds.addEventListener("change", () => {
 elements.sectionVisibilityFields.forEach((field) => field.addEventListener("change", () => {
     if (!settingsDraft) return;
     settingsDraft.settings.sectionVisibility = { ...(settingsDraft.settings.sectionVisibility || {}), [field.dataset.sectionVisibility]: field.value === "true" };
-    if (field.dataset.sectionVisibility === "resource") { settingsDraft.settings.qrPanelEnabled = field.value === "true"; elements.qrPanelEnabled.value = field.value; }
+    if (field.dataset.sectionVisibility === "resource") { settingsDraft.settings.qrPanelEnabled = field.value === "true"; if (elements.qrPanelEnabled) elements.qrPanelEnabled.value = field.value; }
     markSettingsDraft();
 }));
 elements.quickSpeakerSlotCount.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.speakerSlotCount = Number(elements.quickSpeakerSlotCount.value); markSettingsDraft(); } });
@@ -6079,6 +6417,8 @@ elements.addShortcut.addEventListener("click", () => {
     shortcutSignature = "";
     renderShortcutRows(settingsDraft.settings.shortcuts);
 });
+document.querySelectorAll("[data-restore-page]").forEach((button) =>
+    button.addEventListener("click", () => restorePageDefaults(button.dataset.restorePage)));
 elements.resetShortcuts.addEventListener("click", () => openSettingsResetDialog("shortcuts"));
 elements.resetLayout.addEventListener("click", () => openSettingsResetDialog("layout"));
 elements.resetAllSettings.addEventListener("click", () => openSettingsResetDialog("all"));
@@ -6108,14 +6448,14 @@ document.getElementById("restoreBackupFile").addEventListener("change", async ev
             ? ` ${uiText("restoreLiveWarning", "Há uma reunião em andamento; restaurar troca perfis e configurações mesmo assim.")}` : "";
         if (!confirm(`${uiText("restoreSummary", "Backup de")} ${when} · ${summary.mediaCount || 0} ${uiText("mediaCount", "mídias")}, ${summary.speakerCount || 0} ${uiText("speakerCount", "oradores")}. ${uiText("restoreReplaces", "Isto substitui as configurações atuais.")}${liveWarning}`)) return;
         const result = await request("/api/backup/restore", { method: "POST", body: JSON.stringify({ backup, confirm: true, confirmLive: true }) });
-        if (result.state) renderState(result.state);
+        if (result.state) { renderState(result.state); resyncSettingsDraft(result.state); }
         notify(uiText("backupRestored", "Configurações restauradas."), "success", {
             duration: 15000,
             action: {
                 label: uiText("undo", "Desfazer"),
                 onClick: async () => {
                     const undo = await request("/api/backup/undo", { method: "POST", body: "{}" });
-                    if (undo.state) renderState(undo.state);
+                    if (undo.state) { renderState(undo.state); resyncSettingsDraft(undo.state); }
                     notifyKey("restoreUndone", "Restauração desfeita.");
                 }
             }
@@ -6126,6 +6466,17 @@ document.getElementById("circuitSection").addEventListener("change", event => {
     if (settingsDraft) { settingsDraft.settings.circuitSection = event.target.value.trim().toUpperCase(); markSettingsDraft(); }
 });
 // Visit/convention/assembly dates use the kit calendar (see profile dates below).
+// Enter in these fields searches; it must not submit the settings
+// form (Aplicar + close) from inside a search box.
+for (const [fieldId, buttonId] of [["congregationSearch", "congregationSearchBtn"], ["circuitSection", "congregationSearchBtn"]]) {
+    document.getElementById(fieldId)?.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (fieldId === "congregationSearch") document.getElementById(buttonId)?.click();
+        else event.target.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+}
 document.getElementById("congregationSearchBtn").addEventListener("click", async () => {
     const query = document.getElementById("congregationSearch").value.trim();
     const box = document.getElementById("congregationResults");
@@ -6150,7 +6501,7 @@ document.getElementById("congregationSearchBtn").addEventListener("click", async
             });
             box.append(button);
         }
-    } catch (error) { box.textContent = error?.message || uiText("hubOffline", "Sem conexão com o hub. Tente de novo."); }
+    } catch (error) { box.textContent = error?.message || uiText("hubOffline", "Sem conexão com o site oficial. Confira a internet e tente de novo."); }
 });
 document.getElementById("cachePrune").addEventListener("click", async () => {
     const result = await request("/api/cache/prune", { method: "POST", body: "{}" });
@@ -6326,13 +6677,23 @@ elements.sourceLink.addEventListener("click", (event) => {
 
 elements.partPreviewToggle?.addEventListener("click", togglePartPreviewDetails);
 document.addEventListener("keydown", (event) => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && !event.altKey) {
+    // Open-search reads the configured shortcut (remapping works, and
+    // deleting it disables it); the same key toggles the palette shut.
+    // It works over other dialogs without discarding their drafts.
+    const searchShortcut = (state?.settings?.shortcuts || [])
+        .find((item) => item.action === "openSearch");
+    const searchKey = searchShortcut ? String(searchShortcut.key || "").toLowerCase() : "ctrl+k";
+    if (searchKey && shortcutKeyForEvent(event) === searchKey
+        && !event.target.closest?.(".shortcut-key")) {
         event.preventDefault();
-        if (!elements.commandPaletteDialog?.open) openCommandPalette(event.target);
+        if (elements.commandPaletteDialog?.open) closeDialog(elements.commandPaletteDialog);
+        else openCommandPalette(event.target);
         return;
     }
     if (event.defaultPrevented) return;
-    if (document.querySelector("dialog[open]") || event.target.closest("input, select, textarea, [contenteditable], .section-drag-handle, .section-resize-handle")) return;
+    // Arrows inside an enhanced selector belong to the selector, never
+    // to previous/next part.
+    if (document.querySelector("dialog[open]") || event.target.closest("input, select, textarea, [contenteditable], .section-drag-handle, .section-resize-handle, .ui-selector, .ui-switch")) return;
     // Enter/Space on a focused control activates that control; the global
     // next-cue / timer shortcuts must not steal it.
     if ((event.key === "Enter" || event.key === " ") && event.target.closest("button, a, [role='button'], [role='tab'], [role='menuitem'], [role='switch']")) return;
@@ -7041,7 +7402,7 @@ async function showCalendarNotice() {
             if (current && !current.textContent.includes("·")) {
                 current.textContent += ` · ${days[mt.midweekDay]} ${String(mt.midweekTime).slice(0, 5)} · ${days[mt.weekendDay]} ${String(mt.weekendTime).slice(0, 5)}`;
             }
-            if (mt.futureFrom) notify(`Horário da reunião muda em ${mt.futureFrom}. Confira no hub.`, "warning");
+            if (mt.futureFrom) notify(`Horário da reunião muda em ${mt.futureFrom}. Confira no site oficial.`, "warning");
         }
         try {
             const appStatus = await (await fetch("/api/app/status")).json();
@@ -7370,13 +7731,13 @@ function updateProfileDateSummaries(settings) {
         ? dateLabel(assembly) : uiText("informDate", "Informar data");
     document.getElementById("assemblySummary").textContent = assembly
         ? uiText("assemblyEffect", "Sem reunião local nesse fim de semana.")
-        : uiText("assemblyHint", "Se não informar, a data vem do hub pelo circuito e grupo.");
+        : uiText("assemblyHint", "Se não informar, a data vem do site oficial pelo circuito e grupo.");
     const memorial = settings.memorialDate || "";
     document.getElementById("memorialTrigger").textContent = memorial
         ? dateLabel(memorial) : uiText("informDate", "Informar data");
     document.getElementById("memorialSummary").textContent = memorial
-        ? uiText("memorialEffect", "Nesse dia não há reunião. A data oficial do hub, quando houver, tem precedência.")
-        : uiText("memorialHint", "Opcional: só é usada se o hub ainda não tiver a próxima data.");
+        ? uiText("memorialEffect", "Nesse dia não há reunião. A data do site oficial, quando houver, tem precedência.")
+        : uiText("memorialHint", "Opcional: só é usada se o site oficial ainda não tiver a próxima data.");
 }
 function draftDateChange(field, value) {
     if (!settingsDraft) return;

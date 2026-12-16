@@ -38,7 +38,7 @@ const state = {
     songs: [{ number: 12, title: "Cântico 12" }],
     mediaLibrary: [{ id: "m1", title: "Vídeo da parte", url: "/x.mp4", duration: 95, partTitle: "Joias" }] }
 };
-const appStatus = { port: 9387, version: "2.5.0", uptimeSeconds: 3600, lanEnabled: true, lanBound: true,
+let appStatus = { port: 9387, version: "2.5.0", uptimeSeconds: 3600, lanEnabled: true, lanBound: true,
   lanUrl: "http://192.168.0.10:9387", mdnsEnabled: false, profiles: state.profiles, activeProfileId: "p1",
   meeting: { type: "midweek", week: 51, year: 2026, dateRange: "15–21 de dezembro", publicationTitle: "Apostila" },
   mediaDownload: {}, obs: { enabled: false }, obsConfig: {}, logLines: ["start"] };
@@ -72,7 +72,7 @@ const VIEWPORTS = [
     for (const pageName of ["remote.html", "app.html"]) {
       for (const [w, h] of VIEWPORTS) {
         for (const scheme of ["light", "dark"]) {
-          const page = await browser.newPage({ viewport: { width: w, height: h }, colorScheme: scheme });
+          const page = await browser.newPage({ viewport: { width: w, height: h }, colorScheme: scheme, locale: "pt-BR" });
           const errors = [];
           page.on("pageerror", (e) => errors.push(e.message));
           await mock(page);
@@ -97,7 +97,7 @@ const VIEWPORTS = [
 
     // Tema independente: escolher escuro persiste e sobrevive a reload,
     // mesmo com o PC em claro; sistema volta a seguir o aparelho.
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: "light" });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: "light", locale: "pt-BR" });
     await mock(page);
     await page.goto(`${base}/remote.html`);
     await page.waitForTimeout(400);
@@ -134,7 +134,7 @@ const VIEWPORTS = [
     await page.close();
 
     // Somente-leitura: controles desabilitados de verdade, tema/nav livres.
-    const ro = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const ro = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: "pt-BR" });
     await mock(ro, "view");
     await ro.goto(`${base}/remote.html`);
     await ro.waitForTimeout(500);
@@ -147,7 +147,7 @@ const VIEWPORTS = [
     await ro.close();
 
     // App: abas completas e tema próprio.
-    const app = await browser.newPage({ viewport: { width: 768, height: 1024 }, colorScheme: "dark" });
+    const app = await browser.newPage({ viewport: { width: 768, height: 1024 }, colorScheme: "dark", locale: "pt-BR" });
     await mock(app);
     await app.goto(`${base}/app.html`);
     await app.waitForTimeout(500);
@@ -163,6 +163,35 @@ const VIEWPORTS = [
     await app.waitForTimeout(350);
     assert.equal(await app.evaluate(() => document.documentElement.dataset.theme), "light");
     await app.close();
+    // Idioma: sem escolha no aparelho segue o servidor (EN mesmo com
+    // o celular em PT); meio/fim de semana e papel não se perdem;
+    // status por código; seletor PT/EN persiste no aparelho.
+    appStatus = { ...appStatus, sourceLanguage: "en",
+      meeting: { type: "weekend", week: 51, year: 2026, dateRange: "Dec 19-20", publicationTitle: "Watchtower" },
+      mediaDownload: { status: "running", percent: 42 } };
+    const en = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: "pt-BR" });
+    await mock(en);
+    await en.goto(`${base}/app.html`);
+    await en.waitForTimeout(1200); // follow-server reload
+    const enState = await en.evaluate(() => ({
+      lang: document.documentElement.lang,
+      week: document.getElementById("meetingWeek").textContent,
+      download: document.getElementById("download").textContent,
+      mdns: document.body.innerText.includes("mDNS"),
+      hub: /\bhub\b/i.test(document.body.innerText)
+    }));
+    assert.equal(enState.lang, "en", `app seguiu o servidor: ${JSON.stringify(enState)}`);
+    assert.match(enState.week, /Weekend · Week 51\/2026/, enState.week);
+    assert.match(enState.download, /Downloading · 42%/, enState.download);
+    assert.equal(enState.mdns, false, "jargão mDNS na tela");
+    await en.click("#topMenuBtn");
+    await en.click('#topMenu [data-lang-choice="pt"]');
+    await en.waitForTimeout(900);
+    assert.equal(await en.evaluate(() => localStorage.getItem("mp-device-lang")), "pt");
+    assert.equal(await en.evaluate(() => document.documentElement.lang), "pt-BR",
+      "escolha do aparelho vence o servidor");
+    await en.close();
+
     console.log("mobile-responsive: ok (remote+app, 10 viewports × claro/escuro, tema/nav/readonly)");
   } finally {
     await browser.close();

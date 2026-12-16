@@ -131,6 +131,123 @@
     return { show, current: () => tabs[current]?.dataset.tab };
   }
 
-  window.MobileKit = { choice, setChoice, bindThemeSegs, bindTopMenu, bindTabs };
-  document.addEventListener("DOMContentLoaded", () => bindThemeSegs(document));
+  // PT/EN for /remote and /app (no PanelI18n there): exact-string
+  // dictionary + a few composed-string patterns, applied to text
+  // nodes and aria/title/placeholder, kept live with an observer.
+  // Language precedence: this device's saved choice, then the
+  // server's language (sourceLanguage), then the phone's language.
+  const LANG_KEY = "mp-device-lang";
+  const savedLang = () => {
+    try {
+      const value = localStorage.getItem(LANG_KEY);
+      return value === "pt" || value === "en" ? value : "";
+    } catch (_) { return ""; }
+  };
+  const serverLang = () => {
+    try {
+      const value = sessionStorage.getItem("mp-server-lang");
+      return value === "pt" || value === "en" ? value : "";
+    } catch (_) { return ""; }
+  };
+  const isEn = () => {
+    const lang = savedLang() || serverLang();
+    return lang ? lang === "en" : !/^pt\b/i.test(navigator.language || "pt");
+  };
+  // Follow the server until the device picks its own language.
+  // Reloads at most once per server language (session marker).
+  function followServerLanguage(lang) {
+    const normalized = lang === "en" ? "en" : lang === "pt" ? "pt" : "";
+    if (!normalized || savedLang() || serverLang() === normalized) return;
+    const wasEn = isEn();
+    try { sessionStorage.setItem("mp-server-lang", normalized); } catch (_) { return; }
+    if ((normalized === "en") !== wasEn) location.reload();
+  }
+  function setLanguage(lang) {
+    if (lang !== "pt" && lang !== "en") return;
+    try { localStorage.setItem(LANG_KEY, lang); } catch (_) { /* session only */ }
+    try { sessionStorage.removeItem("mp-server-lang"); } catch (_) {}
+    location.reload();
+  }
+  function bindLangSegs(scope) {
+    (scope || document).querySelectorAll("[data-lang-seg] button[data-lang-choice]").forEach((b) => {
+      b.setAttribute("aria-pressed", String((b.dataset.langChoice === "en") === isEn()));
+      if (b.dataset.bound) return;
+      b.dataset.bound = "1";
+      b.addEventListener("click", () => setLanguage(b.dataset.langChoice));
+    });
+  }
+  const ERROR_TEXT = {
+    pairingInvalid: ["Código de pareamento inválido ou expirado. Gere um novo QR no PC.", "Invalid or expired pairing code. Generate a new QR code on the PC."],
+    pairingRequired: ["Este aparelho não está pareado. Leia o QR code na tela do servidor.", "This device is not paired. Scan the QR code on the server screen."],
+    rateLimited: ["Muitas tentativas. Aguarde um minuto e tente de novo.", "Too many attempts. Wait a minute and try again."],
+    viewOnly: ["Este aparelho está pareado só para ver. Peça o papel de operar no PC.", "This device is paired view-only. Ask for the operate role on the PC."],
+    localhostOnly: ["Esta ação só pode ser feita no computador do servidor.", "This action can only be done on the server computer."],
+    lanDisabled: ["A rede local está desligada. Ligue na tela do servidor e reinicie o programa.", "The local network is off. Turn it on in the server screen and restart the program."],
+    lanNoAddress: ["Este computador não está numa rede local. Conecte na mesma rede do celular e tente de novo.", "This computer is not on a local network. Join the same network as the phone and try again."],
+    forbidden: ["Acesso não permitido neste endereço.", "Access not allowed at this address."],
+    csrfRejected: ["Solicitação recusada por segurança. Recarregue a página.", "Request refused for safety. Reload the page."],
+    notFound: ["Não encontrado. Recarregue a página.", "Not found. Reload the page."],
+    hubOffline: ["Sem conexão com o site oficial. Confira a internet e tente de novo.", "No connection to the official site. Check the internet and try again."],
+    sourceUnavailable: ["O site oficial não respondeu. Tente de novo em instantes.", "The official site did not answer. Try again in a moment."],
+    obsAuthFailed: ["O OBS recusou a identificação (senha errada). Confira a senha do obs-websocket.", "OBS refused the identification (wrong password). Check the obs-websocket password."],
+    obsUnreachable: ["O OBS não respondeu. Confira se ele está aberto e o obs-websocket ligado.", "OBS did not answer. Check that it is open and obs-websocket is enabled."],
+    obsPasswordSaveFailed: ["Não foi possível guardar a senha do OBS neste computador.", "Could not save the OBS password on this computer."]
+  };
+  // Server errors mapped by errorCode, never raw PT on an EN device.
+  function errorText(data, fallback) {
+    const pair = data && ERROR_TEXT[data.errorCode];
+    if (pair) return pair[isEn() ? 1 : 0];
+    if (!isEn() && data && data.error) return data.error;
+    return fallback || (isEn()
+      ? "Something went wrong. Check the connection and try again."
+      : "Algo deu errado. Confira a conexão e tente de novo.");
+  }
+  function i18n(dict, patterns) {
+    if (!isEn()) return;
+    document.documentElement.lang = "en";
+    const translate = (value) => {
+      const trimmed = String(value).trim();
+      if (!trimmed) return value;
+      if (dict[trimmed]) return value.replace(trimmed, dict[trimmed]);
+      for (const [pattern, replacement] of patterns || []) {
+        if (pattern.test(trimmed)) return value.replace(trimmed, trimmed.replace(pattern, replacement));
+      }
+      return value;
+    };
+    const walk = (root) => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      while (walker.nextNode()) nodes.push(walker.currentNode);
+      for (const node of nodes) {
+        if (node.parentElement?.closest("script, style, pre")) continue;
+        const next = translate(node.nodeValue);
+        if (next !== node.nodeValue) node.nodeValue = next;
+      }
+      root.querySelectorAll?.("[aria-label], [title], [placeholder]").forEach((el) => {
+        for (const attr of ["aria-label", "title", "placeholder"]) {
+          const value = el.getAttribute(attr);
+          if (value) el.setAttribute(attr, translate(value));
+        }
+      });
+    };
+    walk(document.body);
+    document.title = translate(document.title);
+    new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        if (mutation.type === "characterData") {
+          const next = translate(mutation.target.nodeValue);
+          if (next !== mutation.target.nodeValue) mutation.target.nodeValue = next;
+        }
+        mutation.addedNodes?.forEach((node) => {
+          if (node.nodeType === 3) {
+            const next = translate(node.nodeValue);
+            if (next !== node.nodeValue) node.nodeValue = next;
+          } else if (node.nodeType === 1) walk(node);
+        });
+      }
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+
+  window.MobileKit = { choice, setChoice, bindThemeSegs, bindTopMenu, bindTabs, i18n, errorText, isEn, followServerLanguage, setLanguage, bindLangSegs };
+  document.addEventListener("DOMContentLoaded", () => { bindThemeSegs(document); bindLangSegs(document); });
 })();
