@@ -51,6 +51,19 @@ fn log_tail(raw: &str, count: usize) -> Vec<String> {
     lines
 }
 
+/// Display identity only (id/name/color + congregation name), the
+/// same reduction the view projection applies: the app page is
+/// localhost-only, but it never needs profile settings or secrets.
+fn profiles_summary(snapshot: &Value) -> Value {
+    let list = snapshot["profiles"].as_array().cloned().unwrap_or_default();
+    Value::Array(list.iter().map(|profile| json!({
+        "id": text(profile, "id"),
+        "name": text(profile, "name"),
+        "color": text(profile, "color"),
+        "congregation": {"name": text(&profile["congregation"], "name")},
+    })).collect())
+}
+
 fn meeting_summary(snapshot: &Value) -> Value {
     let meeting = &snapshot["meeting"];
     json!({
@@ -96,6 +109,10 @@ pub async fn status(State(state): State<Arc<crate::AppState>>) -> Json<Value> {
                 .unwrap_or_default()
         } else { String::new() },
         "revision": snapshot["revision"].as_i64().unwrap_or(0),
+        "activeProfileId": text(&snapshot, "activeProfileId"),
+        "profiles": profiles_summary(&snapshot),
+        "operation": {"rehearsal": snapshot["operation"]["rehearsal"] == true},
+        "overlay": {"visible": snapshot["overlay"]["visible"] == true},
         "meeting": meeting_summary(&snapshot),
         "startup": snapshot["startup"].clone(),
         "mediaDownload": snapshot["mediaDownload"].clone(),
@@ -143,6 +160,20 @@ mod tests {
         assert!(!tail.starts_with('x'), "partial first line dropped");
         assert_eq!(read_log_tail(&dir.join("missing.log")), "");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn profiles_summary_keeps_display_identity_only() {
+        let summary = profiles_summary(&json!({"profiles": [{
+            "id": "p1", "name": "Banguê", "color": "#942924",
+            "congregation": {"name": "Banguê - Pacajus CE", "guid": "secret-guid"},
+            "settings": {"obsPassword": "nope"},
+        }]}));
+        assert_eq!(summary[0]["name"], "Banguê");
+        assert_eq!(summary[0]["congregation"]["name"], "Banguê - Pacajus CE");
+        assert!(summary[0]["congregation"].get("guid").is_none());
+        assert!(summary[0].get("settings").is_none());
+        assert_eq!(profiles_summary(&json!({})), json!([]));
     }
 
     #[test]

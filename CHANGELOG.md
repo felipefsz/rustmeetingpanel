@@ -4,6 +4,18 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.6.0 (em desenvolvimento; versão pública: 2.5.0)
 
+- Barra superior enxuta (padrão TopNav/TopNavMenu do Astryx,
+  adaptado): no painel só fica visível o crítico — perfil, busca,
+  conexão, VIVO e configurações; histórico (com o contador no
+  botão), tema e guia moram no menu **Mais**, com rótulo e
+  descrição. Em janela estreita/dock/zoom o cabeçalho fica em uma
+  linha (antes, em 390px, ele passava de 300px e cortava o perfil):
+  perfil só avatar, conexão só ponto com o estado no nome
+  acessível, alvos de 44px no toque e nada ao vivo escondido. No
+  remote, os selos do topo cabem numa linha no celular; no app, o
+  botão de menu não sai mais da tela em 320px e os selos de perfil
+  e ENSAIO/no ar aparecem de verdade.
+
 - Remote praticamente 1:1 com o painel: cenas Capa/Parte/Ocultar
   (+ Cronômetro/QR) com estado ativo preenchido e mini-prévia do que
   está no ar (ensaio rotulado como ensaio, nunca "no ar"), dock de

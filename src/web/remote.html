@@ -38,12 +38,12 @@
   .mark{width:44px;height:44px;flex:none;border-radius:var(--ui-radius-element);background:var(--teal);display:grid;place-items:center;box-shadow:var(--shadow)}
   .mark i{width:19px;height:19px;border-radius:var(--ui-radius-inner);background:#fff;display:block}
   .head-copy{flex:1;min-width:0}
-  h1{font-size:19px;letter-spacing:-.01em;margin:0;line-height:1.2}
+  h1{font-size:19px;letter-spacing:-.01em;margin:0;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .sub{color:var(--ink-soft);font-size:13px;margin:2px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .seals{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  .seals{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
   .seal{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:3px 10px;border-radius:999px;
     background:var(--surface);border:1px solid var(--line);font-size:12px;font-weight:700;color:var(--ink-soft)}
-  .seal{position:relative} button.seal::after{content:"";position:absolute;inset:-8px 0}
+  button.seal{min-height:44px}
   .seal i{width:8px;height:8px;border-radius:999px;background:var(--gold);flex:none}
   .seal.ok{color:var(--accent-text)} .seal.ok i{background:var(--ok);box-shadow:0 0 0 3px color-mix(in oklch,var(--ok) 22%,transparent)}
   .seal.down{color:var(--danger-text)} .seal.down i{background:var(--wine);animation:mp-pulse 1.1s ease-in-out infinite}
@@ -237,11 +237,23 @@
   .history{margin:0;padding:0;list-style:none;display:grid;gap:0}
   .history li{display:flex;justify-content:space-between;gap:14px;padding:10px 2px;border-bottom:1px solid var(--line);font-weight:600}
   .history li:last-child{border-bottom:0} .history time{color:var(--ink-soft);font-size:13px;flex:none}
+  /* Celular: header compacto, selos críticos numa linha só. Conexão ok
+     vira ponto (texto no aria-label/title); caída/erro mostra o texto.
+     Perfil sai da linha — nome segue no ⋮ e no aria-label do botão. */
+  @media(max-width:599px){
+    header{padding-top:calc(10px + env(safe-area-inset-top));padding-bottom:8px}
+    .head-row{gap:10px} .sub{font-size:12.5px}
+    .seals{flex-wrap:nowrap;margin-top:8px;gap:6px}
+    #profileSeal{display:none!important}
+    #connSeal{flex:none} #connSeal.ok{padding:3px 9px}
+    #connSeal.ok #connLabel{display:none}
+    #onAir{flex:1 1 0;min-width:0}
+    #rehearsalSeal{flex:0 1 auto;min-width:0}
+  }
   /* Celular pequeno */
   @media(max-width:360px){
     body{padding-left:10px;padding-right:10px} header{margin:0 -10px;padding-left:10px;padding-right:10px}
     .clock{font-size:48px}
-    .seal{flex:none;max-width:100%} #profileSeal{display:none!important}
     .scene-btn{padding:9px 8px} .scene-btn .scene-label{font-size:14.5px}
     #airMeta{display:none}
     .thumbbar{left:8px;right:8px;gap:5px;padding:7px}
@@ -533,6 +545,8 @@ function setConn(next) {
   const seal = $("connSeal");
   seal.className = "seal" + (next === "ok" || next === "polling" ? " ok" : next === "down" ? " down" : "");
   $("connLabel").textContent = CONN_LABELS[next] || next;
+  seal.setAttribute("aria-label", CONN_LABELS[next] || next);
+  seal.title = CONN_LABELS[next] || next;
   $("metaConn").textContent = CONN_LABELS[next] || next;
   $("offlineBar").hidden = next !== "down";
   applyConnButtons();
@@ -955,6 +969,8 @@ function renderProfile() {
   $("profileDot").style.background = PROFILE_COLORS.includes(active?.color) ? active.color : "#2a6b77";
   $("metaProfile").textContent = name || "—";
   $("menuProfile").textContent = "Congregação: " + (name || "—") + " (troca só no PC)";
+  $("topMenuBtn").setAttribute("aria-label",
+    name ? (MobileKit.isEn() ? "Menu — congregation: " : "Menu — congregação: ") + name : "Menu");
 }
 function applyMediaFilter() {
   const q = $("mediaSearch").value.trim().toLowerCase();

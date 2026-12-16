@@ -60,8 +60,13 @@ Reprodução, seek, volume, polling e sincronização de vídeo nunca são anima
 - **Drawer lateral** não entrou: no celular o padrão é o bottom sheet, que combina com os diálogos existentes.
 - Não há select `multiple` no painel hoje; a primitiva existe e é testada, e a seleção múltipla real
   (partes com QR, exclusão de mídias) usa cartões com caixa de seleção.
-- **TopNav de links** não entrou: cabeçalho fixo (utilidades globais) + trilho lateral (seções)
-  já cobrem os papéis; barra superior duplicaria o trilho num dock estreito (ver `../DESIGN.md`).
+- **TopNav de links/MegaMenu** não entraram: cabeçalho fixo (utilidades globais) + trilho lateral
+  (seções) já cobrem os papéis; barra superior de destinos duplicaria o trilho num dock estreito
+  (ver `../DESIGN.md`). O que entrou do padrão `TopNav`/`TopNavMenu` (adaptado, sem React) é a
+  **barra superior agrupada**: só o crítico visível (perfil, busca, conexão, VIVO, configurações)
+  e o secundário (histórico, tema, guia) num menu rico "Mais" (ícone+rótulo+descrição, um nível,
+  abre por clique/tecla); em largura reduzida o cabeçalho fica em uma linha (perfil só avatar,
+  conexão só ponto com estado no nome acessível) em vez de esconder texto/alvo.
 - **Hover-to-open** não vale para menu de ação/seletor operacional (abre por clique/tecla);
   `ContextMenu`/`HoverCard`/`Carousel` ficam fora da operação ao vivo — no máximo complemento.
 - A biblioteca pronta para outra IA usar está em `docs/UI-KIT.md` (catálogo, exemplos, estados,

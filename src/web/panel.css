@@ -5369,3 +5369,253 @@ body[data-panel-theme="dark"] .date-picker-trigger:hover { background: var(--mon
     #printSheet .print-status-error { color: #9c1c1c; font-weight: 700; }
     #printSheet .print-status-warning { color: #7a4d00; font-weight: 700; }
 }
+
+/* ---- Lean top bar (Astryx TopNav + TopNavMenu, v2.6.0) ----
+   Only the critical controls stay visible: title, profile, search,
+   connection, LIVE, settings and the More menu. History, theme and guide
+   live in More as proxies of their hidden originals. This block is last
+   on purpose: it wins over the legacy header layers above. */
+.app-header {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+.app-header-title { flex: 1 1 0; min-width: 0; }
+.app-header h1 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.header-tools {
+    display: flex;
+    flex: none;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin-left: auto;
+}
+.header-tools > * { flex: none; }
+.header-tools .profile-trigger { flex: 0 1 auto; min-width: 0; max-width: 240px; }
+.profile-trigger-name { min-width: 0; }
+.profile-avatar, .connection-dot, .connection-chevron { flex: none; }
+.header-tools .header-icon-button,
+.header-tools .header-more-trigger {
+    flex: none;
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    min-height: 38px;
+}
+.header-icon-button svg, .header-more-trigger svg {
+    flex: none;
+    width: 20px;
+    height: 20px;
+}
+.header-tools .connection {
+    flex: none;
+    min-height: 38px;
+    max-width: 224px;
+    padding: 0 9px;
+}
+#connectionLabel {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+body .header-tools .live-indicator { order: 0; flex: none; }
+/* The priority-HUD VIVO is only a mirror for above modal dialogs (and
+   media fullscreen): the sticky header already shows VIVO, and the
+   floating copy covered the right-hand header controls. */
+#priorityHud .priority-live-indicator { display: none; pointer-events: none; }
+body:has(dialog.modal[open]) #priorityHud .priority-live-indicator,
+body[data-media-fullscreen="true"] #priorityHud .priority-live-indicator { display: inline-flex; }
+/* More menu (data-ui-menu from the kit: click/keyboard, never hover). */
+.header-more { position: relative; flex: none; }
+.header-more-trigger {
+    position: relative;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 2px;
+    color: var(--cover-teal);
+    background: var(--surface);
+    box-shadow: 0 2px 7px rgba(34, 31, 28, 0.06);
+    cursor: pointer;
+    transition: transform var(--motion-duration-standard) var(--motion-ease),
+        color var(--motion-duration-quick) var(--motion-ease),
+        background var(--motion-duration-quick) var(--motion-ease);
+}
+.header-more-trigger:hover {
+    color: var(--month-title);
+    background: var(--surface-soft);
+    box-shadow: 0 8px 18px rgba(34, 31, 28, 0.14);
+    transform: translateY(-1px) scale(1.07);
+}
+.header-more-trigger:active { transform: translateY(0) scale(0.96); }
+.header-more-panel { width: min(320px, calc(100vw - 16px)); }
+.header-more-item { min-height: 52px; padding-block: 8px; }
+.header-more-copy { display: grid; min-width: 0; gap: 2px; }
+.header-more-copy strong { font-size: 0.86rem; line-height: 1.2; }
+.header-more-copy small {
+    color: var(--ink-soft);
+    font-size: 0.72rem;
+    line-height: 1.35;
+    white-space: normal;
+}
+.header-more-badge {
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    color: #fff;
+    background: var(--wine-strong);
+    font-size: 0.66rem;
+    font-weight: 800;
+    line-height: 20px;
+    text-align: center;
+}
+.header-more-badge[hidden], .header-more-count[hidden] { display: none; }
+/* Proxy sources: triggers hidden, popover/listener/ids untouched. The
+   history popover anchors to the header's right edge, below the bar. */
+.header-tools .history-trigger,
+.header-tools .theme-trigger,
+.header-tools .guide-trigger { display: none !important; }
+.header-tools .notification-menu {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    width: 0;
+    height: 0;
+}
+.header-tools .notification-history { top: 10px; right: 0; }
+
+@media (max-width: 900px) {
+    .header-tools .profile-trigger { max-width: 152px; }
+    .header-tools .connection { max-width: 152px; }
+}
+@media (max-width: 760px) {
+    /* Connection keeps its (truncated) label until 470px; the old
+       hardcoded mobile label is gone. */
+    .header-tools .connection #connectionLabel { display: inline; }
+    .header-tools .connection { max-width: 132px; }
+    body .header-tools .live-indicator { min-height: 30px; padding: 5px 8px; }
+}
+@media (max-width: 600px) {
+    /* Profile collapses to the avatar; the name lives in aria-label. */
+    .header-tools .profile-trigger {
+        width: 40px;
+        min-width: 40px;
+        max-width: 40px;
+        min-height: 40px;
+        padding: 4px;
+        justify-content: center;
+    }
+    .profile-trigger-name,
+    .profile-trigger .ui-collapsible-chevron { display: none; }
+}
+@media (max-width: 599px) {
+    /* One-line bar, at most 56px tall; title stays for screen readers. */
+    .app-header { min-height: 0; padding: 5px 0; gap: 8px; }
+    .app-header-title {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+    }
+    .header-tools { flex: 1 1 auto; gap: 4px; }
+    .header-tools .profile-trigger { margin-right: auto; }
+    .on-air-ribbon { top: 56px; }
+    .header-tools .notification-history {
+        position: fixed;
+        top: 66px;
+        right: 10px;
+        left: 10px;
+        width: auto;
+    }
+}
+@media (max-width: 470px) {
+    /* Connection collapses to the dot; state stays in aria-label/title. */
+    .header-tools .connection {
+        width: 38px;
+        min-width: 38px;
+        max-width: 38px;
+        padding: 0;
+        justify-content: center;
+    }
+    .header-tools .connection #connectionLabel,
+    .header-tools .connection .connection-chevron { display: none; }
+    body .header-tools .live-indicator { gap: 5px; padding: 5px 7px; }
+    .live-indicator-dot { width: 8px; height: 8px; }
+    .live-indicator strong { font-size: 0.61rem; }
+}
+@media (pointer: coarse) {
+    .header-tools .header-icon-button,
+    .header-tools .header-more-trigger,
+    .header-tools .profile-trigger,
+    .header-tools .connection {
+        min-width: 44px;
+        min-height: 44px;
+    }
+    .header-tools .header-icon-button,
+    .header-tools .header-more-trigger { width: 44px; height: 44px; }
+}
+@media (max-width: 470px) and (pointer: coarse) {
+    .header-tools .connection { width: 44px; max-width: 44px; }
+}
+@media (max-width: 600px) and (pointer: coarse) {
+    .header-tools .profile-trigger { width: 44px; min-width: 44px; max-width: 44px; }
+}
+
+/* Meeting toolbar, narrow: full-width segmented, one row of actions.
+   The "Reunião" label and the mode status duplicate the segmented
+   control, so they leave; nothing on-air (ribbon/LIVE/rehearsal) hides. */
+@media (max-width: 600px) {
+    .meeting-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+        padding: 8px 0 10px;
+    }
+    .meeting-type-nav { width: 100%; flex-wrap: nowrap; gap: 0; padding: 0; }
+    .meeting-type-label,
+    .meeting-type-nav #meetingModeStatus { display: none; }
+    .meeting-type-options { flex: 1 1 auto; width: 100%; }
+    .meeting-type-option {
+        flex: 1 1 0;
+        min-width: 0;
+        min-height: 44px;
+        padding: 4px 6px;
+        line-height: 1.15;
+        white-space: normal;
+    }
+    .meeting-toolbar .summary-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: 100%;
+        gap: 8px;
+    }
+    .meeting-toolbar .summary-actions > .button,
+    .meeting-toolbar .week-picker,
+    .meeting-toolbar .week-picker > :is(summary, [data-ui-trigger]) {
+        width: 100%;
+        min-width: 0;
+        min-height: 44px;
+    }
+    .meeting-toolbar .summary-actions > .button {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .meeting-toolbar .week-picker > :is(summary, [data-ui-trigger]) {
+        justify-content: center;
+        overflow: hidden;
+        white-space: nowrap;
+    }
+}

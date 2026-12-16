@@ -14,22 +14,25 @@
   [hidden]{display:none!important}
   body{margin:0;background:var(--paper);color:var(--ink);
     font:15px/1.5 "Segoe UI","Helvetica Neue",Arial,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-  main{max-width:880px;margin:0 auto;padding:18px 18px calc(104px + env(safe-area-inset-bottom));display:grid;gap:14px;width:100%}
+  main{--page-top:18px;--page-x:18px;max-width:880px;margin:0 auto;padding:var(--page-top) var(--page-x) calc(104px + env(safe-area-inset-bottom));display:grid;gap:14px;width:100%}
   .view{display:grid;gap:14px;align-content:start}
   svg.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
   .hero{position:sticky;top:0;z-index:6;display:flex;align-items:flex-start;gap:14px;
-    margin:-18px -18px 0;padding:calc(12px + env(safe-area-inset-top)) 18px 12px;
+    margin:calc(-1*var(--page-top)) calc(-1*var(--page-x)) 0;
+    padding:calc(12px + env(safe-area-inset-top)) var(--page-x) 12px;
     background:color-mix(in oklch,var(--paper) 88%,transparent);backdrop-filter:blur(12px);
     border-bottom:1px solid var(--line);animation:mp-rise var(--motion-duration-scene) var(--ease) both}
   .hero-copy{flex:1;min-width:0}
   .mark{width:44px;height:44px;flex:none;border-radius:var(--ui-radius-element);background:var(--teal);
     display:grid;place-items:center;box-shadow:var(--shadow)}
   .mark i{width:22px;height:22px;border-radius:var(--ui-radius-inner);background:#fff;display:block}
-  h1{font-size:20px;letter-spacing:-.01em;margin:0;line-height:1.15}
+  h1{font-size:20px;letter-spacing:-.01em;margin:0;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .sub{color:var(--ink-soft);margin:6px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .seal{display:inline-flex;align-items:center;gap:7px;min-height:28px;padding:3px 11px;border-radius:999px;
     border:1px solid var(--line);background:var(--surface);font-size:12.5px;font-weight:700;color:var(--ink-soft)}
   .seal.ok{color:var(--accent-text)} .seal.down{color:var(--danger-text)}
+  .seal.onair{background:var(--wine);border-color:var(--wine);color:#fff}
+  .seal.rehearsal{background:var(--gold-soft);border-color:var(--gold);color:var(--ink)}
   .seal .pdot{width:10px;height:10px;border-radius:999px;background:var(--teal);flex:none}
   .dot{width:9px;height:9px;border-radius:999px;background:var(--ok);flex:none;
     box-shadow:0 0 0 4px color-mix(in oklch,var(--ok) 22%,transparent)}
@@ -48,7 +51,7 @@
   section[data-tone="wine"] .chip{background:var(--wine-soft);color:var(--danger-text)}
   h2{font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--ink-soft);margin:0;flex:1}
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-  @media(max-width:640px){.grid{grid-template-columns:1fr}main{padding:16px 12px calc(104px + env(safe-area-inset-bottom))}section{padding:16px 14px}}
+  @media(max-width:640px){.grid{grid-template-columns:1fr}main{--page-top:16px;--page-x:12px}section{padding:16px 14px}}
   dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 18px;margin:0}
   dt{color:var(--ink-soft);font-size:12px;font-weight:600} dd{margin:1px 0 0;font-weight:650;overflow-wrap:anywhere}
   .week{font-size:20px;font-weight:700;letter-spacing:-.01em;margin:0}
@@ -130,9 +133,11 @@
   .seg{position:relative} .seg button{position:relative;z-index:1}
   .seg button[aria-pressed="true"]{border-color:var(--accent-text)}
   button[aria-pressed="true"].toggle-on{background:var(--teal-soft);border-color:var(--accent-text);color:var(--ink)}
-  @media(max-width:400px){.updated{display:none}#profileSeal{display:none!important}
-    .seal{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}}
-  @media(max-width:360px){main{padding-left:10px;padding-right:10px}.hero{margin:-18px -10px 0;padding-left:10px;padding-right:10px}
+  @media(max-width:480px){#seal{flex:1 1 100%}#airSeal{flex:none}
+    #profileSeal{flex:1 1 0;min-width:0}}
+  @media(max-width:400px){.updated{display:none}.hero{gap:10px}.sub{gap:6px}
+    .seal{padding:3px 9px;font-size:12px}}
+  @media(max-width:360px){main{--page-x:10px}
     section{padding:14px 10px}.qr{width:150px;height:150px}h1{font-size:18px}}
   @media(min-width:600px){.view[data-view="home"]{grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr)}
     .view[data-view="server"]{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
@@ -161,6 +166,7 @@
     <div class="hero-copy">
       <h1 id="viewTitle">Meeting Panel</h1>
       <p class="sub"><span class="seal" id="seal" role="status" aria-live="polite"><span class="dot" id="dot"></span><span id="headline">Carregando…</span></span>
+      <span class="seal" id="airSeal" role="status" hidden></span>
       <span class="seal" id="profileSeal" hidden><span class="pdot" id="profileDot" aria-hidden="true"></span><span id="profileName"></span></span>
       <span class="updated" id="updatedAt"></span>
       <button id="retryStatus" type="button" hidden>Tentar de novo</button></p>
@@ -364,6 +370,7 @@ function renderProfile(d) {
   const active = profiles.find((p) => p && p.id === d.activeProfileId) || null;
   const name = active?.name || active?.congregation?.name || d.profileName || "";
   $("profileSeal").hidden = !name;
+  $("profileSeal").title = name;
   $("profileName").textContent = name;
   $("profileDot").style.background = PROFILE_COLORS.includes(active?.color) ? active.color : "#2a6b77";
 }
@@ -375,6 +382,16 @@ document.querySelectorAll(".seg button[data-role]").forEach((b) => {
       o.setAttribute("aria-pressed", String(o === b)));
   });
 });
+function renderAir(d) {
+  const rehearsal = d.operation?.rehearsal ?? d.rehearsal;
+  const onAir = d.overlay?.visible;
+  const seal = $("airSeal");
+  if (rehearsal == null && onAir == null) { seal.hidden = true; return; }
+  const en = MobileKit.isEn();
+  seal.hidden = !(rehearsal || onAir);
+  seal.className = "seal " + (rehearsal ? "rehearsal" : "onair");
+  seal.textContent = rehearsal ? (en ? "REHEARSAL" : "ENSAIO") : (en ? "On air" : "No ar");
+}
 let lastOkAt = 0;
 async function refresh() {
   if (document.hidden) return;
@@ -385,6 +402,7 @@ async function refresh() {
     MobileKit.followServerLanguage(d.sourceLanguage);
     lastOkAt = Date.now();
     renderProfile(d);
+    renderAir(d);
     $("dot").classList.remove("off");
     $("seal").className = "seal ok";
     $("retryStatus").hidden = true;
@@ -729,6 +747,8 @@ document.addEventListener("visibilitychange", () => { refresh(); refreshDevices(
 
 MobileKit.i18n({
   "Carregando…": "Loading…",
+  "ENSAIO": "REHEARSAL",
+  "No ar": "On air",
   "Tentar de novo": "Try again",
   "Tema deste aparelho": "Theme on this device",
   "Idioma deste aparelho": "Language on this device",

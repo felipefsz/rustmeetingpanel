@@ -92,7 +92,7 @@ local diferente.
   a senha nunca entra no `state.json` nem vai para host público.
 - Self-update só aceita release do GitHub do projeto com digest SHA-256,
   health-check e rollback (`.old.exe`); sem digest, falha fechado.
-- Valide com `cargo test` na raiz (180/180 na última rodada) e clippy `-D warnings`;
+- Valide com `cargo test` na raiz (181/181 na última rodada) e clippy `-D warnings`;
   dependência nova exige justificativa em `docs/DEPENDENCIES.md` e aviso em
   `THIRD-PARTY-NOTICES.md`.
 

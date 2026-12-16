@@ -309,9 +309,12 @@ ser cortados para acomodar uma forma.
 ### Navigation
 
 No **painel** não há uma top nav bar de links separada, de propósito: o cabeçalho fixo já é a
-barra global (título/contexto à esquerda; busca, conexão, indicador ao vivo,
-histórico, tema e configurações à direita — utilidades, como no menu superior
-editorial de referência, poucos destinos nomeados e hierarquia rasa), a faixa de
+barra global, no padrão `TopNav`/`TopNavMenu` do Astryx adaptado — só o crítico
+visível (título/contexto à esquerda; perfil, busca, conexão, indicador ao vivo e
+configurações à direita) e o secundário (histórico, tema, guia) agrupado no menu
+rico **Mais**, um nível, sem MegaMenu. Em largura reduzida o cabeçalho colapsa para
+uma linha (perfil só avatar, conexão só ponto com estado acessível, título fora do
+visual) em vez de espremer texto e alvo; nada ao vivo fica atrás de menu. A faixa de
 reunião logo abaixo é contextual (tipo, atualizar, cântico inicial, escolher
 semana) e o trilho lateral é a navegação de seções, com rótulo em hover/foco e
 marcador do item atual. Uma barra superior de seções duplicaria o trilho, criaria

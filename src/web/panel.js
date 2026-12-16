@@ -26,6 +26,16 @@ const elements = {
     liveIndicator: document.querySelector("#liveIndicator"),
     liveIndicatorLabel: document.querySelector("#liveIndicatorLabel"),
     historyCount: document.querySelector("#historyCount"),
+    headerMoreTrigger: document.querySelector("#headerMoreTrigger"),
+    headerMoreCount: document.querySelector("#headerMoreCount"),
+    headerMoreHistory: document.querySelector("#headerMoreHistory"),
+    headerMoreHistoryCount: document.querySelector("#headerMoreHistoryCount"),
+    headerMoreTheme: document.querySelector("#headerMoreTheme"),
+    headerMoreGuide: document.querySelector("#headerMoreGuide"),
+    headerThemeLabel: document.querySelector("#headerThemeLabel"),
+    headerThemeDesc: document.querySelector("#headerThemeDesc"),
+    historyTrigger: document.querySelector(".history-trigger"),
+    guideTrigger: document.querySelector(".guide-trigger"),
     notificationHistoryList: document.querySelector("#notificationHistoryList"),
     weekYear: document.querySelector("#weekYear"),
     weekNumber: document.querySelector("#weekNumber"),
@@ -936,6 +946,41 @@ function setConnection(status, label) {
         ? friendlyError(label || uiText("serverUnavailable", "Servidor indisponível"))
         : (label || "");
     if (text && elements.connectionLabel.textContent !== text) elements.connectionLabel.textContent = text;
+    // The accessible name always carries the state: at narrow widths the
+    // visible label collapses to the dot, so the button must not go nameless.
+    const statusText = elements.connectionLabel.textContent.trim()
+        || uiText("connecting", "Conectando");
+    elements.connectionStatus.setAttribute("aria-label",
+        uiTextFormat("connectionStatusLabel", "Conexão: {status}. Ver estado das atualizações", { status: statusText }));
+    elements.connectionStatus.title = statusText;
+}
+
+// The More menu proxies the hidden history/theme/guide originals; keep its
+// badge, accessible name and theme copy in sync with them.
+function syncHeaderMore() {
+    const count = Number(elements.historyCount?.textContent) || 0;
+    const show = count > 0 && !elements.historyCount?.hidden;
+    for (const badge of [elements.headerMoreCount, elements.headerMoreHistoryCount]) {
+        if (!badge) continue;
+        badge.textContent = String(count);
+        badge.hidden = !show;
+    }
+    if (elements.headerMoreTrigger) {
+        elements.headerMoreTrigger.setAttribute("aria-label", show
+            ? uiTextFormat("headerMoreNotifications", "Mais ações — {count} no histórico de notificações", { count })
+            : uiText("headerMore", "Mais ações"));
+    }
+    const dark = document.body.dataset.panelTheme !== "light";
+    if (elements.headerThemeLabel) {
+        elements.headerThemeLabel.textContent = dark
+            ? uiText("enableLight", "Ativar modo claro")
+            : uiText("enableDark", "Ativar modo escuro");
+    }
+    if (elements.headerThemeDesc) {
+        elements.headerThemeDesc.textContent = dark
+            ? uiText("headerThemeDescDark", "Atual: escuro")
+            : uiText("headerThemeDescLight", "Atual: claro");
+    }
 }
 
 function renderNotificationHistory(entries = notificationHistory) {
@@ -973,6 +1018,7 @@ function renderNotificationHistory(entries = notificationHistory) {
     }
     elements.historyCount.textContent = String(Math.min(normalized.length, 99));
     elements.historyCount.hidden = normalized.length === 0;
+    syncHeaderMore();
 }
 
 function recordNotification(entry) {
@@ -4527,6 +4573,7 @@ function applySettings(settings = {}) {
     elements.themeToggle.dataset.nextTheme = panelTheme === "dark" ? "light" : "dark";
     elements.themeToggle.setAttribute("aria-label", panelTheme === "dark" ? uiText("enableLight", "Ativar modo claro") : uiText("enableDark", "Ativar modo escuro"));
     elements.themeToggle.title = panelTheme === "dark" ? uiText("enableLight", "Ativar modo claro") : uiText("enableDark", "Ativar modo escuro");
+    syncHeaderMore();
     const indicatorStyle = ["dot", "vivo", "live"].includes(settings.liveIndicatorStyle) ? settings.liveIndicatorStyle : "dot";
     const indicatorPosition = ["top-right", "top-left", "bottom-right", "bottom-left"].includes(settings.liveIndicatorPosition) ? settings.liveIndicatorPosition : "top-right";
     document.body.dataset.liveIndicatorStyle = indicatorStyle;
@@ -6482,6 +6529,22 @@ elements.lowerThirdLayout.addEventListener("change", () => saveSettings({ lowerT
 elements.speakerSlotCount.addEventListener("change", () => saveSettings({ speakerSlotCount: Number(elements.speakerSlotCount.value) }));
 elements.lowerThirdLongName.addEventListener("change", () => saveSettings({ lowerThirdLongName: elements.lowerThirdLongName.value }));
 elements.themeToggle.addEventListener("click", () => saveSettings({ panelTheme: elements.themeToggle.dataset.nextTheme || "dark" }));
+// More-menu proxies: click the hidden originals so ids, listeners and the
+// history popover stay exactly as they were. The kit closes the menu and
+// returns focus to the More trigger; for the history popover (whose own
+// trigger is display:none) focus must land back on More when it closes.
+let headerMoreReturnFocus = false;
+elements.headerMoreHistory?.addEventListener("click", () => {
+    headerMoreReturnFocus = true;
+    elements.historyTrigger?.click();
+});
+elements.headerMoreTheme?.addEventListener("click", () => elements.themeToggle?.click());
+elements.headerMoreGuide?.addEventListener("click", () => elements.guideTrigger?.click());
+document.querySelector(".notification-menu")?.addEventListener("ui-popover-close", () => {
+    if (!headerMoreReturnFocus) return;
+    headerMoreReturnFocus = false;
+    elements.headerMoreTrigger?.focus({ preventScroll: true });
+});
 elements.openSettings.addEventListener("click", openSettingsDialog);
 elements.openSettingsPanel.addEventListener("click", openSettingsDialog);
 elements.closeSettings.addEventListener("click", () => requestDialogClose(elements.settingsDialog));
@@ -7972,6 +8035,12 @@ function renderProfileTrigger(source) {
     avatar.style.background = profile.color || PROFILE_COLORS[0];
     avatar.style.color = profile.color === "#ab7800" ? "#17110b" : "#fff";
     document.getElementById("profileTriggerName").textContent = profile.name;
+    // Narrow widths show only the avatar; the name stays in the accessible
+    // name (and tooltip) at every width.
+    const profileTrigger = document.getElementById("profileTrigger");
+    profileTrigger.setAttribute("aria-label",
+        uiTextFormat("profileTriggerLabel", "Congregação atual: {name}. Trocar de congregação", { name: profile.name }));
+    profileTrigger.title = profile.name;
     // First open with 2+ profiles: ask who's using the panel (once/session).
     if ((source.profiles || []).length > 1
         && !sessionStorage.getItem("mp-profile-chosen")

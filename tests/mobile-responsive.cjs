@@ -41,6 +41,7 @@ const state = {
 let appStatus = { port: 9387, version: "2.5.0", uptimeSeconds: 3600, lanEnabled: true, lanBound: true,
   lanUrl: "http://192.168.0.10:9387", mdnsEnabled: false, profiles: state.profiles, activeProfileId: "p1",
   meeting: { type: "midweek", week: 51, year: 2026, dateRange: "15–21 de dezembro", publicationTitle: "Apostila" },
+  operation: { rehearsal: true }, overlay: { visible: true },
   mediaDownload: {}, obs: { enabled: false }, obsConfig: {}, logLines: ["start"] };
 
 async function mock(page, role) {
@@ -82,7 +83,7 @@ const VIEWPORTS = [
             overflow: document.documentElement.scrollWidth - innerWidth,
             theme: document.documentElement.dataset.theme || "system",
             small: [...document.querySelectorAll("button, a.btn")]
-              .filter((el) => el.offsetParent && el.getBoundingClientRect().height < 44 && el.id !== "profileSeal")
+              .filter((el) => el.offsetParent && el.getBoundingClientRect().height < 44)
               .map((el) => el.id || el.textContent.trim().slice(0, 24))
           }));
           assert.equal(m.overflow, 0, `${pageName} ${w}x${h} ${scheme}: overflow ${m.overflow}px`);
@@ -191,6 +192,98 @@ const VIEWPORTS = [
     assert.equal(await en.evaluate(() => document.documentElement.lang), "pt-BR",
       "escolha do aparelho vence o servidor");
     await en.close();
+
+    // Top bar: app 320 ⋮/hero/perfil/ENSAIO dentro da viewport (claro+escuro);
+    // remote 390 header compacto, selos críticos numa linha, perfil no ⋮.
+    const printDir = process.env.MP_PRINT_DIR;
+    if (printDir) fs.mkdirSync(printDir, { recursive: true });
+    for (const scheme of ["light", "dark"]) {
+      const p320 = await browser.newPage({ viewport: { width: 320, height: 640 }, colorScheme: scheme, locale: "pt-BR" });
+      await mock(p320);
+      await p320.goto(`${base}/app.html`);
+      await p320.waitForTimeout(500);
+      const m = await p320.evaluate(() => {
+        const r = (id) => { const b = document.getElementById(id).getBoundingClientRect();
+          return { left: b.left, right: b.right, width: b.width, height: b.height,
+            visible: b.width > 0 && getComputedStyle(document.getElementById(id)).display !== "none" }; };
+        const hero = document.querySelector(".hero").getBoundingClientRect();
+        return { hero: { left: hero.left, right: hero.right }, btn: r("topMenuBtn"),
+          profile: r("profileSeal"), air: r("airSeal"),
+          airText: document.getElementById("airSeal").textContent,
+          overflow: document.documentElement.scrollWidth - innerWidth };
+      });
+      assert.ok(m.hero.left >= 0 && m.hero.right <= 320, `app 320 ${scheme}: hero fora ${JSON.stringify(m.hero)}`);
+      assert.ok(m.btn.left >= 0 && m.btn.right <= 320 && m.btn.width >= 44 && m.btn.height >= 44,
+        `app 320 ${scheme}: ⋮ inalcançável ${JSON.stringify(m.btn)}`);
+      assert.ok(m.profile.visible && m.profile.right <= 320, `app 320 ${scheme}: perfil sumiu/estourou`);
+      assert.ok(m.air.visible && ["ENSAIO", "REHEARSAL"].includes(m.airText), `app 320 ${scheme}: selo ENSAIO ${m.airText}`);
+      assert.equal(m.overflow, 0);
+      if (printDir && scheme === "light") await p320.screenshot({ path: path.join(printDir, "app-top-320.png") });
+      await p320.close();
+    }
+    for (const w of [390, 600, 768, 1280]) {
+      const pg = await browser.newPage({ viewport: { width: w, height: 800 }, locale: "pt-BR" });
+      await mock(pg);
+      await pg.goto(`${base}/app.html`);
+      await pg.waitForTimeout(400);
+      const hero = await pg.evaluate(() => { const b = document.querySelector(".hero").getBoundingClientRect();
+        const btn = document.getElementById("topMenuBtn").getBoundingClientRect();
+        return { left: b.left, right: b.right, btnRight: btn.right }; });
+      assert.ok(hero.left >= 0 && hero.right <= w && hero.btnRight <= w, `app ${w}: hero/⋮ fora ${JSON.stringify(hero)}`);
+      await pg.close();
+    }
+    const r390 = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: "pt-BR" });
+    await mock(r390);
+    await r390.goto(`${base}/remote.html`);
+    await r390.waitForTimeout(600);
+    const rm = await r390.evaluate(() => {
+      const vis = (id) => { const el = document.getElementById(id);
+        return getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0; };
+      const tops = ["connSeal", "onAir", "rehearsalSeal"].map((id) =>
+        Math.round(document.getElementById(id).getBoundingClientRect().top));
+      return { headerH: document.querySelector("header").getBoundingClientRect().height,
+        tops, profileVis: vis("profileSeal"), connTextVis: vis("connLabel"),
+        connAria: document.getElementById("connSeal").getAttribute("aria-label"),
+        menuAria: document.getElementById("topMenuBtn").getAttribute("aria-label"),
+        onAirVis: vis("onAir"), rehearsalVis: vis("rehearsalSeal"),
+        overflow: document.documentElement.scrollWidth - innerWidth };
+    });
+    assert.ok(rm.headerH <= 110, `remote 390: header ${rm.headerH}px`);
+    assert.ok(Math.max(...rm.tops) - Math.min(...rm.tops) <= 8, `remote 390: selos fora de uma linha ${rm.tops}`);
+    assert.equal(rm.profileVis, false, "remote 390: perfil deveria sair da linha");
+    assert.equal(rm.connTextVis, false, "remote 390: conexão ok deveria ser só ponto");
+    assert.equal(rm.connAria, "Conectado");
+    assert.match(rm.menuAria, /Congregação 1/, "nome do perfil acessível no ⋮");
+    assert.ok(rm.onAirVis && rm.rehearsalVis, "remote 390: no-ar/ensaio sempre visíveis");
+    assert.equal(rm.overflow, 0);
+    if (printDir) await r390.screenshot({ path: path.join(printDir, "remote-top-390.png") });
+    await r390.close();
+    // Conexão caída ≤390: texto volta (crítico), ainda numa linha.
+    const rDown = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: "pt-BR" });
+    await mock(rDown);
+    await rDown.route("**/api/state", (route) => route.abort());
+    await rDown.route("**/api/events", (route) => route.abort());
+    await rDown.goto(`${base}/remote.html`);
+    await rDown.waitForTimeout(700);
+    const down = await rDown.evaluate(() => ({
+      label: document.getElementById("connLabel").textContent,
+      labelVis: getComputedStyle(document.getElementById("connLabel")).display !== "none",
+      headerH: document.querySelector("header").getBoundingClientRect().height }));
+    assert.equal(down.labelVis, true, `remote 390 caída: texto sumiu ${JSON.stringify(down)}`);
+    assert.ok(down.headerH <= 150, `remote 390 caída: header ${down.headerH}px`);
+    await rDown.close();
+    // ≥600 mantém a informação: perfil visível com alvo ≥44 e texto da conexão.
+    const r600 = await browser.newPage({ viewport: { width: 600, height: 900 }, locale: "pt-BR" });
+    await mock(r600);
+    await r600.goto(`${base}/remote.html`);
+    await r600.waitForTimeout(600);
+    const wide = await r600.evaluate(() => { const p = document.getElementById("profileSeal");
+      return { profileH: p.getBoundingClientRect().height,
+        profileVis: getComputedStyle(p).display !== "none",
+        connTextVis: getComputedStyle(document.getElementById("connLabel")).display !== "none" }; });
+    assert.ok(wide.profileVis && wide.profileH >= 44 && wide.connTextVis,
+      `remote 600: informação/alvo ${JSON.stringify(wide)}`);
+    await r600.close();
 
     console.log("mobile-responsive: ok (remote+app, 10 viewports × claro/escuro, tema/nav/readonly)");
   } finally {

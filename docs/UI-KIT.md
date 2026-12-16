@@ -226,14 +226,20 @@ Seções do painel arrastam com elevação e espaço tracejado; teclado com
 setas/Home/End, Esc cancela. **Ordem de partes/mídias nunca é reordenável** — é a
 sequência editorial oficial.
 
-### Navegação: cabeçalho + trilho (sem top nav nova)
+### Navegação: cabeçalho agrupado + trilho (sem top nav de links)
 
 Não existe uma segunda barra superior de links: o **cabeçalho fixo** é a barra global
-(título/contexto à esquerda; busca, conexão, vivo, histórico, tema, configurações à
-direita), a faixa de reunião abaixo é contextual (tipo, atualizar, cântico, semana) e
-o **trilho lateral** é a navegação de seções (ícones com rótulo em hover/foco e
-marcador do item atual). Criar top nav duplicaria o trilho e roubaria altura do dock.
-Detalhe e justificativa em `DESIGN.md` (Navigation).
+no padrão `TopNav`/`TopNavMenu` do Astryx adaptado — só o crítico visível (título/
+contexto à esquerda; perfil, busca, conexão, VIVO e configurações à direita) e o
+secundário (histórico com badge no gatilho, tema, guia) agrupado no menu rico
+**Mais** (`data-ui-menu`, item com rótulo+descrição, abre por clique/tecla, nunca
+hover; itens-proxy clicam nos botões originais, IDs/listeners intactos). A faixa de
+reunião abaixo é contextual (tipo, atualizar, cântico, semana) e o **trilho lateral**
+é a navegação de seções. Em largura reduzida (≤599px, dock/zoom) o cabeçalho fica em
+uma linha ≤56px: título some do visual (fica p/ leitor de tela), perfil só avatar,
+conexão só ponto com o estado no `aria-label`, alvos de 44px em toque — nada ao vivo
+(VIVO/ENSAIO/ribbon) entra no menu. Regressão: `npm run test:panel-narrow`
+(320/390/600/768/1024 × claro/escuro). Detalhe em `DESIGN.md` (Navigation).
 
 ### Overlay (OBS)
 

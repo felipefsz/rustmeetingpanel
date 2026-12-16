@@ -42,7 +42,9 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
 
     // 3. Only one popover is open at a time; outside press closes.
     await trigger.click();
-    await page.locator(".notification-menu [data-ui-trigger]").click();
+    // History lives in the header More menu now (proxy of the hidden original).
+    await page.locator("#headerMoreTrigger").click();
+    await page.locator("#headerMoreHistory").click();
     assert.equal(await trigger.getAttribute("aria-expanded"), "false");
     assert.equal(await page.locator(".notification-menu [data-ui-trigger]").getAttribute("aria-expanded"), "true");
     await page.mouse.click(5, 450);
