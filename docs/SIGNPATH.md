@@ -108,7 +108,7 @@ publicar no momento certo. Contexto de custo/alternativas:
 >
 > The project is already released in the form to be signed: the
 > Windows executable `meetingpanel.exe` is published on GitHub
-> Releases (current public release: v2.5.0), together with a per-user
+> Releases (current public release: v2.6.0), together with a per-user
 > NSIS installer (`packaging/meetingpanel.nsi`). Both artifacts carry
 > product name/version metadata (VERSIONINFO embedded at build time,
 > version synced with the package version). Builds are automated and
