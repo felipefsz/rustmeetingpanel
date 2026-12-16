@@ -3,11 +3,12 @@
 ## Escopo
 
 O painel foi projetado para uso local e escuta em `127.0.0.1:9387` por padrão,
-nos dois backends (PowerShell oficial; Rust no branch `rust-migration`). Ele
-não deve ser publicado diretamente na internet: não há autenticação para
-exposição pública nem TLS próprio.
+no backend **Rust oficial** (`main`); o PowerShell v1.1.0 em `legacy/ps1/` é
+legado sem manutenção e não recebe correções de segurança. Ele não deve ser
+publicado diretamente na internet: não há autenticação para exposição
+pública nem TLS próprio.
 
-No app Rust existe rede local **opt-in** (`settings.lanEnabled`, desligada por
+Existe rede local **opt-in** (`settings.lanEnabled`, desligada por
 padrão; ligar/desligar vale ao reiniciar). Com ela ligada, aparelhos remotos
 precisam estar pareados por QR code (token de uso único, 5 min; só o hash
 SHA-256 é guardado) e têm papel **só ver** (sessão de 30 dias, somente
@@ -27,13 +28,21 @@ headers CORS. Aparelhos pareados podem ser revogados na janela do app.
 - `.env`, estado, cache e logs ficam fora do controle de versão.
 - Conteúdo remoto é validado por idioma, semana, publicação e documento antes
   de substituir estado ou cache.
-- Atualização automática (Rust): só releases do GitHub do próprio projeto,
+- CSRF local: mutações só-locais exigem header próprio ou origem local —
+  um site aberto no navegador do operador não consegue comandar o painel.
+- Aparelho só-ver recebe snapshot reduzido do estado (sem settings, perfis
+  alheios, guid da congregação ou diagnósticos) em `/api/state`, SSE e
+  `/api/calendar`; revogar o aparelho ou expirar a sessão encerra o stream
+  ao vivo em até um ping.
+- Descoberta mDNS é opt-in e desligada por padrão; só anuncia o serviço na
+  rede local, sem abrir acesso (pareamento continua obrigatório).
+- Atualização automática: só releases do GitHub do próprio projeto,
   com digest SHA-256 publicado obrigatório (sem digest, não aplica),
   health-check do binário novo antes da troca e rollback para `.old.exe`.
 - obs-websocket (opcional, desligado por padrão): a senha fica fora do
   `state.json` (`storage/runtime/`, permissões restritas ao usuário) e só é
   enviada a host loopback/privado, nunca a host público.
-- O crate Rust usa `#![forbid(unsafe_code)]`; dependências são auditadas no CI
+- O crate usa `#![forbid(unsafe_code)]`; dependências são auditadas no CI
   (`cargo audit`/clippy) e o `Cargo.lock` é versionado.
 
 Não coloque tokens, senhas ou chaves em código, `storage/`, `cache/` ou issues

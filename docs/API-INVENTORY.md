@@ -1,13 +1,17 @@
 # Inventário de rotas /api/*
 
-Estado real (2026-12-14): backend Rust em `src/main.rs` (axum) é a
-fonte das rotas; a tabela abaixo registra a origem PowerShell
-(`src/server/Routes.ps1`) e a fase do porte. Total no Rust: **36 rotas
-`/api/*`, 40 pares método+rota** (27 herdadas + 9 novas; `/api/state` tem
-GET/HEAD/POST). Contrato de métodos/405: `API_ROUTES` em `main.rs`
-(inclui `/api/calendar`; `DELETE /api/pair/devices/{id}` existe no router
-mas fora de `API_ROUTES`). Fora da API: `/` → `/panel.html` (permanente),
-`/remote` → `/remote.html`, `/pair`, `/icons/{name}`, `/favicon.ico`
+Estado real (2026-12-16; pública 2.4.0, 2.5.0 em desenvolvimento):
+backend Rust oficial na `main` (`src/main.rs`, axum) é a fonte das
+rotas; a tabela abaixo registra a origem PowerShell legado
+(`legacy/ps1/server/Routes.ps1`) e a fase do porte. Total no Rust:
+**46 rotas `/api/*`, 50 pares método+rota** (`/api/state` tem
+GET/HEAD/POST; health e video/state têm GET/HEAD). Contrato de
+métodos/405: `API_ROUTES` em `main.rs` (45 rotas, inclui
+`/api/calendar`; `DELETE /api/pair/devices/{id}` existe no router mas
+fora de `API_ROUTES`). Fora da API: URLs limpas `/` → `/panel`
+(permanente), `/panel`, `/overlay`, `/app`, `/remote`, `/guide`
+(guia embutido de `docs/guide.html`), `/pair` (as formas `.html`
+seguem aceitas como estáticos), `/icons/{name}`, `/favicon.ico`
 (204), `/cache/*` (`ServeDir`) e estáticos de `src/web/` embutidos
 (rust-embed, fallback disco) — páginas: `panel/overlay/app/remote/pair/
 not-found.html`, `manifest.webmanifest`, `sw.js`.
@@ -17,7 +21,7 @@ not-found.html`, `manifest.webmanifest`, `sw.js`.
 | Método | Rota | Handler | Acesso / contrato |
 |---|---|---|---|
 | GET | `/api/events` | `events::events` | SSE: snapshot `state` imediato, `video` p/ telemetria, `ping` a cada 15 s; polling `/api/state` é fallback |
-| GET | `/api/app/status` | `appstatus::status` | só localhost; versão/uptime/semana/download/OBS/log (50 linhas) p/ `/app.html` |
+| GET | `/api/app/status` | `appstatus::status` | só localhost; versão/uptime/semana/download/OBS/log (50 linhas) p/ `/app` |
 | POST | `/api/pair/token` | `pairing::pair_token` | só localhost; `{role?}` view/operate, token único 5 min, devolve URL `/pair?token=…`; 409 se LAN desligada |
 | POST | `/api/pair/claim` | `pairing::pair_claim` | público no LAN; `{token,deviceName}`, papel vem do token; cookie `meetingpanel_session` HttpOnly SameSite=Lax (view 30 d, operate 12 h) |
 | GET | `/api/pair/devices` | `pairing::pair_devices` | só localhost; lista sem hashes |
@@ -25,6 +29,16 @@ not-found.html`, `manifest.webmanifest`, `sw.js`.
 | POST | `/api/obs/password` | `obs::set_password` | só localhost + CSRF; vazio apaga; senha fora do state (`storage/runtime/obs-password.txt`) |
 | GET | `/api/update/check` | `selfupdate::check` | só localhost; GitHub Releases, somente leitura |
 | POST | `/api/update/apply` | `selfupdate::apply` | só localhost + CSRF; SHA-256 do asset + health-check do binário novo, troca com `.old.exe` e reinicia |
+| GET | `/api/session` | `pairing::session_info` | papel/nome/expiração do aparelho chamador; sem sessão pareada responde local/operate (allowlist view) |
+| GET | `/api/congregations` | `calendar::congregations` | só localhost; proxy hub.jw.org: `?q=<nome>` busca, `?guid=<uuid>` confere congregação salva |
+| POST | `/api/profiles` | `profiles::profiles_post` | só localhost + CSRF; `{action: create\|update\|delete\|switch, id?, profile?, confirmLive?}`; troca com reunião ao vivo = 409 sem confirmação |
+| GET | `/api/backup` | `backup::export` | só localhost; exporta settings/perfis/mídias/oradores, nunca segredos (senha OBS/sessões fora) |
+| POST | `/api/backup/restore` | `backup::restore` | só localhost + CSRF; sem `confirm` devolve resumo; guarda ponto de desfazer e exige `confirmLive` com reunião ao vivo |
+| POST | `/api/backup/undo` | `backup::undo_restore` | só localhost + CSRF; desfaz a última restauração (consome o ponto) |
+| GET | `/api/diagnostics` | `backup::diagnostics` | só localhost; texto de diagnóstico redigido (versão/sistema/semana/cache/LAN/OBS) |
+| POST | `/api/rehearsal` | `action::rehearsal` | só localhost + CSRF; `{enabled}` liga/desliga modo ensaio (para vídeo, oculta overlay) |
+| POST | `/api/cache/prune` | `backup::cache_prune` | só localhost + CSRF; libera espaço agora (nunca a semana ativa), devolve removidos/bytes |
+| GET | `/api/obs/scenes` | `obs::scenes` | só localhost; nomes das cenas do OBS (desligado = lista vazia, sem rede) |
 
 Fora da API: `GET /icons/icon-192.png|icon-512.png|icon-maskable-512.png`
 (`icons::icon`, PNG gerado em runtime, cache 1 d; outro nome = 404) e
@@ -33,13 +47,23 @@ Fora da API: `GET /icons/icon-192.png|icon-512.png|icon-maskable-512.png`
 Acesso LAN (`auth.rs`, só com `settings.lanEnabled` no bind; senão
 loopback): remoto exige Host IP privado/loopback e sessão pareada, exceto
 `/pair`, claim e assets do pareamento. `view` lê allowlist
-(health/state/events/video-state/calendar/languages/song-catalog/
-preflight + estáticos/cache); `operate` soma POST timer/action/video/
-speaker/notification com sinal CSRF. Pair-admin, update, shutdown,
-settings, upload, refresh, program, meeting-type, weekend-opening-song,
-obs/password, import-playlist, `/app.html` e `/overlay.html` são
-localhost-only mesmo para operate. Loopback com Host de domínio é
-recusado (DNS rebinding).
+(health/state/events/video-state/calendar/languages/session/
+song-catalog/preflight + estáticos/cache) e recebe **snapshot
+reduzido** em `/api/state` e no SSE (`store::view_projection`;
+loopback e `operate` recebem o completo); `operate` soma POST
+timer/action/video/speaker/notification com sinal CSRF.
+Localhost-only mesmo para operate (lista completa de `auth.rs`):
+pair/token, pair/devices (GET e DELETE), update/*, import-playlist*,
+shutdown, app/status, settings, profiles, backup, backup/restore,
+backup/undo, diagnostics, congregations, rehearsal, cache/prune,
+obs/scenes, obs/password, media, media/upload, video/upload, refresh,
+catalog/refresh, program, meeting-type, weekend-opening-song,
+POST `/api/state`, `/app` e `/overlay` (e formas `.html`).
+Loopback com Host de domínio é recusado (DNS rebinding) e mutação
+localhost-only vinda de loopback exige prova CSRF (header
+`X-MeetingPanel-Action` ou Origin/Referer loopback); os POSTs de
+operação (timer/action/video/speaker/notification) são isentos —
+superfície documentada do Stream Deck.
 
 | Método | Rota | Handler (arquivo) | Fase |
 |---|---|---|---|

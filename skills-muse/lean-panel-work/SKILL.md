@@ -6,7 +6,7 @@ continua obrigatória; o corte é em enchimento, não em conteúdo.
 ## Antes de escrever código (escada)
 1. Precisa existir? Se não, não escreva.
 2. O projeto já tem? Reuse primitiva do UI kit, função do servidor, token CSS.
-3. A plataforma já faz? HTML/CSS/JS nativo, PowerShell/Rust stdlib.
+3. A plataforma já faz? HTML/CSS/JS nativo, Rust stdlib (PowerShell é legado).
 4. Dependência já vendorizada resolve? Use.
 5. Só então escreva o mínimo, patch pequeno, sem duplicar.
 

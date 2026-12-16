@@ -1,7 +1,11 @@
 # Especificação do download de mídia (porte fiel)
 
-Fontes: `src/server/MediaDownload.ps1` (314 linhas), `Cache.ps1`, `Net.ps1`,
-toast em `src/web/panel.js:1961-2013`. Objetivo: portar sem mudar comportamento.
+Fontes históricas (PowerShell legado): `legacy/ps1/server/MediaDownload.ps1`,
+`legacy/ps1/server/Cache.ps1`, `legacy/ps1/server/Net.ps1`; toast em
+`src/web/panel.js`. Objetivo original: portar sem mudar comportamento.
+O Rust é o servidor oficial na `main` (pública 2.4.0, 2.5.0 em
+desenvolvimento); o texto PS1 abaixo é histórico/contrato, e o estado
+vigente é a seção final.
 Vídeos da reunião (cânticos e partes) baixam em segundo plano após a semana
 carregar; painel e overlay tocam do disco, fora do caminho ao vivo.
 
@@ -108,7 +112,7 @@ chamada ao salvar reunião/settings/reset:
    `LastWriteTime` > 14 dias (inclui sidecar/`.part` pelo nome-base).
 5. Cache malformado nunca é apagado na limpeza de assets (inspeção manual).
 
-## Net.ps1 (texto remoto, contexto)
+## Net.ps1 legado (texto remoto, contexto histórico)
 
 `Get-RemoteText`: candidatos de `Get-SourceRequestCandidates`, 2 tentativas
 por candidato (pausa 350 ms), redirect máx. 5, URL final validada por
@@ -131,3 +135,8 @@ ou heartbeat de 2 s. `state.mediaDownload` ganha `bytesDownloaded`,
 600 s com a biblioteca atual; não há watchdog de worker morto (90 s).
 Limpeza: `weekcache::prune_for_state`/`prune` (retenção por
 `settings.cacheWeeks`, mídia compartilhada >14 d sem referência).
+Quota de tamanho: `settings.cacheMaxGb` (padrão 8, clamp 2–64) limita
+o cache na poda; o medidor de uso aparece nas configurações
+(`cacheBytes`/`cacheMaxBytes` de `/api/app/status`) e
+`POST /api/cache/prune` (só localhost) libera espaço na hora, nunca
+apagando a semana ativa.

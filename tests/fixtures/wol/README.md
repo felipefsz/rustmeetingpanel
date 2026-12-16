@@ -2,7 +2,7 @@
 
 Capturado em 2026-12-14 com curl (User-Agent MeetingPanel/1.1.0), semana
 ISO 51 de 2026, português. HTML bruto, sem edição — referência para portar
-o parsing de `MeetingData.ps1`/`Meetings.ps1` e testar diff campo a campo.
+o parsing de `legacy/ps1/server/MeetingData.ps1`/`legacy/ps1/server/Meetings.ps1` (legado) e testar diff campo a campo.
 
 | Arquivo | URL |
 |---|---|

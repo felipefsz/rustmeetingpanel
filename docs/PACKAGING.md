@@ -1,37 +1,51 @@
-# Empacotamento (Fase 6)
+# Empacotamento e distribuição
 
-> Estado (2026-12-14): exe, janela, tray, self-update e CI prontos
-> (95/95 testes). Falta validação no Windows/OBS, ZIP de distribuição
-> e a primeira GitHub Release com o asset `meetingpanel.exe`.
+> Estado (2026-12-16): **Rust é o oficial na `main`** (PowerShell é
+> legado em `legacy/ps1/`). Releases publicadas até a **2.4.0**
+> (Windows + Linux juntos); **2.5.0 em desenvolvimento**,
+> aguardando publicação. Caminho gratuito completo em
+> `docs/DISTRIBUTION.md` (Camada 5).
 
 ## Forma de distribuição
-- **Exe único** `meetingpanel.exe` (Windows primeiro; Linux para testes),
-  compilado em release pelo CI (`.github/workflows/rust.yml`).
-- **ZIP de distribuição**: exe + pastas de dados vazias/seed. Sem instalador
-  na primeira versão; atualizar = baixar ZIP novo e substituir o exe.
+- **Binário único por sistema**: `meetingpanel.exe` (Windows) e
+  `meetingpanel` (**Linux oficial**, não só teste), compilados em
+  release pelo CI (`.github/workflows/rust.yml`) e publicados juntos
+  na GitHub Release `vX.Y.Z` (texto PT, linha `---`, texto EN).
+- **Formatos**: exe/binário portátil; instalador Windows **NSIS**
+  por usuário, sem administrador (`packaging/meetingpanel.nsi`, em
+  `%LOCALAPPDATA%\MeetingPanel`); **AppImage**
+  (`scripts/package-appimage.sh`) e pacote **.deb**
+  (`scripts/package-deb.sh`) no Linux; **`SHA256SUMS`** gerado por
+  `scripts/checksums.sh`, anexado à release quando incluído. Página de download
+  PT/EN em `docs/download.html`.
 - **Frontend embutido** no binário (`rust-embed` sobre `src/web/`): o usuário
-  não precisa da pasta de código; em desenvolvimento, servir do disco atrás
-  de flag para iterar sem recompilar.
-- **Dados ao lado do exe**: `storage/` (estado, runtime) e `cache/`
-  (semanas, mídia, catálogo) ficam na mesma pasta do executável, como hoje.
-  Atualizar o exe nunca apaga dados do operador.
+  não precisa da pasta de código; em checkout de desenvolvimento, a
+  cópia em disco de `src/web/` tem precedência p/ iterar sem recompilar.
+- **Dados**: `storage/` (estado, runtime) e `cache/` (semanas, mídia,
+  catálogo) ficam ao lado do executável quando a pasta é gravável
+  (portátil). Se não for — AppImage (mount somente leitura), .deb em
+  `/usr/bin` — caem para `~/.local/share/meetingpanel`
+  (`$XDG_DATA_HOME/meetingpanel` se definido). Atualizar o binário
+  nunca apaga dados do operador.
 
 ## Regras
 - `Cargo.lock` versionado; build com `--locked` no CI e no corte.
-- Clippy `-D warnings` e `cargo audit` verdes antes de qualquer release.
-- PowerShell continua sendo o servidor oficial até o corte provar paridade
-  (ver `docs/PORTING-STATUS.md`); o ZIP Rust só vira oficial depois disso.
+- Clippy `-D warnings`, `cargo audit` e `cargo deny` verdes antes de
+  qualquer release.
+- Rust é o servidor oficial desde a v2.0.0; o PowerShell em
+  `legacy/ps1/` é legado (release `v1.1.0-ps1`), sem desenvolvimento.
 - Sem dependência de rede para operar: rede só nas fontes oficiais
   (WOL/hub/pub-media), com cache local e fallback offline.
 
 ## Janela e abertura (Windows)
 - O exe usa `windows_subsystem = "windows"`: **sem janela de terminal**.
-  No Windows abre a **janela do app** (wry, `/app.html`); painel e
+  No Windows abre a **janela do app** (wry, `/app`); painel e
   overlay abrem no navegador do operador. Fora do Windows (ou com
   `MEETINGPANEL_NO_TRAY=1`) o painel abre no navegador padrão;
   `MEETINGPANEL_NO_BROWSER=1` desliga isso (testes/CI/pós-update) e
   `MEETINGPANEL_NO_WINDOW=1` mantém a tray sem abrir a janela.
-- Logs e panics vão para `storage/meetingpanel.log` ao lado do exe.
+- Logs e panics vão para `storage/meetingpanel.log` na pasta de dados
+  (ao lado do exe ou em `~/.local/share/meetingpanel`, ver acima).
 
 ## Atualização pelo GitHub (botão nas Configurações)
 - Configurações → Geral → **Atualização do programa**: "Verificar
@@ -43,17 +57,21 @@
   binário novo roda numa porta temporária e precisa responder
   `/api/health` com a versão esperada; depois renomeia o exe atual para
   `meetingpanel.old.exe`, instala o novo e reinicia (se o novo fechar ao
-  abrir, volta o `.old.exe` sozinho). Apply/shutdown exigem header
-  customizado ou Origin/Referer loopback (CSRF). Nada atualiza sem o
-  operador clicar.
-- **Passo manual de publicação** (a integração não tem permissão para
-  mexer em `.github/workflows/`): para o botão funcionar, cada versão
-  precisa de uma **GitHub Release** com tag `vX.Y.Z` (maior que a versão
-  do `Cargo.toml` instalado) e o asset **`meetingpanel.exe`** anexado
-  (o artifact `meetingpanel-windows-latest` do CI). Sem release, o botão
-  responde "Nenhuma versão publicada no GitHub ainda."
+  abrir, volta o `.old.exe` sozinho; o `.old.exe` é apagado depois que
+  a nova versão prova que abre, ou no próximo boot). Apply/shutdown
+  exigem header customizado ou Origin/Referer loopback (CSRF). Nada
+  atualiza sem o operador clicar. O self-update troca o exe do
+  Windows; no Linux a atualização é baixar o binário/AppImage/.deb
+  novo da release (dados ficam).
+- **Publicação** (manual; a integração não tem permissão para mexer em
+  `.github/workflows/`): cada versão vira uma **GitHub Release** com
+  tag `vX.Y.Z` (maior que a do `Cargo.toml` instalado, sem pular
+  número), assets `meetingpanel.exe` + `meetingpanel` (artifacts do
+  CI); `SHA256SUMS`, .deb, AppImage e instalador NSIS quando anexados.
+  Publicadas até a 2.4.0; 2.5.0 em desenvolvimento.
   Automatizar depois: job no workflow, em push de tag `v*`, que cria a
-  release e anexa o exe — requer edição do workflow por quem tem acesso.
+  release e anexa os assets — requer edição do workflow por quem tem
+  acesso.
 
 ## Tamanho do binário
 - Perfil release: `opt-level = "s"`, `lto = true`, `codegen-units = 1`,
@@ -64,14 +82,14 @@
   rustls, regex e o frontend embutido via rust-embed. O PS1 "pesava
   menos" porque o interpretador e as DLLs já estavam no Windows.
 
-## Bandeja do Windows e página do servidor (/app.html)
+## Bandeja do Windows e página do servidor (/app)
 - No Windows o exe fica na **bandeja do sistema** (perto do relógio),
   sem janela de terminal: clique duplo abre o painel; botão direito abre
   o menu **Abrir painel / Abrir overlay (OBS) / Status do servidor /
   Configurações / Verificar atualização / Sair**. Se o servidor cair, o
   processo inteiro sai (nada de ícone zumbi). `MEETINGPANEL_NO_TRAY=1`
   desliga a bandeja (CI e o teste de abertura da auto-atualização).
-- **`/app.html`** é a página do próprio exe: versão, endereço, uptime,
+- **`/app`** é a página do próprio exe (a forma `/app.html` segue aceita): versão, endereço, uptime,
   semana ativa, preparação, downloads, registro recente
   (`storage/meetingpanel.log`), botões para painel/overlay, verificar e
   aplicar atualização e encerrar o servidor. Dados de
@@ -85,12 +103,13 @@
   com acesso ao repositório), então um exe sem credencial não consegue
   buscá-lo — e embutir token no exe seria vazar credencial.
 - Alternativas para dev, sem token no exe:
-  1. **Pre-release**: publicar uma Release marcada como *pre-release*
-     (tag ex. `v1.2.0-dev.3`) com `meetingpanel.exe` anexado. Atenção:
-     `/releases/latest` ignora pre-releases; para o botão enxergar dev,
-     o check precisaria de um canal configurável (ex. listar releases e
-     aceitar pre-release quando `MEETINGPANEL_UPDATE_CHANNEL=dev`) —
-     ainda não implementado, fica como próximo passo se valer.
+  1. **Pre-release / canal dev**: publicar uma Release marcada como
+     *pre-release* (tag ex. `v2.6.0-dev.3`) com `meetingpanel.exe`
+     anexado. Atenção: `/releases/latest` ignora pre-releases, então o
+     botão não enxerga dev hoje. O desenho do canal dev está em
+     `docs/DISTRIBUTION.md`: preferência `settings.updateChannel:
+     "stable"|"dev"` (padrão `"stable"`, só o PC muda; o servidor
+     decide, nunca o cliente) — **documentado, ainda não ligado**.
   2. **Manual (hoje)**: baixar o artifact `meetingpanel-windows-latest`
      do CI logado no GitHub e substituir o exe (dados ao lado ficam).
   3. **Automatizar a release**: job no workflow em push de tag `v*`

@@ -1,5 +1,12 @@
 # Meeting Panel - Documentação Completa do Projeto
 
+> **Histórico pré-corte (PowerShell).** Estado atual: Rust oficial na
+> `main` (PS1 legado em `legacy/ps1/`), v2.5.0 em desenvolvimento
+> (pública: 2.4.0), camadas 0–5 fechadas no essencial, Android pausado.
+> Onde este texto divergir do código, vale o código (`src/*.rs`) e
+> `docs/ROADMAP.md` / `docs/API-INVENTORY.md`.
+
+
 ## Visão Geral
 
 - **Nome do Projeto**: Meeting Panel - Reunião do Meio de Semana e Fim de Semana
@@ -15,11 +22,10 @@
   - Lower thirds
   - Importação de playlist da JW Library
   - Busca local e operação assistida (próxima deixa, timeline, multiview e checklist)
-- **Tecnologias**: HTML/CSS/JS puro (frontend) + backend PowerShell
-  (oficial em `main`) e **Rust/axum completo no branch
-  `rust-migration`** (95/95 testes), aguardando validação no
-  Windows/OBS e aprovação do corte; npm só para validação e testes.
-  Estado vivo: docs/PORTING-STATUS.md
+- **Tecnologias**: HTML/CSS/JS puro (frontend) + **backend Rust/axum
+  oficial na `main`** (`src/*.rs`); PowerShell é legado em
+  `legacy/ps1/`; npm só para validação e testes. Estado vivo:
+  docs/ROADMAP.md e docs/PENDING-FIXES.md
 - **Porta**: 9387 (loopback por padrão; LAN opt-in com pareamento QR
   e papéis ver/operar no Rust)
 - **Repositório**: `<repo-root>`
@@ -109,7 +115,7 @@
 - **Fonte da tela OBS** – Pequena | Normal | Grande
 - **Tema do painel** – Claro | Escuro
 - **Semanas no cache** – 3‑52 (padrão 3)
-- **Qualidade de vídeo** – 240p | 360p | 480p | 720p | 1080p (padrão)
+- **Qualidade de vídeo** – 240p | 360p | 480p | 720p (padrão) | 1080p
 - **Atraso para mostrar capa** – 0‑120 s
 
 ### Painéis
@@ -175,11 +181,11 @@ meetingpanel/
 │   ├── shared/               # Logos, ícones e imagens comuns
 │   └── external/             # Vídeos enviados pelo usuário
 │
-├── releases/
-│   └── v1.0.0/               # Versão estável inicial
+├── legacy/ps1/              # PowerShell legado (pré-corte)
+│   └── server/               # Módulos PS1 antigos
 │
 └── src/
-    ├── server/               # Módulos PowerShell e servidor de arquivos
+    ├── *.rs                  # Backend Rust oficial (main, store, ops, refresh…)
     └── web/
         ├── panel.html        # Interface de controle (dock OBS ou navegador)
         ├── panel.js          # Lógica UI, chamadas API ao servidor
@@ -200,8 +206,8 @@ meetingpanel/
 
 ## 7. APIs e Rotas HTTP
 
-Principais rotas HTTP; o contrato completo e os tipos de resposta estão em
-`docs/TECHNICAL-DOCUMENTATION.md`:
+Principais rotas HTTP (~45 no total); o inventário completo e atual está em
+`docs/API-INVENTORY.md` (inclui `/api/session`, `/api/congregations`, `/api/profiles`, `/api/backup*`, `/api/diagnostics`, `/api/rehearsal`, `/api/cache/prune`, `/api/obs/scenes`):
 
 ### GET /api/health
 - Propósito: Verificação de saúde
@@ -283,8 +289,8 @@ Principais rotas HTTP; o contrato completo e os tipos de resposta estão em
 - Validação de caminho: deve estar dentro da raiz cache
 
 ### Rotas estáticas
-- `/` e `/panel.html`: painel de controle
-- `/overlay.html`: saída para Browser Source do OBS
+- `/` e `/panel`: painel de controle (`.html` ainda aceito; idem `/overlay`, `/app`, `/remote`)
+- `/overlay`: saída para Browser Source do OBS
 - `/robots.txt`: bloqueio de indexação
 - `/favicon.ico`: ícone local ou resposta `204`
 - Rotas desconhecidas: 404 HTML; `/api/*` desconhecidas: 404 JSON
@@ -543,44 +549,36 @@ Documenta arquitetura completa de vídeo.
 - Path: `<repo-root>`
 - Current version: 2.5.0
 - Port: 9387
-- Language: PowerShell (backend oficial) + Rust na raiz (branch rust-migration, aguardando corte), HTML/CSS/JS (frontend)
+- Language: Rust (backend oficial na main, `src/*.rs`; PS1 legado em `legacy/ps1/`), HTML/CSS/JS (frontend)
 - No runtime frameworks; npm is used for checks and tests only
 
 ### If user asks to "add a new feature"
 1. Check section 9 for existing patterns
-2. Backend: add route in Handle-Request
+2. Backend: add route in `src/main.rs` (+ module in `src/*.rs`); register in `API_ROUTES` and docs/API-INVENTORY.md
 3. Frontend: add to panel.js or overlay.js
 4. Test in browser
 
 ### If user asks to "fix a bug"
 1. Check section 12 for known bugs and fixes
-2. If not in list, trace from panel.js → Start-Panel.ps1 → overlay.js
+2. If not in list, trace from panel.js → `src/*.rs` (main/ops/store) → overlay.js
 3. Common causes: CSS [hidden] overrides, async/timing, JSON parsing
 
 ### If user asks to "add a new setting"
-1. New-DefaultState function in src/server/State.ps1
+1. Default state in `src/store.rs`
 2. Add to settings object
-3. Add migration in Initialize-State
-4. Add to Update-SettingsFromRequest validation
+3. Add migration in `src/store.rs` (state version atual: 9)
+4. Add validation in the settings handler (`src/ops.rs`/`src/main.rs`)
 5. Add UI in panel.html settings dialog
 6. Add to panel.js settings load/save
 
 ### If user asks to "add a new API route"
-Template in src/server/Routes.ps1 Handle-Request:
-```powershell
-if ($path -eq '/api/YOUR_ROUTE' -and $method -eq 'POST') {
-    $incoming = (Get-RequestBody -Request $request) | ConvertFrom-Json
-    # Your logic here
-    Send-JsonResponse -Context $Context -Value ([pscustomobject]@{ ok = $true })
-    return
-}
-```
+Register in `API_ROUTES` + router in `src/main.rs`, handler in the
+domain module (`src/*.rs`); document in docs/API-INVENTORY.md.
 
 ### If user asks to "update version"
 1. Edit `version` in config/app.json (the only manual step; the server, health route, panel footer and User-Agent read it at runtime)
 2. Run `npm run sync:app` to propagate it to package.json, package-lock.json, README.md, docs and the panel.html fallback
-3. Create new release folder: releases/vX.Y.Z/
-4. Run backup script: Compress-Archive
+3. Publish a GitHub Release (Windows + Linux, PT/EN text) — no `releases/` folder in the repo; installer NSIS exists (`packaging/meetingpanel.nsi`)
 
 ### Common Pitfalls
 - CSS `display: flex` overrides `[hidden]` attribute - always add [hidden] override
@@ -593,17 +591,18 @@ if ($path -eq '/api/YOUR_ROUTE' -and $method -eq 'POST') {
 ### Key File Locations
 | Functionality | File |
 |---|---|---|
-| Main state and HTTP routes | `src/server/State.ps1`, `StateUpdates.ps1`, `Routes.ps1` |
-| Source registry | `src/server/SourceRegistry.ps1` |
-| WOL bibliography catalog | `src/server/WolCatalog.ps1` |
-| Meeting and Watchtower parsers | `src/server/Meetings.ps1` and `MeetingData.ps1` |
-| Playlist import | `src/server/Playlist.ps1` |
-| Media library and uploads | `src/server/Media.ps1` |
+| Main state and HTTP routes | `src/main.rs`, `src/store.rs`, `src/ops.rs` |
+| Source registry / WOL catalog | `src/sources.rs` |
+| Meeting and Watchtower parsers | `src/meeting_data.rs`, `src/refresh.rs` |
+| Playlist import | `src/playlist.rs` |
+| Media library and uploads | `src/media.rs`, `src/upload.rs`, `src/download.rs` |
+| Profiles / calendar / rehearsal | `src/profiles.rs`, `src/calendar.rs`, `src/action.rs` |
+| (Legado PowerShell) | `legacy/ps1/server/*.ps1` |
 | Panel UI | `src/web/panel.html`, `src/web/panel.js`, `src/web/media-panel.js` |
 | OBS overlay | `src/web/overlay.html`, `src/web/overlay.js` |
 
 ### Testing Checklist
-1. Start server → panel opens, overlay available at /overlay.html
+1. Start server → panel opens, overlay available at /overlay
 2. Show cover → overlay shows week cover
 3. Select part → overlay shows part
 4. Start timer → overlay shows countdown

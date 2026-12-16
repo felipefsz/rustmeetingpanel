@@ -22,7 +22,7 @@ cliques, controlar o `<video>` diretamente ou enviar comandos em loop.
 ## Leitura ao vivo e limites
 
 - `GET /api/events` (SSE, backend Rust) existe para painel/overlay; para
-  automacao simples prefira `GET /api/state`. No PowerShell nao ha SSE.
+  automacao simples prefira `GET /api/state`. (O PS1 legado, em `legacy/ps1/`, nao tinha SSE.)
 - Automacao remota na rede local exige aparelho pareado (papel operate
   para timer/action/speaker); configuracoes, upload, refresh e
   desligamento sao somente no proprio computador.

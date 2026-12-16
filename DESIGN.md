@@ -206,14 +206,17 @@ mantém um marcador móvel para a seção atual. Ela nasce alinhada à prévia d
 e, ao rolar, se acomoda no centro visual da viewport. Nunca sobrepõe cartões,
 HUD, notificações ou o indicador `No ar`; no mobile continua em uma coluna
 dedicada, sem virar barra inferior nem reduzir a área
-útil com rótulos permanentes.
+útil com rótulos permanentes. Isso vale para o **painel**; remote e app são
+superfícies mobile próprias, com bottom nav e top menu (ver Navigation).
 
 O resumo da reunião aparece antes dos cartões operacionais. Mídia, programa,
 QR, timer e lower thirds usam agrupamentos com cabeçalho, conteúdo e ação
 primária clara. Modais respeitam `100vw` e `100dvh`, mantêm foco e deixam o HUD,
 notificações e indicador `No ar` acima da camada de diálogo.
 
-O overlay é uma composição absoluta de cenas 16:9. Capa e partes usam grades
+O overlay é uma composição absoluta de cenas 16:9 que escala por resolução
+(720p a 4K) e também em ultrawide e retrato, sem cortar nomes/títulos
+longos (1080p permanece a referência). Capa e partes usam grades
 assimétricas, textos com `clamp()` e áreas de imagem que não cortam conteúdo
 essencial. Cenas de vídeo e imagem são exclusivas; a saída não recebe
 navegação, breadcrumbs, paginação ou controles de operação.
@@ -223,8 +226,8 @@ Breakpoints observados em `panel.css` e `overlay.css` incluem `1260px`,
 reorganizam controles, sem criar uma segunda identidade mobile.
 
 **The Safe Frame Rule.** Toda composição do overlay deve permanecer dentro da
-área segura em 720p, 1080p e 4K, incluindo títulos longos, lower thirds, QR e
-imagens.
+área segura em 720p, 1080p, 4K, ultrawide e retrato, incluindo títulos
+longos, lower thirds, QR e imagens.
 
 ## Elevation & Depth
 
@@ -305,7 +308,7 @@ ser cortados para acomodar uma forma.
 
 ### Navigation
 
-Não há uma top nav bar de links separada, de propósito: o cabeçalho fixo já é a
+No **painel** não há uma top nav bar de links separada, de propósito: o cabeçalho fixo já é a
 barra global (título/contexto à esquerda; busca, conexão, indicador ao vivo,
 histórico, tema e configurações à direita — utilidades, como no menu superior
 editorial de referência, poucos destinos nomeados e hierarquia rasa), a faixa de
@@ -317,6 +320,15 @@ passa a fazer sentido se surgirem áreas distintas da operação (biblioteca,
 relatórios), como troca de área com até cinco itens. A faixa "no ar" é superfície
 de status quadrada com borda viva, não pílula flutuante sobre o conteúdo. O
 overlay não possui navegação visível.
+
+**Remote e app** seguem o padrão mobile do kit compartilhado
+(`mobile-kit.css`/`mobile-kit.js`): bottom nav animada com indicador
+deslizante, top menu animado e tema claro/escuro por aparelho, independente
+do PC; o app adapta o layout por tamanho (celular pequeno/grande, tablet
+com rail, paisagem). O picker de perfis de congregação (escolha estilo
+Netflix) e os calendários do kit (visita do viajante, congresso de 3 dias,
+assembleia — mesmo seletor da semana) reusam os mesmos tokens, foco e
+movimento do painel.
 
 Para a reunião de fim de semana, o controle `Cântico inicial` abre uma lista
 editorial pesquisável de `Cante de Coração para Jeová — Reuniões`. O diálogo tem

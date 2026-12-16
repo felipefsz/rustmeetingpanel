@@ -1,4 +1,10 @@
-# Meeting Panel — APK Android (scaffold, fase 5)
+# Meeting Panel — APK Android (scaffold Tauri, guardado/pausado)
+
+> **Estado (2026-12-16):** este scaffold Tauri está **guardado e pausado**.
+> O app que **funcionou** no celular do Andrey (2026-12-14) é o nativo
+> Kotlin/Compose + WebView em `apps/android-native/` — também pausado,
+> foco é o painel. O texto abaixo é o registro do scaffold, não o caminho
+> atual do app.
 
 Casca **Tauri 2** fina sobre o controle remoto que já existe (`/remote` +
 `/pair`, servidos pelo exe no PC). O app **não** embute o servidor nem o
@@ -6,7 +12,7 @@ frontend do painel: ele abre uma tela de conexão, valida o endereço do PC na
 rede local e navega a webview para a origem do servidor
 (`http://<ip-lan>:9387/remote`). Assim URLs relativas, cookie de sessão
 pareada e SSE funcionam exatamente como no navegador, sem CORS e sem mudar a
-API. Nada aqui entra no build atual: pasta separada, fora de `rust/` e do CI.
+API. Nada aqui entra no build atual: pasta separada, fora do crate Rust da raiz e do CI.
 
 > Estado: scaffold não compilado (sem Android SDK neste ambiente). O primeiro
 > build é o passo de validação, feito com o Andrey no Android Studio.

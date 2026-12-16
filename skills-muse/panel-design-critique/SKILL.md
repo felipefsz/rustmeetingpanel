@@ -8,7 +8,7 @@ Paleta atual é aprovada pelo Andrey; não trocar cores sem pedido.
 - Tokens: espaçamento 6px, raios editorial/inner/element/container,
   concêntrico em superfície aninhada, hairline translúcida, OKLCH nas camadas.
 - Estados: hover < destacado/foco < selecionado, visíveis nos dois temas;
-  foco de teclado sempre visível; alvo de toque ≥34px.
+  foco de teclado sempre visível; alvo de toque ≥44px (34px só no X de busca).
 - Teclado: setas/Home/End/Esc/Tab, retorno de foco, um popover por vez.
 - Movimento: molas Astryx, nada animando reprodução/polling; reduced-motion.
 - Anti-slop: sem gradiente decorativo, sem sombra genérica, sem ícone fora do

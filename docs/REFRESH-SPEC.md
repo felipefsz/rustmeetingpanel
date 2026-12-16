@@ -1,8 +1,15 @@
 # Especificação do pipeline POST /api/refresh (porte fiel)
 
-Fontes: `src/server/Routes.ps1:155`, `Workers.ps1`, `Meetings.ps1`,
+> **Histórico pré-corte (PowerShell).** Estado atual: Rust oficial na
+> `main` (PS1 legado em `legacy/ps1/`), v2.5.0 em desenvolvimento
+> (pública: 2.4.0), camadas 0–5 fechadas no essencial, Android pausado.
+> Onde este texto divergir do código, vale o código (`src/*.rs`) e
+> `docs/ROADMAP.md` / `docs/API-INVENTORY.md`.
+
+
+Fontes: `legacy/ps1/server/Routes.ps1:155`, `Workers.ps1`, `Meetings.ps1`,
 `MeetingData.ps1`, `Covers.ps1`, `Cache.ps1`, `MeetingLifecycle.ps1`,
-`SourceRegistry.ps1`, worker `-PrepareOnly` em `Start-Panel.ps1:232`.
+`SourceRegistry.ps1`, worker `-PrepareOnly` em `legacy/ps1/Start-Panel.ps1:232`.
 Objetivo: portar sem mudar comportamento. É assíncrono: a rota aceita, um
 worker monta a semana e o loop principal aplica o resultado quando chega.
 

@@ -61,23 +61,30 @@ conferência; preferir `api/memorial` + cache.
 - `jw.org/finder` pode dar 404 fora do navegador; usar `wol.jw.org/wol/finder`.
 
 ### Plano de uso no painel
-1. Configuração: buscar congregação por nome/id, guardar guid/circuito e
-   dias/horários oficiais como padrão editável.
-2. Calendário: Celebração (api/memorial) suprime reunião; assembleia/congresso
-   do circuito marca o fim de semana; visita do viajante é marcação manual
-   assistida (referência docid 1201038).
+1. ✅ Configuração: buscar congregação por nome (ID no resultado),
+   guardar guid/circuito e dias/horários oficiais como padrão editável.
+2. Calendário: assembleia/congresso do circuito marca o fim de semana ✅;
+   visita do viajante é marcação manual assistida ✅ (referência
+   docid 1201038); Celebração (api/memorial) avisa, mas ainda **não
+   suprime a reunião automaticamente** (pendente).
 3. Conteúdo: texto do ano/diário exibíveis com atribuição, cache local,
    sem redistribuir. Consultas raras e cacheadas; painel funciona offline
    com o último dado bom.
 
 ## Estado de implementação
 
-Implementado: comentários iniciais de 1 min nas duas reuniões (timeline),
-aviso de Celebração/texto do ano/diário no painel via `GET /api/calendar`
-(memorial + yeartext + diário pt, cache local, offline com último dado).
-Não implementado: suprimir reunião automaticamente no dia da Celebração,
-busca de congregação/circuito no hub, assembleia/congresso no calendário
-e marcação de visita do viajante — seguem como plano acima.
+Implementado: comentários iniciais de 1 min nas duas reuniões (timeline);
+aviso de Celebração/texto do ano/diário via `GET /api/calendar`
+(memorial + yeartext + diário pt, cache local, offline com último dado);
+**busca de congregação no hub** (`GET /api/congregations`, por nome,
+com ID no resultado e conferência por guid; circuito/grupo A/B são
+configuração do perfil, pois o hub não informa circuito na busca);
+**assembleia/congresso no calendário** (hub `meeting-search` casando
+circuito+grupo exatos, com data manual do perfil tendo precedência) e
+**marcação da semana da visita do viajante** (por perfil, com
+calendário no kit). Tudo por perfil de congregação (v2.5.0, ver abaixo).
+Resta: **suprimir a reunião automaticamente no dia da Celebração**
+(hoje o painel avisa; a supressão automática segue pendente).
 
 ### Varredura da API do hub (2026-12-15)
 Chunks do app Angular conferidos: rotas públicas são só

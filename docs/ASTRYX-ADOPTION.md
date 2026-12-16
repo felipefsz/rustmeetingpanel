@@ -61,7 +61,7 @@ Reprodução, seek, volume, polling e sincronização de vídeo nunca são anima
 - Não há select `multiple` no painel hoje; a primitiva existe e é testada, e a seleção múltipla real
   (partes com QR, exclusão de mídias) usa cartões com caixa de seleção.
 - **TopNav de links** não entrou: cabeçalho fixo (utilidades globais) + trilho lateral (seções)
-  já cobrem os papéis; barra superior duplicaria o trilho num dock estreito (ver `DESIGN.md`).
+  já cobrem os papéis; barra superior duplicaria o trilho num dock estreito (ver `../DESIGN.md`).
 - **Hover-to-open** não vale para menu de ação/seletor operacional (abre por clique/tecla);
   `ContextMenu`/`HoverCard`/`Carousel` ficam fora da operação ao vivo — no máximo complemento.
 - A biblioteca pronta para outra IA usar está em `docs/UI-KIT.md` (catálogo, exemplos, estados,

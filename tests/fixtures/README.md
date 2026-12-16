@@ -9,7 +9,7 @@ formato de JSON.
 
 ## Recapturar
 
-1. Subir: `pwsh -NoProfile -File Start-Panel.ps1 -Port 19390 -NoAutomaticUpdate`
+1. Subir: `pwsh -NoProfile -File legacy/ps1/Start-Panel.ps1 -Port 19390 -NoAutomaticUpdate`
 2. `curl` em cada rota da lista abaixo (POSTs: timer pause, notification).
 3. Normalizar os voláteis e salvar por cima, conferindo o diff.
 

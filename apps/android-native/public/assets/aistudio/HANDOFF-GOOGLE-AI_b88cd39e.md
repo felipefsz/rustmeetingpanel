@@ -1,5 +1,13 @@
 # HANDOFF — Meeting Panel Android (para a IA do Google / Android Studio)
 
+> **Histórico (2026-12-14) — superseded:** este dossiê descreve o estado
+> da época (branch `rust-migration`, PowerShell ainda oficial). Hoje o
+> **Rust é o oficial na `main`** (desde a v2.0.0), o app que funcionou é o
+> **nativo Kotlin/Compose** em `apps/android-native/` (validado em
+> 2026-12-14 e **pausado**; este scaffold Tauri ficou guardado) e as URLs
+> são limpas: `/panel`, `/overlay`, `/app`, `/remote` (`.html` ainda
+> aceito). Leia o restante como registro histórico, não como instrução atual.
+
 > **Para quem é este arquivo:** uma IA de desenvolvimento (Google AI Studio,
 > Gemini no Android Studio, ou similar) que vai continuar o app Android do
 > Meeting Panel a partir do scaffold em `apps/android/`. Leia este dossiê

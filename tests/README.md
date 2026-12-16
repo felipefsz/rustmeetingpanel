@@ -5,7 +5,8 @@ para `tests/scratch/` e não é commitado). Scripts em `package.json`.
 
 ## Estáticos (sem servidor)
 - `check-encoding.cjs`, `check-i18n.cjs`, `check-motion.cjs`,
-  `repository-layout.cjs`, `ui-kit-static.cjs`, `media-order.cjs`
+  `repository-layout.cjs`, `ui-kit-static.cjs`, `media-order.cjs`,
+  `profiles-static.cjs`, `versioninfo-static.cjs`, `report-checklist.cjs`
 - PowerShell: `check-docs.ps1`, `check-licenses.ps1`, `check-powershell.ps1`
 
 ## Servidor/fontes (PowerShell)
@@ -17,8 +18,12 @@ para `tests/scratch/` e não é commitado). Scripts em `package.json`.
 ## UI no navegador (Playwright, servidor iniciado)
 - `ui-kit.cjs`, `kit-browser.cjs`, `media-group-collapse.cjs` (servidor
   estático próprio + API mockada), `design-ui.cjs`, `media-ui.cjs`,
-  `media-audit.cjs`, `editor-ux.cjs`, `panel-navigation.cjs`, `route-ux.cjs`,
-  `operations.cjs`, `performance.cjs`
+  `media-audit.cjs`, `media-hard.cjs`, `editor-ux.cjs`,
+  `panel-navigation.cjs`, `route-ux.cjs`, `operations.cjs`,
+  `performance.cjs`, `a11y-audit.cjs`, `mobile-responsive.cjs`,
+  `overlay-resolutions.cjs`, `palette-settings.cjs`, `seek-timer.cjs`,
+  `visual-kit.cjs`, `week-calendar.cjs`, `soak.cjs` (soak acelerado),
+  `backup-drill.cjs`
 - Linha do tempo/movimento: `timeline-media.cjs`, `timeline-parts.cjs`,
   `motion-runtime.cjs`, `motion-exits.cjs`
 - Apoio: `browser-path.cjs`
@@ -26,10 +31,15 @@ para `tests/scratch/` e não é commitado). Scripts em `package.json`.
 
 ## Rust
 
-- Unitários no próprio crate (`#[cfg(test)]` em `src/*.rs`, 93 testes
-  contados em 2026-12-14): `cargo test --locked` na raiz.
+- Unitários no próprio crate (`#[cfg(test)]` em `src/**/*.rs`, 161 testes
+  anotados — 150 `#[test]` + 11 `#[tokio::test]` — contados em
+  2026-12-16): `cargo test --locked` na raiz.
 - `rust-parity.sh`: smoke de contrato contra o binário debug (health,
   state, timer, action, upload, calendar, sources/catalog status, 404/405).
-- CI `.github/workflows/rust.yml`: build release + test + clippy
-  `-D warnings` (Windows/Ubuntu) e `cargo audit`, só quando `rust/**` muda.
+- CI `.github/workflows/rust.yml`: jobs `build-test` (build release + test
+  + clippy `-D warnings`, Windows/Ubuntu), `audit` (`cargo audit`),
+  `frontend` e `deny` (`cargo-deny`); dispara em push/PR quando mudam
+  `src/**`, `Cargo.*` ou o próprio workflow. Pendência manual: `build.rs`
+  ainda está fora desses `paths` — mudança só nele não dispara o CI
+  (a integração não edita o workflow; Andrey cola o ajuste).
 - Fixtures: ver `tests/fixtures/README.md` e `tests/fixtures/wol/README.md`.

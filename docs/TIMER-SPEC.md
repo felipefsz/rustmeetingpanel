@@ -1,7 +1,14 @@
 # Especificação do temporizador (porte fiel de `Timer.ps1`)
 
-Fonte: `src/server/Timer.ps1` (186 linhas), `src/server/Timeline.ps1:440-575`,
-`Start-Panel.ps1:318-333`, frontend `src/web/overlay.js:438-450` e
+> **Histórico pré-corte (PowerShell).** Estado atual: Rust oficial na
+> `main` (PS1 legado em `legacy/ps1/`), v2.5.0 em desenvolvimento
+> (pública: 2.4.0), camadas 0–5 fechadas no essencial, Android pausado.
+> Onde este texto divergir do código, vale o código (`src/*.rs`) e
+> `docs/ROADMAP.md` / `docs/API-INVENTORY.md`.
+
+
+Fonte: `legacy/ps1/server/Timer.ps1` (186 linhas), `legacy/ps1/server/Timeline.ps1:440-575`,
+`legacy/ps1/Start-Panel.ps1:318-333`, frontend `src/web/overlay.js:438-450` e
 `src/web/panel.js:1810-1830`. Objetivo: portar sem mudar comportamento.
 
 ## Modelo

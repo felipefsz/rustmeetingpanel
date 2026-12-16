@@ -1,12 +1,13 @@
-# Roteiro — Meeting Panel pós-v2.0.1
+# Roteiro — Meeting Panel pós-v2.5.0
 
-Atualizado 2026-12-15 (v2.4.0 publicada; v2.5.0 em desenvolvimento). Camadas em ordem: cada uma só começa com a anterior
-estável. Funcional primeiro; Android é luxo pra depois (pausado).
+Atualizado 2026-12-16 (v2.4.0 publicada; v2.5.0 em desenvolvimento, bloco fechado aguardando publicação). Rust oficial na `main`, PS1 legado em `legacy/ps1/`. Camadas 0–5 fechadas no essencial. Funcional primeiro; Android é luxo pra depois (pausado).
 
-Versão (SemVer disciplinado, decisão 2026-12-15): minor só ao fechar
-camada/bloco grande (2.1 = Camada 1, 2.2 = Camada 2); patch para
-correções e microatualizações (2.1.1, 2.1.2); major só quebrando
-contrato/formato. Push sem release não sobe versão.
+Versão (SemVer disciplinado, como praticado): minor ao fechar
+camada ou bloco substancial — 2.1 = Camada 1 (não publicada separada),
+2.2 fechou as Camadas 2–4, 2.3/2.4/2.5 foram blocos substanciais;
+patch para correções e microatualizações; major só quebrando
+contrato/formato. Não pular número nas releases; push sem release não
+sobe versão.
 
 ## Camada 0 — Correções imediatas (v2.0.1)
 - [x] Token de pareamento sem fallback previsível: CSPRNG falhou, falhar
@@ -72,6 +73,18 @@ contrato/formato. Push sem release não sobe versão.
 - [x] Página de download PT+EN (docs/download.html) com botões
       diretos, requisitos e aviso não-oficial; prints reais via
       scripts/screenshots.cjs (assets da release, fora do repo).
+
+## Bloco v2.5.0 (fechado, aguardando publicação)
+- [x] Perfis de congregação (2+ no mesmo PC, migração do cadastro
+      atual, circuito/assembleia A/B, troca com gate se reunião ao vivo).
+- [x] Calendários: visita do viajante, congresso (3 dias) e assembleia.
+- [x] Modo escuro corrigido na raiz; X único nas buscas.
+- [x] Remote/app como painel mobile, tema por aparelho (independente
+      do PC), animações compartilhadas, testado em viewports de
+      celular/tablet claro/escuro.
+- [x] Guia, checklist e relatório pós-reunião.
+- [x] Distribuição sem custo (Camada 5): download PT/EN, instalador
+      NSIS sem admin, .deb, AppImage e checksums.
 
 ## Camada 6 — Plataformas (luxo, depois)
 - [ ] Android nativo: retomar apps/android-native (checklist, notificação,

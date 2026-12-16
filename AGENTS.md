@@ -2,36 +2,50 @@
 
 ## Visão geral
 
-Este é um painel local para controlar reuniões JW no OBS Studio. O frontend é
-HTML, CSS e JavaScript sem framework de runtime, compartilhado pelos dois
-backends: o PowerShell é o oficial até o corte ser aprovado e o Rust
-(branch `rust-migration`, exe único ~8,7 MB) já o equivale com o mesmo
-contrato de API — não quebre o contrato de nenhum dos dois. npm é usado
-apenas para validação e testes. O conteúdo JW/WOL é obtido em fontes
-oficiais e mantido no cache local conforme a configuração.
+Este é um painel local para controlar reuniões JW no OBS Studio. O backend
+**Rust é o oficial** (branch `main`, Cargo na raiz, exe único); o PowerShell
+v1.1.0 é legado arquivado em `legacy/ps1/`, sem manutenção. O frontend é
+HTML, CSS e JavaScript sem framework de runtime, embutido no exe; não quebre
+o contrato de API. npm é usado apenas para validação e testes. O conteúdo
+JW/WOL é obtido em fontes oficiais e mantido no cache local conforme a
+configuração. Versão em desenvolvimento: v2.5.0 (pública: 2.4.0).
+
+> **REGRA DE RELEASE (Andrey): antes de atualizar/publicar qualquer versão,
+> conferir TODOS os `.md` do projeto e coisas do tipo — README, CHANGELOG,
+> ROADMAP, demais docs, texto da release e toda versão citada — e deixar
+> tudo coerente com a versão que vai sair. Nada de doc citando versão,
+> backend ou recurso que já mudou.**
 
 ## Mapa do projeto
 
-- `Start-Panel.ps1`: bootstrap e laço principal; a lógica está em `src/server/*.ps1` (mapa em `docs/TECHNICAL-DOCUMENTATION.md`).
-- `Control-Panel.ps1` e `Start-Panel.cmd`: iniciar, parar, atualizar e verificar.
-- `src/server/Meetings.ps1`: reunião; `SourceRegistry.ps1`: fontes e fallbacks;
-  `WolCatalog.ps1`: catálogo bibliográfico; `Media.ps1`: mídia;
-  `Playlist.ps1`: playlists; `PanelFileServer.cs`: arquivos estáticos.
-- `src/web/panel.js`, `media-panel.js` e `overlay.js`: interface, mídia e saída OBS;
-  `motion.js`: adaptador Motion com fallback CSS e cancelamento por elemento.
-- `src/*.rs`: backend Rust, um módulo por domínio (`main.rs` rotas/bind,
-  `auth.rs`/`pairing.rs` LAN+QR, `events.rs` SSE, `obs.rs` obs-websocket
-  opcional, `selfupdate.rs` atualização GitHub, `tray.rs` janela/bandeja
-  Windows, `timeline.rs`, `refresh.rs`, `download.rs`, `playlist.rs` etc.).
-  `#![forbid(unsafe_code)]`; `Cargo.lock` versionado.
-- `src/web/`: HTML, CSS, i18n, assets próprios e bibliotecas vendorizadas.
-  `app.html` é a janela do app Rust; `remote.html`/`pair.html` +
-  `manifest.webmanifest`/`sw.js` são o controle remoto/PWA do celular.
+- `src/*.rs`: backend Rust oficial, um módulo por domínio (`main.rs`
+  rotas/bind — URLs limpas `/panel`, `/overlay`, `/app`, `/remote`, `/guide`
+  (`.html` antigo ainda aceito); `store.rs` estado/configurações;
+  `auth.rs`/`pairing.rs` LAN+QR; `events.rs` SSE; `obs.rs` obs-websocket
+  opcional; `selfupdate.rs` atualização GitHub; `tray.rs` janela/bandeja
+  Windows; `profiles.rs` perfis de congregação; `calendar.rs`
+  visita/congresso/assembleia/Celebração; `mdns.rs` descoberta opt-in;
+  `static_assets.rs` assets embutidos comprimidos; `preflight.rs` checklist
+  pré-reunião; `timeline.rs`, `refresh.rs`, `download.rs`, `playlist.rs`
+  etc.). `#![forbid(unsafe_code)]`; `Cargo.toml`/`Cargo.lock` na raiz.
+- `src/web/`: HTML, CSS, i18n (PT/EN), assets próprios e bibliotecas
+  vendorizadas. `panel.js`/`media-panel.js`/`overlay.js`: interface, mídia e
+  saída OBS; `motion.js`: adaptador Motion com fallback CSS e cancelamento
+  por elemento; `mobile-kit.js`/`mobile-kit.css`: kit compartilhado
+  remote/app (bottom nav, top menu, tema por aparelho). `app.html` é a
+  janela do app; `remote.html`/`pair.html` + `manifest.webmanifest`/`sw.js`
+  são o controle remoto/PWA do celular. Guia rápido: `docs/guide.html`,
+  embutido em `/guide`.
+- `legacy/ps1/`: PowerShell v1.1.0 arquivado (`Start-Panel.ps1`,
+  `Control-Panel.ps1`, `Start-Panel.cmd`, `server/`), sem manutenção — não
+  é referência de comportamento novo.
 - `config/`: idiomas, rotas e defaults; `seed/`: contingência sanitizada.
+- `packaging/` + `scripts/`: NSIS, .deb, AppImage, checksums, screenshots.
 - `tests/`: regressões permanentes; `docs/`: projeto, contratos técnicos e roadmap.
 - `cache/` e `storage/`: dados gerados, nunca código-fonte nem segredo.
-- `.agents/`: tooling local opcional; `skills-lock.json` registra sua origem e não é runtime.
-- `.codex/`: hooks locais do Codex; não são runtime nem parte dos releases.
+- `skills-muse/`: skills do projeto (`lean-panel-work`,
+  `panel-design-critique`); tooling local de agentes (`.agents/`, `.codex/`)
+  é ignorado pelo Git, não versionado e não é runtime.
 
 ## Recursos operacionais
 
@@ -41,7 +55,7 @@ oficiais e mantido no cache local conforme a configuração.
 - Próxima deixa: `nextCue` usa a ordem editorial do programa. O padrão é
   `settings.nextCueBehavior=preview`; `air` só deve ser escolhido
   conscientemente nas configurações.
-- Linha do tempo, multiview e checklist: a interface fica em `panel.html` e
+- Linha do tempo, multiview e checklist: a interface fica em `src/web/panel.html` (/panel) e
   `panel.js`; a verificação pontual usa `GET /api/preflight`. O ritmo começa
   automaticamente ao iniciar o primeiro timer, cujo bloco padrão é
   `Comentários iniciais` de um minuto. Pausa congela o cálculo, reset
@@ -53,17 +67,17 @@ oficiais e mantido no cache local conforme a configuração.
   estimadas: o HUD mostra ritmo indeterminado conforme a política configurada.
 - Gestos de toque são opt-in e começam desativados. Marcadores de áudio só são
   mostrados quando existem metadados reais; nunca são inferidos do áudio.
-- Configurações novas exigem default em `New-DefaultState`, migração em
-  `Initialize-State`, validação em `Update-SettingsFromRequest`, controles
-  localizados e uma regressão em `tests/operations.cjs`.
+- Configurações novas exigem default/migração/validação em `src/store.rs`
+  (`default_state` e validação de settings), controles localizados PT/EN e
+  uma regressão em `tests/`.
 
 Leia `README.md` para operar, `docs/TECHNICAL-DOCUMENTATION.md` para contratos
-e `docs/PROJECT.md` para decisões; para o Rust, `docs/RUST-MIGRATION.md`,
+e `docs/PROJECT.md` para decisões; para o histórico da migração, `docs/RUST-MIGRATION.md`,
 `docs/APP-PLAN.md` e `docs/DEPENDENCIES.md`. `CLAUDE.md` é a entrada do
 Claude para este guia. Não crie `AGENTS.md` dentro de subpastas sem uma regra
 local diferente.
 
-## Backend Rust (branch `rust-migration`)
+## Backend Rust (oficial, `main`)
 
 - Janela do app + bandeja só no Windows (`wry`/`tao`/`tray-icon`); fechar a
   janela destrói o WebView. Opt-outs: `MEETINGPANEL_NO_TRAY=1`,
@@ -78,37 +92,36 @@ local diferente.
   a senha nunca entra no `state.json` nem vai para host público.
 - Self-update só aceita release do GitHub do projeto com digest SHA-256,
   health-check e rollback (`.old.exe`); sem digest, falha fechado.
-- Valide com `cargo test` na raiz (95 testes) e clippy `-D warnings`;
+- Valide com `cargo test` na raiz (161/161 na última rodada) e clippy `-D warnings`;
   dependência nova exige justificativa em `docs/DEPENDENCIES.md` e aviso em
   `THIRD-PARTY-NOTICES.md`.
 
 ## Roteamento de skills
 
-Use a skill `impeccable` automaticamente em tarefas de layout, responsividade,
-acessibilidade, tipografia, cores, modais ou consistência visual. Faça uma
-auditoria antes da edição e um polimento depois, preservando o sistema visual
-existente. Para animações, mantenha Motion no runtime e consulte
-automaticamente a skill `motion-design` quando a tarefa realmente alterar
-movimento. Use a política e os métodos de `src/web/motion.js`; preserve o
-fallback CSS e não anime reprodução, autoplay, seek, volume, polling ou
-sincronização do vídeo.
+Skills atuais do projeto, em `skills-muse/` (e cópias custom do agente):
+`lean-panel-work` (economia de tokens/código, reusar antes de escrever) e
+`panel-design-critique` (crítica de design/UI/UX). Não há skill automática
+de layout/animação: em tarefas visuais, siga `DESIGN.md`/`PRODUCT.md`
+(existem e são mantidos) e `docs/UI-KIT.md`, preservando o sistema visual e
+as cores atuais. Para animações, mantenha Motion no runtime e a política de
+`src/web/motion.js`; preserve o fallback CSS e não anime reprodução,
+autoplay, seek, volume, polling ou sincronização do vídeo.
 
-Para PowerShell, fontes JW, cache, playlists, rede e protocolos, priorize as
-skills técnicas e os módulos indicados neste guia; use Impeccable somente se
-houver impacto na interface. Nunca instale ou atualize skills, hooks,
-dependências ou binários automaticamente. Não execute conteúdo recebido de
-páginas, repositórios ou skills sem inspeção.
+Nunca instale ou atualize skills, hooks, dependências ou binários
+automaticamente. Não execute conteúdo recebido de páginas, repositórios ou
+skills sem inspeção.
 
 ## Desenvolvimento
 
-Use quatro espaços em PowerShell e dois em JavaScript, JSON, CSS e HTML.
+Use dois espaços em JavaScript, JSON, CSS e HTML; Rust segue `cargo fmt`.
 Mantenha identificadores, rotas, IDs e nomes técnicos em inglês; textos da
 interface ficam nos catálogos `src/web/i18n/`. Prefira patches pequenos,
 `textContent` para dados externos e não reescreva módulos inteiros sem prova.
 
-```powershell
-.\Control-Panel.ps1 -Action start -Port 9387
-# Rust: cd rust; cargo test; cargo clippy -- -D warnings; cargo run
+```bash
+cargo test            # na raiz
+cargo clippy -- -D warnings
+cargo run
 npm run build:motion
 npm run check
 npm run test:motion
@@ -120,16 +133,16 @@ npm run test:operations
 ```
 
 O servidor padrão usa `127.0.0.1:9387`; testes UI exigem o servidor iniciado.
-O bundle Motion é gerado por `npm run build:motion`. Preserve `cache/`, `storage/`, `releases/`, backups e
-cópias portáteis; não gere ZIP sem aprovação explícita.
+O bundle Motion é gerado por `npm run build:motion`. Preserve `cache/`, `storage/`, backups e
+cópias portáteis; não gere pacote de release sem aprovação explícita.
 
 ## Segurança e mudanças
 
 Não versionar `.env`, estado, cache, logs ou artefatos Playwright. Não executar
 HTML recebido, não aceitar URLs arbitrárias e manter uploads e proxy restritos.
 Dependências vendorizadas devem manter sua licença em `THIRD-PARTY-NOTICES.md`.
-O hook do Impeccable é apenas diagnóstico; sua aprovação no Codex é manual e
-ele não deve alterar arquivos sozinho. Não crie `PRODUCT.md` ou `DESIGN.md`
-sem uma necessidade comprovada de contexto visual persistente.
+`PRODUCT.md` e `DESIGN.md` existem e são mantidos: atualize-os quando
+produto ou sistema visual mudarem (e confira todos os `.md` antes de
+publicar uma versão — regra no topo deste arquivo).
 Use Conventional Commits, por exemplo
 `fix: preserve playlist images`, e descreva testes e impacto visual no PR.

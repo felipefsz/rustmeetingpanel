@@ -32,7 +32,7 @@ arquivos de mídia/thumbnail na raiz, nomeados por GUID — thumbnails **sem ext
 - Duração padrão de imagem importada observada: `DurationTicks = 40000000` (4 s;
   ticks de 100 ns).
 
-Correção aplicada no painel (PowerShell e Rust): importar lê `ThumbnailFilePath`, extrai a thumb para o
+Correção aplicada no painel (Rust oficial na `main`; PowerShell legado em `legacy/ps1/`): importar lê `ThumbnailFilePath`, extrai a thumb para o
 staging (extensão derivada do `MimeType`) e usa como `poster` na revisão e após o commit.
 
 ## Rotas e hosts observados no app
@@ -107,9 +107,14 @@ A página de download expõe no `pageConfig` rotas úteis do site:
 ## Uso atual no painel (Rust)
 
 Em uso: GETPUBMEDIALINKS (cânticos, mídia de playlist, capa JWPUB),
-WOL (listagem/artigos), `hub.jw.org/meetings/api/memorial` e
-`wol.jw.org/wol/api/v1/availability/document/yeartext` + texto diário
-(`calendar.rs`, cache `storage/runtime/calendar.json`).
+WOL (listagem/artigos), hub.jw.org/meetings (`api/memorial`,
+`api/congregations` + `api/congregations/<guid>` na busca/conferência
+de congregação e `api/meeting-search` p/ assembleia/congresso e
+horários — **por perfil de congregação**, cache do calendário por
+perfil) e `wol.jw.org/wol/api/v1/availability/document/yeartext` +
+texto diário (`calendar.rs`, cache `storage/runtime/calendar.json`).
+Backend oficial é o Rust na `main` (pública 2.4.0, 2.5.0 em
+desenvolvimento); o PowerShell em `legacy/ps1/` é legado.
 `/api/sources/status` lê presença de `Catalog/Production/catalog.db` do
 JW Library instalado, sem abrir o schema. Não usados: mediator,
 catalogs assinados, app-config/alerts/tokens e Watchtower Library.

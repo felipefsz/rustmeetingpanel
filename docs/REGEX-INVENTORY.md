@@ -1,6 +1,13 @@
 # Inventário de regex (porte PowerShell → Rust)
 
-Varredura 2026-12-14 em `src/server/*.ps1`: **297 linhas** com
+> **Histórico pré-corte (PowerShell).** Estado atual: Rust oficial na
+> `main` (PS1 legado em `legacy/ps1/`), v2.5.0 em desenvolvimento
+> (pública: 2.4.0), camadas 0–5 fechadas no essencial, Android pausado.
+> Onde este texto divergir do código, vale o código (`src/*.rs`) e
+> `docs/ROADMAP.md` / `docs/API-INVENTORY.md`.
+
+
+Varredura 2026-12-14 em `legacy/ps1/server/*.ps1` (à época `src/server/*.ps1`): **297 linhas** com
 `-match`/`-replace`/`[regex]` em 20 arquivos (+20 com `-split`/
 `Select-String`). Concentração: `MeetingData.ps1` 92, `WolCatalog.ps1` 40,
 `Cache.ps1` 29, `Media.ps1` 21, `Meetings.ps1`/`Covers.ps1` 19.

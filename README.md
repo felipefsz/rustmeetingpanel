@@ -4,15 +4,15 @@
 
 Painel local para anunciar, no OBS Studio, a capa da semana, as partes das reuniões, o relógio, mídia e até quatro pessoas. O conteúdo oficial pode ser carregado em português ou inglês.
 
-> **Estado atual:** v2.4.0 publicada; v2.5.0 em desenvolvimento — backend **Rust oficial** (Cargo na raiz, `meetingpanel.exe` único). PowerShell v1.1.0 arquivado em `legacy/ps1/` e como pacote baixável nas Releases. Testes Rust: 104/104 (`cargo test` na raiz).
+> **Estado atual:** v2.4.0 publicada; v2.5.0 em desenvolvimento — backend **Rust oficial** (Cargo na raiz, `meetingpanel.exe` único). PowerShell v1.1.0 arquivado em `legacy/ps1/` e como pacote baixável nas Releases. Testes Rust: 161/161 na última rodada (`cargo test` na raiz).
 
 ## Como iniciar
 
-1. Baixe `meetingpanel.exe` (Windows) ou `meetingpanel` (Linux) da release mais recente e execute. No Windows abre a janela do app e fica na bandeja; o painel abre em http://127.0.0.1:9387/panel.html.
-2. No OBS, adicione uma fonte Navegador com a URL http://127.0.0.1:9387/overlay.html.
+1. Baixe da release mais recente no GitHub: `meetingpanel.exe` no Windows e `meetingpanel` no Linux (instalador NSIS sem admin, AppImage, pacote `.deb` e `SHA256SUMS` são pacotes opcionais, quando anexados à release). Se houver checksum publicado junto da release, confira o SHA-256. No Windows, o aviso do SmartScreen pode aparecer nas primeiras execuções — ele não some grátis de imediato (só com reputação/assinatura paga; ver `docs/DISTRIBUTION.md`); use "Mais informações > Executar assim mesmo" se o checksum conferir. Ao executar, abre a janela do app e fica na bandeja; o painel abre em http://127.0.0.1:9387/panel (URLs limpas `/panel`, `/overlay`, `/app`, `/remote`, `/guide`; o `.html` antigo continua aceito).
+2. No OBS, adicione uma fonte Navegador com a URL http://127.0.0.1:9387/overlay.
 3. Defina 1920 x 1080. Para o perfil Leve use 30 FPS; o perfil Completo pode usar 60 FPS em um PC confortável.
 4. Mantenha o CSS personalizado vazio e não marque Arquivo local.
-5. Para operar dentro do OBS, abra Exibir > Docks > Docks de navegador personalizados e crie um dock com http://127.0.0.1:9387/panel.html.
+5. Para operar dentro do OBS, abra Exibir > Docks > Docks de navegador personalizados e crie um dock com http://127.0.0.1:9387/panel.
 6. Use a engrenagem para abrir as categorias Geral, Painéis, Grade e painel, Lower thirds, Códigos QR, Gráficos, Atalhos e Restaurar. As alterações desse menu só são salvas ao clicar em Aplicar; Cancelar ou fechar descarta o rascunho.
 
 Por padrão o painel e a fonte funcionam no mesmo PC, só em loopback (`127.0.0.1:9387`); nenhuma outra máquina acessa a porta. No app Rust, a rede local é **opt-in** (desligada por padrão; ligar/desligar vale ao reiniciar o servidor): com ela ligada, um celular pareado por QR code pode ver ou operar pelo controle remoto — ver "App Rust" abaixo. Nunca exponha a porta diretamente na internet.
@@ -24,13 +24,24 @@ Por padrão o painel e a fonte funcionam no mesmo PC, só em loopback (`127.0.0.
 3. **Rede local + QR:** ligue a rede local na janela do app, gere o QR escolhendo o papel do aparelho (**só ver**, sessão de 30 dias, ou **operar**, sessão de 12 h) e leia com o celular. O token do QR é de uso único e expira em 5 minutos; aparelhos podem ser revogados na janela do app. Configurações, uploads, atualização, desligar o servidor e o overlay continuam acessíveis só do próprio PC, mesmo para aparelhos "operar".
 4. **Controle remoto/PWA:** o celular pareado usa `/remote` (pareamento em `/pair`); é um PWA instalável (manifest + service worker só do shell; API/SSE/mídia sempre pela rede).
 5. **OBS (opcional, desligado por padrão):** com o obs-websocket v5 ligado no OBS, o app troca a cena do programa conforme capa/parte/oculto (nomes de cena configuráveis). A senha do OBS fica fora do `state.json` e só é enviada a host local/privado.
-6. **Atualização automática:** a janela do app consulta as releases do GitHub e, ao aplicar, exige o digest SHA-256 publicado, testa o binário novo numa porta descartável, mantém o antigo como `.old.exe` para rollback e reinicia sozinho.
+6. **Atualização automática:** a janela do app consulta as releases do GitHub e, ao aplicar, exige o digest SHA-256 publicado, testa o binário novo numa porta descartável, mantém o antigo como `.old.exe` para rollback e reinicia sozinho. Depois que a versão nova abre e serve, o `.old.exe` é removido automaticamente (limpeza no boot seguinte, no máximo).
+
+## Perfis, calendário e operação
+
+- **Perfis de congregação:** 2 ou mais congregações no mesmo PC, com tela de escolha estilo Netflix, troca pelo cabeçalho e circuito com grupo A/B; o cadastro atual migra sozinho para o primeiro perfil e trocar com reunião ao vivo pede confirmação.
+- **Calendários:** visita do viajante, congresso (3 dias) e assembleia no mesmo seletor de calendário da semana, com selo do evento mais próximo (inclui Celebração).
+- **Guia rápido:** `/guide` embutido no exe (offline, PT/EN), ligado do cabeçalho do painel e da página de download.
+- **Modo ensaio:** nada vai ao ar — overlay e troca de cena do OBS bloqueados no servidor, com selo ENSAIO no painel/remoto.
+- **Checklist pré-reunião:** verificação pontual (semana, cache, fontes, mídias, oradores, servidor, OBS) com resumo honesto do que não dá para verificar.
+- **Relatório pós-reunião:** planejado × real × estouro por parte, copiável, em PT/EN.
+- **Descoberta na rede local (mDNS):** opt-in, desligada por padrão; ajuda o celular a achar o PC sem digitar IP.
+- **Idiomas:** interface completa em português e inglês (painel, remote, app, pareamento, guia e erros), além do idioma do conteúdo oficial.
 
 ## Vídeos
 
 O painel suporta reprodução de vídeos das reuniões (cânticos e partes com vídeo). O player aparece como barra inferior no painel e pode ser expandido para tela cheia.
 
-- Qualidade padrão: 1080p (configurável: 1080p, 720p, 480p, 360p, 240p)
+- Qualidade padrão: 720p (configurável: 1080p, 720p, 480p, 360p, 240p; vale como teto dos próximos downloads)
 - Vídeos são carregados automaticamente quando disponíveis
 - Suporte a importação de playlists do JW Library (.jwlplaylist)
 - Plyr é o player padrão no painel e no overlay; o player nativo pode ser escolhido separadamente em Gráficos.
@@ -66,7 +77,7 @@ primeiro item. Em `Configurações > Operação`, escolha se a ação apenas pre
 `Ctrl+K` abre a busca local, que encontra partes, cânticos, mídias, pessoas,
 QR, configurações e comandos sem enviar o texto para a rede.
 
-O `Multiview` mostra imagens e metadados de `Prévia` e `Programa`, sem duplicar
+O checklist pré-reunião e o `Multiview` mostram imagens e metadados de `Prévia` e `Programa`, sem duplicar
 players. A linha do tempo só calcula adiantamento ou atraso depois de
 `Iniciar linha do tempo`, usando durações conhecidas. O `Checklist` verifica a
 semana, cache, fontes, mídias, oradores e servidor; o estado do OBS aparece
@@ -78,7 +89,7 @@ anuncia, para a esquerda oculta e toque longo acrescenta um minuto ao timer.
 Eles ignoram campos, botões e arrastos curtos. Marcadores de áudio só aparecem
 quando são fornecidos por metadados reais.
 
-## Perfis
+## Perfis visuais
 
 Completo é o padrão visual inicial. Os perfis Leve, Normal e Completo ajustam automaticamente animações, fontes online e frequência de atualização (no app Rust a sincronização é por SSE, com polling só como fallback); ao alterar qualquer item individual, o perfil passa para Personalizado, como em um menu de jogo. O modo Leve usa apenas os recursos locais, remove animações e consulta o servidor com menor frequência.
 
@@ -88,7 +99,7 @@ No cartão Lower thirds, os botões `LT 1` a `LT 4` permitem selecionar várias 
 
 Completo usa as fontes web públicas Noto Sans e Noto Serif entregues pelo próprio JW.ORG e ativa transições curtas por GPU. Ele não usa jQuery, plugins nem fontes de terceiros: JavaScript nativo mantém o painel menor, mais rápido e mais fácil de manter. Se a internet falhar, o navegador usa automaticamente as fontes do Windows. As opções Fonte do painel e Fonte da tela OBS são independentes e podem ser Pequena, Normal ou Grande.
 
-O tema Escuro altera somente o painel de operação. O botão ao lado da engrenagem alterna Claro/Escuro imediatamente; dentro das configurações a mudança aguarda Aplicar. Redefinir Atalhos restaura somente as teclas; Redefinir Ordem e grade restaura a disposição; Todas as configurações restaura aparência, cache, layout de lower thirds e perfil, sem apagar o programa ou os nomes.
+O tema Escuro altera o painel de operação; no remote e no app o tema é por aparelho (claro/escuro independente do PC). O botão ao lado da engrenagem alterna Claro/Escuro imediatamente; dentro das configurações a mudança aguarda Aplicar. Redefinir Atalhos restaura somente as teclas; Redefinir Ordem e grade restaura a disposição; Todas as configurações restaura aparência, cache, layout de lower thirds e perfil, sem apagar o programa ou os nomes.
 
 ## Visual
 
@@ -112,22 +123,17 @@ O cache é organizado em `cache/weeks/week-AAAA-SS/<idioma>/<midweek|weekend>/`,
 
 ## Convenção de nomes
 
-Identificadores internos, nomes de arquivos e pastas ficam em inglês. Somente os textos apresentados ao operador permanecem em português. As rotas e códigos de idioma da fonte ficam centralizados em `config/source-languages.json`, preparando o projeto para outros idiomas sem duplicar URLs pelo servidor.
+Identificadores internos, nomes de arquivos e pastas ficam em inglês. Os textos apresentados ao operador são localizados em português e inglês completos (`src/web/i18n/`). As rotas e códigos de idioma da fonte ficam centralizados em `config/source-languages.json`, preparando o projeto para outros idiomas sem duplicar URLs pelo servidor.
 
 ## Versões
 
 A versão pública atual é `2.4.0`. As versões públicas seguem o formato `x.y.z` (semver). O número inteiro `version` em `storage/state.json` é uma migração interna do formato dos dados e pode mudar independentemente.
 
-Versões aprovadas ficam na pasta `releases/` do repositório, seguindo o padrão GitHub:
-
-```
-releases/
-├── v1.0.0/
-│   └── MeetingPanel-v1.0.0.zip
-└── ...
-```
-
-Para atualizar: substitua os arquivos do projeto pela versão desejada e reinicie o servidor.
+As versões são publicadas nas Releases do GitHub (Windows e Linux juntos):
+`meetingpanel.exe` + binário Linux; instalador NSIS sem admin, AppImage,
+`.deb` e checksums SHA-256 como pacotes opcionais, quando anexados. Para atualizar, use a atualização automática da janela do app ou
+baixe a release nova e substitua o executável; dados em `cache/`/`storage/`
+são preservados.
 
 
 ## Imagem do Estudo Bíblico
@@ -150,14 +156,15 @@ health-check do binário novo e rollback para `.old.exe`). O endpoint `/api/refr
 
 ## Estrutura
 
-- `src/*.rs`: backend Rust oficial, um módulo por domínio; `Cargo.toml`/`Cargo.lock` na raiz.
+- `src/*.rs`: backend Rust oficial, um módulo por domínio (`profiles.rs`, `calendar.rs`, `mdns.rs`, `static_assets.rs`, `preflight.rs` etc.); `Cargo.toml`/`Cargo.lock` na raiz. URLs limpas `/panel`, `/overlay`, `/app`, `/remote`, `/guide`.
+- `src/web/mobile-kit.js`/`mobile-kit.css`: kit compartilhado remote/app (bottom nav, top menu, tema por aparelho); `docs/guide.html`: guia rápido embutido em `/guide`.
 - `legacy/ps1/`: PowerShell v1.1.0 arquivado, sem manutenção.
 - `src/web/app.html`: janela do app Rust (status, pareamento QR, aparelhos, atualização, OBS). `src/web/remote.html` e `src/web/pair.html`: controle remoto e pareamento do celular; `src/web/manifest.webmanifest` e `src/web/sw.js`: PWA (shell apenas).
 - `src/web/vendor/qrcode/`: gerador de QR local `qrcode-generator`, distribuído sob licença MIT.
 - `src/web/vendor/plyr/`: player offline Plyr, distribuído sob licença MIT.
 - `THIRD-PARTY-NOTICES.md`: avisos e textos de licença das dependências distribuídas.
 - `config/source-languages.json`: perfis centrais de idioma, caminhos atuais e legados WOL/JW, semântica, localidade, catálogo bibliográfico e aliases de mídia.
-- `src/web/project-notice.txt`: texto único compartilhado pelo rodapé do painel e pelo menu do CMD.
+- `src/web/project-notice.txt`: texto único do rodapé do painel.
 - `src/web/panel.html`: dock de controle do OBS.
 - `src/web/overlay.html`: fonte Browser 1920 x 1080 do OBS; fica transparente quando ocultada.
 - `src/web/jw-remote.css`: fontes oficiais carregadas somente no perfil Completo.
@@ -171,7 +178,7 @@ health-check do binário novo e rollback para `.old.exe`). O endpoint `/api/refr
 - `docs/ASTRYX-ADOPTION.md`: mapa do que foi adotado do Astryx e o que ficou de fora.
 - `docs/JW-LIBRARY-NOTES.md`: formato de playlist, schema e rotas do JW Library (interoperabilidade).
 - `docs/DOMAIN-NOTES.md`: regras de domínio (Celebração, texto do ano, assembleias, visita do viajante).
-- `docs/RUST-MIGRATION.md`: plano de migração do backend para Rust (branch `rust-migration`).
+- `docs/RUST-MIGRATION.md`: histórico da migração do backend para Rust (concluída; Rust oficial na `main`).
 - `docs/EXTERNAL-REFERENCES.md`: avaliação de skills/ferramentas externas e regras de adoção.
 - `AGENTS.md` e `CLAUDE.md`: orientação para contribuidores e agentes.
 - `SECURITY.md` e `LICENSE`: segurança e licença do código original.
@@ -181,8 +188,6 @@ health-check do binário novo e rollback para `.old.exe`). O endpoint `/api/refr
 - `cache/external/week-AAAA-SS/<idioma>/<midweek|weekend>/<playlist>/`: mídias manuais e playlists importadas, organizadas por semana, idioma e tipo.
 - `storage/state.json`: estado de execução (criado automaticamente, não é código-fonte).
 
-No repositório pai:
-- `releases/`: versões aprovadas em ZIP, seguindo padrão GitHub.
 
 ## Integração e automação
 
@@ -196,7 +201,7 @@ O servidor local possui endpoints simples para automações, incluindo Stream To
 - `http://127.0.0.1:9387/api/health` para versão, capacidades, idiomas e layout de cache.
 - `POST /api/video` recebe comandos como `{ "action": "play", "id": "<id-da-midia>" }` e retorna o estado atualizado. Pausa, retomada, busca e parada usam o `sessionId` da mídia ativa.
 - `http://127.0.0.1:9387/api/import-playlist` aceita o caminho local de um arquivo `.jwlplaylist`; `/api/import-playlist/upload` recebe o arquivo escolhido no painel e retorna uma revisão antes de adicionar mídias.
-- `http://127.0.0.1:9387/api/shutdown` com POST vazio encerra somente o servidor local; o menu `[0]` usa essa rota.
+- `http://127.0.0.1:9387/api/shutdown` com POST vazio encerra somente o servidor local (só do próprio PC).
 
 Assim, uma automação pode acionar as telas sem controlar o dock visualmente.
 

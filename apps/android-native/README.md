@@ -1,22 +1,17 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Meeting Panel — Android nativo (Kotlin/Compose)
 
-# Run and deploy your AI Studio app
+Casca fina em **Kotlin/Compose + WebView**: tela de conexão nativa e o
+controle é a `/remote` servida pelo PC na rede local (pareamento por QR,
+cookie persistente, SSE). Não embute servidor nem conteúdo da reunião.
 
-This contains everything you need to run your app locally.
+Estado: **funcionou no celular do Andrey em 2026-12-14 e está pausado**
+por decisão dele — foco é o painel; app é luxo pra depois. O scaffold
+Tauri guardado fica em `apps/android/`; este nativo é o que funcionou.
+Ver `NOTICE.md`.
 
-View your app in AI Studio: https://ai.studio/apps/f8835965-104a-4d78-b65a-e83df50ee166
+## Abrir/rodar (ao retomar)
 
-## Run Locally
-
-**Prerequisites:**  [Android Studio](https://developer.android.com/studio)
-
-
-1. Open Android Studio
-2. Select **Open** and choose the directory containing this project
-3. Allow Android Studio to fix any incompatibilities as it imports the project.
-4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
-5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
-6. Run the app on an emulator or physical device
-7. If you have already published your app in AI Studio, please [request upload key reset](https://support.google.com/googleplay/android-developer/answer/9842756#zippy=%2Crequest-an-upload-key-reset) in Google Play Console.
+1. Android Studio: **Open** nesta pasta (`apps/android-native/`).
+2. Deixar o Gradle sincronizar e rodar num aparelho/emulador.
+3. **Nenhuma chave de API é necessária** — não há `.env` nem chave
+   de IA; o app só fala com o PC na rede local.

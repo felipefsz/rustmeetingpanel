@@ -1,6 +1,6 @@
 # Pendências dos críticos (não ignorar)
 
-Atualizado 2026-12-14 após varredura completa do port. Itens riscados
+Atualizado 2026-12-16 (v2.5.0 em desenvolvimento; pública 2.4.0; camadas 0–5 fechadas no essencial). Varredura original do port: 2026-12-14. Itens riscados
 foram verificados no código/testes; o restante é o que falta de verdade.
 
 ## Engenharia
@@ -12,17 +12,17 @@ foram verificados no código/testes; o restante é o que falta de verdade.
 - [x] catalog_refresh com worker real; sourceProfile filtrado
 - [x] Download: cópia local no play, retry/backoff, progresso contínuo
 - [x] state.rs morto removido
-- [ ] Download: quota de disco e varredura de .part órfãos no boot
-- [ ] SSE: teto de conexões por cliente
-- [ ] Playlist: leitura em streaming (hoje buffer até o teto)
+- [x] Download: quota de disco e varredura de .part órfãos no boot
+- [x] SSE: teto de conexões por cliente
+- [x] Playlist: leitura em streaming (hoje buffer até o teto)
 
 ## Design
 - [x] Indicador "no ar" persistente; confirmação de descarte/destrutivo
 - [x] Prontidão por item; idade do cache; toast de download unificado
 - [x] Mobile /remote com hierarquia própria; QR com papéis ver/operar
 - [x] Switch único; Esc/X/backdrop com política única
-- [ ] Selo único Celebração/assembleia/visita; status de fontes em uma linha
-- [ ] Teste visual de regressão do kit Astryx
+- [x] Selo único Celebração/assembleia/visita; status de fontes em uma linha
+- [x] Teste visual de regressão do kit Astryx
 
 ## LAN/pareamento
 - [x] Middleware auth, papéis por rota, localhost-only, TTL operate 12h,

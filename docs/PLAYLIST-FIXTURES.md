@@ -1,8 +1,15 @@
 # Fixtures reais de playlist (.jwlplaylist)
 
+> **Histórico pré-corte (PowerShell).** Estado atual: Rust oficial na
+> `main` (PS1 legado em `legacy/ps1/`), v2.5.0 em desenvolvimento
+> (pública: 2.4.0), camadas 0–5 fechadas no essencial, Android pausado.
+> Onde este texto divergir do código, vale o código (`src/*.rs`) e
+> `docs/ROADMAP.md` / `docs/API-INVENTORY.md`.
+
+
 Conferido em 2026-12-14 nos arquivos enviados por Andrey
 (`~/workspace/user/files/`), com `unzip -l` e `sqlite3` no `userData.db`.
-Serve como verdade de campo para validar o porte Rust da Fase 5.
+Serve como verdade de campo dos fixtures; o porte Rust já é o oficial (`src/playlist.rs`), PS1 legado em `legacy/ps1/server/`.
 Os arquivos em si **não** entram no repo.
 
 | Arquivo | Tamanho | SHA-256 (início) | Itens |

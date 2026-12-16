@@ -1,8 +1,10 @@
 # Dependências — auditoria e vereditos
 
-Data: 2026-12-14 (revisado após o enxugamento). Escopo:
-`Cargo.toml` (15 deps diretas + 3 Windows). `Cargo.lock` tem
-**405 pacotes** (eram 431; inclui build/proc-macro e alvos Windows);
+Data: 2026-12-14 (revisado em 2026-12-16; pública 2.4.0, 2.5.0 em
+desenvolvimento). Escopo: `Cargo.toml` (15 deps diretas + 3 Windows +
+`winresource` como build-dependency só Windows). `Cargo.lock` tem
+**409 pacotes** (eram 431 antes do enxugamento; inclui
+build/proc-macro e alvos Windows);
 a árvore normal única é bem menor, mas ainda grande para um app local —
 o peso vem de features default, não do número de deps diretas.
 
@@ -20,7 +22,7 @@ RustSec, licenças e superfície de código.
 | `flate2` 1 | gzip dos assets estáticos (`static_assets.rs`) | **Manter**: já estava no lockfile via `zip`/`png`; virou dep direta sem pacote novo. Brotli não entrou (fora do lockfile). `tower` direto saiu junto: o fallback de assets não usa mais `ServiceExt` (segue transitivo via axum). |
 | `tower-http` 0.6 (fs) | `ServeDir` em `/cache` | **Manter por ora** (range/206 corretos são chatos de refazer); candidato a substituir por handler próprio pequeno se quiser cortar árvore. |
 | `serde_json` | estado JSON inteiro | **Manter**: padrão do ecossistema. `serde` direto já saiu junto com o `state.rs` morto. |
-| `jiff` 0.2 | datas/semana ISO (`clock.rs`) | **Feito**: substituiu o `chrono` (unmaintained, RUSTSEC-2026-0543) preservando os formatos de string, com teste de formato. |
+| `jiff` 1 | datas/semana ISO (`clock.rs`) | **Feito**: substituiu o `chrono` (unmaintained, RUSTSEC-2026-0543) preservando os formatos de string, com teste de formato; migrado 0.2 → 1.x na v2.3.0. |
 | `regex` 1 | parsers WOL (46 `Regex::new`) | **Manter**: crate oficial do time Rust, sem backtracking catastrófico (segurança em HTML externo). Std não tem regex. |
 | `zip` 9 | JWPUB + `.jwlplaylist` | **Manter** — já `default-features=false, features=["deflate"]` (fora aes/bzip2/zstd/lzma da árvore). |
 | `futures-util` | 1 uso (`stream::unfold` no SSE) | **Remover**: reescrever o stream do SSE com `tokio::sync::watch` + stream manual, ou aceitar — já é transitivo do axum/reqwest, custo real baixo. Remoção é limpeza, não ganho de tamanho. |
@@ -37,8 +39,9 @@ RustSec, licenças e superfície de código.
 Feature `multipart` do axum, `state.rs` morto + `serde` direto,
 features do `zip` (só `deflate`), features do `tokio` (sem `full`),
 feature `json` do reqwest e `chrono` → `jiff`: árvore 431 → 405
-pacotes. Restam como limpeza opcional `tower` e `futures-util`
-diretos (já transitivos; remoção é cosmética).
+pacotes na época (hoje 409, com o que entrou depois). `tower` direto
+saiu — segue **só transitivo** via axum. Resta como limpeza opcional
+o `futures-util` direto (já transitivo; remoção é cosmética).
 
 ## Trocas planejadas
 - QR de pareamento: hoje o QR é JS vendorizado no frontend (overlay).
@@ -58,7 +61,8 @@ diretos (já transitivos; remoção é cosmética).
 - ✅ TLS só rustls (sem OpenSSL); downloads com allowlist de host.
 - ✅ `deny.toml` criado: licenças permissivas, só crates.io
   (nada de git), duplicatas/unmaintained/yanked como warning.
-  ⚠️ Falta o job `cargo deny check` no CI.
+  O job `cargo deny` **existe no CI** (`.github/workflows/rust.yml`,
+  `EmbarkStudios/cargo-deny-action`).
 - ⚠️ `cargo audit` no CI sem `--deny warnings`: advisory
   "unmaintained" não quebra o build — decidir conscientemente.
 - ⚠️ Duplicatas na árvore (ex.: `base64` 0.22/0.23, `getrandom` 0.2 via
@@ -70,7 +74,7 @@ diretos (já transitivos; remoção é cosmética).
   (`default-features=false` quando aplicável). Nada de hook/proxy/telemetria
   (regra das referências externas).
 
-`winresource` (build-dependency só Windows, MIT, manutenção ativa):
+`winresource` 0.1 (build-dependency só Windows, MIT, manutenção ativa):
 embute VERSIONINFO + ícone no exe — pré-requisito do SignPath gratuito.
 Não entra no binário entregue nem no build Linux; gerar `.rc` na mão foi
 descartado (rc.exe fora do PATH do runner, frágil).

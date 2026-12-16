@@ -1,6 +1,8 @@
 # Changelog — Meeting Panel
 
-## v2.5.0
+Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, major só quebrando contrato; sem pular número nas releases).
+
+## v2.5.0 (em desenvolvimento; versão pública: 2.4.0)
 
 - Perfis de congregação: 2 ou mais no mesmo PC, tela de escolha estilo
   Netflix, troca pelo cabeçalho, circuito com grupo A/B; cadastro atual
@@ -26,9 +28,12 @@
   mais próximo e dados migram sozinhos se a pasta portátil virar
   somente leitura.
 - Distribuição sem custo: página de download PT/EN refeita (botões
-  diretos, requisitos, aviso do Windows explicado), AppImage e
-  instalador Windows NSIS por usuário, checksums para a release e
-  caminho gratuito documentado em `docs/DISTRIBUTION.md`.
+  diretos, requisitos, aviso do Windows explicado), AppImage, pacote
+  `.deb` e instalador Windows NSIS por usuário (sem admin), checksums
+  para a release e caminho gratuito documentado em
+  `docs/DISTRIBUTION.md`. O aviso do SmartScreen não some grátis de
+  imediato (reputação/assinatura); canal dev (pre-release) do
+  self-update documentado, ainda não ligado.
 - Overlay sem erro 404 em instalação limpa: a fonte de ícones opcional
   ausente/corrompida responde vazia e o fallback SVG assume, sem ruído
   no console do OBS.
@@ -84,7 +89,9 @@
   sem tela morta nem loop, duração desconhecida vira `--:--` e erros
   ganham código estável PT/EN.
 - Relatório pós-reunião por parte (planejado × real × estouro, PT/EN,
-  copiar com fallback) e checklist com resumo honesto.
+  copiar com fallback) e checklist pré-reunião com resumo honesto do
+  que não dá para verificar (semana, cache, fontes, mídias, oradores,
+  servidor, OBS).
 - Dependências: 6 updates seguros no lock; advisories restantes são
   só da stack GTK que não compila no binário (decisão futura registrada
   em `docs/PENDING-FIXES.md`).
@@ -140,7 +147,6 @@
 - Regressão visual do painel e auditoria de acessibilidade nos testes.
 - Desfazer restauração de backup pelo aviso; cenas do OBS listadas na configuração.
 
-Versão: SemVer disciplinado (minor ao fechar camada, patch para correções).
 
 ## v2.2.0 — Camadas 2–4: domínio, interface, integrações
 - Congregação do hub nas configurações, horários oficiais e aviso de mudança.

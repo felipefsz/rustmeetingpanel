@@ -42,10 +42,10 @@ Upstream: https://github.com/microsoft/playwright
 
 ## Ferramentas locais
 
-`.agents/` contém tooling opcional de desenvolvimento e não é runtime nem
-parte da licença do painel. O bundle Caveman possui licenciamento dividido por
-diretório; consulte os arquivos de licença e `skills-lock.json` antes de
-redistribuí-lo.
+`.agents/` (e `.codex/`) contém tooling local opcional de desenvolvimento:
+é ignorado pelo Git, não versionado, não é runtime nem parte da licença do
+painel. As skills do projeto versionadas ficam em `skills-muse/`
+(`lean-panel-work`, `panel-design-critique`).
 
 ## Impeccable
 
@@ -97,7 +97,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Crates Rust do backend (`rust/`)
+## Crates Rust do backend (Cargo na raiz)
 
 O `meetingpanel.exe` embute as crates abaixo (versões exatas no
 `Cargo.lock` versionado; licenças conferidas nos metadados de cada
@@ -124,7 +124,8 @@ Diretas, todos os alvos:
 | `reqwest` (rustls) | downloads JW/GitHub | MIT OR Apache-2.0 |
 
 Só no build Windows (`target.'cfg(windows)'.dependencies`; não entram no
-build Linux):
+build Linux). `winresource` é `build-dependencies` (só em tempo de build,
+não é linkado no exe):
 
 | Crate | Uso | Licença |
 |---|---|---|
@@ -132,7 +133,7 @@ build Linux):
 | `tao` | laço de eventos Win32 | Apache-2.0 |
 | `tray-icon` | ícone da bandeja | MIT OR Apache-2.0 |
 | `muda` (via `tray-icon`) | menu da bandeja | Apache-2.0 OR MIT |
-| `winresource` (build, só Windows) | VERSIONINFO + ícone no exe | MIT |
+| `winresource` (build-dependencies, só Windows) | VERSIONINFO + ícone no exe | MIT |
 
 Upstreams: https://github.com/tokio-rs/axum, https://github.com/tokio-rs/tokio,
 https://github.com/BurntSushi/jiff, https://github.com/image-rs/image,

@@ -1,5 +1,12 @@
 # Plano de migração do backend para Rust
 
+> **Histórico pré-corte (PowerShell).** Estado atual: Rust oficial na
+> `main` (PS1 legado em `legacy/ps1/`), v2.5.0 em desenvolvimento
+> (pública: 2.4.0), camadas 0–5 fechadas no essencial, Android pausado.
+> Onde este texto divergir do código, vale o código (`src/*.rs`) e
+> `docs/ROADMAP.md` / `docs/API-INVENTORY.md`.
+
+
 > **Estado (2026-12-14): fases 0–5 implementadas e a 6 quase** no branch
 > `rust-migration` (95/95 testes, CI Windows+Ubuntu). Falta a validação
 > do Andrey no Windows/OBS, o ZIP de distribuição e a aprovação do
@@ -19,7 +26,7 @@ deve perceber a troca, exceto por não precisar mais de PowerShell nem de polít
 
 ## Princípios
 
-1. **Contrato congelado.** As 24 rotas `/api/*` e os formatos de resposta atuais são a
+1. **Contrato congelado.** As rotas `/api/*` da época (24; hoje ~45 — ver docs/API-INVENTORY.md) e os formatos de resposta atuais são a
    especificação. Qualquer mudança de formato é decisão separada, fora da migração.
 2. **Paridade antes de elegância.** Primeiro o Rust responde igual ao PowerShell (inclusive
    mensagens de erro e códigos); refatorar o desenho vem depois do corte.
@@ -243,6 +250,12 @@ pareamento QR com papéis operar/ver, prontidão por item e progresso de
 upload. DESIGN.md corrigido: comentários iniciais = 1 min.
 
 
-## Corte v2.0.1 (2026-12-14)
+## Corte v2.0.0 (2026-12-14)
 
-Rust oficial, Cargo na raiz, PS1 em `legacy/ps1/`, versão 2.0.1 em todo o código. Releases: `v2.0.1` (exe) e `v1.1.0-ps1` (legado sem Rust).
+Rust oficial na `main`, Cargo na raiz, PS1 em `legacy/ps1/`. O corte foi
+a **v2.0.0**; a v2.0.1 foi a Camada 0. Releases no GitHub (sem pasta
+`releases/`): 2.0.0, 2.0.1, 2.2.0, 2.3.0 e 2.4.0 publicadas (Windows +
+Linux); 2.5.0 em desenvolvimento. Notas do plano que **não** se
+confirmaram: `ts-rs`/`specta` não foram adotados (tipos seguem manuais
+dos dois lados) e há instalador (NSIS por usuário, Camada 5, além de
+.deb/AppImage) — a decisão original era exe único sem instalador.

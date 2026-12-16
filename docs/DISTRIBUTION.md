@@ -32,10 +32,11 @@ gratuitas — e o que não dá para resolver grátis, dito sem rodeio.
 - **Checksums**: `scripts/checksums.sh meetingpanel.exe meetingpanel`
   gera o `SHA256SUMS` para anexar na release.
 - **Atestação de proveniência do GitHub** (grátis em repo público):
-  `actions/attest-build-provenance` no workflow prova que o binário
-  saiu daquele commit/CI. A integração não edita
-  `.github/workflows/rust.yml`; o trecho vai colado manualmente por quem
-  tem acesso, junto do job de release.
+  **ainda não existe no workflow** — é futuro/manual.
+  `actions/attest-build-provenance` provaria que o binário saiu
+  daquele commit/CI, mas a integração não edita
+  `.github/workflows/rust.yml`; o trecho teria de ser colado
+  manualmente por quem tem acesso, junto de um job de release.
 
 ## Assinatura de código: o que dá e o que não dá grátis
 
@@ -61,8 +62,8 @@ gratuitas — e o que não dá para resolver grátis, dito sem rodeio.
   Trusted Signing não serve hoje (indivíduo só EUA/Canadá) e EV não
   pula mais o SmartScreen desde 2024 — não comprar nenhum dos dois.
 - Antivírus: falso positivo se combate com o mesmo pacote — código
-  aberto, checksum publicado, atestação de proveniência e, se um
-  antivírus bloquear, enviar o arquivo para análise no portal gratuito
+  aberto, checksum publicado, atestação de proveniência (quando
+existir, ver acima) e, se um antivírus bloquear, enviar o arquivo para análise no portal gratuito
   do fabricante.
 
 ## Canal dev (pre-release) do self-update — desenho, ainda não ligado

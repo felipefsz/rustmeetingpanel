@@ -1,5 +1,12 @@
 # Documentacao tecnica - Meeting Panel
 
+> **Histórico pré-corte (PowerShell).** Estado atual: Rust oficial na
+> `main` (PS1 legado em `legacy/ps1/`), v2.5.0 em desenvolvimento
+> (pública: 2.4.0), camadas 0–5 fechadas no essencial, Android pausado.
+> Onde este texto divergir do código, vale o código (`src/*.rs`) e
+> `docs/ROADMAP.md` / `docs/API-INVENTORY.md`.
+
+
 Este documento descreve a arquitetura local, os contratos entre arquivos e as convencoes de nomes. Ele complementa o `README.md`, que e o guia de uso no dia da reuniao.
 
 > Estado (2026-12-14): o backend **Rust** (`src/`, 28 modulos,
@@ -11,7 +18,7 @@ Este documento descreve a arquitetura local, os contratos entre arquivos e as co
 ## Principios
 
 - Padrao: somente `127.0.0.1:9387`. No Rust, LAN e opt-in (`settings.lanEnabled`, desligado por padrao, vale ao reiniciar) com pareamento QR e papeis ver/operar; settings/upload/update/shutdown e o overlay sao sempre localhost.
-- HTML, CSS e JavaScript puros no frontend; backend PowerShell (oficial) e Rust/axum (branch `rust-migration`, frontend embutido via rust-embed). Sem React, jQuery ou Node em tempo de execucao; SQLite so para ler `userData.db` da playlist.
+- HTML, CSS e JavaScript puros no frontend; backend Rust/axum oficial na `main` (`src/*.rs`, frontend embutido via rust-embed); PowerShell é legado em `legacy/ps1/`. Sem React, jQuery ou Node em tempo de execucao; SQLite so para ler `userData.db` da playlist.
 - Os perfis `low`, `normal` e `full` aplicam presets de animacao, fontes e polling. `custom` usa `settings.performanceOptions`; alterar uma opcao individual no painel seleciona esse perfil automaticamente.
 - O painel e a saida do OBS leem o mesmo estado JSON. O painel envia comandos; a saida nunca controla o programa. `BroadcastChannel` e apenas uma otimizacao; o servidor continua sendo a fonte de verdade.
 - Conteudo principal e lower thirds sao modos exclusivos: ativar um LT oculta capa, parte ou relogio; ativar uma apresentacao remove todos os LT.
@@ -21,12 +28,12 @@ Este documento descreve a arquitetura local, os contratos entre arquivos e as co
 
 | Arquivo | Responsabilidade |
 | --- | --- |
-| `Start-Panel.ps1` | Bootstrap e laço principal do servidor HTTP local; a lógica fica nos módulos de `src/server/`. |
-| `Start-Panel.cmd` | Atalho Windows para iniciar o servidor e abrir o painel. |
+| `legacy/ps1/Start-Panel.ps1` | Bootstrap e laço principal do servidor HTTP local; a lógica fica nos módulos de `legacy/ps1/server/`. |
+| `legacy/ps1/Start-Panel.cmd` | Atalho Windows para iniciar o servidor e abrir o painel. |
 | `Control-Panel.ps1` | Consulta, abertura do painel ou overlay, atualizacao e encerramento seguro de um servidor ativo. |
 | `config/source-languages.json` | Perfil central de idioma para URLs WOL/JW, localidade e codigo escrito da publicacao. |
-| `src/server/WolCatalog.ps1` | Catalogo bibliografico WOL por idioma. Complementa referencias sem substituir dados da reuniao. |
-| `src/server/` | Módulos PowerShell, integração JW, mídia, playlist e servidor de arquivos. |
+| `legacy/ps1/server/WolCatalog.ps1` | Catalogo bibliografico WOL por idioma. Complementa referencias sem substituir dados da reuniao. |
+| `legacy/ps1/server/` | Módulos PowerShell (legado), integração JW, mídia, playlist e servidor de arquivos. |
 | `src/web/panel.html` | Estrutura semantica do dock operado dentro ou fora do OBS. |
 | `src/web/panel.css` | Aparencia responsiva do dock, incluindo largura estreita de um dock do OBS. |
 | `src/web/panel.js` | Renderizacao do estado, botoes, formularios, avisos e reordenacao das secoes. |
@@ -47,11 +54,11 @@ Este documento descreve a arquitetura local, os contratos entre arquivos e as co
 
 ## Estado compartilhado
 
-O servidor entrega `GET /api/state`. Todo campo abaixo tem um unico dono: o servidor (`src/server/State.ps1` e `StateUpdates.ps1`). O navegador nunca grava o arquivo JSON diretamente.
+O servidor entrega `GET /api/state`. Todo campo abaixo tem um unico dono: o servidor Rust (`src/store.rs`, `src/ops.rs`; legado: `legacy/ps1/server/State.ps1`). O navegador nunca grava o arquivo JSON diretamente.
 
 | Caminho | Tipo | Significado |
 | --- | --- | --- |
-| `version` | numero | Versao interna da estrutura persistida. A versao atual e `8`; nao e a versao publica do aplicativo. |
+| `version` | numero | Versao interna da estrutura persistida. A versao atual e `9`; nao e a versao publica do aplicativo. |
 | `revision` | numero | Incrementa a cada mudanca observavel. Os navegadores so redesenham quando ela muda. |
 | `meeting` | objeto | Semana selecionada, publicacao, programa e URL oficial. |
 | `meeting.publication.theme` | objeto | Paleta calculada da capa: `title` para titulos e `line` para tracos, alem de variantes de contraste. |
@@ -105,7 +112,7 @@ O servidor entrega `GET /api/state`. Todo campo abaixo tem um unico dono: o serv
 | `video.playing` | booleano | Indica se o vídeo está reproduzindo. |
 | `video.currentTime` | numero | Posição atual em segundos. |
 | `video.duration` | numero | Duração total em segundos. |
-| `video.quality` | texto | Qualidade selecionada: `1080p`, `720p`, `480p`, `360p` ou `240p`. |
+| `video.quality` | texto | Qualidade selecionada: `1080p`, `720p` (padrao), `480p`, `360p` ou `240p`. |
 | `weekendMeeting` | objeto | Dados da reunião de fim de semana: `isWeekend`, `talkTitle`, `talkManual`. |
 | `weekendMeeting.isWeekend` | booleano | Indica se é sábado ou domingo. |
 | `weekendMeeting.talkTitle` | texto | Título do discurso público (configurado manualmente). |
@@ -129,7 +136,7 @@ O indicador verde do cabecalho confirma a comunicacao com o servidor local. Ele 
 
 ## Rotas HTTP
 
-As rotas `/api/*` retornam JSON. No PowerShell aceitam somente `127.0.0.1`; no Rust, clientes remotos na LAN exigem sessao pareada e papel compativel (ver `src/auth.rs`). As rotas de interface e arquivos estáticos retornam HTML, texto ou mídia conforme o caso.
+As rotas `/api/*` retornam JSON (~45 rotas; inventario completo e atual em `docs/API-INVENTORY.md` — a tabela abaixo e parcial/historica). Rotas novas pos-corte incluem `/api/session`, `/api/congregations`, `/api/profiles`, `/api/backup`, `/api/backup/restore`, `/api/backup/undo`, `/api/diagnostics`, `/api/rehearsal`, `/api/cache/prune` e `/api/obs/scenes`. No PowerShell aceitam somente `127.0.0.1`; no Rust, clientes remotos na LAN exigem sessao pareada e papel compativel (ver `src/auth.rs`). As rotas de interface e arquivos estáticos retornam HTML, texto ou mídia conforme o caso.
 
 | Rota | Metodo | Corpo | Uso |
 | --- | --- | --- | --- |
@@ -166,10 +173,10 @@ Rotas de interface e arquivos estáticos:
 
 | Rota | Resposta | Uso |
 | --- | --- | --- |
-| `/` e `/panel.html` | HTML | Painel de controle. |
-| `/app.html` | HTML | Pagina do exe (status, pareamento, atualizacao; localhost). |
+| `/` e `/panel` (`.html` ainda aceito) | HTML | Painel de controle. |
+| `/app` (`.html` ainda aceito) | HTML | Pagina do exe (status, pareamento, atualizacao; localhost). |
 | `/remote` e `/pair` | HTML | Controle remoto mobile e pareamento QR. |
-| `/overlay.html` | HTML | Saída transparente para Browser Source do OBS. |
+| `/overlay` (`.html` ainda aceito) | HTML | Saída transparente para Browser Source do OBS. |
 | `/robots.txt` | texto | Bloqueia indexação por padrão. |
 | `/favicon.ico` | ícone ou `204` | Evita 404 próprio do navegador. |
 | `/cache/*` | arquivo local | Serve somente cache dentro da raiz permitida. |
@@ -189,7 +196,7 @@ Get-MediaUrl -Pub "sjjm" -Track 1 -Quality "1080p"
 ```
 - `Pub`: Código da publicação (sjjm, mwbv, etc.)
 - `Track`: Número da faixa
-- `Quality`: 1080p, 720p, 480p, 360p ou 240p (padrão: 1080p)
+- `Quality`: 1080p, 720p, 480p, 360p ou 240p (padrão atual: 720p)
 - Retorna hashtable com URL e metadados
 
 ### Get-WeekendWatchtower
@@ -321,20 +328,16 @@ A funcao `Save-HighResCover` complementa `Save-PublicationCover`: ela tenta uma 
 
 O projeto usa numeracao semantica (`MAJOR.MINOR.PATCH`). A versao publica (e o nome do projeto) vem de um unico lugar, `config/app.json`, e o servidor, o rodape do painel, o console e `/api/health` a leem de la. O campo `version` em `storage/state.json` e uma versao interna do esquema de dados, independente da versao publica.
 
-Versoes aprovadas ficam na pasta `releases/` do repositorio pai:
-
-```
-releases/
-├── v1.0.0/
-│   └── MeetingPanel-v1.0.0.zip
-└── ...
-```
+Versoes aprovadas sao publicadas como GitHub Releases (Windows + Linux
+juntos, texto PT/EN); nao ha pasta `releases/` no repositorio. O corte
+Rust foi a v2.0.0; a v2.0.1 foi a Camada 0. Ha instalador NSIS por
+usuario (`packaging/meetingpanel.nsi`), .deb e AppImage (Camada 5).
 
 Para bumpar a versao:
 1. Editar `version` em `config/app.json` (unico ponto manual)
 2. Rodar `npm run sync:app`: propaga para package.json, package-lock.json, README, docs e o rodape de fallback do panel.html (o User-Agent e o servidor leem o arquivo em tempo de execucao)
 3. `npm run test:appinfo` falha se algum arquivo estatico ficar fora de sincronia
-4. Criar pasta `releases/vX.Y.Z/` com o ZIP somente apos aprovacao
+4. Publicar a GitHub Release com os artifacts do CI (exe + Linux) apos aprovacao
 
 ## Limites e integracao futura
 
@@ -374,7 +377,7 @@ O runtime nao acessa, copia ou exige Watchtower Library nem arquivos locais prop
 | `Console`, `Workers`, `Routes` | Menu do console, workers em segundo plano e roteamento HTTP. |
 | `SourceRegistry`, `WolCatalog`, `JwLibrary`, `Media`, `Playlist` | Fontes oficiais, catálogo WOL, JW Library, biblioteca de mídia e importação de playlists. |
 
-`Start-Panel.ps1` contém apenas o bootstrap (caminhos e configuração) e o laço principal; todas as funções vivem nos módulos acima. Para testar uma função isolada, use `tests/import-server-functions.ps1`.
+`legacy/ps1/Start-Panel.ps1` contém apenas o bootstrap (caminhos e configuração) e o laço principal; todas as funções vivem nos módulos acima. Para testar uma função isolada, use `tests/import-server-functions.ps1`.
 
 No Rust os modulos espelham o dominio em `src/` (`main`, `store`,
 `ops`, `action`, `refresh`, `sources`, `calendar`, `media`, `download`,
@@ -395,7 +398,7 @@ No Rust os modulos espelham o dominio em `src/` (`main`, `store`,
 - O catálogo WOL (`WolCatalog.ps1`) é um índice de abreviações de publicações e não contém cânticos.
 
 - Ao **ocultar a cena de uma parte** (`hide` com a parte no overlay), o relógio dessa parte começa com a duração oficial do programa (`timelineAutoStartOnHide`, ativado por padrão). Reexibir e ocultar a mesma parte não reinicia a contagem.
-- No fim de semana a ordem é fixa: cântico inicial → discurso público → cântico do meio → estudo de A Sentinela → cântico final, e não há "Comentários iniciais". No meio de semana a duração dos comentários iniciais vem da página oficial ("Comentários iniciais (1 min.)"); `timelineOpeningSeconds` é só o valor de reserva.
+- Comentários iniciais: **1 min nas duas reuniões** (meio de semana e fim de semana). No fim de semana a ordem é: cântico inicial → comentários iniciais (1 min) → discurso público → cântico do meio → estudo de A Sentinela → cântico final. `timelineOpeningSeconds` é o valor de reserva.
 - O botão "Mostrar próxima parte" (card da linha do tempo) é um atalho para a cena de "Parte selecionada" e vira "Ocultar parte" enquanto ela está no ar.
 
 ## Mídias locais
