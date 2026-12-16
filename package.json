@@ -1,6 +1,6 @@
 {
   "name": "meetingpanel",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "private": true,
   "engines": {
     "node": ">=20"
@@ -52,6 +52,7 @@
     "test:soak": "node ./tests/soak.cjs",
     "test:soak:long": "node ./tests/soak.cjs --minutes=120",
     "test:mobile": "node ./tests/mobile-responsive.cjs",
+    "test:mobile-editors": "node ./tests/mobile-editors.cjs",
     "test:overlay-resolutions": "node ./tests/overlay-resolutions.cjs",
     "test:versioninfo": "node ./tests/versioninfo-static.cjs",
     "test:backup-drill": "node ./tests/backup-drill.cjs",
@@ -59,6 +60,7 @@
     "test:week-calendar": "node ./tests/week-calendar.cjs",
     "test:media-hard": "node ./tests/media-hard.cjs",
     "test:seek-timer": "node ./tests/seek-timer.cjs",
+    "test:song-names": "node ./tests/song-names-static.cjs",
     "test:palette": "node ./tests/palette-settings.cjs",
     "test:visual": "node ./tests/visual-kit.cjs",
     "test:visual:manifest": "node ./tests/visual-manifest.cjs --check",

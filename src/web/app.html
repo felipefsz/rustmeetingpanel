@@ -126,8 +126,11 @@
   dialog.sheet{border:1px solid var(--line);background:var(--surface);color:var(--ink);
     border-radius:var(--ui-radius-container);padding:16px;max-width:min(420px,calc(100vw - 32px));box-shadow:var(--ui-shadow-popover)}
   dialog.sheet::backdrop{background:rgba(23,26,27,.48)}
-  dialog.sheet h2{font-size:1.0625rem;text-transform:none;letter-spacing:0;color:var(--ink);margin:0 0 8px}
-  dialog.sheet p{color:var(--ink-soft);margin:0 0 16px}
+  dialog.sheet{padding:16px}
+  dialog.sheet h2{font-size:clamp(1.08rem,4.6vw,1.32rem);font-weight:750;line-height:1.15;
+    text-transform:none;letter-spacing:-.01em;color:var(--ink);margin:0 0 8px}
+  dialog.sheet p{color:var(--ink-soft);font-size:.875rem;line-height:1.45;margin:0 0 16px}
+  dialog.sheet .row{display:flex;gap:8px} dialog.sheet .row button{flex:1 1 0;min-width:0;font-size:.875rem}
   @media(max-width:640px){
     dialog.sheet{margin:auto 0 0;width:100%;max-width:none;border-radius:var(--ui-radius-container) var(--ui-radius-container) 0 0;
       padding-bottom:calc(20px + env(safe-area-inset-bottom));animation:mp-sheet-in var(--motion-duration-standard) var(--ease) both}

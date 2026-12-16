@@ -3,7 +3,7 @@
 Critérios: segurança é eliminatório; custo de tokens/complexidade conta; e nada
 aqui vira dependência do app entregue — o usuário final não depende de rede além
 das fontes oficiais de mídia. Estado do app: Rust oficial na `main`
-(pública 2.5.0, 2.6.0 em desenvolvimento); PowerShell é legado em
+(pública 2.6.0, 2.7.0 em desenvolvimento); PowerShell é legado em
 `legacy/ps1/`. Tudo abaixo é ferramenta de desenvolvimento ou
 fonte de ideias. Nada virou dependência do app; skills de desenvolvimento podem existir
 no ambiente do agente (ex.: `skills-lock.json`), fora do entregue.
@@ -50,3 +50,9 @@ Backend Rust usa crates públicas fixadas em `Cargo.lock`
 (axum/tokio/reqwest/rusqlite etc.; ver `docs/DEPENDENCIES.md`) — isso é
 dependência de build do exe, não rede/serviço externo em runtime além das
 fontes oficiais e da checagem de update no GitHub acionada pelo operador.
+
+## Avaliados em 2026-12-16
+
+- **awesome-design-md** (VoltAgent, MIT): coleção de DESIGN.md imitando marcas. Nosso DESIGN.md já segue esse formato (overview, cores, tipografia, layout, elevação, formas, componentes, motion, do's/don'ts) com a paleta própria do Andrey — nada a copiar de marca alheia; só confirma o formato. Não instalar (npx/MCP desnecessários).
+- **Decepticon** (BitterSecurity): agente autônomo de ataque/red team, stack pesada com Docker. Fora do escopo e contra as regras de segurança/dependência do projeto. Ignorar.
+- **Uso como inspiração (decisão Andrey 2026-12-16)**: awesome-design-md serve como biblioteca de padrões de botões/organização, nunca de cores/marca. Referências curadas: Linear (um acento só e escasso, escada de superfícies, bordas hairline, estados de botão hover/pressed/focus, escala de espaçamento 4–48), Stripe/Notion (hierarquia e organização de conteúdo) — sempre filtrado pela paleta do Andrey e pelo Astryx antes de aplicar.

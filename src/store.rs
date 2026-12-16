@@ -92,7 +92,7 @@ pub fn view_projection(state: &Value) -> Value {
         "url", "videoUrl", "poster", "videoPoster", "duration"];
     const MEDIA: &[&str] = &["id", "sourceId", "role", "number", "occurrence",
         "title", "name", "partTitle", "url", "videoUrl", "poster",
-        "videoPoster", "duration"];
+        "videoPoster", "duration", "type", "available", "official"];
     let active_id = state["activeProfileId"].as_str().unwrap_or("");
     // Only the active profile, and only its display identity: the other
     // congregations on this PC are none of a view device's business.
@@ -107,6 +107,9 @@ pub fn view_projection(state: &Value) -> Value {
     let meeting = &state["meeting"];
     let meeting = if meeting.is_object() {
         json!({
+            "year": meeting["year"],
+            "week": meeting["week"],
+            "type": meeting["type"],
             "dateRange": meeting["dateRange"],
             "publication": pick(&meeting["publication"], &["label", "title"]),
             "program": pick_list(&meeting["program"],
@@ -134,12 +137,17 @@ pub fn view_projection(state: &Value) -> Value {
         "profiles": profiles,
         "meeting": meeting,
         "operation": {"rehearsal": state["operation"]["rehearsal"] == true},
+        // Visit week only, so the view calendar can mark it like the
+        // panel does; the rest of settings stays off the projection.
+        "visitWeek": state["settings"]["circuitVisitWeek"],
         "overlay": {
             "visible": overlay["visible"],
             "mode": overlay["mode"],
             "selectedPartId": overlay["selectedPartId"],
             "activePartId": overlay["activePartId"],
-            "speakers": pick_list(&overlay["speakers"], &["name", "description"]),
+            "speakers": pick_list(&overlay["speakers"],
+                &["name", "description", "showDescription"]),
+            "resource": pick(&overlay["resource"], &["title"]),
             "activeSpeakerIndices": overlay["activeSpeakerIndices"],
             "video": view_video(state),
         },
@@ -153,7 +161,7 @@ pub fn view_projection(state: &Value) -> Value {
 /// on-air seal and song list; no poster/description/volume telemetry).
 fn view_video(state: &Value) -> Value {
     pick(&state["overlay"]["video"],
-        &["url", "title", "playing", "sourceId", "sessionId"])
+        &["url", "title", "playing", "sourceId", "sessionId", "showTitle", "mediaType"])
 }
 
 /// Snapshot without the meeting history: past reports are local-only
@@ -1179,7 +1187,7 @@ mod tests {
             "weekendOpeningSongs", "qrCustomItems", "mediaItems",
             "upload-secreto", "sourceDiagnostics", "falha interna",
             "activity", "notifications", "lastError", "erro interno",
-            "mediaDownload", "timeline", "schedule", "resource",
+            "mediaDownload", "timeline", "schedule",
             "example.invalid", "coverPath", "imagePath", "study",
             "mediaCandidates", "canonicalUrl", "warning", "futureSecret",
             "nao-vaza", "poster.jpg", "descricao", "volume", "currentTime",
@@ -1206,6 +1214,10 @@ mod tests {
         assert_eq!(view["overlay"]["visible"], true);
         assert_eq!(view["overlay"]["selectedPartId"], "part-1");
         assert_eq!(view["overlay"]["speakers"][0]["name"], "Ana");
+        assert_eq!(view["overlay"]["speakers"][0]["showDescription"], true);
+        assert_eq!(view["meeting"]["year"], 2026);
+        assert_eq!(view["meeting"]["week"], 52);
+        assert_eq!(view["meeting"]["type"], "weekend");
         assert_eq!(view["overlay"]["activeSpeakerIndices"], json!([0]));
         assert_eq!(view["overlay"]["video"]["title"], "Cântico 49");
         assert_eq!(view["overlay"]["video"]["sessionId"], "sess-1");

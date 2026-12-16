@@ -1,6 +1,6 @@
 # Plano de apps — desktop e celular
 
-Pesquisa em 2026-12-14; estado em 2026-12-16 (pública 2.5.0, 2.6.0 em
+Pesquisa em 2026-12-14; estado em 2026-12-16 (pública 2.6.0, 2.7.0 em
 desenvolvimento). **Fases 1–3 entregues**: janela do exe (wry/tao,
 fechar destrói o webview), LAN opt-in com middleware de autenticação
 e pareamento QR por papéis, remote mobile `/remote` + `/pair` + PWA.
@@ -119,3 +119,7 @@ e aí seria janela de config em egui, nunca reescrever o painel.
 Fontes: github.com/storytold/artcraft-services; ruststudio.org/rust-gui-framework-comparison;
 goldstrikearch.github.io/rust-gui-desktop-ecosystem-state; rerun ARCHITECTURE.md;
 betterstack.com/community/guides/ai/astryx-meta-design-system.
+
+## Decisão de framework mobile (2026-12-16)
+
+Pesquisados Expo, Capacitor, Flutter e Tauri mobile. **Expo não é o ideal**: é grátis (MIT; EAS em nuvem tem limite grátis), mas não reaproveita nosso HTML/CSS/JS — exigiria reescrever as telas em React Native e manter duas interfaces. Flutter idem (Dart). **Caminho escolhido: Tauri 2 mobile** — reaproveita 100% do remote/app atual, núcleo Rust (mesma stack), scaffold já no repo, Android+iOS do mesmo código, custo zero com build local. Capacitor fica como alternativa se plugin nativo faltar no Tauri. App segue pausado até Andrey liberar (Camada 6).

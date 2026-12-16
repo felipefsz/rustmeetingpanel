@@ -11,8 +11,9 @@ Gate geral: `settings.timelineEnabled && timelineAutomatic`.
 
 ## Schedule (segmentos)
 Partes do programa + cânticos (`openingSong`, `songs`, `watchtower.songs`,
-`mediaLibrary` role song; dedupe por `number:occurrence`, duração do
-catálogo local quando ausente) + `opening-comments` nas **duas** reuniões
+`mediaLibrary` role song; dedupe por `number:occurrence` + abertura do
+meio de semana duplicada em `songs[0]`, duração do catálogo local
+quando ausente) + `opening-comments` nas **duas** reuniões
 (duração oficial `openingCommentsSeconds`, ex. 60s; no Rust, sem oficial,
 fallback fixo de 60 s — `timelineOpeningSeconds` não é lido aqui). Cântico de abertura é sempre o primeiro bloco (`order=-100000`),
 comentários logo depois. Sem ordem explícita nas partes, demais cânticos
@@ -47,13 +48,32 @@ lista se a assinatura `id:order:durationSeconds` mudar.
   parte já cronometrada não reinicia.
 
 ## Cântico (mídia)
-Segmento de cântico é dirigido pelo vídeo real do overlay, nunca pelo
-relógio: seleciona em fase `media` sem relógio; o relógio ancora na
-posição do vídeo quando `playing` (segue seek se drift > 2s), congela em
-loading/paused/autoplay, conclui em `timelineSongCompletePercent`
-(padrão 90%, clamp 50–100%) ou no fim, e volta a `ready` sem contar se
-sair do overlay antes. Sessão (`mediaSessionId` × `video.sessionId`)
-impede vídeo antigo de mexer na timeline.
+Segmento de cântico conta desde o play, dirigido pelo vídeo real do
+overlay: o relógio ancora na posição do vídeo quando `playing` (segue
+seek se drift > 2s), congela em loading/paused/autoplay, conclui em
+`timelineSongCompletePercent` (padrão 90%, clamp 50–100%) ou no fim.
+Sair do overlay antes (capa/ocultar/orador/parar) **conta o tempo
+cantado**: conclui o segmento com o real decorrido e só a porção
+planejada usada (play < 3 s é descartado como toque errado); ocultar
+com o vídeo ainda carregado congela e retomar o mesmo cântico continua
+a contagem. A preparação perto do fim só pré-seleciona a próxima parte
+— nunca move a timeline nem descarta o tempo do cântico. Cântico
+inserido manualmente (mídia personalizada com título/número de cântico)
+ganha segmento próprio `inserted-song:…` após o ativo e conta igual;
+rebuild do schedule preserva inseridos. Concluir o último segmento
+encerra a reunião (`complete`) mesmo com segmentos anteriores pulados
+(sem wrap). Sessão (`mediaSessionId` × `video.sessionId`) impede vídeo
+antigo de mexer na timeline.
+
+Nome padrão em todo lugar (cards, timeline, remote via dado do
+servidor): `Cântico {n}. {nome}` (ex.: "Cântico 22. Que venha o reino
+de Deus!"), normalizado na origem (`song_display_title`) e na exibição.
+Cântico inicial aparece uma vez: no meio de semana `openingSong` repete
+`songs[0]` e é deduplicado; no fim de semana o informado vence e o
+primeiro cântico da Sentinela é o do meio (nunca promovido a inicial,
+mesmo sem informado; mesmo número informado × Sentinela são duas
+ocorrências). Informar/limpar o inicial ressincroniza o schedule na
+hora.
 
 ## Porte Rust
 `src/timeline.rs`: funções puras sobre o JSON do estado, `now` e id

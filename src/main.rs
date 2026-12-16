@@ -117,7 +117,8 @@ pub(crate) fn error_code(message: &str) -> &'static str {
         "thumbnailInvalid"
     } else if text.contains("referência oficial não possui uma mídia reproduzível") {
         "officialMediaUnavailable"
-    } else if has(&["selecione uma mídia válida", "mídia selecionada não"]) {
+    } else if has(&["selecione uma mídia válida", "mídia selecionada não",
+                    "pertence a outra congregação"]) {
         "mediaInvalid"
     } else if text.contains("comando de vídeo inválido") {
         "invalidVideoCommand"
@@ -649,6 +650,9 @@ async fn serve(port: u16, autostart_launch: bool) {
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024 * 1024))
         .with_state(app_state.clone());
     tokio::spawn(ops::timer_tick(app_state.clone()));
+    // WOL catalog: background auto-refresh when missing/stale; fresh
+    // catalog or mode off means zero network and boot never waits.
+    sources::spawn_catalog_auto_refresh(app_state.clone());
     let addr = if lan_bound {
         SocketAddr::from(([0, 0, 0, 0], port))
     } else {

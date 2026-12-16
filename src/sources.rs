@@ -358,6 +358,59 @@ pub async fn sources_status(State(app): State<Arc<AppState>>) -> Response {
     })).into_response()
 }
 
+/// Boot decision for the automatic WOL catalog refresh: pure so the
+/// cadence is testable without network. Fresh catalog -> no network;
+/// missing/stale -> refresh, but a failed auto attempt is not retried
+/// on every boot (24 h negative stamp), and mode "off" never fetches.
+fn catalog_auto_due(mode: &str, fresh: bool, last_attempt_unix: Option<i64>, now_unix: i64) -> bool {
+    if mode == "off" || fresh { return false; }
+    match last_attempt_unix {
+        Some(at) => now_unix - at >= 24 * 3600,
+        None => true,
+    }
+}
+
+/// Startup/first-run catalog update (Andrey): runs in background after
+/// the server is up, never blocks boot, single-flight with the manual
+/// button, and does no network at all when the catalog is fresh.
+pub fn spawn_catalog_auto_refresh(app: Arc<AppState>) {
+    tokio::spawn(async move {
+        let options = source_options(&app).await;
+        let mode = options["wolCatalogMode"].as_str().unwrap_or("suggest").to_string();
+        let refresh_days = options["wolCatalogRefreshDays"].as_i64().unwrap_or(7);
+        let config = language_config(&app);
+        let language = selected_language(&app, &config).await;
+        let fresh = catalog_fresh(&wol_catalog(&app, &language), refresh_days);
+        let stamp_path = app.root.join("storage/runtime/wol-catalog-auto.json");
+        let last_attempt = read_json(&stamp_path)
+            .filter(|stamp| stamp["language"].as_str() == Some(language.as_str()))
+            .and_then(|stamp| stamp["attemptedAt"].as_i64());
+        let now = crate::clock::now().timestamp().as_second();
+        if !catalog_auto_due(&mode, fresh, last_attempt, now) { return; }
+        let started = {
+            let mut set = CATALOG_IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
+            set.get_or_insert_with(HashSet::new).insert(language.clone())
+        };
+        if !started { return; }
+        if let Some(parent) = stamp_path.parent() {
+            let _ = tokio::fs::create_dir_all(parent).await;
+        }
+        let stamp = json!({"language": language, "attemptedAt": now});
+        let _ = tokio::fs::write(&stamp_path, stamp.to_string()).await;
+        let catalog = refresh_wol_catalog(&app, &language);
+        let songs = fetch_song_catalog_force(&app, &language, false);
+        let (result, _) = tokio::join!(catalog, songs);
+        match result {
+            Ok(count) => add_diagnostic(&app, "info",
+                &format!("Catálogo WOL atualizado automaticamente para o idioma {language} ({count} publicações).")).await,
+            Err(message) => add_diagnostic(&app, "warning",
+                &format!("A atualização automática do catálogo falhou: {message}")).await,
+        }
+        CATALOG_IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner())
+            .as_mut().map(|set| set.remove(&language));
+    });
+}
+
 pub async fn catalog_refresh(State(app): State<Arc<AppState>>, _body: Bytes) -> Response {
     let options = source_options(&app).await;
     if options["wolCatalogMode"].as_str() == Some("off") {
@@ -693,7 +746,8 @@ fn convert_song_catalog(response: &Value, written: &str) -> Vec<Value> {
         .filter(|e| if strict { e.3 } else { e.0 <= contiguous_max })
         .map(|(number, title, duration, _)| json!({
             "number": number,
-            "title": if title.is_empty() { format!("Cântico {number}") } else { title },
+            "title": crate::timeline::song_display_title(
+                if written == "E" { "Song" } else { "Cântico" }, number, &title),
             "duration": duration,
         }))
         .collect()
@@ -793,6 +847,21 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0]["copyright"], "2015");
         assert_eq!(entries[0]["shortTitle"], "Bíblia de Estudo");
+    }
+
+    #[test]
+    fn catalog_auto_refresh_cadence() {
+        let now = 1_800_000_000;
+        // First run (no catalog, never attempted): due.
+        assert!(catalog_auto_due("suggest", false, None, now));
+        // Fresh catalog: no network on boot, ever.
+        assert!(!catalog_auto_due("suggest", true, None, now));
+        assert!(!catalog_auto_due("suggest", true, Some(now - 30 * 86400), now));
+        // Disabled in settings: never.
+        assert!(!catalog_auto_due("off", false, None, now));
+        // Failed/stale attempt yesterday-ish: wait out the negative day.
+        assert!(!catalog_auto_due("suggest", false, Some(now - 3600), now));
+        assert!(catalog_auto_due("suggest", false, Some(now - 24 * 3600), now));
     }
 
     #[test]

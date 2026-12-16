@@ -5894,3 +5894,51 @@ body[data-live-indicator-style="dot"] .header-tools .live-indicator:not(.is-rehe
         min-width: 44px;
     }
 }
+
+/* ---- Modais: ordem de peso e escala de letras (v2.7.0) ----
+   Um degrau por papel, igual em Mostrar mídias/editar/cântico/config:
+   eyebrow (contexto) < ajuda/meta < rótulo < corpo < título do item <
+   título do modal. Ação primária pesa mais que cancelar; excluir fica
+   separado à esquerda quando divide o rodapé. Fonte configurável do
+   painel continua mandando (rem); campo nunca abaixo de 1rem p/ o
+   celular não dar zoom ao focar. Paleta intocada. */
+dialog.modal .eyebrow { font-size: .68rem; font-weight: 800; letter-spacing: .12em; line-height: 1.2; }
+dialog.modal .modal-heading h2 { margin: 2px 0 0; font-size: clamp(1.08rem, 4.6vw, 1.32rem);
+    font-weight: 750; line-height: 1.15; letter-spacing: -.01em; }
+dialog.modal :is(.control-help, .field-help) { font-size: .8rem; line-height: 1.45; }
+dialog.modal .modal-body label, dialog.modal form > label { font-size: .78rem; font-weight: 700; line-height: 1.3; }
+dialog.modal :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]), select, textarea) {
+    font-size: 1rem; line-height: 1.35; min-height: 44px; }
+dialog.modal .modal-actions { align-items: stretch; gap: 8px; }
+dialog.modal .modal-actions .button { min-height: 44px; padding-inline: 16px;
+    font-size: .875rem; font-weight: 700; line-height: 1.2; }
+dialog.modal .modal-actions :is(.button-modal-save, .button-danger, .button-modal-danger) { font-weight: 800; }
+dialog.modal .modal-actions .button-modal-danger { margin-right: auto; }
+dialog.modal .modal-heading :is(.modal-close, .icon-button) { width: 44px; height: 44px; min-width: 44px; }
+/* Itens de lista dentro de modal: título manda, meta recua. */
+dialog.modal .media-overview-title { font-size: .9375rem; font-weight: 700; line-height: 1.3; }
+dialog.modal :is(.media-overview-meta, .media-overview-detail, .song-picker-row small) {
+    font-size: .78rem; line-height: 1.4; }
+dialog.modal .song-picker-row { min-height: 52px; }
+dialog.modal .song-picker-row :is(strong, .song-picker-title) { font-size: .9375rem; font-weight: 650; line-height: 1.3; }
+dialog.modal .song-picker-selection { font-size: .82rem; font-weight: 700; }
+@media (max-width: 560px) {
+    /* Rodapé em 2 colunas: cancelar/salvar lado a lado, sem empilhar
+       três botões de pesos iguais; seleção do cântico ganha a linha. */
+    dialog.modal .modal-actions .button { flex: 1 1 0; min-width: 0; }
+    dialog.modal .modal-actions .button-modal-danger { margin-right: 0; }
+    dialog.modal .song-picker-actions .song-picker-selection { flex: 1 1 100%; order: -1; text-align: left; }
+    dialog.modal .song-picker-actions #weekendSongClear { flex: 1 1 100%; }
+}
+
+/* "Escolher semana" no estreito: texto + chevron como um grupo só,
+   centrado no botão (antes o grupo encostava e parecia torto). */
+.week-picker > :is(summary, [data-ui-trigger]) {
+    display: flex; align-items: center; justify-content: center;
+    gap: 7px; text-align: center; }
+.week-picker > :is(summary, [data-ui-trigger]) > span:first-child {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.week-picker-chevron { flex: none; }
+@media (max-width: 760px) {
+    .summary-actions > .button { justify-content: center; text-align: center; }
+}

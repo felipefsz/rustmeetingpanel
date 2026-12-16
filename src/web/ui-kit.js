@@ -379,10 +379,18 @@
         calendars.forEach((calendar) => calendar.render());
     }).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
 
+    const MARK_KINDS = ["memorial", "convention", "assembly", "visit", "circuit"];
+    const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g,
+        (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+
     class Calendar {
         constructor(root, input) {
             this.root = root;
             this.input = input;
+            // Atypical-week marks (assembly/convention/Memorial/visit):
+            // set before init via UIKit.setCalendarMarks or after.
+            this.marks = Array.isArray(root._uiMarks) ? root._uiMarks : [];
+            this.markNote = "";
             calendars.add(this);
             this.selected = fromIso(input.value);
             const today = new Date();
@@ -414,11 +422,17 @@
             const selectedWeek = this.selected ? isoWeek(this.selected) : null;
             const weekdays = Array.from({ length: 7 }, (_, index) => this.label(addDays(gridStart, index), { weekday: "short" }).replace(".", ""));
             let rows = "";
+            const gridMarks = [];
             for (let row = 0; row < 6; row++) {
                 const start = addDays(gridStart, row * 7);
                 const week = isoWeek(start);
                 if (row >= 5 && start.getMonth() !== first.getMonth()) break;
                 const inSelected = selectedWeek && week.year === selectedWeek.year && week.week === selectedWeek.week;
+                // Whole atypical week tinted like the selected week,
+                // in the kind's color; exact days carry dots.
+                const weekMarks = this.marksInWeek(start);
+                weekMarks.forEach((mark) => { if (!gridMarks.includes(mark)) gridMarks.push(mark); });
+                const rowKind = MARK_KINDS.find((kind) => weekMarks.some((m) => m.kind === kind));
                 let cells = "";
                 for (let column = 0; column < 7; column++) {
                     const day = addDays(start, column);
@@ -428,19 +442,47 @@
                     if (+day === +this.today) classes.push("is-today");
                     const isSelected = this.selected && +day === +this.selected;
                     if (isSelected) classes.push("is-selected");
+                    const dayMarks = this.marks.filter((m) => iso >= m.date && iso <= (m.endDate || m.date));
+                    if (dayMarks.length) classes.push("has-mark");
                     const isFocus = +day === +this.focused;
-                    cells += `<td role="gridcell" aria-selected="${isSelected ? "true" : "false"}"><button type="button" class="${classes.join(" ")}" data-date="${iso}" tabindex="${isFocus ? 0 : -1}" aria-label="${this.label(day, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}"${+day === +this.today ? ' aria-current="date"' : ""}>${day.getDate()}</button></td>`;
+                    const markLabel = dayMarks.map((m) => m.label).filter(Boolean).join(" · ");
+                    const dots = dayMarks.slice(0, 3)
+                        .map((m) => `<span class="ui-calendar-dot" data-kind="${m.kind}"></span>`).join("");
+                    cells += `<td role="gridcell" aria-selected="${isSelected ? "true" : "false"}"><button type="button" class="${classes.join(" ")}" data-date="${iso}"${dayMarks.length ? ` data-mark="${dayMarks.map((m) => m.kind).join(" ")}" title="${escapeHtml(markLabel)}"` : ""} tabindex="${isFocus ? 0 : -1}" aria-label="${escapeHtml(this.label(day, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + (markLabel ? " — " + markLabel : ""))}"${+day === +this.today ? ' aria-current="date"' : ""}>${day.getDate()}${dots ? `<span class="ui-calendar-dots" aria-hidden="true">${dots}</span>` : ""}</button></td>`;
                 }
-                rows += `<tr class="${inSelected ? "is-selected-week" : ""}"><th scope="row" class="ui-calendar-weeknum" title="${week.year}">${week.week}</th>${cells}</tr>`;
+                const weekTitle = weekMarks.map((m) => m.label).filter(Boolean).join(" · ");
+                rows += `<tr class="${inSelected ? "is-selected-week" : ""}${rowKind ? ` has-mark mark-${rowKind}` : ""}"><th scope="row" class="ui-calendar-weeknum" title="${escapeHtml(weekTitle || String(week.year))}">${week.week}</th>${cells}</tr>`;
             }
+            const legendKinds = MARK_KINDS.filter((kind) => gridMarks.some((m) => m.kind === kind));
+            const legend = legendKinds.length
+                ? `<div class="ui-calendar-legend">${legendKinds.map((kind) => {
+                    const sample = gridMarks.find((m) => m.kind === kind);
+                    return `<span class="ui-calendar-legend-item"><span class="ui-calendar-dot" data-kind="${kind}"></span>${escapeHtml(sample.kindLabel || sample.label || kind)}</span>`;
+                }).join("")}</div><p class="ui-calendar-note" aria-live="polite">${escapeHtml(this.markNote)}</p>`
+                : "";
             const weekLabel = uiText("calendarWeekShort", this.root.dataset.weekLabel || "Sem");
             this.root.innerHTML = `<div class="ui-calendar-head">
                 <button type="button" class="ui-calendar-nav" data-nav="-1" aria-label="${uiText("calendarPrevMonth", this.root.dataset.prevLabel || "Mês anterior")}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg></button>
                 <strong class="ui-calendar-title" aria-live="polite">${title}</strong>
                 <button type="button" class="ui-calendar-nav" data-nav="1" aria-label="${uiText("calendarNextMonth", this.root.dataset.nextLabel || "Próximo mês")}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
             </div>
-            <table role="grid" class="ui-calendar-grid" aria-label="${title}"><thead><tr><th scope="col" class="ui-calendar-weeknum">${weekLabel}</th>${weekdays.map((name) => `<th scope="col">${name}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>`;
+            <table role="grid" class="ui-calendar-grid" aria-label="${title}"><thead><tr><th scope="col" class="ui-calendar-weeknum">${weekLabel}</th>${weekdays.map((name) => `<th scope="col">${name}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>${legend}`;
             if (focusDay) this.root.querySelector(`[data-date="${toIso(this.focused)}"]`)?.focus();
+        }
+
+        marksInWeek(monday) {
+            const start = toIso(monday), end = toIso(addDays(monday, 6));
+            return this.marks.filter((m) => m.date <= end && (m.endDate || m.date) >= start);
+        }
+
+        setMarks(marks) {
+            this.marks = (Array.isArray(marks) ? marks : []).filter((m) =>
+                m && MARK_KINDS.includes(m.kind) && fromIso(m.date)
+                && (!m.endDate || (fromIso(m.endDate) && m.endDate >= m.date)));
+            this.root._uiMarks = this.marks;
+            const active = this.root.contains(document.activeElement)
+                ? document.activeElement.dataset?.date : null;
+            this.render(Boolean(active));
         }
 
         move(date, focusDay = true) {
@@ -450,6 +492,10 @@
         }
 
         select(date) {
+            // Tapping a marked week names what it is, under the grid.
+            const notes = this.marksInWeek(mondayOf(date))
+                .map((m) => m.label).filter(Boolean);
+            this.markNote = [...new Set(notes)].join(" · ");
             this.selected = date;
             this.focused = date;
             this.render(true);
@@ -1273,6 +1319,14 @@
 
     window.UIKit = {
         spring, motionAllowed, Popover, Calendar, isoWeek, init, alertIn, toastIn,
+        // Marks atypical weeks on a kit calendar (panel week picker and
+        // the mobile one share this): [{kind, date, endDate?, label,
+        // kindLabel}] with kind memorial|convention|assembly|visit|circuit.
+        setCalendarMarks(host, marks) {
+            if (!host) return;
+            host._uiMarks = marks;
+            host._uiCalendar?.setMarks(marks);
+        },
         enhanceSelector, enhanceSwitch, enhanceCheckbox, enhanceField, enhanceTooltip, enhanceTabs,
         enhanceSegmented, enhanceScrollable, enhanceCollapsible, enhanceToolbar, hideTooltip
     };

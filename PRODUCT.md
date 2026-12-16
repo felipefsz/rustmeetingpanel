@@ -32,8 +32,8 @@ Library instalado.
 O operador usa `/panel` como dock do OBS ou navegador e `/overlay` como
 saída visual (URLs limpas; `.html` antigo ainda aceito). O servidor roda
 por padrão em `127.0.0.1:9387` no backend **Rust oficial** (`main`, exe
-único com janela do app/bandeja no Windows; v2.6.0 em desenvolvimento,
-pública 2.5.0); o PowerShell v1.1.0 é legado em `legacy/ps1/`. As
+único com janela do app/bandeja no Windows; v2.7.0 em desenvolvimento,
+pública 2.6.0); o PowerShell v1.1.0 é legado em `legacy/ps1/`. As
 reuniões de meio de semana e fim de semana são selecionáveis; conteúdo oficial
 é consultado online e preservado em cache para uso offline. Português e inglês
 são interfaces e idiomas de conteúdo prioritários.

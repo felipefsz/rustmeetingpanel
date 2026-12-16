@@ -1,6 +1,6 @@
 # Roteiro — Meeting Panel pós-v2.5.0
 
-Atualizado 2026-12-16 (v2.5.0 publicada; v2.6.0 em desenvolvimento). Rust oficial na `main`, PS1 legado em `legacy/ps1/`. Camadas 0–5 fechadas no essencial. Funcional primeiro; Android é luxo pra depois (pausado).
+Atualizado 2026-12-16 (v2.6.0 publicada; v2.7.0 em desenvolvimento). Rust oficial na `main`, PS1 legado em `legacy/ps1/`. Camadas 0–5 fechadas no essencial. Funcional primeiro; Android é luxo pra depois (pausado).
 
 Versão (SemVer disciplinado, como praticado): minor ao fechar
 camada ou bloco substancial — 2.1 = Camada 1 (não publicada separada),
@@ -76,7 +76,7 @@ sobe versão.
       diretos, requisitos e aviso não-oficial; prints reais via
       scripts/screenshots.cjs (assets da release, fora do repo).
 
-## Bloco v2.6.0 (em desenvolvimento)
+## Bloco v2.6.0 (publicada)
 - [x] Iniciar com o Windows/Linux (opt-in), SignPath (preparação),
       acessibilidade leitor de tela, imprimir relatório/checklist, soak.
 - [x] Canal dev do self-update, histórico de reuniões por perfil,

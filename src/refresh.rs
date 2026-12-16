@@ -150,10 +150,20 @@ pub(crate) fn pick_variant<'a>(variants: &'a [Value], quality: &str) -> Option<&
     // Only variants that can actually download count: a labeled
     // variant without file.url used to win and then fail the whole
     // resolve instead of trying the next variant down.
-    let usable: Vec<&Value> = variants.iter()
+    let usable_all: Vec<&Value> = variants.iter()
         .filter(|v| v["file"]["url"].as_str()
             .is_some_and(|url| url.starts_with("https://")))
         .collect();
+    // The workbook/finder link plays the plain video; the API also
+    // lists a burned-in subtitled rendition (`subtitled: true`) at the
+    // same labels, usually after the plain one. Ignoring the flag made
+    // max_by_key (last maximum wins) pick the subtitled file — e.g.
+    // 2026-12-14..20 part 7 (pub=jwb, issue=201903, track=3, T).
+    // Prefer plain renditions; subtitled only when nothing else exists.
+    let plain: Vec<&Value> = usable_all.iter()
+        .filter(|v| v["subtitled"].as_bool() != Some(true))
+        .copied().collect();
+    let usable: Vec<&Value> = if plain.is_empty() { usable_all } else { plain };
     let labeled: Vec<(i64, &Value)> = usable.iter()
         .filter_map(|v| height(v).map(|h| (h, *v))).collect();
     if labeled.is_empty() {
@@ -179,8 +189,12 @@ pub(crate) async fn resolve_media(
     if !issue.is_empty() { api.push_str(&format!("&issue={}", query_escape(issue))); }
     let text = fetch(client, &api).await?;
     let response: Value = serde_json::from_str(&text).ok()?;
+    // Never fall back to an arbitrary other language: with several
+    // languages present that silently resolved a foreign (often
+    // subtitled) rendition. A single-language response is unambiguous.
     let variants = response["files"][lang]["MP4"].as_array()
         .or_else(|| response["files"].as_object()
+            .filter(|files| files.len() == 1)
             .and_then(|files| files.values().find_map(|v| v["MP4"].as_array())))?;
     let pick = pick_variant(variants, quality)?;
     let url = pick["file"]["url"].as_str().filter(|u| u.starts_with("https://"))?.to_string();
@@ -1082,7 +1096,7 @@ struct LibraryItem {
     role: String, source_url: String, canonical: String, order: i64,
     warning: String, paragraph: String, description: String,
     group_title: String, reference: String, context: Value,
-    occurrence: i64, duration: f64,
+    occurrence: i64, duration: f64, number: i64,
 }
 
 impl LibraryItem {
@@ -1092,7 +1106,7 @@ impl LibraryItem {
             role: "illustration".into(), source_url: String::new(), canonical: String::new(),
             order: i64::MAX, warning: String::new(), paragraph: String::new(),
             description: String::new(), group_title: String::new(), reference: String::new(),
-            context: json!({}), occurrence: 0, duration: 0.0 }
+            context: json!({}), occurrence: 0, duration: 0.0, number: 0 }
     }
 }
 
@@ -1179,7 +1193,7 @@ impl LibraryBuilder<'_> {
             "groupId": s(ctx, "groupId"), "groupOrder": n(ctx, "groupOrder"),
             "caption": s(ctx, "caption"), "paragraphId": paragraph,
             "sourcePosition": source_position, "displayOrder": self.items.len(),
-            "occurrence": occurrence, "role": item.role,
+            "occurrence": occurrence, "role": item.role, "number": item.number,
             "editorialOrder": item.order, "sourceOrder": item.order,
             "available": available, "warning": warning,
             "sourceUrl": item.source_url, "canonicalUrl": canonical,
@@ -1403,9 +1417,16 @@ async fn official_media_library(
     }
 
     // Songs: opening + program + Watchtower, one item per occurrence.
+    // The midweek opening song repeats as songs[0] — list it once. A
+    // Watchtower song sharing the informed opening's number stays (it is
+    // sung again in the middle of the weekend meeting).
     let mut song_records: Vec<Value> = Vec::new();
+    let opening_number = n(&meeting["openingSong"], "number");
     if meeting["openingSong"].is_object() { song_records.push(meeting["openingSong"].clone()); }
-    song_records.extend(arr(&meeting["songs"]));
+    song_records.extend(arr(&meeting["songs"]).into_iter().enumerate()
+        .filter(|(index, song)| !(*index == 0 && opening_number > 0
+            && n(song, "number") == opening_number))
+        .map(|(_, song)| song));
     song_records.extend(arr(&watchtower["songs"]));
     for (index, song) in song_records.iter().enumerate() {
         let number = n(song, "number");
@@ -1415,10 +1436,11 @@ async fn official_media_library(
             else { index as i64 + 1 };
         let order = if song.get("sourceOrder").is_some() { n(song, "sourceOrder") }
             else { 2_100_000_000 + occurrence };
-        let song_title = s(song, "title");
+        let song_title = crate::timeline::song_display_title(
+            &profile.song_label, number, s(song, "title"));
         let mut item = LibraryItem::new(format!("song:{occurrence}:{number}"),
-            if song_title.is_empty() { format!("{} {number}", profile.song_label) }
-            else { song_title.into() }, url.into(), "video");
+            song_title, url.into(), "video");
+        item.number = number;
         item.poster = first_non_empty(&[s(song, "videoPoster"), s(song, "poster")]).into();
         item.part_id = "songs".into();
         item.role = "song".into();
@@ -1550,7 +1572,7 @@ async fn official_media_library(
     lib.items
 }
 
-async fn run(app: Arc<AppState>, year: i64, week: i64, weekend: bool, generation: u64) {
+async fn run(app: Arc<AppState>, year: i64, week: i64, weekend: bool, generation: u64, force: bool) {
     let kind = if weekend { "weekend" } else { "midweek" };
     let language = app.store.snapshot().await["settings"]["sourceLanguage"].as_str()
         .unwrap_or("pt").to_lowercase();
@@ -1564,6 +1586,11 @@ async fn run(app: Arc<AppState>, year: i64, week: i64, weekend: bool, generation
     // Offline parity (Refresh-Meeting/Ensure-CurrentMeeting): a fresh or
     // manually selected snapshot activates without network; any online
     // failure falls back to the snapshot, then to the bundled seed.
+    // Explicit "load this week" (force) revalidates online instead: a
+    // manual week otherwise kept its first snapshot forever, so fixed
+    // media (missing part image, subtitled video) never arrived and
+    // "Mostrar mídias" looked stuck on the old week. Offline failure
+    // still falls back to that snapshot below.
     let cached = weekcache::load_cached(&app.root, year, week, &profile.code, kind);
     let snapshot = app.store.snapshot().await;
     let revalidate = snapshot["settings"]["sourceOptions"]["cacheRevalidateHours"]
@@ -1571,7 +1598,7 @@ async fn run(app: Arc<AppState>, year: i64, week: i64, weekend: bool, generation
     let today = crate::clock::now().date().iso_week_date();
     let manual_week = year != today.year() as i64 || week != today.week() as i64;
     if let Some(meeting) = &cached {
-        if manual_week || weekcache::is_fresh(meeting, revalidate) {
+        if !force && (manual_week || weekcache::is_fresh(meeting, revalidate)) {
             let meeting = meeting.clone();
             app.store.update(|state| weekcache::activate(&app.root, state, meeting, "cached")).await;
             return;
@@ -1617,29 +1644,46 @@ async fn run(app: Arc<AppState>, year: i64, week: i64, weekend: bool, generation
     let Some(listing) = listing else {
         return fail(app, "Não foi possível carregar a semana. Tente novamente.".into()).await;
     };
-    let href = if weekend {
-        meeting_data::watchtower_study_link(&listing, &profile).map(|(href, _)| href)
+    // Midweek: ranked candidates (workbook first); a special week can
+    // list another article first, so try each until one parses as the
+    // program instead of failing with a bogus format error. Weekend
+    // has exactly one study article.
+    let hrefs: Vec<String> = if weekend {
+        meeting_data::watchtower_study_link(&listing, &profile)
+            .map(|(href, _)| vec![href]).unwrap_or_default()
     } else {
-        meeting_data::midweek_article_href(&listing, &profile.article_prefix())
+        meeting_data::midweek_article_candidates(&listing, &profile)
     };
-    let Some(href) = href else {
+    if hrefs.is_empty() {
         return fail(app, "A reunião desta semana não foi encontrada.".into()).await;
-    };
-    let article_url = if href.starts_with("https://wol.jw.org/") { href.clone() }
-        else if href.starts_with(&format!("/{}/", profile.wol_path)) {
-            format!("https://wol.jw.org{href}")
-        }
-        else { return fail(app, "Endereço da reunião inválido.".into()).await; };
-    let Some(article) = fetch(&client, &article_url).await else {
-        return fail(app, "Não foi possível carregar o artigo da reunião.".into()).await;
-    };
-    progress(&app, 42, "Lendo o artigo da reunião…").await;
+    }
+    let mut article_url = String::new();
+    let mut article = String::new();
+    let mut parsed: Result<Value, String> = Err("A reunião desta semana não foi encontrada.".into());
+    for href in &hrefs {
+        let url = if href.starts_with("https://wol.jw.org/") { href.clone() }
+            else if href.starts_with(&format!("/{}/", profile.wol_path)) {
+                format!("https://wol.jw.org{href}")
+            }
+            else { continue; };
+        let Some(html) = fetch(&client, &url).await else {
+            parsed = Err("Não foi possível carregar o artigo da reunião.".into());
+            continue;
+        };
+        progress(&app, 42, "Lendo o artigo da reunião…").await;
+        let candidate_doc = url.rsplit('/').next().unwrap_or("").to_string();
+        let attempt = if weekend {
+            meeting_data::parse_weekend(&html, year, week, &candidate_doc, &url, &profile)
+        } else {
+            meeting_data::parse_midweek(&html, &profile, &url)
+        };
+        article_url = url;
+        article = html;
+        let done = attempt.is_ok();
+        parsed = attempt;
+        if done { break; }
+    }
     let doc_id = article_url.rsplit('/').next().unwrap_or("").to_string();
-    let parsed = if weekend {
-        meeting_data::parse_weekend(&article, year, week, &doc_id, &article_url, &profile)
-    } else {
-        meeting_data::parse_midweek(&article, &profile, &article_url)
-    };
     if GENERATION.load(Ordering::SeqCst) != generation {
         return; // a newer refresh superseded this one
     }
@@ -1698,6 +1742,7 @@ async fn run(app: Arc<AppState>, year: i64, week: i64, weekend: bool, generation
                     }
                 }
             }
+            let song_label = profile.song_label.clone();
             let fill_songs = |songs: &mut Value, resolved: &HashMap<i64, ResolvedMedia>| {
                 if let Some(list) = songs.as_array_mut() {
                     for song in list.iter_mut() {
@@ -1705,7 +1750,14 @@ async fn run(app: Arc<AppState>, year: i64, week: i64, weekend: bool, generation
                             song["videoUrl"] = json!(media.url);
                             song["videoPoster"] = json!(media.poster);
                             song["duration"] = json!(media.duration);
-                            // Title stays "Cântico {n}" (PowerShell song label).
+                            // Standard name: "Cântico {n}. {nome}".
+                            let raw = if media.title.is_empty() {
+                                s(song, "title").to_string()
+                            } else {
+                                media.title.clone()
+                            };
+                            song["title"] = json!(crate::timeline::song_display_title(
+                                &song_label, n(song, "number"), &raw));
                             song["canonicalUrl"] = json!(media.url);
                         }
                     }
@@ -1727,7 +1779,13 @@ async fn run(app: Arc<AppState>, year: i64, week: i64, weekend: bool, generation
                     meeting["openingSong"] = match media {
                         Some(media) => json!({
                             "number": number,
-                            "title": if media.title.is_empty() { selection["title"].clone() } else { json!(media.title) },
+                            "title": crate::timeline::song_display_title(
+                                &profile.song_label, number,
+                                if media.title.is_empty() {
+                                    s(&selection, "title")
+                                } else {
+                                    &media.title
+                                }),
                             "duration": media.duration, "videoUrl": media.url,
                             "videoPoster": media.poster, "canonicalUrl": media.url,
                             "sourceOrder": -100, "occurrence": 0,
@@ -1745,7 +1803,9 @@ async fn run(app: Arc<AppState>, year: i64, week: i64, weekend: bool, generation
                     resolved.get(&number).map(|media| (number, media))
                 }) {
                     Some((number, media)) => json!({
-                        "number": number, "title": media.title,
+                        "number": number,
+                        "title": crate::timeline::song_display_title(
+                            &profile.song_label, number, &media.title),
                         "duration": media.duration, "videoUrl": media.url,
                         "videoPoster": media.poster, "canonicalUrl": media.url,
                         "sourceOrder": -100, "occurrence": 0,
@@ -1870,11 +1930,16 @@ async fn run(app: Arc<AppState>, year: i64, week: i64, weekend: bool, generation
             let mut prune_state = app.store.snapshot().await;
             prune_state["meeting"] = meeting.clone();
             let prune_root = app.root.clone();
-            let expired = tokio::task::spawn_blocking(move || {
-                weekcache::prune_for_state(&prune_root, &prune_state)
+            let report = tokio::task::spawn_blocking(move || {
+                weekcache::prune_for_state_report(&prune_root, &prune_state)
             }).await.unwrap_or_default();
             app.store.update(|state| {
-                weekcache::drop_media_items(state, &expired);
+                weekcache::drop_media_items(state, &report.expired_ids);
+                // Automatic retention/quota deletion is never silent:
+                // record it in the notification history the panel shows.
+                if !report.is_empty() {
+                    weekcache::push_notification(state, report.notification());
+                }
                 weekcache::activate(&app.root, state, meeting, "online");
             }).await;
             if !download_items.is_empty() {
@@ -1908,18 +1973,22 @@ pub async fn refresh(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         "midweek" => false,
         _ => matches!(today.weekday(), jiff::civil::Weekday::Saturday | jiff::civil::Weekday::Sunday),
     };
-    let state = start(app.clone(), year, week, weekend).await;
+    let state = start_forced(app.clone(), year, week, weekend, body["force"].as_bool().unwrap_or(false)).await;
     Json(json!({"ok": true, "accepted": true, "state": state})).into_response()
 }
 
 /// Mark preparing and spawn the week preparation (also used by
 /// /api/meeting-type, mirroring PS1 Start-ManualMeetingPreparation).
 pub async fn start(app: Arc<AppState>, year: i64, week: i64, weekend: bool) -> Value {
+    start_forced(app, year, week, weekend, false).await
+}
+
+async fn start_forced(app: Arc<AppState>, year: i64, week: i64, weekend: bool, force: bool) -> Value {
     let state = app.store.update(|state| {
         state["startup"] = json!({"status": "preparing", "progress": 5, "message": "Preparando a reunião…"});
     }).await;
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-    tokio::spawn(run(app, year, week, weekend, generation));
+    tokio::spawn(run(app, year, week, weekend, generation, force));
     state
 }
 
@@ -1953,6 +2022,24 @@ mod tests {
         assert_eq!(pick_variant(broken.as_array().unwrap(), "720p").unwrap()["label"], "480p");
         let none_usable = serde_json::json!([{"label": "720p"}]);
         assert!(pick_variant(none_usable.as_array().unwrap(), "720p").is_none());
+        // Regression 2026-12-14..20 part 7 (jwb/201903 track 3, T):
+        // plain and burned-in subtitled renditions share labels and the
+        // subtitled one is listed last; the workbook link is the plain
+        // video, so plain must win at every ceiling.
+        let sv = |label: &str, subtitled: bool| serde_json::json!(
+            {"label": label, "subtitled": subtitled,
+             "file": {"url": format!("https://cdn.example/{label}-{subtitled}.mp4")}});
+        let mixed = serde_json::json!([
+            sv("360p", false), sv("720p", false),
+            sv("360p", true), sv("720p", true), sv("1080p", true)]);
+        for quality in ["360p", "720p", "1080p"] {
+            let pick = pick_variant(mixed.as_array().unwrap(), quality).unwrap();
+            assert_eq!(pick["subtitled"], false, "{quality}");
+        }
+        assert_eq!(pick_variant(mixed.as_array().unwrap(), "720p").unwrap()["label"], "720p");
+        // Subtitled-only tracks still resolve (never nothing).
+        let only_sub = serde_json::json!([sv("360p", true), sv("720p", true)]);
+        assert_eq!(pick_variant(only_sub.as_array().unwrap(), "720p").unwrap()["label"], "720p");
     }
 
     #[test]
@@ -2136,10 +2223,13 @@ mod tests {
         let library = official_media_library(&app, &reqwest::Client::new(),
             &meeting, "midweek", 2026, 51, &Profile::portuguese()).await;
         let ids: Vec<&str> = library.iter().map(|item| item["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["official-song:0:49", "official-song:1:49",
+        // Opening song listed once (songs[0] is the same editorial slot);
+        // the closing repeat (occurrence 2) stays.
+        assert_eq!(ids, ["official-song:0:49",
             "official-part-7-material-1:image:1", "official-part-7:media:1",
             "official-song:2:49", "official-part-7-material-1:video:1"]);
-        let image = &library[2];
+        assert_eq!(library[0]["number"], 49);
+        let image = &library[1];
         assert_eq!(image["role"], "study-image");
         assert_eq!(image["sectionKey"], "life");
         assert_eq!(image["partNumber"], 7);
@@ -2148,9 +2238,9 @@ mod tests {
         assert_eq!(image["caption"], "");
         assert_eq!(image["description"], "legenda");
         assert_eq!(library[0]["title"], "Cântico 49");
-        assert_eq!(library[3]["paragraph"], "3");
-        assert_eq!(library[3]["caption"], "");
-        assert_eq!(library[3]["description"], "desc");
+        assert_eq!(library[2]["paragraph"], "3");
+        assert_eq!(library[2]["caption"], "");
+        assert_eq!(library[2]["description"], "desc");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

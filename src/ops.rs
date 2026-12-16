@@ -246,9 +246,71 @@ pub async fn notification(State(app): State<Arc<AppState>>, raw: Bytes) -> impl 
     Json(json!({"ok": true, "notification": entry})).into_response()
 }
 
+fn trunc_text(value: &Value, max: usize) -> String {
+    value.as_str().unwrap_or("").trim().chars().take(max).collect()
+}
+
 pub async fn speaker(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoResponse {
     let body: Value = match serde_json::from_slice(&raw) { Ok(v) => v, Err(_) => return error("Corpo da solicitação inválido.").into_response() };
     let is_set = body["action"] == "set";
+    // Editing a slot (mobile 1:1 with the panel editors) and the LT
+    // layout preferences never touch the air: no stop_video, no
+    // visibility change. Same limits as the panel state patch
+    // (update.rs): name 90, description 160, enums validated.
+    if body["action"] == "update" || body["action"] == "layout" {
+        let index = body["index"].as_i64();
+        if body["action"] == "update" && !matches!(index, Some(0..=3)) {
+            return error("O slot do lower third é inválido.").into_response();
+        }
+        let state = app.store.update(|state| {
+            if body["action"] == "layout" {
+                let settings = &mut state["settings"];
+                if matches!(body["speakerSlotCount"].as_i64(), Some(2 | 4)) {
+                    settings["speakerSlotCount"] = body["speakerSlotCount"].clone();
+                }
+                if matches!(body["lowerThirdLayout"].as_str(), Some("split" | "manual")) {
+                    settings["lowerThirdLayout"] = body["lowerThirdLayout"].clone();
+                }
+                if matches!(body["lowerThirdLongName"].as_str(), Some("shrink" | "grow")) {
+                    settings["lowerThirdLongName"] = body["lowerThirdLongName"].clone();
+                }
+                if let Some(positions) = body["speakerPositions"].as_array() {
+                    let normalized: Vec<Value> = (0..4).map(|i| {
+                        match positions.get(i).and_then(Value::as_str) {
+                            Some(p @ ("left" | "center" | "right")) => json!(p),
+                            _ => json!("center"),
+                        }
+                    }).collect();
+                    settings["speakerPositions"] = json!(normalized);
+                }
+                return;
+            }
+            let idx = index.unwrap_or(0) as usize;
+            if !state["overlay"]["speakers"].is_array() {
+                state["overlay"]["speakers"] = json!([{}, {}, {}, {}]);
+            }
+            while state["overlay"]["speakers"].as_array().is_some_and(|a| a.len() < 4) {
+                state["overlay"]["speakers"].as_array_mut().expect("array").push(json!({}));
+            }
+            let slot = &mut state["overlay"]["speakers"][idx];
+            if body.get("name").is_some() { slot["name"] = json!(trunc_text(&body["name"], 90)); }
+            if body.get("description").is_some() {
+                slot["description"] = json!(trunc_text(&body["description"], 160));
+            }
+            if let Some(show) = body["showDescription"].as_bool() {
+                slot["showDescription"] = json!(show);
+            }
+            // Keep the legacy single-speaker mirror in step when the
+            // edited slot is the active one (update.rs does the same).
+            if state["overlay"]["activeSpeakerIndex"].as_i64() == Some(idx as i64) {
+                for field in ["name", "description", "showDescription"] {
+                    state["overlay"]["speaker"][field] =
+                        state["overlay"]["speakers"][idx][field].clone();
+                }
+            }
+        }).await;
+        return Json(json!({"ok": true, "state": state})).into_response();
+    }
     let index = body["index"].as_i64();
     if !is_set && !matches!(index, Some(0..=3)) {
         return error("O slot do lower third é inválido.").into_response();

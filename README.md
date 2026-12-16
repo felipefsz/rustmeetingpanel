@@ -1,10 +1,10 @@
 # Meeting Panel - Reuniões de Meio de Semana e Fim de Semana
 
-**v2.6.0** (em desenvolvimento; versão pública: 2.5.0)
+**v2.7.0** (em desenvolvimento; versão pública: 2.6.0)
 
 Painel local para anunciar, no OBS Studio, a capa da semana, as partes das reuniões, o relógio, mídia e até quatro pessoas. O conteúdo oficial pode ser carregado em português ou inglês.
 
-> **Estado atual:** v2.5.0 publicada; v2.6.0 em desenvolvimento — backend **Rust oficial** (Cargo na raiz, `meetingpanel.exe` único). PowerShell v1.1.0 arquivado em `legacy/ps1/` e como pacote baixável nas Releases. Testes Rust: 180/180 na última rodada (`cargo test` na raiz).
+> **Estado atual:** v2.6.0 publicada; v2.7.0 em desenvolvimento — backend **Rust oficial** (Cargo na raiz, `meetingpanel.exe` único). PowerShell v1.1.0 arquivado em `legacy/ps1/` e como pacote baixável nas Releases. Testes Rust: 198/198 na última rodada (`cargo test` na raiz).
 
 ## Como iniciar
 
@@ -142,7 +142,7 @@ congregação (botão "Histórico de reuniões" na linha do tempo), só
 neste computador. Perfis podem ser exportados/importados em arquivo
 pelo seletor de congregações, sem senhas nem sessões.
 
-Na v2.6.0 (em desenvolvimento): iniciar com o sistema opcional e
+Na v2.6.0 (publicada): iniciar com o sistema opcional e
 desligado por padrão (Servidor → Iniciar com o sistema; Windows só
 na bandeja, Linux como servidor em segundo plano), anúncios para
 leitor de tela sem tagarelar (ritmo, no ar, buscas, diálogos

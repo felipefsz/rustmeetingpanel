@@ -27,7 +27,7 @@ const server = http.createServer((req, res) => {
 // Timeout da fila é contrato (~8 s): conferido na fonte para o teste
 // comportamental não esperar 8 s reais.
 const remoteSource = fs.readFileSync(path.join(root, "remote.html"), "utf8");
-assert.match(remoteSource, /setTimeout\(\(\) => ctl\.abort\(\), 8000\)/, "timeout ~8s com AbortController");
+assert.match(remoteSource, /setTimeout\(\(\) => ctl\.abort\(\), job\.opts\.timeoutMs \|\| 8000\)/, "timeout ~8s com AbortController");
 assert.match(remoteSource, /action: "select"/, "Anterior/Desfazer usam action select");
 
 function baseState() {

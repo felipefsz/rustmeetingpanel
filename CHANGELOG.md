@@ -2,7 +2,29 @@
 
 Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, major só quebrando contrato; sem pular número nas releases).
 
-## v2.6.0 (em desenvolvimento; versão pública: 2.5.0)
+## v2.7.0 (em desenvolvimento; versão pública: 2.6.0)
+
+- Cânticos: tempo conta na linha do tempo desde o play (inclusive
+  inserido manualmente), último cântico encerra a reunião, inicial
+  não duplica, nomenclatura padrão "Cântico N. Nome" e, no fim de
+  semana, o cântico inicial informado vence o primeiro da Sentinela.
+- Mídias: prévia sincronizada com o overlay, imagem da primeira
+  parte aparece, trocar de semana atualiza Mostrar mídias, vídeo
+  resolve a versão sem legenda (a da apostila), mídia oficial
+  compartilhada entre congregações e playlist/modificada só da dona,
+  aviso antes de exclusões (inclusive cache/limpeza).
+- Mobile/app quase 1:1 pra quem pode operar: Mostrar mídias igual ao
+  painel (título visível/oculto), lower thirds editáveis, escolher
+  cântico inicial e semana; modais com hierarquia tipográfica única;
+  semanas atípicas marcadas no calendário (assembleia, congresso,
+  Celebração, visita do viajante) com legenda.
+- Datas automáticas via hub (assembleia/Celebração/congresso) com
+  origem nas configurações, edição com confirmação, aviso quando não
+  acha no site, atualização periódica e indicação some após passar;
+  catálogo WOL atualiza na inicialização; erro de formato ao pôr
+  data do hub corrigido, com tela de confirmação visível.
+
+## v2.6.0 (publicada)
 
 - Barra superior no modelo TopNav/TopNavMenu do Astryx (adaptado):
   altura única, marca + nome do produto sempre visíveis em tamanho

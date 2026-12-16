@@ -45,16 +45,20 @@ const context = {
   refreshed: [],
   refreshWeek(identity) { context.refreshed.push(identity); },
   interfaceLocale: () => locale,
+  uiText: (key, fallback) => catalogs[locale][key] || fallback,
+  dateLabel: (iso) => iso,
+  lastCalendarData: null,
   uiTextFormat: (key, fallback, values) =>
     Object.entries(values).reduce((t, [k, v]) => t.replaceAll(`{${k}}`, String(v)),
       catalogs[locale][key] || fallback),
 };
 vm.createContext(context);
 for (const name of ["isoWeekForDate", "localIso", "isoWeekMonday", "addDaysIso",
-  "isoWeekOf", "checkWeekRollover", "calendarBadgeText", "obsBadgeText"]) {
+  "isoWeekOf", "checkWeekRollover", "calendarBadgeText", "obsBadgeText",
+  "calendarMarks", "specialDatesInWeek"]) {
   vm.runInContext(extract(name), context);
 }
-const { isoWeekForDate, isoWeekMonday, isoWeekOf, addDaysIso, calendarBadgeText, obsBadgeText } = context;
+const { isoWeekForDate, isoWeekMonday, isoWeekOf, addDaysIso, calendarBadgeText, obsBadgeText, specialDatesInWeek } = context;
 
 // ISO boundaries: Sunday->Monday, 52/53/1, year turn.
 const table = [
@@ -202,5 +206,44 @@ assert.equal(calendarBadgeText({
 assert.equal(calendarBadgeText({ memorialDate: "2027-02-20", memorialDays: 68, events: [] },
   "", today), "");
 assert.equal(calendarBadgeText(null, "", today), "");
+
+// Special-week gate data: hub assembly (with theme) + manual visit in
+// the target week only; neighbouring weeks stay clean.
+const hubCalendar = {
+  memorialDate: "2027-03-22",
+  events: [{ kind: "assembly", date: "2027-02-06", endDate: "2027-02-06", label: "CE-021 A" }],
+  specialDates: [
+    { kind: "assembly", date: "2027-02-06", endDate: "2027-02-06", label: "CE-021 A",
+      theme: "Tema", scripture: "Sal. 1:1", venue: "Local", source: "hub" },
+    { kind: "memorial", date: "2027-03-22", endDate: "2027-03-22", source: "hub" },
+  ],
+};
+const assemblyWeek = specialDatesInWeek({ year: 2027, week: 5 }, hubCalendar, { circuitVisitWeek: "2027-W05" });
+// Visit week is a normal meeting week: marked on the calendar, but it
+// never joins the "sem reunião local" gate/warning.
+assert.deepEqual([...assemblyWeek.map(m => m.kind)], ["assembly"]);
+assert.match(assemblyWeek[0].label, /Tema · Sal\. 1:1 · Local/);
+assert.equal(specialDatesInWeek({ year: 2027, week: 6 }, hubCalendar, {}).length, 0);
+assert.equal(specialDatesInWeek({ year: 2027, week: 12 }, hubCalendar, {})[0].kind, "memorial");
+assert.equal(specialDatesInWeek(null, hubCalendar, {}).length, 0);
+// Visit-only and circuit-only weeks load without confirmation.
+assert.equal(specialDatesInWeek({ year: 2027, week: 6 }, { events: [] },
+  { circuitVisitWeek: "2027-W06" }).length, 0);
+assert.equal(specialDatesInWeek({ year: 2027, week: 5 },
+  { events: [{ kind: "circuit", date: "2027-02-06", label: "Circuito CE-021" }] }, {}).length, 0);
+// ...while the visit mark itself stays on the calendar.
+const { calendarMarks } = context;
+assert.deepEqual([...calendarMarks({ events: [] }, { circuitVisitWeek: "2099-W02" })
+  .map(m => m.kind)], ["visit"]);
+// Past manual dates are dropped client-side too (the server already
+// drops them from /api/calendar; settings must not revive them).
+assert.equal(calendarMarks(null, {
+  memorialDate: "2020-04-07", conventionDate: "2020-07-03",
+  assemblyDate: "2020-09-05", circuitVisitWeek: "2020-W02",
+}).length, 0);
+assert.deepEqual([...calendarMarks(null, {
+  memorialDate: "2099-04-07", conventionDate: "2099-07-03",
+  assemblyDate: "2099-09-05", circuitVisitWeek: "2099-W02",
+}).map(m => m.kind)].sort(), ["assembly", "convention", "memorial", "visit"]);
 
 console.log(`week-calendar checks passed (TZ=${process.env.TZ || "local"})`);

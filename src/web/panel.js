@@ -544,6 +544,8 @@ let pendingDiscardAction = null;
 const dirtyDialogHandlers = new Map();
 const dirtyDialogSnapshots = new WeakMap();
 let settingsDraft = null;
+let pendingSpecialWeek = null;
+let specialWeekNotifiedFor = "";
 let settingsDraftDirty = false;
 let sourceLanguages = [];
 let settingsSaveQueue = Promise.resolve();
@@ -1889,11 +1891,20 @@ function weekendOpeningSong() {
     return song && Number(song.number) > 0 ? song : null;
 }
 
+// Standard song name everywhere (Andrey): "Cântico 22. Que venha o
+// reino de Deus!" — label + number + ". " + name, from any raw shape.
 function songDisplayTitle(song) {
     const number = Number(song?.number) || 0;
     const title = String(song?.title || "").trim();
     if (!number) return title;
-    return new RegExp(`^${number}\\.\\s*`).test(title) ? title : `${number}. ${title || uiText("song", "Cântico")}`;
+    const label = /^song\b/i.test(title) ? "Song" : uiText("song", "Cântico");
+    const name = title
+        .replace(/^(?:cântico|cantico|song)\b\s*/i, "")
+        .replace(/^\d+\s*(?:[.\-:) ]\s*)?/, "")
+        .trim();
+    return !name || name.toLowerCase() === label.toLowerCase()
+        ? `${label} ${number}`
+        : `${label} ${number}. ${name}`;
 }
 
 function renderWeekendSongControl() {
@@ -2779,7 +2790,7 @@ function activateCommandPaletteResult(entry) {
             case "restoreBackup": window.setTimeout(() => { openSettingsDialog("reset"); document.getElementById("restoreBackup")?.focus(); }, 60); break;
             case "openServerScreen": window.open("/app", "_blank", "noopener"); break;
             case "openAutostart": window.open("/app#autostart", "_blank", "noopener"); break;
-            case "refreshWeek": refreshWeek(); break;
+            case "refreshWeek": refreshWeek(activeWeekPayload()); break;
             case "mediaPlayPause": runShortcut("mediaPlayPause"); break;
             case "mediaRewind10": runShortcut("mediaRewind10"); break;
             case "mediaForward15": runShortcut("mediaForward15"); break;
@@ -2973,11 +2984,16 @@ function timelineSongItems() {
         .filter((song) => Number(song?.number) > 0)
         .map((song) => [String(song.number), song]));
     const add = (song, source = "official") => {
-        if (!song || (!song.number && !song.title)) return;
-        const catalogSong = catalogByNumber.get(String(song.number || ""));
+        if (!song) return;
+        // Library rows may carry the number only inside id/sourceId.
+        const ref = String(song.sourceId || song.id || "").match(/^(?:official-)?song:(\d+):(\d+)$/);
+        const number = Number(song.number) || (ref ? Number(ref[2]) : 0);
+        if (!number && !song.title) return;
+        const catalogSong = catalogByNumber.get(String(number || ""));
         const duration = Number(song.duration) > 0 ? Number(song.duration) : Number(catalogSong?.duration) || 0;
         candidates.push({
             ...song,
+            number: number || song.number,
             source,
             duration,
             title: song.title || catalogSong?.title || ""
@@ -2998,6 +3014,12 @@ function timelineSongItems() {
             : `song:${index}`;
         const identity = String(song.id || song.sourceId || canonicalIdentity);
         const key = number ? `number:${number}:${occurrence}` : identity;
+        // Midweek opening song repeats as songs[0] (occurrence 1): once.
+        // Weekend Watchtower repeats are genuine and stay.
+        const openingNumber = Number(meeting.openingSong?.number) || 0;
+        if (meeting.type !== "weekend" && openingNumber > 0
+            && Number(number) === openingNumber && occurrence === "1"
+            && song.source !== "opening") return;
         if (!unique.has(key)) unique.set(key, { ...song, id: identity });
     });
     return [...unique.values()].sort((left, right) => {
@@ -4830,8 +4852,12 @@ function renderState(nextState) {
         renderVideoPlayer();
     }
     renderMediaSource();
+    // Week/profile identity included: switching week or congregation
+    // with "Mostrar mídias" open must re-render for that week/profile
+    // even when item ids/titles coincide across weeks.
     const overviewActive = JSON.stringify([state?.overlay?.video?.sourceId, state?.overlay?.video?.url,
-        state?.overlay?.video?.showTitle, mediaListSignature, state?.settings?.sourceLanguage]);
+        state?.overlay?.video?.showTitle, mediaListSignature, state?.settings?.sourceLanguage,
+        state?.meeting?.year, state?.meeting?.week, state?.meeting?.type, state?.activeProfileId]);
     if (document.getElementById("mediaOverviewDialog")?.open && typeof renderMediaOverview === "function" && overviewActive !== overviewActiveIdentity) {
         overviewActiveIdentity = overviewActive;
         renderMediaOverview();
@@ -6084,9 +6110,12 @@ function positionWeekPicker() {
 
 function updateWeekDateResult() {
     const identity = isoWeekForDate(elements.weekDate.value);
-    elements.weekDateResult.textContent = identity
+    const base = identity
         ? uiTextFormat("dateWeekResult", `A data escolhida pertence à semana ${identity.week} de ${identity.year}. A troca automática ocorre na segunda-feira.`, { week: identity.week, year: identity.year })
         : uiText("chooseDate", "Escolha uma data para identificar automaticamente a semana.");
+    const special = identity ? specialDatesInWeek(identity) : [];
+    elements.weekDateResult.textContent = special.length
+        ? `${base} ${special.map(m => m.label).join(" ")}` : base;
 }
 
 function setupDragOrdering() {
@@ -6411,8 +6440,12 @@ function setupSectionResizing() {
     });
 }
 
-elements.refreshCurrent.addEventListener("click", () => refreshWeek());
-elements.startupRetry?.addEventListener("click", () => refreshWeek());
+function activeWeekPayload() {
+    const meeting = state?.meeting;
+    return meeting?.year && meeting?.week ? { year: meeting.year, week: meeting.week } : {};
+}
+elements.refreshCurrent.addEventListener("click", () => refreshWeek(activeWeekPayload()));
+elements.startupRetry?.addEventListener("click", () => refreshWeek(activeWeekPayload()));
 elements.openSearch?.addEventListener("click", (event) => openCommandPalette(event.currentTarget));
 elements.openSearchRail?.addEventListener("click", (event) => openCommandPalette(event.currentTarget));
 elements.commandPaletteInput?.addEventListener("input", scheduleCommandPaletteSearch);
@@ -6505,10 +6538,51 @@ elements.loadWeek.addEventListener("click", () => {
     const identity = weekPickerMode === "date" ? isoWeekForDate(elements.weekDate.value) : { year: Number(elements.weekYear.value), week: Number(elements.weekNumber.value) };
     if (!identity?.year || !identity?.week) { notifyKey("validWeekRequired", "Informe uma data ou uma semana válida.", "error"); return; }
     document.querySelector(".week-picker")?._uiPopover?.close({ restoreFocus: false });
-    refreshWeek(identity);
+    const special = specialDatesInWeek(identity);
+    if (special.length) {
+        // Visible confirmation before loading an atypical week; closing
+        // it stays on the current week and leaves the warning as a
+        // notification (same wording for congress/assembly/Memorial).
+        pendingSpecialWeek = identity;
+        document.getElementById("specialWeekMessage").textContent =
+            `${special.map(m => m.label).join(" ")} ${uiText("specialWeekLoadAnyway", "Carregar esta semana mesmo assim?")}`;
+        showDialog(document.getElementById("specialWeekDialog"), elements.loadWeek);
+        return;
+    }
+    // Explicit week load revalidates the official source (force), so
+    // "Mostrar mídias" reflects that week instead of a stale snapshot.
+    refreshWeek({ ...identity, force: true });
 });
+document.getElementById("specialWeekConfirm")?.addEventListener("click", () => {
+    const identity = pendingSpecialWeek;
+    pendingSpecialWeek = null;
+    closeDialog(document.getElementById("specialWeekDialog"));
+    if (identity) refreshWeek({ ...identity, force: true });
+});
+for (const id of ["specialWeekCancel", "specialWeekClose"]) {
+    document.getElementById(id)?.addEventListener("click", () => {
+        const identity = pendingSpecialWeek;
+        pendingSpecialWeek = null;
+        closeDialog(document.getElementById("specialWeekDialog"));
+        if (identity) {
+            for (const mark of specialDatesInWeek(identity)) notify(mark.label, "warning");
+        }
+    });
+}
 elements.weekModeButtons.forEach((button) => button.addEventListener("click", () => setWeekPickerMode(button.dataset.weekMode)));
-elements.weekDate.addEventListener("change", updateWeekDateResult);
+elements.weekDate.addEventListener("change", () => {
+    updateWeekDateResult();
+    // Selecting an atypical date warns right away, before any load;
+    // the confirmation screen comes on "Carregar semana".
+    const identity = isoWeekForDate(elements.weekDate.value);
+    if (!identity) return;
+    for (const mark of specialDatesInWeek(identity)) {
+        const key = `${elements.weekDate.value}|${mark.kind}|${mark.date}`;
+        if (specialWeekNotifiedFor === key) continue;
+        specialWeekNotifiedFor = key;
+        notify(mark.label, "warning");
+    }
+});
 document.querySelector(".week-picker")?.addEventListener("ui-popover-open", () => window.requestAnimationFrame(positionWeekPicker));
 window.visualViewport?.addEventListener("resize", positionWeekPicker);
 window.visualViewport?.addEventListener("scroll", positionWeekPicker);
@@ -6875,6 +6949,8 @@ document.getElementById("congregationSearchBtn").addEventListener("click", async
     }
 });
 document.getElementById("cachePrune").addEventListener("click", async () => {
+    // Warn before any deletion: this removes old weeks/expired media.
+    if (!window.confirm(uiText("cachePruneConfirm", "Liberar espaço agora? Semanas antigas do cache e mídias expiradas serão excluídas. A semana ativa não é apagada."))) return;
     const result = await request("/api/cache/prune", { method: "POST", body: "{}" });
     notify(uiTextFormat("spaceFreed", "Espaço liberado: {mb} MB.", { mb: Math.round((result.freedBytes || 0) / 1048576) }), "success");
     refreshCacheMeter();
@@ -7520,8 +7596,25 @@ function adoptVideoState(video, serverNow = 0) {
     const next = { ...video };
     const reportedAt = Number(next.telemetryAt) || 0;
     next.receivedAt = performance.now();
-    next.ageSeconds = reportedAt && serverNow ? Math.max(0, Math.min(2, (serverNow - reportedAt) / 1000)) : 0;
+    // SSE/state paths carry no serverNow: fall back to the local clock
+    // (panel and server are the same PC in the normal setup). Without
+    // this the preview target was the already-stale telemetry sample,
+    // so the preview sat ~1 s behind the overlay forever (drift stayed
+    // under the seek threshold and was never corrected).
+    const now = Number(serverNow) || Date.now();
+    next.ageSeconds = reportedAt ? Math.max(0, Math.min(2, (now - reportedAt) / 1000)) : 0;
     return next;
+}
+
+// Overlay position extrapolated to now from the last telemetry sample.
+function videoPositionNow(video = videoState) {
+    const base = Math.max(0, Number(video?.currentTime) || 0);
+    if (!video?.playing || video?.status !== "playing") return base;
+    const elapsed = (video.ageSeconds || 0)
+        + Math.max(0, (performance.now() - (video.receivedAt || performance.now())) / 1000);
+    const duration = Math.max(0, Number(video.duration) || 0);
+    const position = base + Math.min(3, elapsed);
+    return duration > 0 ? Math.min(position, duration) : position;
 }
 
 let videoState = { url: "", poster: "", duration: 0, playing: false, title: "", currentTime: 0, volume: 100 };
@@ -7636,15 +7729,13 @@ function syncPanelPreview() {
             else panelVideo.removeAttribute("poster");
         }
         if (videoState.poster && panelVideo.getAttribute("poster") !== videoState.poster) panelVideo.poster = videoState.poster;
-        const advancing = videoState.playing && videoState.status === "playing";
-        const sinceReport = advancing
-            ? Math.min(3, (videoState.ageSeconds || 0) + Math.max(0, (performance.now() - (videoState.receivedAt || performance.now())) / 1000))
-            : 0;
-        const target = (Number(videoState.currentTime) || 0) + sinceReport;
-        if (Number.isFinite(panelVideo.duration) && Math.abs((panelVideo.currentTime || 0) - target) > 0.75) {
-            try { panelVideo.currentTime = Math.min(target, panelVideo.duration || target); } catch (_) {}
-        } else if (!Number.isFinite(panelVideo.duration) && Math.abs((panelVideo.currentTime || 0) - target) > 0.75) {
-            try { panelVideo.currentTime = target; } catch (_) {}
+        const target = videoPositionNow();
+        // 0.35 s: telemetry arrives ~1x/s, so a 0.75 s deadband let a
+        // visible lag persist indefinitely between preview and overlay.
+        if (Math.abs((panelVideo.currentTime || 0) - target) > 0.35) {
+            const limit = Number.isFinite(panelVideo.duration) && panelVideo.duration > 0
+                ? panelVideo.duration : target;
+            try { panelVideo.currentTime = Math.min(target, limit); } catch (_) {}
         }
         if (videoState.playing) {
             const promise = panelVideo.play();
@@ -7690,7 +7781,7 @@ function renderVideoHud() {
     const isImage = videoState.mediaType === "image";
     mini.dataset.mediaType = isImage ? "image" : "video";
     document.querySelectorAll("[data-video-control]").forEach(control => { control.hidden = isImage; });
-    const current = Math.max(0, Number(videoState.currentTime) || 0);
+    const current = videoPositionNow();
     const total = Math.max(0, Number(videoState.duration) || 0);
     const pct = total > 0 ? (current / total) * 100 : 0;
     const volume = Math.max(0, Math.min(100, Number(videoState.volume ?? 100)));
@@ -7997,6 +8088,104 @@ function calendarBadgeText(calendar, visitWeek, todayIso) {
         || a.priority - b.priority || a.date.localeCompare(b.date));
     return candidates[0]?.text || "";
 }
+// Atypical-week marks for every kit calendar (week picker first):
+// official hub data (/api/calendar) + manual profile dates + visit
+// week. Pure for tests/week-calendar.cjs; the kit tints the week,
+// dots the days and names it in the legend/tap note.
+let lastCalendarData = null;
+function calendarMarks(calendar, settings) {
+    const marks = [];
+    const kindLabels = {
+        memorial: uiText("markMemorial", "Celebração"),
+        convention: uiText("markConvention", "Congresso"),
+        assembly: uiText("markAssembly", "Assembleia"),
+        visit: uiText("markVisit", "Visita do viajante"),
+        circuit: uiText("markCircuit", "Circuito")
+    };
+    const kindLabel = (kind) => kindLabels[kind] || kind;
+    const push = (kind, date, endDate, label) => {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(date || "")) {
+            marks.push({ kind, date, endDate: endDate || date, label, kindLabel: kindLabel(kind) });
+        }
+    };
+    // Manual dates already past no longer mark anything: the server
+    // drops them from /api/calendar, so re-adding them here from the
+    // profile settings only revived stale marks (and the load gate).
+    const today = localIso(new Date());
+    const memorial = calendar?.memorialDate || settings?.memorialDate || "";
+    if (memorial && (calendar?.memorialDate || memorial >= today)) push("memorial", memorial, memorial, uiTextFormat("badgeMemorial",
+        "Celebração · {date} · sem reunião", { date: dateLabel(memorial) }));
+    const seen = new Set();
+    for (const event of calendar?.events || []) {
+        if (!event?.date) continue;
+        const kind = event.kind === "convention" ? "convention"
+            : event.kind === "assembly" ? "assembly" : "circuit";
+        seen.add(kind + ":" + event.date);
+        if (kind === "convention") {
+            push(kind, event.date, event.endDate || addDaysIso(event.date, 2),
+                uiTextFormat("markConventionRange", "Congresso · {start} → {end} · sem reunião local",
+                    { start: dateLabel(event.date), end: dateLabel(event.endDate || addDaysIso(event.date, 2)) }));
+        } else if (kind === "assembly") {
+            push(kind, event.date, event.endDate || event.date, uiTextFormat("badgeAssembly",
+                "Assembleia {label} · {date} · sem reunião local",
+                { label: event.label || "", date: dateLabel(event.date) }).replace("  ", " "));
+        } else {
+            push(kind, event.date, event.endDate || event.date,
+                [event.label || event.kind, dateLabel(event.date)].filter(Boolean).join(" · "));
+        }
+    }
+    // Manual profile dates fill in until the hub automation lands.
+    if (settings?.conventionDate && !seen.has("convention:" + settings.conventionDate)
+        && addDaysIso(settings.conventionDate, 2) >= today) {
+        push("convention", settings.conventionDate, addDaysIso(settings.conventionDate, 2),
+            uiTextFormat("markConventionRange", "Congresso · {start} → {end} · sem reunião local",
+                { start: dateLabel(settings.conventionDate), end: dateLabel(addDaysIso(settings.conventionDate, 2)) }));
+    }
+    if (settings?.assemblyDate && !seen.has("assembly:" + settings.assemblyDate)
+        && settings.assemblyDate >= today) {
+        push("assembly", settings.assemblyDate, settings.assemblyDate,
+            uiTextFormat("markAssemblyDate", "Assembleia · {date} · sem reunião local",
+                { date: dateLabel(settings.assemblyDate) }));
+    }
+    const visit = settings?.circuitVisitWeek || "";
+    if (/^\d{4}-W\d{2}$/.test(visit)) {
+        const [year, week] = visit.split("-W").map(Number);
+        const monday = isoWeekMonday(year, week);
+        if (isoWeekOf(monday) === visit && addDaysIso(monday, 6) >= today) {
+            push("visit", monday, addDaysIso(monday, 6), uiTextFormat("badgeVisit",
+                "Visita do viajante · semana de {date}", { date: dateLabel(monday) }));
+        }
+    }
+    return marks;
+}
+function applyCalendarMarks(settings = state?.settings) {
+    const marks = calendarMarks(lastCalendarData, settings || {});
+    document.querySelectorAll("[data-ui-calendar]").forEach((host) =>
+        window.UIKit?.setCalendarMarks(host, marks));
+}
+// Marks overlapping a week identity (for the load confirmation and
+// the select-date warning). Theme/scripture/venue from the hub ride
+// along in the label when /api/calendar provided them. Visit/circuit
+// weeks are normal meeting weeks: they stay marked on the calendar
+// (calendarMarks) but never gate or warn as "sem reunião local".
+function specialDatesInWeek(identity, calendar = lastCalendarData, settings = state?.settings) {
+    if (!identity?.year || !identity?.week) return [];
+    const monday = isoWeekMonday(identity.year, identity.week);
+    const sunday = addDaysIso(monday, 6);
+    return calendarMarks(calendar, settings || {})
+        .filter(mark => mark.kind !== "visit" && mark.kind !== "circuit")
+        .filter(mark => (mark.endDate || mark.date) >= monday && mark.date <= sunday)
+        .map(mark => {
+            const detail = (calendar?.specialDates || [])
+                .find(d => d.kind === mark.kind && d.date === mark.date);
+            const extra = [detail?.theme, detail?.scripture, detail?.venue].filter(Boolean).join(" · ");
+            return extra ? { ...mark, label: `${mark.label} (${extra})` } : mark;
+        });
+}
+function hubSpecialDate(kind) {
+    return (lastCalendarData?.specialDates || []).find(d => d.kind === kind && d.source === "hub") || null;
+}
+
 window.setInterval(checkWeekRollover, 5 * 60 * 1000);
 
 // Append the OBS suffix once: showCalendarNotice re-runs at midnight
@@ -8013,6 +8202,9 @@ async function showCalendarNotice() {
         const response = await fetch("/api/calendar");
         const { calendar } = await response.json();
         if (!calendar) return;
+        lastCalendarData = calendar;
+        applyCalendarMarks();
+        if (!settingsDraft && state?.settings) updateProfileDateSummaries(state.settings);
         const badge = document.getElementById("calendarBadge");
         const todayIso = localIso(new Date());
         calendarNoticeDate = todayIso;
@@ -8494,6 +8686,27 @@ function syncProfileDateFields(settings) {
     document.querySelectorAll("[data-circuit-group]").forEach(button =>
         button.setAttribute("aria-pressed", String(button.dataset.circuitGroup === (settings.circuitGroup || ""))));
     updateProfileDateSummaries(settings);
+    applyCalendarMarks(settings);
+}
+function hubOriginLine(kind, effect) {
+    // Origin/status line for a hub-fed date: found on the official
+    // site (with theme/venue when sent), not found there, offline, or
+    // circuit not configured yet. Never claims a date it doesn't have.
+    const hub = hubSpecialDate(kind);
+    const status = lastCalendarData?.hubStatus?.[kind] || "";
+    if (hub) {
+        const detail = [hub.theme, hub.scripture, hub.venue].filter(Boolean).join(" · ");
+        return uiTextFormat("dateFromHub",
+            "Veio do site oficial (hub.jw.org/meetings){detail}. {effect}",
+            { detail: detail ? ` · ${detail}` : "", effect });
+    }
+    if (status === "notFound") return uiText("dateNotOnHub",
+        "Não achei esta data no site oficial. Você pode informar manualmente; ela é conferida de novo todo dia.");
+    if (status === "unavailable") return uiText("dateHubUnavailable",
+        "Não deu para conferir no site oficial agora (sem conexão?). A última data conhecida continua valendo.");
+    if (status === "notConfigured") return uiText("dateHubNeedsCircuit",
+        "Informe o circuito (e o grupo) para buscar esta data no site oficial automaticamente.");
+    return "";
 }
 function updateProfileDateSummaries(settings) {
     const visit = settings.circuitVisitWeek || "";
@@ -8504,30 +8717,52 @@ function updateProfileDateSummaries(settings) {
         ? uiText("visitWeekEffect", "A semana aparece marcada no selo do calendário.")
         : "";
     const convention = settings.conventionDate || "";
+    const hubConvention = hubSpecialDate("convention");
     document.getElementById("conventionTrigger").textContent = convention
         ? `${dateLabel(convention)} → ${dateLabel(addDaysIso(convention, 2))}`
-        : uiText("informDate", "Informar data");
+        : hubConvention
+            ? `${dateLabel(hubConvention.date)} → ${dateLabel(hubConvention.endDate || addDaysIso(hubConvention.date, 2))}`
+            : uiText("informDate", "Informar data");
     document.getElementById("conventionSummary").textContent = convention
-        ? uiText("conventionEffect", "Congresso de 3 dias: sem reunião local nesse fim de semana.")
-        : uiText("conventionHint", "Informe o primeiro dia (sexta); os 3 dias são calculados.");
+        ? `${uiText("dateManual", "Data manual (informada por você).")} ${uiText("conventionEffect", "Congresso de 3 dias: sem reunião local nesse fim de semana.")}`
+        : hubOriginLine("convention", uiText("conventionEffect", "Congresso de 3 dias: sem reunião local nesse fim de semana."))
+            || uiText("conventionHint", "Informe o primeiro dia (sexta); os 3 dias são calculados.");
     const assembly = settings.assemblyDate || "";
+    const hubAssembly = hubSpecialDate("assembly");
     document.getElementById("assemblyTrigger").textContent = assembly
-        ? dateLabel(assembly) : uiText("informDate", "Informar data");
+        ? dateLabel(assembly)
+        : hubAssembly ? dateLabel(hubAssembly.date) : uiText("informDate", "Informar data");
     document.getElementById("assemblySummary").textContent = assembly
-        ? uiText("assemblyEffect", "Sem reunião local nesse fim de semana.")
-        : uiText("assemblyHint", "Se não informar, a data vem do site oficial pelo circuito e grupo.");
+        ? `${uiText("dateManual", "Data manual (informada por você).")} ${uiText("assemblyEffect", "Sem reunião local nesse fim de semana.")}`
+        : hubOriginLine("assembly", uiText("assemblyEffect", "Sem reunião local nesse fim de semana."))
+            || uiText("assemblyHint", "Se não informar, a data vem do site oficial pelo circuito e grupo.");
     const memorial = settings.memorialDate || "";
-    document.getElementById("memorialTrigger").textContent = memorial
-        ? dateLabel(memorial) : uiText("informDate", "Informar data");
-    document.getElementById("memorialSummary").textContent = memorial
-        ? uiText("memorialEffect", "Nesse dia não há reunião. A data do site oficial, quando houver, tem precedência.")
-        : uiText("memorialHint", "Opcional: só é usada se o site oficial ainda não tiver a próxima data.");
+    const hubMemorial = hubSpecialDate("memorial");
+    document.getElementById("memorialTrigger").textContent = hubMemorial
+        ? dateLabel(hubMemorial.date)
+        : memorial ? dateLabel(memorial) : uiText("informDate", "Informar data");
+    document.getElementById("memorialSummary").textContent = hubMemorial
+        ? hubOriginLine("memorial", uiText("memorialDayEffect", "Nesse dia não há reunião."))
+        : memorial
+            ? `${uiText("dateManual", "Data manual (informada por você).")} ${uiText("memorialEffect", "Nesse dia não há reunião. A data do site oficial, quando houver, tem precedência.")}`
+            : hubOriginLine("memorial", "")
+                || uiText("memorialHint", "Opcional: só é usada se o site oficial ainda não tiver a próxima data.");
+}
+// Editing away from a hub-provided date asks first; clearing back to
+// the hub date (empty manual) needs no confirmation.
+function confirmHubDateOverride(kind, value) {
+    const hub = hubSpecialDate(kind);
+    if (!hub || !value || value === hub.date) return true;
+    return window.confirm(uiTextFormat("dateOverrideHubConfirm",
+        "O site oficial informa {hubDate} para esta data. Usar {date} manualmente mesmo assim?",
+        { hubDate: dateLabel(hub.date), date: dateLabel(value) }));
 }
 function draftDateChange(field, value) {
     if (!settingsDraft) return;
     settingsDraft.settings[field] = value;
     markSettingsDraft();
     updateProfileDateSummaries(settingsDraft.settings);
+    applyCalendarMarks(settingsDraft.settings);
 }
 document.getElementById("circuitVisitDate").addEventListener("change", event => {
     draftDateChange("circuitVisitWeek", event.target.value ? isoWeekOf(event.target.value) : "");
@@ -8538,6 +8773,10 @@ document.getElementById("circuitVisitDate").addEventListener("change", event => 
         : "";
 });
 document.getElementById("conventionDateInput").addEventListener("change", event => {
+    if (!confirmHubDateOverride("convention", event.target.value)) {
+        event.target.value = settingsDraft?.settings?.conventionDate || state?.settings?.conventionDate || "";
+        return;
+    }
     draftDateChange("conventionDate", event.target.value);
     const notFriday = event.target.value && new Date(event.target.value + "T12:00:00").getDay() !== 5;
     document.getElementById("conventionResult").textContent = event.target.value
@@ -8546,10 +8785,18 @@ document.getElementById("conventionDateInput").addEventListener("change", event 
         : "";
 });
 document.getElementById("assemblyDateInput").addEventListener("change", event => {
+    if (!confirmHubDateOverride("assembly", event.target.value)) {
+        event.target.value = settingsDraft?.settings?.assemblyDate || state?.settings?.assemblyDate || "";
+        return;
+    }
     draftDateChange("assemblyDate", event.target.value);
     document.getElementById("assemblyResult").textContent = dateLabel(event.target.value);
 });
 document.getElementById("memorialDateInput").addEventListener("change", event => {
+    if (!confirmHubDateOverride("memorial", event.target.value)) {
+        event.target.value = settingsDraft?.settings?.memorialDate || state?.settings?.memorialDate || "";
+        return;
+    }
     draftDateChange("memorialDate", event.target.value);
     document.getElementById("memorialResult").textContent = dateLabel(event.target.value);
 });

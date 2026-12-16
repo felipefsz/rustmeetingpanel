@@ -264,6 +264,37 @@ body[data-motion="off"] .ui-switch, body[data-motion="off"] .ui-switch-thumb { t
 .ui-calendar-day:focus-visible, .ui-calendar-nav:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
 .ui-calendar-day:active { background: var(--ui-pressed); }
 .ui-calendar-day.is-selected:active { background: var(--month-line); }
+/* Atypical weeks (assembly/convention/Memorial/visit): the whole week is
+   tinted in the kind's palette color — same weight as the selected week,
+   never stronger — exact days carry dots, legend + tap note name it. */
+.ui-calendar { --mark-memorial: var(--wine); --mark-convention: var(--gold);
+  --mark-assembly: var(--teal); --mark-visit: var(--month-line); --mark-circuit: var(--ink-soft); }
+.ui-calendar-grid tbody tr.has-mark { --mark: var(--mark-circuit);
+  background: color-mix(in oklch, var(--mark) 13%, transparent);
+  box-shadow: inset 3px 0 0 var(--mark); }
+.ui-calendar-grid tbody tr.mark-memorial { --mark: var(--mark-memorial); }
+.ui-calendar-grid tbody tr.mark-convention { --mark: var(--mark-convention); }
+.ui-calendar-grid tbody tr.mark-assembly { --mark: var(--mark-assembly); }
+.ui-calendar-grid tbody tr.mark-visit { --mark: var(--mark-visit); }
+.ui-calendar-grid tbody tr.has-mark .ui-calendar-weeknum { color: var(--ink); font-weight: 800; }
+.ui-calendar-grid tbody tr.is-selected-week.has-mark {
+  background: color-mix(in oklch, var(--mark) 22%, transparent); }
+.ui-calendar-day { position: relative; }
+.ui-calendar-dots { position: absolute; left: 50%; bottom: 4px; translate: -50% 0;
+  display: flex; gap: 2px; pointer-events: none; }
+.ui-calendar-dot { width: 5px; height: 5px; border-radius: 999px; flex: none;
+  background: var(--ink-soft); }
+.ui-calendar-dot[data-kind="memorial"] { background: var(--mark-memorial); }
+.ui-calendar-dot[data-kind="convention"] { background: var(--mark-convention); }
+.ui-calendar-dot[data-kind="assembly"] { background: var(--mark-assembly); }
+.ui-calendar-dot[data-kind="visit"] { background: var(--mark-visit); }
+.ui-calendar-day.is-selected .ui-calendar-dot { background: var(--surface); }
+.ui-calendar-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 2px 2px 0; }
+.ui-calendar-legend-item { display: inline-flex; align-items: center; gap: 5px;
+  font-size: .72rem; font-weight: 700; color: var(--ink-soft); }
+.ui-calendar-note { margin: 0; min-height: 1.25em; padding: 0 2px;
+  font-size: .78rem; font-weight: 650; line-height: 1.35; color: var(--ink); }
+.ui-calendar-note:empty { min-height: 0; }
 
 /* ---- Selector / Typeahead / MultiSelector (native select stays the source of truth) ---- */
 .ui-selector { position: relative; display: block; width: 100%; min-width: 0; }

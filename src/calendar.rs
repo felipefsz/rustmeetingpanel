@@ -92,7 +92,96 @@ fn stamp_outcome(info: &mut Value, incomplete: bool, now_unix: i64) {
 /// bookkeeping (kept on disk, never served), and the derived fields are
 /// recomputed so a fallback served across midnight does not claim
 /// yesterday's daily text is fresh or yesterday's Memorial countdown.
-fn serve_cached(cache: &Value, today: &str) -> Value {
+/// First non-empty text among candidate keys (hub payloads name the
+/// theme/scripture differently per event type; absent stays empty,
+/// never invented). Nested objects expose text/title/name.
+fn hub_text(item: &Value, keys: &[&str]) -> String {
+    for key in keys {
+        match &item[key] {
+            Value::String(text) if !text.trim().is_empty() => return text.trim().to_string(),
+            Value::Object(_) => {
+                for inner in ["text", "title", "name"] {
+                    if let Some(text) = item[key][inner].as_str().filter(|t| !t.trim().is_empty()) {
+                        return text.trim().to_string();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    String::new()
+}
+
+fn hub_event(kind: &str, item: &Value, label: String) -> Value {
+    let date = hub_text(item, &["date", "startDate"]);
+    let end = hub_text(item, &["endDate"]);
+    json!({
+        "kind": kind,
+        "date": date,
+        "endDate": if end.is_empty() { date.clone() } else { end },
+        "label": label,
+        "venue": hub_text(item, &["venueName", "venue", "locationName", "location"]),
+        // Theme/title and theme scripture only when the hub sends them.
+        "theme": hub_text(item, &["theme", "eventTheme", "themeTitle", "title", "eventTitle", "name"]),
+        "scripture": hub_text(item, &["themeScripture", "scripture", "themeText", "bibleText", "text"]),
+        "source": "hub",
+        "manual": false,
+    })
+}
+
+/// Consumable atypical dates for week pickers (panel + mobile):
+/// Memorial, convention, assembly and circuit-visit week, each with
+/// ISO date/endDate, label, theme/scripture/venue when known and
+/// origin (`hub` = official site, `manual` = typed in the profile).
+/// Past dates are dropped: the indication disappears once it passes.
+fn special_dates(info: &Value, visit_week: &str, today: &str) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    let memorial = info["memorialDate"].as_str().unwrap_or("");
+    if !memorial.is_empty() && memorial >= today {
+        out.push(json!({
+            "kind": "memorial", "date": memorial, "endDate": memorial,
+            "label": "Celebração", "theme": "", "scripture": "", "venue": "",
+            "source": info["memorialSource"].as_str().unwrap_or("hub"),
+        }));
+    }
+    for event in info["events"].as_array().into_iter().flatten() {
+        let end = event["endDate"].as_str().unwrap_or_else(|| event["date"].as_str().unwrap_or(""));
+        if event["date"].as_str().is_some_and(|d| !d.is_empty()) && end >= today {
+            out.push(json!({
+                "kind": event["kind"].clone(),
+                "date": event["date"].clone(),
+                "endDate": if end.is_empty() { event["date"].clone() } else { json!(end) },
+                "label": event["label"].clone(),
+                "theme": event["theme"].as_str().unwrap_or(""),
+                "scripture": event["scripture"].as_str().unwrap_or(""),
+                "venue": event["venue"].as_str().unwrap_or(""),
+                "source": event["source"].as_str()
+                    .unwrap_or(if event["manual"] == json!(true) { "manual" } else { "hub" }),
+            }));
+        }
+    }
+    // Visit week is manual-only (the hub does not publish it): "2027-W03"
+    // becomes that Monday..Sunday so pickers can mark the whole week.
+    if let Some((year, week)) = visit_week.split_once("-W")
+        .and_then(|(y, w)| Some((y.parse::<i64>().ok()?, w.parse::<i64>().ok()?)))
+    {
+        if let Ok(monday) = jiff::civil::ISOWeekDate::new(year as i16, week as i8, jiff::civil::Weekday::Monday) {
+            let monday = monday.date();
+            let sunday = monday.checked_add(jiff::Span::new().days(6)).unwrap_or(monday);
+            if sunday.to_string().as_str() >= today {
+                out.push(json!({
+                    "kind": "visit", "date": monday.to_string(), "endDate": sunday.to_string(),
+                    "label": "Visita do viajante", "theme": "", "scripture": "", "venue": "",
+                    "source": "manual",
+                }));
+            }
+        }
+    }
+    out.sort_by(|a, b| a["date"].as_str().cmp(&b["date"].as_str()));
+    out
+}
+
+fn serve_cached(cache: &Value, today: &str, visit_week: &str) -> Value {
     let mut served = cache.clone();
     if let Some(object) = served.as_object_mut() {
         object.remove("negativeUntil");
@@ -103,6 +192,20 @@ fn serve_cached(cache: &Value, today: &str) -> Value {
         object.remove("fetchedOn");
     }
     served["dailyStale"] = json!(served["dailyDate"].as_str() != Some(today));
+    // A past Memorial/event no longer indicates anything.
+    if served["memorialDate"].as_str().is_some_and(|d| !d.is_empty() && d < today) {
+        served["memorialDate"] = json!("");
+        served["memorialSource"] = json!("");
+        if let Some(object) = served.as_object_mut() { object.remove("memorialManual"); }
+    }
+    if let Some(events) = served["events"].as_array() {
+        let kept: Vec<Value> = events.iter().filter(|event| {
+            let end = event["endDate"].as_str().unwrap_or_else(|| event["date"].as_str().unwrap_or(""));
+            end >= today
+        }).cloned().collect();
+        served["events"] = json!(kept);
+    }
+    served["specialDates"] = json!(special_dates(&served, visit_week, today));
     served["memorialDays"] = match served["memorialDate"]
         .as_str()
         .and_then(|d| d.parse::<jiff::civil::Date>().ok())
@@ -274,9 +377,10 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
     // above keeps this single-flight; sequential callers are bounded by
     // the negative TTL after a failed/incomplete round.
     let now_unix = crate::clock::now().timestamp().as_second();
+    let visit_week = manual["circuitVisitWeek"].as_str().unwrap_or("").to_string();
     if !should_refresh(cache.as_ref(), &profile_key, &today, now_unix) {
         if let Some(cache) = &cache {
-            return Json(json!({"ok": true, "calendar": serve_cached(cache, &today)}))
+            return Json(json!({"ok": true, "calendar": serve_cached(cache, &today, &visit_week)}))
                 .into_response();
         }
     }
@@ -308,6 +412,17 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
         "dailyText": cached_str("dailyText"),
         "dailyDate": if cached_str("dailyDate").is_empty() { today.clone() } else { cached_str("dailyDate") },
         "source": "cache",
+        "memorialSource": if same_profile { cached_str("memorialSource") } else { String::new() },
+        "hubStatus": if same_profile {
+            cache.as_ref().map(|c| c["hubStatus"].clone()).unwrap_or(json!({}))
+        } else { json!({}) },
+    });
+    // What the hub did/didn't provide this round, so Settings can say
+    // "veio do site oficial" or "não achei no site oficial" honestly:
+    // found | notFound | unavailable (offline/error) | notConfigured.
+    let mut hub_status = json!({
+        "memorial": "unavailable", "assembly": "notConfigured",
+        "convention": "notConfigured", "checkedOn": today,
     });
 
     let client = reqwest::Client::builder()
@@ -316,9 +431,13 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
         .unwrap_or_default();
 
     if let Some(text) = fetch_text(&client, "https://hub.jw.org/meetings/api/memorial").await {
+        hub_status["memorial"] = json!("notFound");
         if let Ok(value) = serde_json::from_str::<Value>(&text) {
             if let Some(date) = value["memorialDate"].as_str().filter(|d| !d.is_empty()) {
                 info["memorialDate"] = json!(date);
+                info["memorialSource"] = json!("hub");
+                if let Some(object) = info.as_object_mut() { object.remove("memorialManual"); }
+                hub_status["memorial"] = json!("found");
                 fetched_ok = true;
             }
         }
@@ -393,6 +512,7 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
                 if today_date.is_some_and(|t| manual_date >= t) {
                     info["memorialDate"] = json!(manual_date.to_string());
                     info["memorialManual"] = json!(true);
+                    info["memorialSource"] = json!("manual");
                 }
             }
         }
@@ -424,6 +544,8 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
     if let Some(uf) = circuit.get(..2) {
         if let Some((ne_lat, ne_lon, sw_lat, sw_lon)) = uf_bounds(uf) {
             events_failed = true;
+            hub_status["assembly"] = json!("unavailable");
+            hub_status["convention"] = json!("unavailable");
             let url = format!(
                 "https://hub.jw.org/meetings/api/meeting-search?eventTypes=assemblyWithCircuitOverseer&eventTypes=assemblyWithBranchRepresentative&eventTypes=convention&northEastLatitude={ne_lat}&northEastLongitude={ne_lon}&southWestLatitude={sw_lat}&southWestLongitude={sw_lon}"
             );
@@ -445,25 +567,22 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
                                 section.replace(' ', "") == format!("{circuit}{group}")
                             };
                             if matches {
-                                events.push(json!({
-                                    "kind": "assembly",
-                                    "date": assembly["date"].clone(),
-                                    "label": section,
-                                    "venue": assembly["venueName"].clone(),
-                                }));
+                                events.push(hub_event("assembly", assembly, section.to_string()));
                             }
                         }
                         for convention in item["conventions"].as_array().into_iter().flatten() {
-                            events.push(json!({
-                                "kind": "convention",
-                                "date": convention["startDate"].clone(),
-                                "endDate": convention["endDate"].clone(),
-                                "label": convention["eventName"].clone(),
-                                "venue": convention["venueName"].clone(),
-                            }));
+                            let label = hub_text(convention, &["eventName", "name", "title"]);
+                            events.push(hub_event("convention", convention,
+                                if label.is_empty() { "Congresso".into() } else { label }));
                         }
                     }
+                    // Past hub dates indicate nothing; drop before status
+                    // so "found" only ever means an upcoming date.
+                    events.retain(|e| e["endDate"].as_str().is_some_and(|d| d >= today.as_str()));
                     events.sort_by(|a, b| a["date"].as_str().cmp(&b["date"].as_str()));
+                    events.dedup_by(|a, b| a["kind"] == b["kind"] && a["date"] == b["date"] && a["label"] == b["label"]);
+                    hub_status["assembly"] = json!(if events.iter().any(|e| e["kind"] == "assembly") { "found" } else { "notFound" });
+                    hub_status["convention"] = json!(if events.iter().any(|e| e["kind"] == "convention") { "found" } else { "notFound" });
                     events.truncate(6);
                     info["events"] = json!(events);
                     fetched_ok = true;
@@ -549,7 +668,8 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
             events.push(json!({
                 "kind": "convention", "date": start.to_string(),
                 "endDate": end.to_string(),
-                "label": "Congresso", "venue": "", "manual": true,
+                "label": "Congresso", "venue": "", "theme": "", "scripture": "",
+                "source": "manual", "manual": true,
             }));
             }
         }
@@ -558,9 +678,10 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
             events.retain(|e| e["kind"].as_str() != Some("assembly"));
             let group = manual["circuitGroup"].as_str().unwrap_or("");
             events.push(json!({
-                "kind": "assembly", "date": date.to_string(),
+                "kind": "assembly", "date": date.to_string(), "endDate": date.to_string(),
                 "label": format!("{}{}", manual["circuitSection"].as_str().unwrap_or(""), group),
-                "venue": "", "manual": true,
+                "venue": "", "theme": "", "scripture": "",
+                "source": "manual", "manual": true,
             }));
         }
         events.sort_by(|a, b| a["date"].as_str().cmp(&b["date"].as_str()));
@@ -583,6 +704,7 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
     // Negative entry when anything this round owed is still missing or
     // a hub search failed: the merged last-good data above is what gets
     // served during the TTL, and the first call after it retries.
+    info["hubStatus"] = hub_status;
     let incomplete = !cache_complete(&info, &today) || events_failed || times_failed;
     stamp_outcome(&mut info, incomplete, crate::clock::now().timestamp().as_second());
     if let Some(parent) = path.parent() {
@@ -591,7 +713,7 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
     if let Ok(text) = serde_json::to_string_pretty(&info) {
         let _ = tokio::fs::write(&path, text).await;
     }
-    Json(json!({"ok": true, "calendar": serve_cached(&info, &today)})).into_response()
+    Json(json!({"ok": true, "calendar": serve_cached(&info, &today, &visit_week)})).into_response()
 }
 
 /// GET /api/congregations?q=<nome> — hub search proxy (fixed host,
@@ -785,7 +907,7 @@ mod tests {
         let mut cache = complete_cache();
         stamp_outcome(&mut cache, true, NOW);
         // Served the next day, still inside the TTL (failure at 23:55).
-        let served = serve_cached(&cache, "2026-12-16");
+        let served = serve_cached(&cache, "2026-12-16", "");
         assert_eq!(served["memorialDate"], json!("2027-03-22"));
         assert_eq!(served["events"][0]["label"], json!("CE-021A"));
         assert_eq!(served["meetingTimes"]["midweekTime"], json!("19:30:00"));
@@ -802,12 +924,16 @@ mod tests {
     fn memorial_countdown_crosses_year_and_goes_negative() {
         let mut cache = complete_cache();
         cache["memorialDate"] = json!("2027-01-01");
-        assert_eq!(serve_cached(&cache, "2026-12-31")["memorialDays"], json!(1));
-        assert_eq!(serve_cached(&cache, "2027-01-01")["memorialDays"], json!(0));
-        // Past Memorial: negative, so the badge/notice (days >= 0) drop it.
-        assert_eq!(serve_cached(&cache, "2027-01-02")["memorialDays"], json!(-1));
+        assert_eq!(serve_cached(&cache, "2026-12-31", "")["memorialDays"], json!(1));
+        assert_eq!(serve_cached(&cache, "2027-01-01", "")["memorialDays"], json!(0));
+        // Past Memorial: indication disappears entirely.
+        let past = serve_cached(&cache, "2027-01-02", "");
+        assert_eq!(past["memorialDate"], json!(""));
+        assert_eq!(past["memorialDays"], Value::Null);
+        assert!(past["specialDates"].as_array().unwrap().iter()
+            .all(|d| d["kind"] != "memorial"));
         cache["memorialDate"] = json!("lixo");
-        assert_eq!(serve_cached(&cache, "2027-01-01")["memorialDays"], Value::Null);
+        assert_eq!(serve_cached(&cache, "2027-01-01", "")["memorialDays"], Value::Null);
     }
 
     #[test]
@@ -846,6 +972,50 @@ mod tests {
         assert!(should_refresh(Some(&legacy), KEY_A, TODAY, NOW));
         // No cache at all -> refresh.
         assert!(should_refresh(None, KEY_A, TODAY, NOW));
+    }
+
+    #[test]
+    fn hub_event_carries_theme_scripture_and_origin() {
+        // Fixture shaped like the mapped meeting-search payload; theme
+        // fields are read when present and stay empty when absent.
+        let assembly = hub_event("assembly", &json!({
+            "circuitSectionName": "CE-021 A", "date": "2027-02-06",
+            "venueName": "Salão de Assembleias",
+            "theme": "Tema da assembleia", "themeScripture": "Sal. 1:1",
+        }), "CE-021 A".into());
+        assert_eq!(assembly["source"], "hub");
+        assert_eq!(assembly["theme"], "Tema da assembleia");
+        assert_eq!(assembly["scripture"], "Sal. 1:1");
+        assert_eq!(assembly["endDate"], "2027-02-06");
+        let bare = hub_event("convention", &json!({
+            "eventName": "Congresso 2027", "startDate": "2027-07-16", "endDate": "2027-07-18",
+        }), "Congresso 2027".into());
+        assert_eq!(bare["theme"], "");
+        assert_eq!(bare["scripture"], "");
+        assert_eq!(bare["venue"], "");
+    }
+
+    #[test]
+    fn special_dates_cover_all_kinds_and_drop_past() {
+        let info = json!({
+            "memorialDate": "2027-03-22", "memorialSource": "hub",
+            "events": [
+                {"kind": "assembly", "date": "2026-12-01", "endDate": "2026-12-01",
+                 "label": "CE-021A", "source": "hub"},
+                {"kind": "convention", "date": "2027-07-16", "endDate": "2027-07-18",
+                 "label": "Congresso", "theme": "Tema", "source": "manual", "manual": true},
+            ],
+        });
+        let dates = special_dates(&info, "2027-W03", TODAY);
+        let kinds: Vec<&str> = dates.iter().map(|d| d["kind"].as_str().unwrap()).collect();
+        assert_eq!(kinds, ["visit", "memorial", "convention"]);
+        assert_eq!(dates[0]["date"], "2027-01-18");
+        assert_eq!(dates[0]["endDate"], "2027-01-24");
+        assert_eq!(dates[0]["source"], "manual");
+        assert_eq!(dates[1]["source"], "hub");
+        assert_eq!(dates[2]["theme"], "Tema");
+        // Invalid visit week never panics or invents a date.
+        assert!(special_dates(&info, "lixo", TODAY).iter().all(|d| d["kind"] != "visit"));
     }
 
     #[test]

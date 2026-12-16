@@ -89,10 +89,39 @@ fn has_order(v: &Value) -> bool {
         .map(|x| !s(x).trim().is_empty())
         .unwrap_or(false)
 }
+/// "song:{occurrence}:{number}" / "official-song:{occurrence}:{number}".
+fn parse_song_ref(text: &str) -> Option<(i64, i64)> {
+    let mut parts = text.trim().split(':');
+    let head = parts.next()?;
+    if head != "song" && head != "official-song" {
+        return None;
+    }
+    let occurrence: i64 = parts.next()?.parse().ok()?;
+    let number: i64 = parts.next()?.parse().ok()?;
+    (number > 0).then_some((occurrence, number))
+}
 fn song_number(song: &Value) -> String {
     let n = ps(song, &["number", "Number", "track", "Track"]);
-    if !n.is_empty() {
+    if !n.is_empty() && n != "0" {
         return n;
+    }
+    // Library items carry the number only inside id/sourceId.
+    for field in ["sourceId", "id"] {
+        if let Some((_, number)) = parse_song_ref(&ps(song, &[field])) {
+            return number.to_string();
+        }
+    }
+    // "Cântico 22. …" / "Song 22. …" / "22. …" titles.
+    let title = ps(song, &["title", "Title", "label", "Label"]);
+    let lower = title.trim().to_lowercase();
+    for known in ["cântico", "cantico", "song"] {
+        if let Some(rest) = lower.strip_prefix(known) {
+            let digits: String = rest.trim_start().chars()
+                .take_while(|c| c.is_ascii_digit()).collect();
+            if !digits.is_empty() {
+                return digits;
+            }
+        }
     }
     if let Value::String(text) = song {
         // Get-SourceSongNumber equivalent: first integer in the label
@@ -101,6 +130,45 @@ fn song_number(song: &Value) -> String {
         return digits;
     }
     String::new()
+}
+/// Standard song name everywhere (Andrey): "Cântico 22. Que venha o reino
+/// de Deus!" — label + number + ". " + song name. Accepts the raw shapes
+/// the sources produce: "22. Que venha…", "Que venha…", "Cântico 22",
+/// "Cântico 22. Que venha…" (and the English "Song" equivalents).
+pub fn song_display_title(label: &str, number: i64, raw_title: &str) -> String {
+    let raw = raw_title.trim();
+    if number <= 0 {
+        return raw.to_string();
+    }
+    let mut rest = raw;
+    // Strip a leading label ("Cântico"/"Cantico"/"Song", any case).
+    let lower = rest.to_lowercase();
+    for known in ["cântico", "cantico", "song"] {
+        if lower.starts_with(known) {
+            rest = rest[known.len()..].trim_start();
+            break;
+        }
+    }
+    // Strip a leading number with its separator ("22.", "22 -", "22:").
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if !digits.is_empty() {
+        rest = rest[digits.len()..].trim_start_matches(['.', '-', ':', ')', ' ']);
+    }
+    let name = rest.trim();
+    if name.is_empty() || name.eq_ignore_ascii_case(label) {
+        format!("{label} {number}")
+    } else {
+        format!("{label} {number}. {name}")
+    }
+}
+fn song_label_for(state: &Value, raw_title: &str) -> &'static str {
+    if state["meeting"]["language"] == "en"
+        || raw_title.trim().to_lowercase().starts_with("song")
+    {
+        "Song"
+    } else {
+        "Cântico"
+    }
 }
 fn song_duration(song: &Value, catalog: &[Value]) -> i64 {
     let d = duration_seconds(prop(song, &["duration", "Duration"]).unwrap_or(&Value::Null));
@@ -161,6 +229,7 @@ pub fn build_schedule(state: &Value, catalog: &[Value], opening_label: &str) -> 
         .map(|v| (v, "library")));
 
     let mut songs: Vec<Value> = Vec::new();
+    let mut song_sources: Vec<&str> = Vec::new();
     for (song, source) in records {
         let number = song_number(&song);
         if number.is_empty() {
@@ -172,27 +241,47 @@ pub fn build_schedule(state: &Value, catalog: &[Value], opening_label: &str) -> 
             prop(&song, &["occurrence", "Occurrence"])
                 .and_then(|v| v.as_i64().or_else(|| s(v).parse().ok()))
                 .filter(|o| *o >= 0)
+                .or_else(|| parse_song_ref(&ps(&song, &["sourceId", "id"])).map(|(o, _)| o))
                 .unwrap_or(songs.len() as i64 + 1)
         };
         let duration = song_duration(&song, catalog);
         let source_id = ps(&song, &["sourceId", "id", "videoId"]);
-        if let Some(existing) = songs.iter_mut()
-            .find(|e| ps(e, &["number"]) == number
+        let raw_title = ps(&song, &["title", "Title", "label", "Label"]);
+        let title = song_display_title(
+            song_label_for(state, &raw_title),
+            number.parse::<i64>().unwrap_or(0),
+            &raw_title,
+        );
+        // Duplicates: the same occurrence seen again (mediaLibrary copy),
+        // and the midweek opening song, which openingSong repeats as
+        // songs[0] (occurrence 1). A Watchtower song with the informed
+        // opening's number is a genuine second singing — never merged.
+        let duplicate = songs.iter().enumerate().find(|(index, e)| {
+            ps(e, &["number"]) == number
                 && (e["occurrence"].as_i64() == Some(occurrence)
-                    || e["occurrence"].as_i64() == Some(0) || occurrence == 0))
-        {
+                    || (song_sources[*index] == "opening"
+                        && source == "program" && occurrence == 1)
+                    || (source == "library" && occurrence == 0
+                        && song_sources[*index] == "program"
+                        && e["occurrence"].as_i64() == Some(1)))
+        }).map(|(index, _)| index);
+        if let Some(index) = duplicate {
+            let existing = &mut songs[index];
             if existing["durationSeconds"].as_i64().unwrap_or(0) <= 0 && duration > 0 {
                 existing["durationSeconds"] = json!(duration);
                 existing["durationKnown"] = json!(true);
             }
-            if ps(existing, &["sourceId"]).is_empty() && !source_id.is_empty() {
-                existing["sourceId"] = json!(source_id);
+            // Keep the fuller title (with the song name) when one copy has it.
+            if title.len() > ps(existing, &["title"]).len() {
+                existing["title"] = json!(title);
+            }
+            if source == "library" && occurrence == 0 && existing["isOpening"] != true {
+                existing["isOpening"] = json!(true);
+                existing["occurrence"] = json!(0);
+                existing["id"] = json!(format!("official-song:0:{number}"));
+                song_sources[index] = "opening";
             }
             continue;
-        }
-        let mut title = ps(&song, &["title", "Title", "label", "Label"]);
-        if title.is_empty() {
-            title = format!("Cântico {number}");
         }
         let mut order = order_value(&song, 2_000_000_000.0 + songs.len() as f64);
         if source == "opening" && order >= 2_000_000_000.0 {
@@ -207,14 +296,28 @@ pub fn build_schedule(state: &Value, catalog: &[Value], opening_label: &str) -> 
             "optional": source == "opening" && source_id.is_empty(),
             "isOpening": source == "opening", "sourceOrder": order,
         }));
+        song_sources.push(source);
     }
 
-    // Opening song is always the first editorial block.
+    // Opening song is always the first editorial block. Without an
+    // openingSong, only the midweek program's first song is the opening;
+    // on the weekend the first Watchtower song is the middle song and is
+    // never promoted (the informed opening song wins, or there is none).
+    let is_weekend = ps(meeting, &["type"]) == "weekend";
     let opening_idx = songs.iter().enumerate()
         .filter(|(_, e)| e["isOpening"] == true)
         .min_by(|a, b| cmp_event(a.1, b.1))
         .map(|(i, _)| i)
-        .or_else(|| songs.iter().enumerate().min_by(|a, b| cmp_event(a.1, b.1)).map(|(i, _)| i));
+        .or_else(|| {
+            if is_weekend {
+                None
+            } else {
+                songs.iter().enumerate()
+                    .filter(|(i, _)| song_sources[*i] == "program")
+                    .min_by(|a, b| cmp_event(a.1, b.1))
+                    .map(|(i, _)| i)
+            }
+        });
     if let Some(opening_idx) = opening_idx {
         let opening_id = ps(&songs[opening_idx], &["id"]);
         for song in songs.iter_mut() {
@@ -236,7 +339,6 @@ pub fn build_schedule(state: &Value, catalog: &[Value], opening_label: &str) -> 
         }
     }
 
-    let is_weekend = ps(meeting, &["type"]) == "weekend";
     if is_weekend && !part_orders.is_empty() {
         // Fixed weekend order: opening, talk, middle song, study, closing song.
         let mut sorted = part_orders.clone();
@@ -354,14 +456,51 @@ pub fn next_part_event(state: &Value, item_id: &str) -> Option<Value> {
     schedule.into_iter().skip((start + 1) as usize).find(|e| ps(e, &["kind"]) == "part")
 }
 
+/// Identity of the loaded meeting for inserted-song ownership: an
+/// inserted song belongs to this week/type/language/congregation only.
+fn meeting_key(state: &Value) -> String {
+    if !state["meeting"].is_object() {
+        return String::new();
+    }
+    format!(
+        "{}|{}|{}|{}|{}",
+        ps(&state["meeting"], &["year"]),
+        ps(&state["meeting"], &["week"]),
+        ps(&state["meeting"], &["type"]),
+        ps(&state["meeting"], &["language"]),
+        ps(state, &["activeProfileId"]),
+    )
+}
+
 /// Sync-TimelineSchedule: replace schedule when id/order/duration signature changes.
 pub fn sync_schedule(state: &mut Value, catalog: &[Value], opening_label: &str) -> bool {
     ensure_timeline(state);
     let signature = |events: &[Value]| events.iter()
-        .map(|e| format!("{}:{}:{}", ps(e, &["id"]), e["order"], e["durationSeconds"]))
+        .map(|e| format!("{}:{}:{}:{}:{}", ps(e, &["id"]), e["order"],
+            e["durationSeconds"], ps(e, &["title"]), e["isOpening"]))
         .collect::<Vec<_>>().join("|");
     let old = schedule(state);
-    let new = build_schedule(state, catalog, opening_label);
+    let mut new = build_schedule(state, catalog, opening_label);
+    // Songs inserted manually during the meeting live only in the
+    // schedule; a rebuild from the program must not drop them (their
+    // counted time and report rows belong to the session) — but only
+    // within the same meeting: an inserted song never crosses a week,
+    // meeting-type or congregation change. Legacy unstamped segments
+    // survive only inside a live session (pre-stamp state).
+    let key = meeting_key(state);
+    let live_session = !ps(&state["operation"]["timeline"], &["sessionId"]).trim().is_empty()
+        && !matches!(ps(&state["operation"]["timeline"], &["phase"]).as_str(), "idle" | "complete" | "");
+    let inserted: Vec<Value> = old.iter()
+        .filter(|e| ps(e, &["id"]).starts_with("inserted-song:"))
+        .filter(|e| {
+            let stamp = ps(e, &["meetingKey"]);
+            if stamp.is_empty() { live_session } else { !key.is_empty() && stamp == key }
+        })
+        .cloned().collect();
+    if !inserted.is_empty() {
+        new.extend(inserted);
+        new.sort_by(cmp_event);
+    }
     if signature(&old) == signature(&new) && old.len() == new.len() {
         return false;
     }
@@ -393,10 +532,15 @@ pub fn set_active_event(
     // timeline clock is its own; the card timer never completes segments.
     let prev_id = ps(&state["operation"]["timeline"], &["activeItemId"]);
     let prev_phase = ps(&state["operation"]["timeline"], &["phase"]);
-    if !prev_id.is_empty() && prev_id != item_id
-        && matches!(prev_phase.as_str(), "running" | "media")
-    {
-        complete_segment(state, now.clone());
+    if !prev_id.is_empty() && prev_id != item_id {
+        if matches!(prev_phase.as_str(), "running" | "media") {
+            complete_segment(state, now.clone());
+        } else {
+            // Frozen segment (song hidden, part back on the overlay):
+            // switching away books its counted time instead of
+            // discarding it with the segment clock reset below.
+            book_frozen_segment(state, now.clone(), false);
+        }
     }
     if ps(&state["operation"]["timeline"], &["sessionId"]).trim().is_empty() {
         if !allow_before_start {
@@ -459,10 +603,14 @@ pub fn set_active_event(
 }
 
 pub fn reset(state: &mut Value) {
-    let schedule = ensure_timeline(state)["schedule"].clone();
+    // The program schedule survives a reset; inserted songs do not —
+    // they belonged to the meeting session that just ended.
+    let schedule: Vec<Value> = schedule(state).into_iter()
+        .filter(|e| !ps(e, &["id"]).starts_with("inserted-song:"))
+        .collect();
     let timeline = ensure_timeline(state);
     *timeline = default_timeline();
-    timeline["schedule"] = schedule;
+    timeline["schedule"] = Value::Array(schedule);
 }
 
 /// Operator starts the stopwatch: arm the timeline and show the cover
@@ -626,6 +774,40 @@ pub fn pause(state: &mut Value, now: Zoned) -> bool {
     true
 }
 
+/// Book a frozen segment's counted time: a song hidden mid-play (phase
+/// `ready`, clock frozen in `segmentElapsedSeconds`) or a part put back
+/// on the overlay after counting. Without this, switching to the next
+/// part/speaker silently discarded that time. A misclick-length song
+/// (< 3 s, same rule as `close_song_media`) is not booked.
+/// `only_song` is for the speaker path, where a frozen part must stay.
+pub fn book_frozen_segment(state: &mut Value, now: Zoned, only_song: bool) -> bool {
+    if !enabled(state) {
+        return false;
+    }
+    ensure_timeline(state);
+    let phase = ps(&state["operation"]["timeline"], &["phase"]);
+    if phase != "ready" && phase != "paused" {
+        return false;
+    }
+    let active_id = ps(&state["operation"]["timeline"], &["activeItemId"]);
+    let Some(event) = event(state, &active_id) else { return false };
+    let is_song = ps(&event, &["kind"]) == "song";
+    if only_song && !is_song {
+        return false;
+    }
+    let frozen = state["operation"]["timeline"]["segmentElapsedSeconds"]
+        .as_f64().unwrap_or(0.0).floor().max(0.0) as i64;
+    if frozen < if is_song { 3 } else { 1 } {
+        return false;
+    }
+    let timeline = ensure_timeline(state);
+    timeline["segmentElapsedSeconds"] = json!(frozen);
+    timeline["activeStartedAt"] = json!("");
+    timeline["mediaSessionId"] = json!("");
+    timeline["phase"] = json!(if is_song { "media" } else { "running" });
+    complete_segment(state, now)
+}
+
 /// Complete-AutomaticTimelineSegment: bookkeeping + advance to next/ready/complete.
 pub fn complete_segment(state: &mut Value, now: Zoned) -> bool {
     if !enabled(state) {
@@ -652,19 +834,32 @@ pub fn complete_segment(state: &mut Value, now: Zoned) -> bool {
     let next = if event["isOpening"] == true && !completed.iter().any(|id| id == "opening-comments") {
         operational.iter().find(|e| ps(e, &["id"]) == "opening-comments").cloned()
     } else {
+        // Never wrap back to a skipped earlier segment: completing the
+        // last song ends the meeting even if something was skipped.
         operational.iter().skip(position + 1)
             .find(|e| !completed.contains(&ps(e, &["id"]))).cloned()
-            .or_else(|| operational.iter().find(|e| !completed.contains(&ps(e, &["id"]))).cloned())
     };
     let next_part = next_part_event(state, &active_id);
     if let Some(part) = &next_part {
         state["overlay"]["selectedPartId"] = json!(ps(part, &["id"]));
     }
+    // A song stopped before the completion point books only the planned
+    // portion actually used, so pacing neither gains nor loses the rest.
+    let planned = {
+        let duration = event["durationSeconds"].as_i64().unwrap_or(0).max(0);
+        if ps(&event, &["kind"]) == "song"
+            && (duration <= 0
+                || (elapsed as f64) < duration as f64 * song_completion_ratio(state))
+        {
+            elapsed.min(if duration > 0 { duration } else { elapsed })
+        } else {
+            duration
+        }
+    };
     let timeline = ensure_timeline(state);
     timeline["elapsedSeconds"] = json!(elapsed);
     timeline["completedSeconds"] = json!(
-        timeline["completedSeconds"].as_i64().unwrap_or(0).max(0)
-            + event["durationSeconds"].as_i64().unwrap_or(0).max(0));
+        timeline["completedSeconds"].as_i64().unwrap_or(0).max(0) + planned);
     timeline["actualCompletedSeconds"] = json!(
         timeline["actualCompletedSeconds"].as_i64().unwrap_or(0).max(0) + elapsed);
     // Per-item actual for the post-meeting report; accumulates exactly like
@@ -789,12 +984,76 @@ fn is_song_role(media: &Value) -> bool {
     let role = ps(media, &["role"]).to_lowercase();
     role.contains("song") || role.contains("cantico") || role.contains("cântico")
 }
+/// A song however it arrived: official role, song id/sourceId, or a
+/// "Cântico {n}…" title / number on manually inserted media.
+fn is_song_media(media: &Value) -> bool {
+    is_song_role(media)
+        || parse_song_ref(&ps(media, &["sourceId", "id"])).is_some()
+        || !song_number(media).is_empty()
+}
 fn find_song_event(state: &Value, source_id: &str, number: &str, occurrence: i64) -> Option<Value> {
     schedule(state).into_iter().find(|e| {
-        (!ps(e, &["sourceId"]).is_empty() && ps(e, &["sourceId"]) == source_id)
-            || (!number.is_empty() && ps(e, &["number"]) == number
-                && e["occurrence"].as_i64() == Some(occurrence))
+        ps(e, &["kind"]) == "song"
+            && ((!source_id.is_empty()
+                    && (ps(e, &["sourceId"]) == source_id || ps(e, &["id"]) == source_id))
+                || (!number.is_empty() && ps(e, &["number"]) == number
+                    && e["occurrence"].as_i64() == Some(occurrence)))
     })
+}
+
+/// A song inserted manually (custom media / not in the program) gets its
+/// own segment right after the active one, so it counts from the play
+/// press like any program song. Replaying it reuses the segment.
+fn insert_song_segment(
+    state: &mut Value, media: &Value, number: &str, occurrence: i64,
+) -> Option<Value> {
+    let source_id = ps(media, &["sourceId", "id"]);
+    let key = if !source_id.is_empty() {
+        source_id.clone()
+    } else if !number.is_empty() {
+        format!("{occurrence}:{number}")
+    } else {
+        return None;
+    };
+    let id = format!("inserted-song:{key}");
+    if let Some(existing) = event(state, &id) {
+        return Some(existing);
+    }
+    let duration = song_duration(media, &[]);
+    let raw_title = ps(media, &["title", "Title", "label", "Label"]);
+    let title = song_display_title(
+        song_label_for(state, &raw_title),
+        number.parse::<i64>().unwrap_or(0),
+        &raw_title,
+    );
+    let mut events = schedule(state);
+    let active_id = ps(&state["operation"]["timeline"], &["activeItemId"]);
+    let position = events.iter().position(|e| ps(e, &["id"]) == active_id)
+        .map(|index| index + 1)
+        .unwrap_or_else(|| {
+            events.iter().position(|e| ps(e, &["id"]) == "opening-comments")
+                .map(|index| index + 1)
+                .unwrap_or(events.len())
+        });
+    let order_of = |e: &Value| e["order"].as_f64().unwrap_or(0.0);
+    let order = match (position.checked_sub(1).and_then(|i| events.get(i)), events.get(position)) {
+        (Some(prev), Some(next)) => (order_of(prev) + order_of(next)) / 2.0,
+        (Some(prev), None) => order_of(prev) + 1.0,
+        (None, Some(next)) => order_of(next) - 1.0,
+        (None, None) => 0.0,
+    };
+    let segment = json!({
+        "id": id, "kind": "song", "title": title, "sectionKey": "song",
+        "partId": "songs", "sourceId": source_id,
+        "number": number.parse::<i64>().unwrap_or(0), "occurrence": occurrence,
+        "order": order, "durationSeconds": duration,
+        "durationKnown": duration > 0, "optional": false,
+        "isOpening": false, "sourceOrder": order,
+        "meetingKey": meeting_key(state),
+    });
+    events.insert(position, segment.clone());
+    ensure_timeline(state)["schedule"] = Value::Array(events);
+    Some(segment)
 }
 
 /// Set-AutomaticTimelineMedia: a song video was selected for the overlay.
@@ -802,19 +1061,47 @@ fn find_song_event(state: &Value, source_id: &str, number: &str, occurrence: i64
 pub fn set_automatic_media(
     state: &mut Value, media: &Value, now: Zoned, new_session_id: &str,
 ) -> bool {
-    if !enabled(state) || !is_song_role(media) {
+    if !enabled(state) || !is_song_media(media) {
         return false;
     }
     ensure_timeline(state);
-    let number = ps(media, &["number", "track"]);
-    let occurrence = media["occurrence"].as_i64().unwrap_or(0);
+    // The schedule must reflect the current meeting (e.g. a weekend
+    // opening song informed after the last sync) before matching.
+    if state["meeting"].is_object() {
+        let label = schedule(state).iter()
+            .find(|e| ps(e, &["id"]) == "opening-comments")
+            .map(|e| ps(e, &["title"]))
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| "Comentários iniciais".to_string());
+        sync_schedule(state, &[], &label);
+    }
+    let number = song_number(media);
     let source_id = ps(media, &["sourceId", "id"]);
-    let event = find_song_event(state, &source_id, &number, occurrence).or_else(|| {
-        schedule(state).into_iter().find(|e| {
-            ps(e, &["kind"]) == "song" && e["isOpening"] == true
-                && (occurrence == 0 || e["order"].as_f64().unwrap_or(0.0) < 0.0)
+    let occurrence = media["occurrence"].as_i64()
+        .or_else(|| parse_song_ref(&source_id).map(|(o, _)| o))
+        .unwrap_or(0);
+    let event = find_song_event(state, &source_id, &number, occurrence)
+        .or_else(|| {
+            // Unique number match (occurrence unknown on inserted media).
+            let mut matches = schedule(state).into_iter().filter(|e| {
+                ps(e, &["kind"]) == "song" && !number.is_empty()
+                    && ps(e, &["number"]) == number
+            });
+            match (matches.next(), matches.next()) {
+                (Some(only), None) => Some(only),
+                _ => None,
+            }
         })
-    });
+        .or_else(|| {
+            // Opening fallback only for the opening slot itself — never
+            // map a different song onto the opening segment.
+            schedule(state).into_iter().find(|e| {
+                ps(e, &["kind"]) == "song" && e["isOpening"] == true
+                    && occurrence == 0
+                    && (number.is_empty() || ps(e, &["number"]) == number)
+            })
+        })
+        .or_else(|| insert_song_segment(state, media, &number, occurrence));
     let Some(event) = event else { return false };
     let changed = ps(&state["operation"]["timeline"], &["activeItemId"]) != ps(&event, &["id"])
         || ps(&state["operation"]["timeline"], &["phase"]) != "media";
@@ -838,38 +1125,40 @@ pub fn apply_song_preparation(state: &mut Value, now: Zoned) -> bool {
     if ps(&video, &["mediaType"]) != "video" || video["duration"].as_f64().unwrap_or(0.0) <= 0.0 {
         return false;
     }
-    let pool: Vec<Value> = arr(&state["mediaItems"]).into_iter()
-        .chain(arr(&state["meeting"]["mediaLibrary"])).collect();
-    let Some(media) = pool.iter().find(|m| {
-        ps(m, &["sourceId"]) == ps(&video, &["sourceId"]) || ps(m, &["id"]) == ps(&video, &["sourceId"])
-    }) else { return false };
-    if !is_song_role(media) {
-        return false;
-    }
     let lead = state["settings"]["timelinePrepareLeadSeconds"].as_i64().unwrap_or(0).max(0) as f64;
     if video["currentTime"].as_f64().unwrap_or(0.0) < video["duration"].as_f64().unwrap_or(0.0) - lead {
         return false;
     }
     ensure_timeline(state);
-    let number = ps(media, &["number", "track"]);
-    let occurrence = media["occurrence"].as_i64().unwrap_or(0);
-    let Some(event) = find_song_event(state, &ps(&video, &["sourceId"]), &number, occurrence) else {
-        return false;
-    };
+    // The active timeline segment is the authority (covers inserted
+    // songs); fall back to matching the media pool for older states.
+    let active_id = ps(&state["operation"]["timeline"], &["activeItemId"]);
+    let event = event(state, &active_id)
+        .filter(|e| ps(e, &["kind"]) == "song")
+        .or_else(|| {
+            let pool: Vec<Value> = arr(&state["mediaItems"]).into_iter()
+                .chain(arr(&state["meeting"]["mediaLibrary"])).collect();
+            let media = pool.iter().find(|m| {
+                ps(m, &["sourceId"]) == ps(&video, &["sourceId"])
+                    || ps(m, &["id"]) == ps(&video, &["sourceId"])
+            })?;
+            if !is_song_media(media) {
+                return None;
+            }
+            let number = song_number(media);
+            let occurrence = media["occurrence"].as_i64().unwrap_or(0);
+            find_song_event(state, &ps(&video, &["sourceId"]), &number, occurrence)
+        });
+    let Some(event) = event else { return false };
     let Some(next) = next_part_event(state, &ps(&event, &["id"])) else { return false };
     if ps(&state["overlay"], &["selectedPartId"]) == ps(&next, &["id"]) {
         return false;
     }
+    // Preselect only: the song segment keeps counting until it actually
+    // ends. Moving the timeline here discarded the song's time whenever
+    // the lead fired before the completion point.
+    let _ = now;
     state["overlay"]["selectedPartId"] = json!(ps(&next, &["id"]));
-    let following = next_event(state, &ps(&next, &["id"])).map(|e| ps(&e, &["id"])).unwrap_or_default();
-    let timeline = ensure_timeline(state);
-    timeline["activeItemId"] = json!(ps(&next, &["id"]));
-    timeline["expectedItemId"] = json!(following);
-    timeline["anchorPartId"] = json!(ps(&next, &["id"]));
-    timeline["phase"] = json!("ready");
-    timeline["activeStartedAt"] = json!("");
-    timeline["segmentElapsedSeconds"] = json!(0);
-    timeline["lastTransitionAt"] = json!(iso(&now));
     true
 }
 
@@ -956,6 +1245,11 @@ pub fn close_song_media(
         let played = if ended && duration > 0.0 { duration } else { current };
         return complete_song_media(state, played, now);
     }
+    // Stopped early: the time sung still counts (partial planned portion
+    // in complete_segment). Only a misclick-length play is discarded.
+    if current >= 3.0 {
+        return complete_song_media(state, current, now);
+    }
     stop_song_media(state, now)
 }
 /// Sync-SongTimelineWithVideo: polled from the timer tick.
@@ -967,6 +1261,27 @@ pub fn sync_song_with_video(state: &mut Value, now: Zoned) -> bool {
         return false;
     }
     if !song_presented(state) {
+        let video = &state["overlay"]["video"];
+        let intact = !ps(video, &["url"]).is_empty()
+            && ps(video, &["sessionId"])
+                == ps(&state["operation"]["timeline"], &["mediaSessionId"]);
+        if intact {
+            // Merely hidden, video still loaded: freeze the segment where
+            // it was so resuming the same song continues its count.
+            let frozen = elapsed_seconds(state, &now);
+            let timeline = ensure_timeline(state);
+            timeline["segmentElapsedSeconds"] = json!(frozen);
+            timeline["activeStartedAt"] = json!("");
+            timeline["phase"] = json!("ready");
+            timeline["lastTransitionAt"] = json!(iso(&now));
+            return true;
+        }
+        // Video wiped (cover/hide/speaker/part switch): book the counted
+        // song time instead of discarding it.
+        let elapsed = elapsed_seconds(state, &now);
+        if elapsed >= 3 {
+            return complete_song_media(state, elapsed as f64, now);
+        }
         return stop_song_media(state, now);
     }
     let video = state["overlay"]["video"].clone();
@@ -1280,8 +1595,13 @@ mod tests {
         set_automatic_media(&mut st, &media, now(), "sess");
         let video = st["overlay"]["video"].clone();
         assert!(close_song_media(&mut st, &video, false, now()));
-        assert_eq!(st["operation"]["timeline"]["phase"], "ready");
-        assert_eq!(st["operation"]["timeline"]["completedSeconds"], 0);
+        // Time sung counts: 30 s actual, 30 s of the planned portion,
+        // and the sequence advances to the opening comments.
+        let tl = &st["operation"]["timeline"];
+        assert_eq!(tl["phase"], "ready");
+        assert_eq!(tl["actualCompletedSeconds"], 30);
+        assert_eq!(tl["completedSeconds"], 30);
+        assert_eq!(tl["activeItemId"], "opening-comments");
     }
 
     #[test]
@@ -1356,5 +1676,235 @@ mod tests {
         assert!(tl["actualSecondsByItemId"].as_object().unwrap().is_empty());
         assert!(tl["completedItemIds"].as_array().unwrap().is_empty());
         assert!(!tl["schedule"].as_array().unwrap().is_empty()); // schedule kept
+    }
+
+    fn play_song(st: &mut Value, media: Value, session: &str, duration: i64) {
+        st["overlay"]["visible"] = json!(true);
+        st["overlay"]["mode"] = json!("video");
+        st["overlay"]["video"] = json!({"url": "/cache/song.mp4", "mediaType": "video",
+            "sessionId": session, "duration": duration, "currentTime": 0,
+            "playing": true, "status": "playing",
+            "sourceId": media["sourceId"].clone()});
+        assert!(set_automatic_media(st, &media, now(), "sess"), "play {media}");
+        assert_eq!(st["operation"]["timeline"]["phase"], "media");
+    }
+
+    #[test]
+    fn song_preparation_does_not_steal_the_segment() {
+        // (a) Short song: preparation lead (15 s) fires before the 90%
+        // completion point; it may preselect the next part but the song
+        // segment must keep counting and book its time at the end.
+        let mut st = state();
+        st["meeting"]["songs"] = json!([{"number": 153, "occurrence": 1, "duration": 100,
+            "sourceOrder": 1500}]);
+        for (index, part) in st["meeting"]["program"].as_array_mut().unwrap().iter_mut().enumerate() {
+            part["sourceOrder"] = json!((index as i64 + 1) * 1000);
+        }
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        st["mediaItems"] = json!([{"id": "official-song:1:153", "sourceId": "song:1:153",
+            "role": "song", "number": 153, "occurrence": 1}]);
+        play_song(&mut st, json!({"role": "song", "number": 153, "occurrence": 1,
+            "sourceId": "song:1:153"}), "vid1", 100);
+        st["overlay"]["video"]["currentTime"] = json!(86); // inside lead, before 90%
+        st["overlay"]["video"]["sourceId"] = json!("song:1:153");
+        apply_song_preparation(&mut st, now());
+        let tl = &st["operation"]["timeline"];
+        assert_eq!(tl["phase"], "media", "preparation stole the song segment");
+        assert_eq!(tl["activeItemId"], "official-song:1:153");
+        st["overlay"]["video"]["currentTime"] = json!(95);
+        assert!(sync_song_with_video(&mut st, now()));
+        let tl = &st["operation"]["timeline"];
+        assert_eq!(tl["lastCompletedItemId"], "official-song:1:153");
+        assert_eq!(tl["actualCompletedSeconds"], 95);
+        assert_eq!(tl["completedSeconds"], 100);
+    }
+
+    #[test]
+    fn song_hidden_from_overlay_books_its_time() {
+        // (a) Cover/hide/speaker wipe the video without close_song_media;
+        // the tick must book the counted song time, not discard it.
+        let mut st = state();
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        play_song(&mut st, json!({"role": "song", "number": 49, "occurrence": 0,
+            "sourceId": "song-open"}), "vid1", 200);
+        // Operator shows the cover at 0:40 (stop_video wipes the video).
+        st["overlay"]["video"] = json!({"url": "", "mediaType": "video", "sessionId": "",
+            "duration": 0, "currentTime": 0, "playing": false, "status": "idle"});
+        st["overlay"]["mode"] = json!("cover");
+        assert!(sync_song_with_video(&mut st, now() + SignedDuration::from_secs(40)));
+        let tl = &st["operation"]["timeline"];
+        assert_eq!(tl["actualCompletedSeconds"], 40);
+        assert_eq!(tl["completedSeconds"], 40); // planned portion actually used
+        assert_eq!(tl["lastCompletedItemId"], "official-song:0:49");
+        assert_eq!(tl["activeItemId"], "opening-comments");
+        assert_eq!(tl["phase"], "ready");
+    }
+
+    #[test]
+    fn inserted_song_counts_on_the_timeline() {
+        // (a) A song inserted manually (custom media, not in the program)
+        // still counts from the play press and books its time.
+        let mut st = state();
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        play_song(&mut st, json!({"id": "custom-1", "sourceId": "custom-1",
+            "title": "Cântico 22. Que venha o reino de Deus!", "duration": 180}),
+            "vid9", 180);
+        let tl = &st["operation"]["timeline"];
+        assert_eq!(tl["activeItemId"], "inserted-song:custom-1");
+        assert_eq!(elapsed_seconds(&st, &(now() + SignedDuration::from_secs(7))), 7);
+        st["overlay"]["video"]["currentTime"] = json!(180);
+        let video = st["overlay"]["video"].clone();
+        assert!(close_song_media(&mut st, &video, true, now()));
+        assert_eq!(st["operation"]["timeline"]["actualCompletedSeconds"], 180);
+    }
+
+    #[test]
+    fn last_song_completes_the_meeting() {
+        // (b) Final song ending (or being hidden near the end) marks the
+        // meeting complete even if an earlier segment was skipped.
+        let mut st = state();
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        play_song(&mut st, json!({"role": "song", "number": 133, "occurrence": 2,
+            "sourceId": "song:2:133"}), "vid2", 190);
+        st["overlay"]["video"]["currentTime"] = json!(190);
+        let video = st["overlay"]["video"].clone();
+        assert!(close_song_media(&mut st, &video, true, now()));
+        let tl = &st["operation"]["timeline"];
+        assert_eq!(tl["phase"], "complete");
+        assert_eq!(tl["activeItemId"], "");
+        assert_eq!(tl["actualCompletedSeconds"], 190);
+    }
+
+    #[test]
+    fn opening_song_appears_once_and_titles_are_standard() {
+        // (c)+(d) Midweek: openingSong duplicates songs[0]; one segment,
+        // titled "Cântico {n}. {nome}".
+        let mut st = state();
+        st["meeting"]["openingSong"] = json!({"number": 22, "occurrence": 0,
+            "title": "22. Que venha o reino de Deus!", "duration": 200});
+        st["meeting"]["songs"] = json!([
+            {"number": 22, "occurrence": 1, "title": "Cântico 22", "duration": 200},
+            {"number": 153, "occurrence": 2, "title": "153. Eu me dedico a Jeová", "duration": 180}]);
+        let schedule = build_schedule(&st, &[], "Comentários iniciais");
+        let songs: Vec<&Value> = schedule.iter().filter(|e| e["kind"] == "song").collect();
+        assert_eq!(songs.len(), 2, "opening song duplicated: {songs:?}");
+        assert_eq!(songs[0]["title"], "Cântico 22. Que venha o reino de Deus!");
+        assert_eq!(songs[1]["title"], "Cântico 153. Eu me dedico a Jeová");
+    }
+
+    #[test]
+    fn weekend_informed_opening_song_wins_over_watchtower() {
+        // (e) Informed opening song is the opening segment; the first
+        // Watchtower song stays the middle song. Without an informed
+        // song, no Watchtower song is promoted to opening.
+        let mut st = state();
+        st["meeting"]["type"] = json!("weekend");
+        st["meeting"]["program"] = json!([
+            {"id": "talk", "title": "Discurso", "duration": 1800, "order": 1},
+            {"id": "study", "title": "Estudo", "duration": 3600, "order": 2}]);
+        st["meeting"]["songs"] = json!([]);
+        st["meeting"]["watchtower"] = json!({"songs": [
+            {"number": 10, "occurrence": 1, "duration": 180},
+            {"number": 20, "occurrence": 2, "duration": 190}]});
+        st["meeting"]["openingSong"] = json!({"number": 22, "occurrence": 0,
+            "title": "22. Que venha o reino de Deus!", "duration": 200});
+        let schedule = build_schedule(&st, &[], "Comentários iniciais");
+        let ids: Vec<String> = schedule.iter().map(|e| ps(e, &["id"])).collect();
+        assert_eq!(ids, ["official-song:0:22", "opening-comments", "talk",
+                          "official-song:1:10", "study", "official-song:2:20"]);
+        assert_eq!(schedule[0]["isOpening"], true);
+        assert_eq!(schedule[3]["isOpening"], false);
+        // Same number informed as the middle song: both occurrences stay.
+        st["meeting"]["openingSong"]["number"] = json!(10);
+        let schedule = build_schedule(&st, &[], "Comentários iniciais");
+        let tens: Vec<&Value> = schedule.iter()
+            .filter(|e| e["kind"] == "song" && e["number"] == 10).collect();
+        assert_eq!(tens.len(), 2, "informed opening merged with middle song");
+        // Nothing informed: first Watchtower song is the middle song.
+        st["meeting"]["openingSong"] = Value::Null;
+        let schedule = build_schedule(&st, &[], "Comentários iniciais");
+        let ids: Vec<String> = schedule.iter().map(|e| ps(e, &["id"])).collect();
+        assert_eq!(ids, ["opening-comments", "talk",
+                          "official-song:1:10", "study", "official-song:2:20"]);
+        assert!(schedule.iter().all(|e| e["isOpening"] != true));
+    }
+    fn inserted_song_state() -> Value {
+        let mut st = state();
+        st["meeting"]["year"] = json!(2026);
+        st["meeting"]["week"] = json!(51);
+        st["activeProfileId"] = json!("cong-a");
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        st["overlay"]["visible"] = json!(true);
+        st["overlay"]["video"] = json!({"url": "/cache/x.mp4", "mediaType": "video",
+            "sessionId": "vid-x", "duration": 120, "currentTime": 0,
+            "playing": true, "status": "playing", "sourceId": "custom-1"});
+        let media = json!({"role": "song", "number": 999, "occurrence": 5,
+            "sourceId": "custom-1", "duration": 120, "title": "Cântico 999"});
+        assert!(set_automatic_media(&mut st, &media, now(), "sess-x"));
+        assert_eq!(st["operation"]["timeline"]["activeItemId"], "inserted-song:custom-1");
+        st
+    }
+
+    #[test]
+    fn inserted_song_never_crosses_week_or_reset() {
+        let mut st = inserted_song_state();
+        // Same meeting rebuild keeps it (counted time/report belong here).
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        assert!(event(&st, "inserted-song:custom-1").is_some());
+        // Week change drops it.
+        st["meeting"]["week"] = json!(52);
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        assert!(event(&st, "inserted-song:custom-1").is_none());
+        // Congregation change drops it too.
+        let mut st = inserted_song_state();
+        st["activeProfileId"] = json!("cong-b");
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        assert!(event(&st, "inserted-song:custom-1").is_none());
+        // Meeting reset drops it; the program schedule survives.
+        let mut st = inserted_song_state();
+        reset(&mut st);
+        assert!(event(&st, "inserted-song:custom-1").is_none());
+        assert!(event(&st, "p1").is_some());
+        assert_eq!(st["operation"]["timeline"]["phase"], "idle");
+    }
+
+    #[test]
+    fn frozen_hidden_song_time_is_booked_on_switch() {
+        let mut st = state();
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        // Opening song played 42 s, then hidden: clock frozen in ready.
+        assert!(set_active_event(&mut st, "official-song:0:49", Some("media"), true, now(), "sess"));
+        let tl = ensure_timeline(&mut st);
+        tl["phase"] = json!("ready");
+        tl["segmentElapsedSeconds"] = json!(42);
+        tl["activeStartedAt"] = json!("");
+        // Switching to the part books the 42 s instead of discarding them.
+        assert!(set_active_event(&mut st, "p1", Some("ready"), true, now(), "sess"));
+        let tl = &st["operation"]["timeline"];
+        assert_eq!(tl["actualSecondsByItemId"]["official-song:0:49"], 42);
+        assert_eq!(tl["actualCompletedSeconds"], 42);
+        assert!(arr(&tl["completedItemIds"]).iter().any(|id| s(id) == "official-song:0:49"));
+        assert_eq!(tl["activeItemId"], "p1");
+        assert_eq!(tl["segmentElapsedSeconds"], 0);
+        // Speaker path books a frozen song the same way.
+        let mut st = state();
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        assert!(set_active_event(&mut st, "official-song:0:49", Some("media"), true, now(), "sess"));
+        let tl = ensure_timeline(&mut st);
+        tl["phase"] = json!("ready");
+        tl["segmentElapsedSeconds"] = json!(42);
+        tl["activeStartedAt"] = json!("");
+        assert!(book_frozen_segment(&mut st, now(), true));
+        assert_eq!(st["operation"]["timeline"]["actualSecondsByItemId"]["official-song:0:49"], 42);
+        // Misclick-length frozen song (< 3 s) is not booked.
+        let mut st = state();
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        assert!(set_active_event(&mut st, "official-song:0:49", Some("media"), true, now(), "sess"));
+        let tl = ensure_timeline(&mut st);
+        tl["phase"] = json!("ready");
+        tl["segmentElapsedSeconds"] = json!(2);
+        tl["activeStartedAt"] = json!("");
+        assert!(!book_frozen_segment(&mut st, now(), true));
+        assert_eq!(st["operation"]["timeline"]["actualCompletedSeconds"], 0);
     }
 }

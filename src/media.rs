@@ -6,7 +6,10 @@
 //! cache/external/week-.../<lang>/<type>/manual/<guid>.<ext>
 //! (Save-RemoteImageToExternalCache) and restoreOfficial re-downloads
 //! official-<sourceId>.<ext> into cache/weeks/... (Save-OfficialImageToCache),
-//! both with https-host, size (128 MiB) and signature validation.
+//! both with public-https-host (SSRF guard: no private/loopback/link-local
+//! destination, redirects included, DNS pinned after validation), size
+//! (16 MiB) and signature validation. User URL imports also respect the
+//! cache quota (`settings.cacheMaxGb`).
 //!
 //! Left out (noted for integration):
 //! - Full rebuild of meeting.mediaLibrary from the meeting
@@ -22,7 +25,11 @@
 use crate::AppState;
 use axum::{body::Bytes, extract::State, http::StatusCode, response::{IntoResponse, Response}, Json};
 use serde_json::{json, Value};
-use std::{path::{Path, PathBuf}, sync::Arc};
+use std::{
+    net::{IpAddr, SocketAddr},
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 use tokio::io::AsyncWriteExt;
 
 fn error(message: &str) -> Response {
@@ -103,7 +110,9 @@ pub(crate) fn meeting_type(state: &Value) -> &'static str {
     }
 }
 
-pub(crate) const MAX_IMAGE_BYTES: u64 = 134_217_728; // 128 MiB (Media.ps1:455)
+/// Remote image/poster cap: generous for a photo/poster, far below the
+/// old 128 MiB an operate device could pull repeatedly by URL.
+pub(crate) const MAX_IMAGE_BYTES: u64 = 16 * 1024 * 1024; // 16 MiB
 
 /// Image extension from signature (Get-FileSignatureExtension), SVG only
 /// without <script>. None = not a valid image.
@@ -126,17 +135,119 @@ pub(crate) fn image_signature_ext(head: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Test-SourceUrlAllowed -Source remote: absolute https URL with a host
-/// (no embedded credentials).
+/// A destination the panel may fetch an image from: a public unicast IP.
+/// Private, loopback, link-local, CGNAT, documentation, benchmarking,
+/// multicast, broadcast and reserved ranges are all refused — an operate
+/// device (or a redirect) must never turn the PC into a LAN scanner.
+pub(crate) fn public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            !(v4.is_private()
+                || v4.is_loopback()
+                || v4.is_link_local()
+                || v4.is_multicast()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                || v4.is_unspecified()
+                || o[0] == 0 // "this host on this network" 0.0.0.0/8
+                || (o[0] == 100 && (64..128).contains(&o[1])) // CGNAT 100.64/10
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0) // 192.0.0.0/24
+                || (o[0] == 198 && (18..20).contains(&o[1])) // benchmarking 198.18/15
+                || o[0] >= 240) // reserved 240/4 (incl. 255.255.255.255)
+        }
+        IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return public_ip(IpAddr::V4(mapped));
+            }
+            let seg = v6.segments();
+            !(v6.is_loopback()
+                || v6.is_unicast_link_local()
+                || v6.is_unique_local()
+                || v6.is_multicast()
+                || v6.is_unspecified()
+                || (seg[0] == 0x2001 && seg[1] == 0x0db8) // documentation
+                || (seg[0] & 0xffc0) == 0xfe80 // link-local fe80::/10
+                || seg[0] == 0x0100) // discard-only 100::/64 (first segment)
+        }
+    }
+}
+
+fn host_ip(host: &str) -> Option<IpAddr> {
+    host.trim_start_matches('[').trim_end_matches(']').parse().ok()
+}
+
+/// Intranet-style names never resolve to a public image host.
+fn blocked_host_name(host: &str) -> bool {
+    // A trailing dot would also defeat the DNS pin (map key mismatch).
+    if host.ends_with('.') {
+        return true;
+    }
+    let host = host.to_lowercase();
+    host == "localhost"
+        || !host.contains('.') // single-label intranet name
+        || [".localhost", ".local", ".internal", ".home.arpa", ".lan"]
+            .iter()
+            .any(|suffix| host.ends_with(suffix))
+}
+
+/// Absolute https URL (no embedded credentials, port 443 only) whose host
+/// is a public IP literal or a public-looking domain. Domain destinations
+/// are additionally DNS-validated and pinned in `download_image`.
 pub(crate) fn https_url_ok(url: &str) -> bool {
     reqwest::Url::parse(url)
         .map(|u| {
-            u.scheme() == "https"
-                && u.host_str().map(|h| !h.is_empty()).unwrap_or(false)
-                && u.username().is_empty()
-                && u.password().is_none()
+            if u.scheme() != "https"
+                || !u.username().is_empty()
+                || u.password().is_some()
+                || u.port().is_some_and(|port| port != 443)
+            {
+                return false;
+            }
+            match u.host_str() {
+                Some(host) if !host.is_empty() => match host_ip(host) {
+                    Some(ip) => public_ip(ip),
+                    None => !blocked_host_name(host),
+                },
+                _ => false,
+            }
         })
         .unwrap_or(false)
+}
+
+/// Resolve a domain host and require EVERY answer to be public (a mixed
+/// answer is DNS rebinding); the caller pins these addresses so the
+/// connection cannot be rebound between validation and connect.
+/// `Ok(None)` = IP-literal host, already validated by `https_url_ok`.
+async fn resolve_public_host(url: &reqwest::Url) -> Result<Option<(String, Vec<SocketAddr>)>, String> {
+    let host = url.host_str().unwrap_or_default();
+    if host_ip(host).is_some() {
+        return Ok(None);
+    }
+    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, 443))
+        .await
+        .map_err(|_| "Não foi possível baixar uma imagem válida da URL informada.".to_string())?
+        .collect();
+    if addrs.is_empty() {
+        return Err("Não foi possível baixar uma imagem válida da URL informada.".into());
+    }
+    if addrs.iter().any(|addr| !public_ip(addr.ip())) {
+        return Err("O domínio da imagem não é permitido.".into());
+    }
+    Ok(Some((host.to_string(), addrs)))
+}
+
+/// One redirect hop: relative locations resolve against the current URL,
+/// and the target must pass the same public-https validation (no
+/// downgrade to http, no hop into the LAN).
+fn redirect_target(current: &reqwest::Url, location: &str) -> Result<reqwest::Url, String> {
+    let next = current
+        .join(location)
+        .map_err(|_| "O domínio da imagem não é permitido.".to_string())?;
+    if !https_url_ok(next.as_str()) {
+        return Err("O domínio da imagem não é permitido.".into());
+    }
+    Ok(next)
 }
 
 pub(crate) fn source_language(state: &Value) -> String {
@@ -176,8 +287,10 @@ pub(crate) fn manual_location(root: &Path, state: &Value) -> (PathBuf, String) {
     }
 }
 
-/// Stream an https image into `dir`, validating final https host, size cap
-/// and signature; publish by rename. `fixed_name` keeps that exact name
+/// Stream an https image into `dir`, validating every hop's public https
+/// host (DNS resolved, checked and pinned per hop; redirects are followed
+/// manually so an internal redirect target is refused before connecting),
+/// size cap and signature; publish by rename. `fixed_name` keeps that exact name
 /// (official-<sourceId>.<ext>); otherwise `<prefix><guid><signature ext>`.
 /// A valid existing fixed-name file is reused (Save-RemoteAsset).
 pub(crate) async fn download_image(
@@ -203,21 +316,44 @@ pub(crate) async fn download_image(
             }
         }
     }
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(timeout_secs))
-        .redirect(reqwest::redirect::Policy::limited(5))
-        .user_agent(concat!("MeetingPanel/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let mut response = client
-        .get(url)
-        .header(reqwest::header::ACCEPT, "image/*")
-        .send()
-        .await
-        .map_err(|_| "Não foi possível baixar uma imagem válida da URL informada.".to_string())?;
-    if !https_url_ok(response.url().as_str()) {
-        return Err("O domínio da imagem não é permitido.".into());
+    let mut current = reqwest::Url::parse(url)
+        .map_err(|_| "A URL da imagem deve usar HTTPS.".to_string())?;
+    let mut response = None;
+    for hop in 0..=5 {
+        let mut builder = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(timeout_secs))
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent(concat!("MeetingPanel/", env!("CARGO_PKG_VERSION")));
+        if let Some((host, addrs)) = resolve_public_host(&current).await? {
+            builder = builder.resolve_to_addrs(&host, &addrs);
+        }
+        let client = builder.build().map_err(|e| e.to_string())?;
+        let resp = client
+            .get(current.clone())
+            .header(reqwest::header::ACCEPT, "image/*")
+            .send()
+            .await
+            .map_err(|_| "Não foi possível baixar uma imagem válida da URL informada.".to_string())?;
+        if resp.status().is_redirection() {
+            if hop == 5 {
+                return Err("Não foi possível baixar uma imagem válida da URL informada.".into());
+            }
+            let location = resp
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|value| value.to_str().ok())
+                .ok_or_else(|| "Não foi possível baixar uma imagem válida da URL informada.".to_string())?;
+            current = redirect_target(&current, location)?;
+            continue;
+        }
+        if !resp.status().is_success() {
+            return Err("Não foi possível baixar uma imagem válida da URL informada.".into());
+        }
+        response = Some(resp);
+        break;
     }
+    let mut response = response
+        .ok_or_else(|| "Não foi possível baixar uma imagem válida da URL informada.".to_string())?;
     if response.content_length().map(|len| len > MAX_IMAGE_BYTES).unwrap_or(false) {
         return Err("A imagem excede o limite de tamanho.".into());
     }
@@ -256,6 +392,40 @@ pub(crate) async fn download_image(
 /// Save-RemoteImageToExternalCache / Save-ExternalImageFromUrl: https image
 /// into the manual folder; returns its /cache/external/... URL. A /cache/
 /// URL passes through unchanged.
+/// Bytes under `dir`, stopping as soon as the count passes `cap`
+/// (symlinks are not followed).
+fn dir_bytes_capped(dir: &Path, cap: u64) -> u64 {
+    let mut total = 0u64;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(path) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&path) else { continue };
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() {
+                stack.push(entry.path());
+            } else if kind.is_file() {
+                total += entry.metadata().map(|m| m.len()).unwrap_or(0);
+                if total > cap {
+                    return total;
+                }
+            }
+        }
+    }
+    total
+}
+
+/// A URL import must fit the cache quota (`settings.cacheMaxGb`, the same
+/// budget the prune enforces) with room for one max-size image.
+pub(crate) fn remote_import_quota_ok(root: &Path, state: &Value) -> bool {
+    let quota = state["settings"]["cacheMaxGb"].as_i64().unwrap_or(8).clamp(2, 64) as u64
+        * 1024 * 1024 * 1024;
+    dir_bytes_capped(&root.join("cache"), quota) + MAX_IMAGE_BYTES <= quota
+}
+
+/// URL imports run one at a time so the quota check above cannot be
+/// raced by parallel operate/PC saves.
+static REMOTE_IMPORT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 pub(crate) async fn save_remote_image(
     root: &Path,
     state: &Value,
@@ -265,6 +435,13 @@ pub(crate) async fn save_remote_image(
 ) -> Result<String, String> {
     if url.starts_with("/cache/") {
         return Ok(url.to_string());
+    }
+    let _guard = REMOTE_IMPORT_LOCK.lock().await;
+    if !remote_import_quota_ok(root, state) {
+        return Err(
+            "A imagem excede o limite de tamanho do cache. Libere espaço e tente novamente."
+                .into(),
+        );
     }
     let (folder, scope) = manual_location(root, state);
     let name = download_image(url, &folder, prefix, None, timeout_secs).await?;
@@ -421,6 +598,36 @@ fn reconcile(root: &Path, state: &mut Value, external_only: bool) -> (bool, Vec<
     (changed, removed)
 }
 
+
+/// Automatic removal (file vanished from disk) is never silent: record
+/// it in the notification history the panel shows.
+fn notify_missing_removed(state: &mut Value, count: usize) {
+    if count == 0 { return; }
+    crate::weekcache::push_notification(state, json!({
+        "id": format!("media-missing-{}", crate::clock::now_iso_secs()),
+        "message": format!("{count} mídia(s) removida(s) da lista porque o arquivo não existe mais no computador."),
+        "tone": "info", "code": "mediaMissingRemoved",
+        "params": {"count": count},
+        "timestamp": crate::clock::now_iso_secs(),
+    }));
+}
+
+/// Save may only create, or edit an item owned by the active congregation
+/// (a legacy item without owner is adopted, like delete). Editing by id
+/// must never overwrite another congregation's item.
+fn save_target_allowed(items: &[Value], id: &str, active_profile: &str) -> bool {
+    if id.is_empty() {
+        return true;
+    }
+    match items.iter().find(|item| s(&item["id"]) == id) {
+        None => true,
+        Some(item) => {
+            let owner = s(&item["profileId"]);
+            owner.is_empty() || owner == active_profile
+        }
+    }
+}
+
 pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
     let mut body: Value = match serde_json::from_slice(&raw) {
         Ok(v) => v,
@@ -433,6 +640,12 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
     let mut restored_url = String::new();
 
     if action == "save" {
+        // Another congregation's item is refused before downloading
+        // anything for it (same profile guard as delete).
+        let items = snapshot["mediaItems"].as_array().cloned().unwrap_or_default();
+        if !save_target_allowed(&items, &s(&body["id"]), &s(&snapshot["activeProfileId"])) {
+            return error("A mídia selecionada pertence a outra congregação.");
+        }
         // Media.ps1:656-657: https image/poster download into the manual
         // folder first, then the resulting /cache URL is validated.
         let mut url = s(&body["url"]);
@@ -522,7 +735,9 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
             // Reference count: only unlink a file no surviving item (media
             // list or official library) still points at.
             let library = snapshot["meeting"]["mediaLibrary"].as_array().cloned().unwrap_or_default();
-            for item in items.iter().filter(|item| ids.contains(&s(&item["id"]))) {
+            for item in items.iter().filter(|item| ids.contains(&s(&item["id"]))
+                && (s(&item["profileId"]).is_empty()
+                    || s(&item["profileId"]) == s(&snapshot["activeProfileId"]))) {
                 let url = s(&item["url"]);
                 let still_used = items.iter().any(|other| {
                     !ids.contains(&s(&other["id"])) && s(&other["url"]) == url
@@ -549,16 +764,22 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                 } else {
                     body_clone["ids"].as_array().map(|a| a.iter().map(s).filter(|v| !v.is_empty()).collect()).unwrap_or_default()
                 };
-                for item in items.iter().filter(|item| ids.contains(&s(&item["id"]))) {
+                let active_profile = s(&state["activeProfileId"]);
+                for item in items.iter().filter(|item| ids.contains(&s(&item["id"]))
+                    && (s(&item["profileId"]).is_empty()
+                        || s(&item["profileId"]) == active_profile)) {
                     removed_ids.push(s(&item["id"]));
                 }
                 state["mediaItems"] = Value::Array(
-                    items.into_iter().filter(|item| !ids.contains(&s(&item["id"]))).collect(),
+                    items.into_iter().filter(|item| !ids.contains(&s(&item["id"]))
+                        || (!s(&item["profileId"]).is_empty()
+                            && s(&item["profileId"]) != active_profile)).collect(),
                 );
             }
             "reconcile" => {
                 let (c, removed) = reconcile(&root_clone, state, false);
                 *changed = c;
+                notify_missing_removed(state, removed.len());
                 removed_ids.extend(removed);
                 return; // no extra external-only pass, like Routes.ps1
             }
@@ -581,6 +802,11 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                 }
             }
             "save" => {
+                // Re-check under the lock: the active congregation may
+                // have changed since the snapshot pre-check.
+                if !save_target_allowed(&items, &s(&body_clone["id"]), &s(&state["activeProfileId"])) {
+                    return;
+                }
                 let mut id = s(&body_clone["id"]);
                 if id.is_empty() {
                     id = format!("media-{}", guid());
@@ -645,10 +871,18 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                     "resolvedAt": s(&body_clone["resolvedAt"]),
                     "resolverVersion": s(&body_clone["resolverVersion"]),
                     "scope": scope,
+                    // Owner congregation: official media/info is shared
+                    // (week cache has no profile), but a manual, playlist
+                    // or modified item belongs only to its congregation.
+                    "profileId": s(&state["activeProfileId"]),
                 });
                 let mut items = items;
                 if let Some(index) = items.iter().position(|entry| s(&entry["id"]) == id) {
-                    // Editing keeps the original week/type.
+                    // Editing keeps the original week/type/owner; a
+                    // legacy item without owner is adopted by the editor.
+                    if !s(&items[index]["profileId"]).is_empty() {
+                        item["profileId"] = items[index]["profileId"].clone();
+                    }
                     if !s(&items[index]["scope"]).is_empty() {
                         item["scope"] = items[index]["scope"].clone();
                     }
@@ -666,6 +900,7 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         // Routes.ps1 runs an external-only reconcile after every other action.
         let (c, removed) = reconcile(&root_clone, state, true);
         *changed = *changed || c;
+        notify_missing_removed(state, removed.len());
         for id in removed {
             if !removed_ids.contains(&id) {
                 removed_ids.push(id);
@@ -753,10 +988,8 @@ fn sync_opening_song_library(state: &mut Value, selection: Option<&Value>) {
             if video.is_empty() { s(&sel["url"]) } else { video }
         };
         if number > 0 && !url.is_empty() {
-            let title = {
-                let title = s(&sel["title"]);
-                if title.is_empty() { format!("Cântico {number}") } else { title }
-            };
+            let title = crate::timeline::song_display_title(
+                "Cântico", number, &s(&sel["title"]));
             let poster = {
                 let poster = s(&sel["videoPoster"]);
                 if poster.is_empty() { s(&sel["poster"]) } else { poster }
@@ -786,6 +1019,7 @@ fn sync_opening_song_library(state: &mut Value, selection: Option<&Value>) {
             item["url"] = json!(url);
             item["poster"] = json!(poster);
             item["duration"] = json!(sel["duration"].as_f64().unwrap_or(0.0).max(0.0));
+            item["number"] = json!(number);
             item["occurrence"] = json!(0);
             item["editorialOrder"] = json!(-100);
             item["sourceOrder"] = json!(-100);
@@ -832,7 +1066,7 @@ pub async fn weekend_opening_song(State(app): State<Arc<AppState>>, raw: Bytes) 
 
     // PS1 Set-WeekendOpeningSong: catalog entry + resolved sjjm media;
     // previous selection/library are only fallbacks.
-    let selection = if number > 0 {
+    let mut selection = if number > 0 {
         let catalog_path = app.root.join(format!("cache/shared/runtime/song-catalog-{language}.json"));
         let catalog_entry = std::fs::read_to_string(&catalog_path).ok()
             .and_then(|text| serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok())
@@ -880,6 +1114,11 @@ pub async fn weekend_opening_song(State(app): State<Arc<AppState>>, raw: Bytes) 
     } else {
         None
     };
+    if let Some(sel) = selection.as_mut() {
+        let label = if language == "en" { "Song" } else { "Cântico" };
+        sel["title"] = json!(crate::timeline::song_display_title(
+            label, number, &s(&sel["title"])));
+    }
 
     let state = app
         .store
@@ -903,6 +1142,10 @@ pub async fn weekend_opening_song(State(app): State<Arc<AppState>>, raw: Bytes) 
             // Overview lists mediaLibrary: keep it in sync now, not only
             // on the next refresh (PS1 Update-OfficialMediaLibrary).
             sync_opening_song_library(state, selection.as_ref());
+            // Timeline schedule must follow the informed opening song now,
+            // not only on the next refresh (the Watchtower middle song
+            // was being treated as the opening segment).
+            crate::timeline::sync_schedule(state, &[], "Comentários iniciais");
         })
         .await;
     Json(json!({"ok": true, "state": state})).into_response()
@@ -921,6 +1164,83 @@ mod tests {
         assert!(https_url_ok("https://example.com/a.png"));
         assert!(!https_url_ok("http://example.com/a.png"));
         assert!(!https_url_ok("https://user:pass@example.com/a.png"));
+    }
+
+    #[test]
+    fn remote_image_url_never_points_inside_the_lan() {
+        // Public destinations pass the sync gate (DNS is pinned later).
+        assert!(https_url_ok("https://example.com/a.png"));
+        assert!(https_url_ok("https://8.8.8.8/a.png"));
+        assert!(https_url_ok("https://[2606:4700:4700::1111]/a.png"));
+        assert!(https_url_ok("https://example.com:443/a.png"));
+        for url in [
+            "https://127.0.0.1/a.png",
+            "https://10.0.0.5/a.png",
+            "https://172.16.0.1/a.png",
+            "https://192.168.1.1/a.png",
+            "https://169.254.169.254/latest/meta-data",
+            "https://100.64.0.1/a.png",
+            "https://0.0.0.0/a.png",
+            "https://[::1]/a.png",
+            "https://[fe80::1]/a.png",
+            "https://[fd00::1]/a.png",
+            "https://[::ffff:127.0.0.1]/a.png",
+            "https://localhost/a.png",
+            "https://printer.local/a.png",
+            "https://router/a.png",
+            "https://example.com./a.png",
+            "https://example.com:8443/a.png",
+            "http://example.com/a.png",
+        ] {
+            assert!(!https_url_ok(url), "{url}");
+        }
+        // Redirect hops get the same gate: no downgrade, no LAN hop.
+        let current = reqwest::Url::parse("https://example.com/a.png").unwrap();
+        assert!(redirect_target(&current, "/b.png").is_ok());
+        assert!(redirect_target(&current, "https://cdn.example.com/b.png").is_ok());
+        assert!(redirect_target(&current, "https://192.168.1.1/b.png").is_err());
+        assert!(redirect_target(&current, "http://example.com/b.png").is_err());
+        assert!(redirect_target(&current, "//10.0.0.1/b.png").is_err());
+    }
+
+    #[tokio::test]
+    async fn download_image_refuses_private_destination_before_connecting() {
+        let dir = std::env::temp_dir().join(format!("meetingpanel-media-{}", guid()));
+        for url in ["https://127.0.0.1/a.png", "https://[::ffff:10.0.0.1]/a.png"] {
+            let err = download_image(url, &dir, "", None, 5).await.unwrap_err();
+            assert_eq!(crate::error_code(&err), "mediaLinkInvalid", "{url}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn remote_import_respects_cache_quota() {
+        let root = std::env::temp_dir().join(format!("meetingpanel-media-{}", guid()));
+        let cache = root.join("cache/shared");
+        std::fs::create_dir_all(&cache).unwrap();
+        let state = json!({"settings": {"cacheMaxGb": 2}});
+        assert!(remote_import_quota_ok(&root, &state));
+        // Sparse 2 GiB file: the cache is full, one more image must not fit.
+        let file = std::fs::File::create(cache.join("big.mp4")).unwrap();
+        file.set_len(2 * 1024 * 1024 * 1024).unwrap();
+        drop(file);
+        assert!(!remote_import_quota_ok(&root, &state));
+        assert_eq!(MAX_IMAGE_BYTES, 16 * 1024 * 1024);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn save_never_crosses_congregation() {
+        let items = vec![
+            json!({"id": "mine", "profileId": "cong-a"}),
+            json!({"id": "theirs", "profileId": "cong-b"}),
+            json!({"id": "legacy", "profileId": ""}),
+        ];
+        assert!(save_target_allowed(&items, "", "cong-a")); // create
+        assert!(save_target_allowed(&items, "brand-new", "cong-a"));
+        assert!(save_target_allowed(&items, "mine", "cong-a"));
+        assert!(save_target_allowed(&items, "legacy", "cong-a")); // adopted
+        assert!(!save_target_allowed(&items, "theirs", "cong-a"));
     }
 
     #[test]
@@ -960,7 +1280,8 @@ mod tests {
         assert_eq!(library.len(), 2); // old opening replaced, middle kept
         assert_eq!(library[0]["id"], "official-song:0:49");
         assert_eq!(library[0]["sourceId"], "song:0:49");
-        assert_eq!(library[0]["title"], "49. Como alegrar a Jeová");
+        assert_eq!(library[0]["title"], "Cântico 49. Como alegrar a Jeová");
+        assert_eq!(library[0]["number"], 49);
         assert_eq!(library[0]["url"], "https://x/49.mp4");
         assert_eq!(library[0]["collectionTitle"], "A Sentinela");
         assert_eq!(library[0]["sortOrder"], 0);

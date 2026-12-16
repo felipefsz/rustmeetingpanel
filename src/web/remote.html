@@ -296,6 +296,73 @@
     .clock{font-size:2.75rem} main{max-width:980px}
     .thumbbar{left:auto;right:14px;bottom:12px;width:min(440px,calc(100vw - 120px))}
   }
+
+  /* Semana (como a barra do painel) + editores 1:1 (v2.7.0) */
+  .week-bar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin:12px 0 0}
+  .week-bar button{justify-content:center;text-align:center;min-width:0}
+  .week-bar .week-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .week-bar .chev{display:grid;place-items:center;flex:none;color:var(--ink-soft)}
+  .week-bar .chev svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .view[data-view="home"] .week-bar{grid-column:1/-1}
+  .media-tools{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+  .media-tools button{flex:1 1 auto;min-width:0;padding:8px 10px;font-size:.84375rem}
+  .media-tools .icon-only{flex:0 0 44px;padding:8px 0}
+  .media-tools button[aria-pressed="true"]{background:var(--teal-soft);border-color:var(--accent-text);
+    box-shadow:inset 0 0 0 1px var(--accent-text)}
+  .media-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 10px}
+  .media-actions .primary{grid-column:1/-1}
+  .media-actions button.danger{color:var(--danger-text);border-color:color-mix(in oklch,var(--wine) 45%,var(--line))}
+  .media-preview{border:1px solid var(--line);border-left:3px solid var(--month-line);
+    border-radius:var(--ui-radius-inner);background:var(--surface-soft);padding:10px 12px;margin:0 0 10px}
+  .media-preview .eyebrow{margin:0;font-size:.68rem;font-weight:800;letter-spacing:.12em;
+    text-transform:uppercase;color:var(--ink-soft)}
+  .media-preview strong{display:block;font-size:.9375rem;line-height:1.3;margin:2px 0;overflow-wrap:anywhere}
+  .media-preview p{margin:0;color:var(--ink-soft);font-size:.8125rem;line-height:1.4}
+  .opening-song{width:100%;justify-content:flex-start;text-align:left;margin:0 0 10px}
+  .opening-song .os-copy{flex:1;min-width:0}
+  .opening-song small{display:block;font-size:.68rem;font-weight:800;letter-spacing:.1em;
+    text-transform:uppercase;color:var(--ink-soft)}
+  .opening-song strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .opening-song.has-selection{background:var(--gold-soft);border-color:var(--gold)}
+  .lt-layout{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 10px}
+  .lt-layout label{display:grid;gap:5px;font-size:.75rem;font-weight:700;color:var(--ink-soft);min-width:0}
+  .lt-layout select{width:100%;min-height:44px;padding:8px;border:1px solid var(--line);
+    border-radius:var(--ui-radius-inner);background:var(--surface-soft);color:var(--ink);
+    font:inherit;font-size:.875rem}
+  @media(max-width:430px){.lt-layout{grid-template-columns:minmax(0,1fr)}}
+  .lt-batch{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px}
+  .lt-batch .lt-batch-label{flex:1 1 100%;font-size:.75rem;font-weight:700;color:var(--ink-soft)}
+  .lt-batch button{flex:1 1 0;min-width:52px}
+  .lt-batch button[aria-pressed="true"]{background:var(--gold-soft);border-color:var(--gold);
+    box-shadow:inset 0 0 0 1px var(--gold)}
+  .lt-batch #ltBatchShow{flex:2 1 120px}
+  .slot-card{border:1px solid var(--line);border-radius:var(--ui-radius-inner);
+    background:var(--surface-soft);padding:10px 12px;margin:0 0 8px}
+  .slot-card.active{background:var(--teal-soft);box-shadow:inset 3px 0 0 var(--teal),inset 0 0 0 1px var(--accent-text)}
+  .slot-head{display:flex;align-items:center;gap:8px}
+  .slot-head .slot-tag{font-size:.72rem;font-weight:800;letter-spacing:.08em;color:var(--ink-soft)}
+  .slot-head strong{flex:1;min-width:0;font-size:.9375rem;line-height:1.3;overflow-wrap:anywhere}
+  .slot-card .slot-desc{margin:2px 0 0;color:var(--ink-soft);font-size:.84375rem;line-height:1.4;overflow-wrap:anywhere}
+  .slot-card .slot-empty{color:var(--ink-soft);font-weight:600}
+  .slot-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+  .song-row{display:grid;grid-template-columns:46px minmax(0,1fr) auto;align-items:center;gap:12px;
+    width:100%;min-height:52px;padding:6px 8px;border:0;border-bottom:1px solid var(--line);
+    border-radius:0;background:transparent;text-align:left;justify-content:stretch}
+  .song-row[aria-checked="true"]{background:var(--gold-soft);box-shadow:inset 0 0 0 1px var(--gold)}
+  .song-num{display:grid;width:34px;height:34px;place-items:center;border:1px solid currentColor;
+    font-size:.72rem;font-weight:800;font-variant-numeric:tabular-nums}
+  .song-row .song-title{font-size:.9375rem;font-weight:650;line-height:1.3;overflow-wrap:anywhere}
+  .song-current{padding:8px 10px;border:1px solid color-mix(in oklch,var(--gold) 45%,var(--line));
+    background:var(--gold-soft);font-size:.8125rem;font-weight:700}
+  .week-modes{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;
+    background:var(--surface-soft);border:1px solid var(--line);border-radius:var(--ui-radius-element)}
+  .week-modes button{border:0;background:transparent;color:var(--ink-soft);font-size:.84375rem}
+  .week-modes button[aria-pressed="true"]{background:var(--surface);color:var(--ink);
+    box-shadow:inset 0 0 0 1px var(--accent-text)}
+  .week-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  body.readonly .edit-only{display:none!important}
+  dialog.sheet label.check-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
+  dialog.sheet label.check-row input{width:22px;height:22px;accent-color:var(--teal)}
 </style>
 </head>
 <body>
@@ -359,6 +426,10 @@
 
 <main>
 <div class="view" data-view="home">
+  <div class="week-bar">
+    <button id="chooseWeekBtn" type="button" aria-haspopup="dialog"><span class="week-label">Escolher semana</span><span class="chev" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg></span></button>
+    <button id="refreshWeekBtn" type="button" data-edit-only>Atualizar agora</button>
+  </div>
   <section aria-label="Cronômetro" style="--i:0">
     <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2.5h6"/></svg></span><h2>Cronômetro</h2></div>
     <div class="clock" id="clock">--:--</div>
@@ -413,7 +484,7 @@
 <div class="view" data-view="parts" hidden>
   <div class="search" style="margin-top:12px">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
-    <input id="partsSearch" type="search" autocomplete="off" placeholder="Buscar parte" aria-label="Buscar parte">
+    <input id="partsSearch" data-ui-native type="search" autocomplete="off" placeholder="Buscar parte" aria-label="Buscar parte">
     <button id="partsSearchClear" class="search-clear" type="button" aria-label="Limpar busca" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
     </button>
@@ -433,13 +504,18 @@
 <div class="view" data-view="media" hidden>
   <div class="search" style="margin-top:12px">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
-    <input id="mediaSearch" type="search" autocomplete="off" placeholder="Buscar cântico ou mídia" aria-label="Buscar cântico ou mídia">
+    <input id="mediaSearch" data-ui-native type="search" autocomplete="off" placeholder="Buscar cântico ou mídia" aria-label="Buscar cântico ou mídia">
     <button id="mediaSearchClear" class="search-clear" type="button" aria-label="Limpar busca" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
     </button>
   </div>
   <section aria-label="Cânticos" data-tone="gold" style="--i:0">
     <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></span><h2>Cânticos</h2></div>
+    <button class="opening-song edit-only" id="openingSongBtn" type="button" hidden aria-haspopup="dialog">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>
+      <span class="os-copy"><small>Cântico inicial</small><strong id="openingSongSummary">Escolher cântico</strong></span>
+      <span class="chev" aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 3 5 5-5 5"/></svg></span>
+    </button>
     <div id="songs"><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div></div>
     <div class="row">
       <button id="songPause" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg><span id="songPauseLabel">Pausar</span></button>
@@ -447,8 +523,26 @@
     </div>
   </section>
 
-  <section aria-label="Mídias" style="--i:1">
-    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg></span><h2>Mídias</h2><span class="sec-meta" id="mediaMeta"></span></div>
+  <section aria-label="Mostrar mídias" style="--i:1">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg></span><h2>Mostrar mídias</h2><span class="sec-meta" id="mediaMeta"></span></div>
+    <div class="media-tools">
+      <button id="mediaVisibilityBtn" type="button" aria-pressed="false" title="Mostrar ou ocultar a mídia no OBS">Oculto</button>
+      <button id="mediaTitleBtn" type="button" aria-pressed="false" title="Mostrar o título da imagem no OBS">Título oculto</button>
+      <button class="icon-only" id="mediaPrevBtn" type="button" aria-label="Mídia anterior"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5m6-6-6 6 6 6"/></svg></button>
+      <button class="icon-only" id="mediaNextBtn" type="button" aria-label="Próxima mídia"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
+    </div>
+    <div class="media-preview" id="mediaPreview">
+      <p class="eyebrow">Mídia selecionada</p>
+      <strong id="mediaPreviewTitle">Nenhuma mídia selecionada</strong>
+      <p id="mediaPreviewMeta">Toque numa mídia para selecionar; Exibir no OBS coloca no ar.</p>
+    </div>
+    <div class="media-actions">
+      <button class="primary" id="mediaPlayBtn" type="button">Exibir no OBS</button>
+      <button id="mediaAddBtn" class="edit-only" type="button" data-edit-only>Adicionar</button>
+      <button id="mediaEditBtn" class="edit-only" type="button" data-edit-only>Editar</button>
+      <button id="mediaDeleteBtn" class="edit-only danger" type="button" data-edit-only>Excluir</button>
+      <button id="mediaOverviewBtn" type="button">Visão geral</button>
+    </div>
     <div id="media"><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div></div>
     <p class="empty" id="mediaNoMatch" hidden>Nada encontrado para essa busca.</p>
   </section>
@@ -456,7 +550,29 @@
 
 <div class="view" data-view="more" hidden>
   <section aria-label="Lower thirds" data-tone="wine" style="--i:0">
-    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/></svg></span><h2>Lower thirds</h2></div>
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/></svg></span><h2>Lower thirds</h2><span class="sec-meta" id="ltMeta"></span></div>
+    <div class="media-tools">
+      <button id="ltVisibilityBtn" type="button" aria-pressed="false" title="Mostrar ou ocultar as lower thirds selecionadas no OBS">Ocultas</button>
+    </div>
+    <div class="lt-layout edit-only">
+      <label>Slots no painel
+        <select id="ltSlotCount" data-edit-only><option value="2">2 lower thirds</option><option value="4">4 lower thirds</option></select>
+      </label>
+      <label>Distribuição
+        <select id="ltLayout" data-edit-only><option value="split">Dividir espaço automaticamente</option><option value="manual">Posições manuais</option></select>
+      </label>
+      <label>Nomes longos
+        <select id="ltLongName" data-edit-only><option value="shrink">Reduzir a fonte</option><option value="grow">Aumentar a altura</option></select>
+      </label>
+    </div>
+    <div class="lt-batch" aria-label="Exibição conjunta de lower thirds">
+      <span class="lt-batch-label">Exibição conjunta — selecione de 1 a 4</span>
+      <button type="button" data-batch-index="0" aria-pressed="false">LT 1</button>
+      <button type="button" data-batch-index="1" aria-pressed="false">LT 2</button>
+      <button type="button" data-batch-index="2" aria-pressed="false">LT 3</button>
+      <button type="button" data-batch-index="3" aria-pressed="false">LT 4</button>
+      <button type="button" id="ltBatchShow">Exibir selecionadas</button>
+    </div>
     <div id="speakers"><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div></div>
   </section>
 
@@ -499,7 +615,7 @@
       <div><dt>Permissão</dt><dd id="metaRole">—</dd></div>
       <div><dt>Conexão</dt><dd id="metaConn">Conectando…</dd></div>
     </dl>
-    <p class="note" id="rehearsalNote">Configurações, envio de arquivos, ensaio e atualização ficam só no PC.</p>
+    <p class="note" id="rehearsalNote">Configurações do sistema, envio de arquivos, ensaio e atualização ficam só no PC. Quem pode operar edita mídias, lower thirds, cântico inicial e a semana daqui.</p>
     <div class="row" style="margin-top:12px"><button id="moreReconnect" type="button">Reconectar ao PC</button></div>
   </section>
 </div>
@@ -536,6 +652,111 @@
   <button type="button" data-tab="more"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>Mais<span class="tab-badge" id="badgeMore" hidden aria-label="modo ensaio" style="background:var(--gold);color:#292929">!</span></button>
 </nav>
 
+
+<dialog class="sheet" id="weekDialog" aria-labelledby="weekDialogTitle">
+  <form id="weekForm" method="dialog">
+    <header class="sheet-head"><div><p class="sheet-eyebrow">Reunião</p><h2 id="weekDialogTitle">Escolher semana</h2></div>
+      <button type="button" class="sheet-close" data-close aria-label="Fechar"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
+    <div class="sheet-body">
+      <div class="week-modes" role="group" aria-label="Método para escolher semana">
+        <button type="button" data-week-mode="number" aria-pressed="true">Número da semana</button>
+        <button type="button" data-week-mode="date" aria-pressed="false">Calendário</button>
+      </div>
+      <div class="week-fields" data-week-pane="number">
+        <label>Ano<input id="weekYearRemote" type="number" min="2000" max="2100" inputmode="numeric" data-ui-native></label>
+        <label>Semana<input id="weekNumberRemote" type="number" min="1" max="53" inputmode="numeric" data-ui-native></label>
+      </div>
+      <div data-week-pane="date" hidden>
+        <div id="weekCalendarRemote" data-ui-calendar="weekDateRemote" data-week-label="Sem" data-prev-label="Mês anterior" data-next-label="Próximo mês"></div>
+        <input id="weekDateRemote" class="ui-switch-source" type="date" tabindex="-1" aria-hidden="true">
+        <p class="sheet-help" id="weekDateResultRemote">Semanas marcadas são atípicas: toque para ver o que é.</p>
+      </div>
+    </div>
+    <footer class="sheet-actions">
+      <button type="button" data-close>Cancelar</button>
+      <button type="submit" class="primary" id="weekLoadBtn" data-edit-only>Carregar semana</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="specialWeekDialogRemote" role="alertdialog" aria-labelledby="specialWeekTitleRemote" aria-describedby="specialWeekMessageRemote">
+  <form method="dialog">
+    <header class="sheet-head"><div><p class="sheet-eyebrow">Semana atípica</p><h2 id="specialWeekTitleRemote">Sem reunião local nesta semana</h2></div>
+      <button type="button" class="sheet-close" data-close aria-label="Fechar confirmação"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
+    <div class="sheet-body"><p id="specialWeekMessageRemote"></p></div>
+    <footer class="sheet-actions">
+      <button type="button" id="specialWeekCancelRemote">Ficar nesta semana</button>
+      <button type="button" class="primary" id="specialWeekConfirmRemote" data-edit-only>Carregar mesmo assim</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="songDialog" aria-labelledby="songDialogTitle">
+  <form id="songForm" method="dialog">
+    <header class="sheet-head"><div><p class="sheet-eyebrow">Fim de semana</p><h2 id="songDialogTitle">Cântico de abertura</h2></div>
+      <button type="button" class="sheet-close" data-close aria-label="Fechar seleção de cântico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
+    <div class="sheet-body">
+      <p>Escolha um cântico de <strong>Cante de Coração para Jeová — Reuniões</strong> para abrir esta reunião. A escolha é salva somente para esta semana e idioma.</p>
+      <label>Localizar cântico<input id="songSearchRemote" type="search" autocomplete="off" placeholder="Número ou título" data-ui-native></label>
+      <div class="song-current" id="songCurrentRemote" hidden></div>
+      <div id="songListRemote" role="radiogroup" aria-label="Lista oficial de cânticos" aria-busy="true"></div>
+    </div>
+    <footer class="sheet-actions">
+      <button type="button" id="songClearRemote" data-edit-only>Usar programação</button>
+      <button type="button" data-close>Cancelar</button>
+      <button type="submit" class="primary" id="songSaveRemote" data-edit-only disabled>Usar no início</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="mediaDialog" aria-labelledby="mediaDialogTitle">
+  <form id="mediaFormRemote" method="dialog">
+    <header class="sheet-head"><div><p class="sheet-eyebrow">Mídia</p><h2 id="mediaDialogTitle">Editar mídia</h2></div>
+      <button type="button" class="sheet-close" data-close aria-label="Fechar editor de mídia"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
+    <div class="sheet-body">
+      <label>Título<input id="mediaTitleRemote" type="text" maxlength="180" required></label>
+      <label>Tipo<select id="mediaTypeRemote"><option value="video">Vídeo</option><option value="image">Imagem</option></select></label>
+      <label>Link do arquivo<input id="mediaUrlRemote" type="text" maxlength="1800" placeholder="https://..."></label>
+      <p class="sheet-help">Aceita links JW.org, vídeos MP4/WebM/Ogg e imagens JPG/PNG/WebP. Enviar arquivo do aparelho fica no PC; aqui use o link.</p>
+      <label>Miniatura opcional<input id="mediaPosterRemote" type="text" maxlength="1800" placeholder="https://..."></label>
+      <p class="sheet-help" id="mediaFormError" role="alert" hidden></p>
+    </div>
+    <footer class="sheet-actions">
+      <button type="button" data-close>Cancelar</button>
+      <button type="submit" class="primary" id="mediaSaveRemote" data-edit-only>Salvar mídia</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="mediaDeleteDialog" role="alertdialog" aria-labelledby="mediaDeleteTitle">
+  <form id="mediaDeleteForm" method="dialog">
+    <header class="sheet-head"><div><p class="sheet-eyebrow">Mídia</p><h2 id="mediaDeleteTitle">Excluir mídia?</h2></div>
+      <button type="button" class="sheet-close" data-close aria-label="Fechar confirmação"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
+    <div class="sheet-body"><p id="mediaDeleteSummary">Tem certeza?</p></div>
+    <footer class="sheet-actions">
+      <button type="button" class="danger" id="mediaDeleteConfirm" data-edit-only>Excluir</button>
+      <button type="button" data-close>Cancelar</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="speakerDialog" aria-labelledby="speakerDialogTitle">
+  <form id="speakerForm" method="dialog">
+    <header class="sheet-head"><div><p class="sheet-eyebrow">Lower third</p><h2 id="speakerDialogTitle">Editar lower third</h2></div>
+      <button type="button" class="sheet-close" data-close aria-label="Fechar editor"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
+    <div class="sheet-body">
+      <label>Nome<input id="speakerNameRemote" type="text" maxlength="90" autocomplete="off" placeholder="Opcional"></label>
+      <label>Descrição<input id="speakerDescRemote" type="text" maxlength="160" autocomplete="off" placeholder="Opcional"></label>
+      <label class="check-row"><span>Mostrar descrição</span><input id="speakerShowDescRemote" type="checkbox" checked></label>
+      <label id="speakerPositionField">Posição<select id="speakerPositionRemote"><option value="left">Esquerda</option><option value="center">Centro</option><option value="right">Direita</option></select></label>
+    </div>
+    <footer class="sheet-actions">
+      <button type="button" data-close>Cancelar</button>
+      <button type="submit" class="primary" data-edit-only>Salvar</button>
+    </footer>
+  </form>
+</dialog>
+
 <div class="toast" id="toast" role="alert" hidden>
   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5h.01"/></svg>
   <span id="toastMsg"></span>
@@ -543,9 +764,14 @@
   <button id="toastClose" type="button" aria-label="Fechar aviso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
 </div>
 
+<script src="/ui-kit.js"></script>
 <script>
 "use strict";
 let state = null, revision = -1, toastTimer = 0, connState = "connecting", browserOffline = false, readonly = true, sessionKnown = false, currentView = "home";
+let selectedMediaId = "", editingMediaItem = null, editingSpeakerIndex = -1;
+let songCatalog = [], songCatalogStatus = "idle", selectedSongNumber = 0;
+let calendarData = null, weekMode = "number";
+const ltBatchSelection = new Set();
 const historyLog = [];
 const $ = (id) => document.getElementById(id);
 const CONN_LABELS = { connecting: "Conectando…", ok: "Conectado", polling: "Conectado", down: "Reconectando…" };
@@ -591,6 +817,13 @@ function applyConnButtons() {
     if (b.closest("[data-theme-seg], [data-lang-seg], [data-font-seg]") || b.id === "moreReconnect" || b.id === "miniStage") return;
     let off = connState === "down" || readonly;
     if (b.id === "songPause" || b.id === "songStop") off = off || !state?.overlay?.video?.url;
+    if (b.id === "mediaTitleBtn") off = off || !mediaTitleTarget();
+    if (b.id === "mediaPrevBtn" || b.id === "mediaNextBtn") off = off || mediaItems().length < 2;
+    if (b.id === "mediaPlayBtn" || b.id === "mediaEditBtn" || b.id === "mediaDeleteBtn") {
+      off = off || !selectedMediaItem();
+    }
+    if (b.id === "mediaDeleteBtn") off = off || Boolean(selectedMediaItem()?.official);
+    if (b.id === "ltBatchShow") off = off || !ltBatchSelection.size;
     if (b.id === "homeNext" || b.id === "nextPart" || b.id === "thumbNext") {
       off = off || !programParts()[selectedIdx() + 1];
     }
@@ -600,6 +833,10 @@ function applyConnButtons() {
       off = off || timerButtonOff(b.id === "thumbTimer" ? "timerToggle" : b.id);
     }
     b.disabled = off;
+  });
+  document.querySelectorAll("[data-edit-only]").forEach((el) => {
+    el.disabled = connState === "down" || readonly
+      || (el.id === "mediaDeleteBtn" && Boolean(selectedMediaItem()?.official));
   });
   if ($("timerReset").disabled) cancelResetConfirm();
   updateDock();
@@ -762,7 +999,7 @@ async function executeJob(job) {
   const plan = job.opts.plan ? job.opts.plan() : { body: job.body };
   if (plan.patch && state?.overlay) { Object.assign(state.overlay, plan.patch); render(); }
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 8000);
+  const timer = setTimeout(() => ctl.abort(), job.opts.timeoutMs || 8000);
   try {
     const r = await fetch(job.path, {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -780,7 +1017,7 @@ async function executeJob(job) {
     } else if (plan.label && job.opts.toastLabel) {
       toast(plan.label, { ok: true, duration: 3000 });
     } else if (job.opts.log !== false) {
-      logHistory(job.opts.log || { "/api/timer": "Cronômetro", "/api/action": "Apresentação", "/api/video": "Mídia/cântico", "/api/speaker": "Lower third" }[job.path] || "Ação enviada");
+      logHistory(job.opts.log || { "/api/timer": "Cronômetro", "/api/action": "Apresentação", "/api/video": "Mídia/cântico", "/api/speaker": "Lower third", "/api/media": "Biblioteca de mídias", "/api/weekend-opening-song": "Cântico inicial", "/api/refresh": "Semana" }[job.path] || "Ação enviada");
     }
     return data;
   } catch (e) {
@@ -1218,51 +1455,10 @@ function render() {
     });
 
   const activeIdx = ov.activeSpeakerIndices || [];
-  renderList("speakers",
-    JSON.stringify([(ov.speakers || []).map((s) => [s?.name, s?.description]), activeIdx]),
-    () => {
-      const sp = $("speakers"); sp.replaceChildren();
-      (ov.speakers || []).forEach((speaker, i) => {
-        if (!speaker?.name) return;
-        const btn = itemButton(speaker.name, speaker.description || "", activeIdx.includes(i),
-          (b) => post("/api/speaker", null, {
-            button: b,
-            plan: () => {
-              const cur = state?.overlay?.activeSpeakerIndices || [];
-              const nextIdx = cur.includes(i) ? cur.filter((x) => x !== i) : [...cur, i].sort((a, b2) => a - b2);
-              return {
-                body: { action: "toggle", index: i },
-                patch: nextIdx.length ? { activeSpeakerIndices: nextIdx, visible: false } : { activeSpeakerIndices: nextIdx }
-              };
-            }
-          }), "speaker");
-        btn.dataset.key = "speaker:" + i;
-        sp.append(btn);
-      });
-      if (!sp.children.length) sp.append(emptyNote("Nenhum nome cadastrado no PC."));
-    });
+  renderSpeakers(ov, activeIdx);
 
-  const mediaItems = (m?.mediaLibrary || []).filter((i) => i && (i.url || i.videoUrl) && !String(i.role || "").toLowerCase().includes("song")).slice(0, 40);
-  $("mediaMeta").textContent = mediaItems.length ? mediaItems.length + " itens" : "";
-  renderList("media",
-    JSON.stringify([mediaItems.map((i) => [i.id, i.sourceId, i.title, i.name, i.url || i.videoUrl, i.partTitle, i.duration]),
-      video.url, video.sourceId]),
-    () => {
-      const mediaBox = $("media"); mediaBox.replaceChildren();
-      mediaItems.forEach((item) => {
-        const active = Boolean(video.url) && (video.sourceId === (item.id || item.sourceId) || video.url === (item.url || item.videoUrl));
-        const btn = itemButton(item.title || item.name || "Mídia",
-          [item.partTitle, item.duration ? fmt(item.duration) : ""].filter(Boolean).join(" · "),
-          active, (b) => post("/api/video", {
-            action: "play", id: item.id || "", sourceId: item.sourceId || item.id || "",
-            url: item.url || item.videoUrl || "", title: item.title || item.name || "Mídia",
-            poster: item.poster || item.videoPoster || "", duration: Number(item.duration) || 0, sectionKey: "media"
-          }, { button: b }), "media");
-        btn.dataset.key = "media:" + (item.id || item.sourceId || item.url || item.videoUrl || "");
-        mediaBox.append(btn);
-      });
-      if (!mediaBox.children.length) mediaBox.append(emptyNote("Nenhuma mídia carregada."));
-    });
+  renderMedia(m, video);
+  renderOpeningSong(m);
   applyMediaFilter();
   rebindPending();
   applyConnButtons();
@@ -1459,12 +1655,822 @@ document.addEventListener("visibilitychange", () => {
   loadSession(); // papel pode ter expirado/mudado com a tela apagada
   if (connState === "down") retryNow();
 });
+
+/* ---- Editores 1:1 com o painel (quem pode operar; só-ver não edita) ----
+   Mostrar mídias (selecionar → Exibir no OBS, título da imagem,
+   anterior/próxima, adicionar/editar/excluir), lower thirds editáveis
+   (nome/descrição/posição/layout/exibição conjunta), cântico inicial
+   do fim de semana e escolher semana com semanas atípicas marcadas. */
+function mediaItems() {
+  // Mesma mescla do painel (media-panel.js availableMedia): oficiais da
+  // biblioteca + mediaItems do perfil/semana (manual, playlist e a cópia
+  // editada de um oficial). A cópia vence o oficial pelo sourceId; sem
+  // isso, mídia adicionada/editada sumia e a manual do painel não vinha.
+  // Só-ver recebe a projeção sem mediaItems: fica só a biblioteca.
+  const meeting = state?.meeting || {};
+  const scope = meeting.year && meeting.week
+    ? String(meeting.year).padStart(4, "0") + "-" + String(meeting.week).padStart(2, "0") : "";
+  const type = meeting.type || "midweek";
+  const profileId = state?.activeProfileId || "";
+  const orderOf = (item, field) => item?.[field] != null && Number.isFinite(Number(item[field]))
+    ? Number(item[field]) : Number.MAX_SAFE_INTEGER;
+  const byOrder = (a, b) => (orderOf(a, "sortOrder") - orderOf(b, "sortOrder"))
+    || (orderOf(a, "sourceOrder") - orderOf(b, "sourceOrder"));
+  const custom = (Array.isArray(state?.mediaItems) ? state.mediaItems : [])
+    .filter((i) => i && (!i.scope || !scope || i.scope === scope)
+      && (!i.meetingType || i.meetingType === type)
+      && (!i.profileId || !profileId || i.profileId === profileId))
+    .map((i) => ({ ...i, official: false }))
+    .sort(byOrder);
+  const overridden = new Set(custom.map((i) => i.sourceId).filter(Boolean));
+  const official = [];
+  const known = new Set();
+  for (const item of meeting.mediaLibrary || []) {
+    if (!item || (!item.id && !item.url) || overridden.has(item.sourceId)) continue;
+    // Biblioteca marca source:"official"; o flag official é do cliente
+    // (painel faz igual) e distingue oficial de cópia editada, que
+    // também carrega source:"official" mas vive em mediaItems.
+    const key = (item.type === "image" ? "image" : "video") + "|"
+      + (item.canonicalUrl || item.url || item.sourceId || item.id || "");
+    if (known.has(key) || (item.id && known.has("id:" + item.id))) continue;
+    known.add(key);
+    if (item.id) known.add("id:" + item.id);
+    official.push({ ...item, official: true });
+  }
+  official.sort(byOrder);
+  const ordered = state?.settings?.sourceOptions?.officialFirst === false
+    ? [...custom, ...official] : [...official, ...custom];
+  return ordered
+    .filter((i) => i && (i.url || i.videoUrl) && !String(i.role || "").toLowerCase().includes("song"))
+    .slice(0, 60);
+}
+// Campos de contexto que o save do servidor grava a partir do payload:
+// omitir qualquer um zera o campo na cópia editada (parte, grupo,
+// descrição, ocorrência...). Preserva todos ao editar, como o painel.
+const MEDIA_CONTEXT_FIELDS = ["sourceOrder", "partId", "materialId", "documentId",
+  "paragraph", "referenceText", "description", "groupTitle", "collectionTitle",
+  "meetingType", "sectionKey", "sectionTitle", "partNumber", "partTitle",
+  "publicationTitle", "bookTitle", "materialTitle", "materialKind",
+  "materialIndex", "groupId", "groupOrder", "caption", "paragraphId",
+  "sourcePosition", "displayOrder", "occurrence", "role", "number",
+  "editorialOrder", "duration", "sourceUrl", "canonicalUrl", "resolvedAt",
+  "resolverVersion"];
+function mediaContextPayload(edited) {
+  const payload = {};
+  for (const field of MEDIA_CONTEXT_FIELDS) {
+    if (edited && edited[field] !== undefined) payload[field] = edited[field];
+  }
+  return payload;
+}
+const mediaKey = (item) => String(item?.id || item?.sourceId || item?.url || item?.videoUrl || "");
+function isMediaActive(item) {
+  const video = state?.overlay?.video || {};
+  if (!item || !video.url) return false;
+  return video.sourceId ? video.sourceId === (item.id || item.sourceId)
+    : video.url === (item.url || item.videoUrl);
+}
+function selectedMediaItem() {
+  const items = mediaItems();
+  return items.find((i) => mediaKey(i) === selectedMediaId)
+    || items.find(isMediaActive) || items[0] || null;
+}
+function mediaTypeLabel(item) {
+  return item?.type === "image" ? "Imagem" : "Vídeo";
+}
+function playMedia(item, button) {
+  if (!item) return Promise.resolve(null);
+  selectedMediaId = mediaKey(item);
+  return post("/api/video", {
+    action: "play", id: item.id || "", sourceId: item.sourceId || item.id || "",
+    url: item.url || item.videoUrl || "", title: item.title || item.name || "Mídia",
+    poster: item.poster || item.videoPoster || "", duration: Number(item.duration) || 0,
+    type: item.type || "", sectionKey: "media"
+  }, { button, log: "Mídia: " + (item.title || item.name || "Mídia") });
+}
+function renderMedia(m, video) {
+  const items = mediaItems();
+  if (!items.some((i) => mediaKey(i) === selectedMediaId)) {
+    selectedMediaId = mediaKey(items.find(isMediaActive) || items[0]);
+  }
+  const selected = selectedMediaItem();
+  $("mediaMeta").textContent = items.length ? items.length + " itens" : "";
+  const active = isMediaActive(selected);
+  const anyMediaOn = Boolean(video.url) && items.some(isMediaActive);
+  const vis = $("mediaVisibilityBtn");
+  vis.textContent = anyMediaOn ? "Exibindo" : "Oculto";
+  vis.setAttribute("aria-pressed", String(anyMediaOn));
+  const titleOn = Boolean(active && selected?.type === "image" && video.showTitle === true);
+  const titleBtn = $("mediaTitleBtn");
+  titleBtn.textContent = titleOn ? "Título visível" : "Título oculto";
+  titleBtn.setAttribute("aria-pressed", String(titleOn));
+  titleBtn.title = mediaTitleTarget()
+    ? "Mostrar ou ocultar o título da imagem"
+    : "Selecione uma imagem para ativar o título";
+  $("mediaPreviewTitle").textContent = selected?.title || selected?.name || "Nenhuma mídia selecionada";
+  $("mediaPreviewMeta").textContent = selected
+    ? [mediaTypeLabel(selected), selected.partTitle,
+       selected.duration ? fmt(selected.duration) : "",
+       selected.available === false ? "indisponível no PC" : "",
+       active ? "no ar" : ""].filter(Boolean).join(" · ")
+    : "Toque numa mídia para selecionar; Exibir no OBS coloca no ar.";
+  $("mediaDeleteBtn").title = selected?.official
+    ? "Mídia oficial não pode ser excluída; edite para criar uma cópia sua"
+    : "Excluir a mídia selecionada";
+  const playBtn = $("mediaPlayBtn");
+  playBtn.textContent = active ? "No ar · toque para ocultar" : "Exibir no OBS";
+  playBtn.classList.toggle("active", active);
+  playBtn.setAttribute("aria-pressed", String(active));
+  renderList("media",
+    JSON.stringify([items.map((i) => [i.id, i.sourceId, i.title, i.name, i.url || i.videoUrl,
+      i.partTitle, i.duration, i.type, i.available]), video.url, video.sourceId, selectedMediaId]),
+    () => {
+      const box = $("media"); box.replaceChildren();
+      items.forEach((item) => {
+        const isActive = isMediaActive(item);
+        const btn = itemButton(item.title || item.name || "Mídia",
+          [mediaTypeLabel(item), item.partTitle, item.duration ? fmt(item.duration) : "",
+           item.available === false ? "indisponível" : ""].filter(Boolean).join(" · "),
+          isActive, () => { selectedMediaId = mediaKey(item); render(); }, "media",
+          { selected: mediaKey(item) === selectedMediaId });
+        btn.dataset.key = "media:" + mediaKey(item);
+        btn.dataset.search = ((item.title || item.name || "") + " " + (item.partTitle || "")).toLowerCase();
+        box.append(btn);
+      });
+      if (!box.children.length) box.append(emptyNote("Nenhuma mídia carregada."));
+    });
+}
+function mediaTitleTarget() {
+  const item = selectedMediaItem();
+  return item && item.type === "image" && item.available !== false ? item : null;
+}
+$("mediaVisibilityBtn").addEventListener("click", (e) => {
+  const items = mediaItems();
+  if (items.some(isMediaActive)) post("/api/video", { action: "stop" }, { button: e.currentTarget, log: "Mídia ocultada" });
+  else playMedia(selectedMediaItem(), e.currentTarget);
+});
+$("mediaPlayBtn").addEventListener("click", (e) => {
+  const item = selectedMediaItem();
+  if (isMediaActive(item)) post("/api/video", { action: "stop" }, { button: e.currentTarget, log: "Mídia ocultada" });
+  else playMedia(item, e.currentTarget);
+});
+async function changeMediaRemote(offset, button) {
+  const items = mediaItems();
+  if (items.length < 2) return;
+  const index = Math.max(0, items.findIndex((i) => mediaKey(i) === selectedMediaId));
+  const next = items[(index + offset + items.length) % items.length];
+  selectedMediaId = mediaKey(next);
+  // Como no painel: trocar com mídia no ar já exibe a nova.
+  if (items.some(isMediaActive)) await playMedia(next, button);
+  else render();
+}
+$("mediaPrevBtn").addEventListener("click", (e) => changeMediaRemote(-1, e.currentTarget));
+$("mediaNextBtn").addEventListener("click", (e) => changeMediaRemote(1, e.currentTarget));
+$("mediaTitleBtn").addEventListener("click", async (e) => {
+  const item = mediaTitleTarget();
+  if (!item) return;
+  const visible = !(isMediaActive(item) && state?.overlay?.video?.showTitle === true);
+  if (!isMediaActive(item)) {
+    const played = await playMedia(item, e.currentTarget);
+    if (!played || !state?.overlay?.video?.sessionId) return;
+  }
+  await post("/api/video", { action: "setTitle", visible,
+    sessionId: state?.overlay?.video?.sessionId || "" },
+    { button: e.currentTarget, log: visible ? "Título da imagem visível" : "Título da imagem oculto" });
+});
+$("mediaOverviewBtn").addEventListener("click", () => {
+  $("mediaSearch").value = ""; applyMediaFilter();
+  $("media").scrollIntoView({ block: "start", behavior: "smooth" });
+});
+
+// Editor de mídia (mesmos campos/payload do painel; upload fica no PC)
+function openDialog(id) {
+  const dialog = $(id);
+  if (!dialog.open) dialog.showModal();
+  return dialog;
+}
+document.querySelectorAll("dialog.sheet").forEach((dialog) => {
+  dialog.querySelectorAll("[data-close]").forEach((btn) =>
+    btn.addEventListener("click", () => dialog.close()));
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) dialog.close(); // toque fora fecha
+  });
+});
+function openMediaEditor(item) {
+  editingMediaItem = item || null;
+  $("mediaDialogTitle").textContent = item ? "Editar mídia" : "Adicionar mídia";
+  $("mediaTitleRemote").value = item?.title || item?.name || "";
+  $("mediaTypeRemote").value = item?.type === "image" ? "image" : "video";
+  $("mediaUrlRemote").value = item?.url || item?.videoUrl || "";
+  $("mediaPosterRemote").value = item?.poster || item?.videoPoster || "";
+  $("mediaFormError").hidden = true;
+  openDialog("mediaDialog");
+  $("mediaTitleRemote").focus({ preventScroll: true });
+}
+$("mediaAddBtn").addEventListener("click", () => openMediaEditor(null));
+$("mediaEditBtn").addEventListener("click", () => openMediaEditor(selectedMediaItem()));
+$("mediaFormRemote").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const url = $("mediaUrlRemote").value.trim();
+  if (!url) {
+    const err = $("mediaFormError");
+    err.textContent = "Informe o link da mídia.";
+    err.hidden = false;
+    $("mediaUrlRemote").focus({ preventScroll: true });
+    return;
+  }
+  const edited = editingMediaItem;
+  const result = await post("/api/media", {
+    action: "save", id: edited?.official ? "" : (edited?.id || ""),
+    sourceId: edited?.sourceId || "", source: edited?.source || "manual",
+    type: $("mediaTypeRemote").value, sortOrder: edited?.sortOrder,
+    title: $("mediaTitleRemote").value.trim(), url,
+    poster: $("mediaPosterRemote").value.trim(),
+    ...mediaContextPayload(edited)
+  }, { button: $("mediaSaveRemote"), log: "Mídia salva" });
+  if (result) {
+    // Editar oficial cria a cópia com id novo: a seleção segue a cópia,
+    // senão o render volta para o primeiro item da lista.
+    const saved = mediaItems().find((i) => edited?.sourceId && i.sourceId === edited.sourceId)
+      || mediaItems().find((i) => i.id === edited?.id)
+      || mediaItems().filter((i) => (i.url || i.videoUrl) === url).at(-1);
+    if (saved) { selectedMediaId = mediaKey(saved); render(); }
+    $("mediaDialog").close(); toast("Mídia salva.", { ok: true, duration: 3000 });
+  }
+});
+$("mediaDeleteBtn").addEventListener("click", () => {
+  const item = selectedMediaItem();
+  // Oficial não se exclui (como no painel): o delete no servidor só
+  // alcança mediaItems e seria no-op com toast de sucesso. Excluir a
+  // cópia editada, sim: volta o oficial original.
+  if (!item || item.official) return;
+  $("mediaDeleteSummary").textContent =
+    "Excluir “" + (item.title || item.name || "Mídia") + "” da biblioteca?";
+  openDialog("mediaDeleteDialog");
+});
+$("mediaDeleteConfirm").addEventListener("click", async (e) => {
+  const item = selectedMediaItem();
+  if (!item || item.official) return;
+  const result = await post("/api/media", { action: "delete", id: item.id || "" },
+    { button: e.currentTarget, log: "Mídia excluída" });
+  if (result) {
+    selectedMediaId = "";
+    $("mediaDeleteDialog").close();
+    toast("Mídia excluída.", { ok: true, duration: 3000 });
+  }
+});
+
+// Lower thirds: slots editáveis + layout + exibição conjunta
+function speakerSlots() {
+  const speakers = state?.overlay?.speakers || [];
+  const configured = Number(state?.settings?.speakerSlotCount) === 4 ? 4 : 2;
+  const named = speakers.reduce((last, s, i) => (s?.name ? i + 1 : last), 0);
+  const count = Math.max(configured, named, 2);
+  return Array.from({ length: Math.min(4, count) }, (_, i) => speakers[i] || {});
+}
+function renderSpeakers(ov, activeIdx) {
+  const slots = speakerSlots();
+  $("ltMeta").textContent = slots.length + " espaços";
+  const vis = $("ltVisibilityBtn");
+  vis.textContent = activeIdx.length ? "No ar" : "Ocultas";
+  vis.setAttribute("aria-pressed", String(activeIdx.length > 0));
+  const settings = state?.settings || {};
+  const syncSelect = (id, value) => {
+    const el = $(id);
+    if (document.activeElement !== el && el.value !== value) el.value = value;
+  };
+  syncSelect("ltSlotCount", String(Number(settings.speakerSlotCount) === 4 ? 4 : 2));
+  syncSelect("ltLayout", settings.lowerThirdLayout === "manual" ? "manual" : "split");
+  syncSelect("ltLongName", settings.lowerThirdLongName === "grow" ? "grow" : "shrink");
+  document.querySelectorAll("[data-batch-index]").forEach((btn) => {
+    const i = Number(btn.dataset.batchIndex);
+    btn.hidden = i >= slots.length;
+    btn.setAttribute("aria-pressed", String(ltBatchSelection.has(i)));
+  });
+  renderList("speakers",
+    JSON.stringify([slots.map((s) => [s?.name, s?.description, s?.showDescription]),
+      activeIdx, readonly]),
+    () => {
+      const box = $("speakers"); box.replaceChildren();
+      slots.forEach((speaker, i) => {
+        const card = document.createElement("article");
+        card.className = "slot-card" + (activeIdx.includes(i) ? " active" : "");
+        card.dataset.key = "speaker:" + i;
+        const head = document.createElement("div"); head.className = "slot-head";
+        const tag = document.createElement("span"); tag.className = "slot-tag";
+        tag.textContent = "LT " + (i + 1);
+        const name = document.createElement("strong");
+        name.textContent = speaker?.name || "Sem nome";
+        if (!speaker?.name) name.className = "slot-empty";
+        head.append(tag, name);
+        if (activeIdx.includes(i)) {
+          const chip = document.createElement("span");
+          chip.className = "chip-tag air"; chip.textContent = "no ar";
+          head.append(chip);
+        }
+        card.append(head);
+        if (speaker?.description && speaker.showDescription !== false) {
+          const desc = document.createElement("p");
+          desc.className = "slot-desc"; desc.textContent = speaker.description;
+          card.append(desc);
+        }
+        const actions = document.createElement("div"); actions.className = "slot-actions";
+        const air = document.createElement("button");
+        air.type = "button";
+        air.textContent = activeIdx.includes(i) ? "Ocultar" : "Exibir";
+        air.setAttribute("aria-pressed", String(activeIdx.includes(i)));
+        air.addEventListener("click", () => post("/api/speaker", null, {
+          button: air,
+          plan: () => {
+            const cur = state?.overlay?.activeSpeakerIndices || [];
+            const nextIdx = cur.includes(i) ? cur.filter((x) => x !== i) : [...cur, i].sort((a, b) => a - b);
+            return {
+              body: { action: "toggle", index: i },
+              patch: nextIdx.length ? { activeSpeakerIndices: nextIdx, visible: false } : { activeSpeakerIndices: nextIdx }
+            };
+          }
+        }));
+        const edit = document.createElement("button");
+        edit.type = "button"; edit.textContent = "Editar";
+        edit.className = "edit-only"; edit.dataset.editOnly = "";
+        edit.addEventListener("click", () => openSpeakerEditor(i));
+        actions.append(air, edit);
+        card.append(actions);
+        box.append(card);
+      });
+      applyConnButtons();
+    });
+}
+function openSpeakerEditor(index) {
+  editingSpeakerIndex = index;
+  const speaker = (state?.overlay?.speakers || [])[index] || {};
+  $("speakerDialogTitle").textContent = "Editar lower third " + (index + 1);
+  $("speakerNameRemote").value = speaker.name || "";
+  $("speakerDescRemote").value = speaker.description || "";
+  $("speakerShowDescRemote").checked = speaker.showDescription !== false;
+  const manual = state?.settings?.lowerThirdLayout === "manual";
+  $("speakerPositionField").hidden = !manual;
+  $("speakerPositionRemote").value = state?.settings?.speakerPositions?.[index] || "center";
+  openDialog("speakerDialog");
+  $("speakerNameRemote").focus({ preventScroll: true });
+}
+$("speakerForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (editingSpeakerIndex < 0) return;
+  const result = await post("/api/speaker", {
+    action: "update", index: editingSpeakerIndex,
+    name: $("speakerNameRemote").value, description: $("speakerDescRemote").value,
+    showDescription: $("speakerShowDescRemote").checked
+  }, { log: "Lower third " + (editingSpeakerIndex + 1) + " atualizada" });
+  if (!result) return;
+  if (state?.settings?.lowerThirdLayout === "manual") {
+    const positions = [...(state.settings.speakerPositions || ["center", "center", "center", "center"])];
+    if (positions[editingSpeakerIndex] !== $("speakerPositionRemote").value) {
+      positions[editingSpeakerIndex] = $("speakerPositionRemote").value;
+      await post("/api/speaker", { action: "layout", speakerPositions: positions },
+        { log: "Posição da lower third" });
+    }
+  }
+  $("speakerDialog").close();
+  toast("Lower third atualizada.", { ok: true, duration: 3000 });
+});
+function postLtLayout() {
+  return post("/api/speaker", {
+    action: "layout",
+    speakerSlotCount: Number($("ltSlotCount").value),
+    lowerThirdLayout: $("ltLayout").value,
+    lowerThirdLongName: $("ltLongName").value
+  }, { log: "Layout das lower thirds" });
+}
+["ltSlotCount", "ltLayout", "ltLongName"].forEach((id) =>
+  $(id).addEventListener("change", postLtLayout));
+document.querySelectorAll("[data-batch-index]").forEach((btn) =>
+  btn.addEventListener("click", () => {
+    const i = Number(btn.dataset.batchIndex);
+    if (ltBatchSelection.has(i)) ltBatchSelection.delete(i); else ltBatchSelection.add(i);
+    render();
+  }));
+$("ltBatchShow").addEventListener("click", (e) => {
+  const indices = [...ltBatchSelection].sort((a, b) => a - b);
+  if (!indices.length) return;
+  const cur = state?.overlay?.activeSpeakerIndices || [];
+  const same = cur.length === indices.length && cur.every((x) => indices.includes(x));
+  post("/api/speaker", { action: "set", indices: same ? [] : indices },
+    { button: e.currentTarget, log: same ? "Lower thirds removidas" : "Lower thirds no ar" });
+});
+$("ltVisibilityBtn").addEventListener("click", (e) => {
+  const cur = state?.overlay?.activeSpeakerIndices || [];
+  if (cur.length) {
+    post("/api/speaker", { action: "set", indices: [] },
+      { button: e.currentTarget, log: "Lower thirds ocultadas" });
+    return;
+  }
+  const indices = ltBatchSelection.size ? [...ltBatchSelection].sort((a, b) => a - b)
+    : [Math.max(0, speakerSlots().findIndex((s) => s?.name))];
+  post("/api/speaker", { action: "set", indices },
+    { button: e.currentTarget, log: "Lower thirds no ar" });
+});
+
+// Cântico inicial (fim de semana), como o seletor do painel
+function meetingIsWeekend() {
+  return state?.meeting?.type === "weekend"
+    || Boolean(state?.meeting?.watchtower?.songs?.length && !state?.meeting?.program?.some(
+      (p) => ["treasures", "ministry", "life"].includes(p.sectionKey)));
+}
+function openingSong() {
+  return state?.meeting?.openingSong || null;
+}
+function renderOpeningSong() {
+  const btn = $("openingSongBtn");
+  const weekend = meetingIsWeekend();
+  btn.hidden = !weekend;
+  if (!weekend) return;
+  const current = openingSong();
+  $("openingSongSummary").textContent = current
+    ? (current.title || "Cântico " + current.number) : "Escolher cântico";
+  btn.classList.toggle("has-selection", Boolean(current));
+}
+function renderSongPicker() {
+  const current = openingSong();
+  const currentBox = $("songCurrentRemote");
+  currentBox.hidden = !current;
+  if (current) currentBox.textContent = "Atual: " + (current.title || "Cântico " + current.number);
+  const query = $("songSearchRemote").value.trim().toLowerCase();
+  const filtered = songCatalog.filter((song) => !query
+    || String(song.number).includes(query)
+    || String(song.title || "").toLowerCase().includes(query));
+  const list = $("songListRemote");
+  list.replaceChildren();
+  if (!filtered.length) {
+    list.append(emptyNote(songCatalogStatus === "loading"
+      ? "Carregando cânticos…" : "Nenhum cântico encontrado."));
+  }
+  filtered.slice(0, 160).forEach((song) => {
+    const row = document.createElement("button");
+    row.type = "button"; row.className = "song-row";
+    row.setAttribute("role", "radio");
+    row.setAttribute("aria-checked", String(Number(song.number) === Number(selectedSongNumber)));
+    const num = document.createElement("span"); num.className = "song-num";
+    num.textContent = song.number;
+    const title = document.createElement("span"); title.className = "song-title";
+    title.textContent = song.title || "Cântico " + song.number;
+    row.append(num, title);
+    if (Number(song.number) === Number(current?.number)) {
+      const chip = document.createElement("span");
+      chip.className = "chip-tag sel"; chip.textContent = "atual";
+      row.append(chip);
+    }
+    row.addEventListener("click", () => {
+      selectedSongNumber = Number(song.number) || 0;
+      renderSongPicker();
+    });
+    list.append(row);
+  });
+  list.setAttribute("aria-busy", String(songCatalogStatus === "loading"));
+  $("songSaveRemote").disabled = readonly || connState === "down"
+    || Number(selectedSongNumber) === Number(current?.number || 0);
+  $("songClearRemote").disabled = readonly || connState === "down" || !current;
+}
+async function openSongPicker() {
+  selectedSongNumber = Number(openingSong()?.number || 0);
+  $("songSearchRemote").value = "";
+  songCatalogStatus = songCatalog.length ? "ready" : "loading";
+  renderSongPicker();
+  openDialog("songDialog");
+  $("songSearchRemote").focus({ preventScroll: true });
+  for (let attempt = 0; attempt < 20 && $("songDialog").open; attempt++) {
+    try {
+      const payload = await (await fetch("/api/song-catalog")).json();
+      songCatalog = Array.isArray(payload?.songs) ? payload.songs : [];
+    } catch { songCatalog = []; }
+    if (songCatalog.length) { songCatalogStatus = "ready"; renderSongPicker(); return; }
+    songCatalogStatus = attempt < 19 ? "loading" : "failed";
+    renderSongPicker();
+    await new Promise((r) => setTimeout(r, 700));
+  }
+}
+$("openingSongBtn").addEventListener("click", openSongPicker);
+$("songSearchRemote").addEventListener("input", renderSongPicker);
+$("songClearRemote").addEventListener("click", () => {
+  selectedSongNumber = 0;
+  renderSongPicker();
+});
+$("songForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const result = await post("/api/weekend-opening-song",
+    { number: Number(selectedSongNumber) || 0 },
+    { button: $("songSaveRemote"), timeoutMs: 30000, log: "Cântico inicial" });
+  if (result) {
+    $("songDialog").close();
+    toast(Number(selectedSongNumber)
+      ? "Cântico de abertura atualizado."
+      : "A programação voltou a ser usada no início.", { ok: true, duration: 3500 });
+  }
+});
+
+// Escolher semana + semanas atípicas marcadas (assembleia, congresso,
+// Celebração, visita do viajante) — mesmos dados do painel.
+const pad2 = (n) => String(n).padStart(2, "0");
+const isoOf = (d) => d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+function addDaysIsoRemote(iso, days) {
+  const d = new Date(iso + "T12:00:00");
+  d.setDate(d.getDate() + days);
+  return isoOf(d);
+}
+function isoWeekOfRemote(iso) {
+  const date = new Date(iso + "T12:00:00");
+  const monday = new Date(date);
+  monday.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+  const thursday = new Date(monday); thursday.setDate(monday.getDate() + 3);
+  const first = new Date(thursday.getFullYear(), 0, 4);
+  const firstMonday = new Date(first);
+  firstMonday.setDate(first.getDate() - ((first.getDay() + 6) % 7));
+  return { year: thursday.getFullYear(),
+    week: 1 + Math.round((monday - firstMonday) / 604800000), monday: isoOf(monday) };
+}
+function dateLabelRemote(iso) {
+  return new Date(iso + "T12:00:00").toLocaleDateString(
+    MobileKit.isEn() ? "en-US" : "pt-BR",
+    { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+}
+function calendarMarksRemote() {
+  const settings = state?.settings || {};
+  const marks = [];
+  const kindLabels = { memorial: "Celebração", convention: "Congresso",
+    assembly: "Assembleia", visit: "Visita do viajante", circuit: "Circuito" };
+  const push = (kind, date, endDate, label) => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date || "")) {
+      marks.push({ kind, date, endDate: endDate || date, label, kindLabel: kindLabels[kind] });
+    }
+  };
+  // Marcas manuais já passadas não marcam nada: o servidor as descarta
+  // de /api/calendar; recolocá-las do perfil só revive marca velha.
+  const today = isoOf(new Date());
+  const memorial = calendarData?.memorialDate || settings.memorialDate || "";
+  if (memorial && (calendarData?.memorialDate || memorial >= today)) push("memorial", memorial, memorial,
+    "Celebração · " + dateLabelRemote(memorial) + " · sem reunião");
+  const seen = new Set();
+  for (const event of calendarData?.events || []) {
+    if (!event?.date) continue;
+    const kind = event.kind === "convention" ? "convention"
+      : event.kind === "assembly" ? "assembly" : "circuit";
+    seen.add(kind + ":" + event.date);
+    if (kind === "convention") {
+      const end = event.endDate || addDaysIsoRemote(event.date, 2);
+      push(kind, event.date, end, "Congresso · " + dateLabelRemote(event.date)
+        + " → " + dateLabelRemote(end) + " · sem reunião local");
+    } else if (kind === "assembly") {
+      push(kind, event.date, event.endDate || event.date,
+        ("Assembleia " + (event.label || "")).trim() + " · "
+        + dateLabelRemote(event.date) + " · sem reunião local");
+    } else {
+      push(kind, event.date, event.endDate || event.date,
+        [event.label || event.kind, dateLabelRemote(event.date)].filter(Boolean).join(" · "));
+    }
+  }
+  if (settings.conventionDate && !seen.has("convention:" + settings.conventionDate)
+    && addDaysIsoRemote(settings.conventionDate, 2) >= today) {
+    const end = addDaysIsoRemote(settings.conventionDate, 2);
+    push("convention", settings.conventionDate, end, "Congresso · "
+      + dateLabelRemote(settings.conventionDate) + " → " + dateLabelRemote(end)
+      + " · sem reunião local");
+  }
+  if (settings.assemblyDate && !seen.has("assembly:" + settings.assemblyDate)
+    && settings.assemblyDate >= today) {
+    push("assembly", settings.assemblyDate, settings.assemblyDate,
+      "Assembleia · " + dateLabelRemote(settings.assemblyDate) + " · sem reunião local");
+  }
+  const visit = settings.circuitVisitWeek || state?.visitWeek || "";
+  if (/^\d{4}-W\d{2}$/.test(visit)) {
+    const [year, week] = visit.split("-W").map(Number);
+    const jan4 = new Date(year, 0, 4);
+    const monday = new Date(year, 0, 4 - ((jan4.getDay() + 6) % 7) + (week - 1) * 7);
+    const mondayIso = isoOf(monday);
+    const identity = isoWeekOfRemote(mondayIso);
+    if (identity.year === year && identity.week === week
+      && addDaysIsoRemote(mondayIso, 6) >= today) {
+      push("visit", mondayIso, addDaysIsoRemote(mondayIso, 6),
+        "Visita do viajante · semana de " + dateLabelRemote(mondayIso));
+    }
+  }
+  return marks;
+}
+async function loadCalendarMarks() {
+  try {
+    const payload = await (await fetch("/api/calendar")).json();
+    if (payload?.calendar) calendarData = payload.calendar;
+  } catch { /* calendário é opcional; marcas manuais continuam */ }
+  window.UIKit?.setCalendarMarks($("weekCalendarRemote"), calendarMarksRemote());
+}
+function setWeekMode(mode) {
+  weekMode = mode === "date" ? "date" : "number";
+  document.querySelectorAll("[data-week-mode]").forEach((btn) =>
+    btn.setAttribute("aria-pressed", String(btn.dataset.weekMode === weekMode)));
+  document.querySelectorAll("[data-week-pane]").forEach((pane) =>
+    pane.hidden = pane.dataset.weekPane !== weekMode);
+  if (weekMode === "date") loadCalendarMarks();
+}
+document.querySelectorAll("[data-week-mode]").forEach((btn) =>
+  btn.addEventListener("click", () => setWeekMode(btn.dataset.weekMode)));
+$("weekDateRemote").addEventListener("change", (event) => {
+  if (!event.target.value) return;
+  const identity = isoWeekOfRemote(event.target.value);
+  $("weekYearRemote").value = identity.year;
+  $("weekNumberRemote").value = identity.week;
+  $("weekDateResultRemote").textContent =
+    "Semana " + identity.week + " de " + identity.year + " · de "
+    + dateLabelRemote(identity.monday) + " a "
+    + dateLabelRemote(addDaysIsoRemote(identity.monday, 6)) + ".";
+});
+$("chooseWeekBtn").addEventListener("click", () => {
+  const meeting = state?.meeting || {};
+  const today = isoWeekOfRemote(isoOf(new Date()));
+  $("weekYearRemote").value = meeting.year || today.year;
+  $("weekNumberRemote").value = meeting.week || today.week;
+  openDialog("weekDialog");
+  loadCalendarMarks();
+});
+// Semana sem reunião local (assembleia/congresso/Celebração) pede
+// confirmação antes de carregar, igual ao painel. Visita do viajante
+// e circuito são reunião normal: só marcam o calendário, sem gate.
+function specialMarksInWeekRemote(identity) {
+  const monday = isoWeekOfRemote(
+    isoOf(new Date(identity.year, 0, 4 - ((new Date(identity.year, 0, 4).getDay() + 6) % 7)
+      + (identity.week - 1) * 7))).monday;
+  const sunday = addDaysIsoRemote(monday, 6);
+  return calendarMarksRemote()
+    .filter((mark) => mark.kind !== "visit" && mark.kind !== "circuit")
+    .filter((mark) => (mark.endDate || mark.date) >= monday && mark.date <= sunday);
+}
+let pendingSpecialWeekRemote = null;
+async function loadWeekRemote(identity, button) {
+  // Carregar semana revalida a fonte oficial (force), igual ao painel.
+  const result = await post("/api/refresh",
+    { year: identity.year, week: identity.week, force: true },
+    { button, timeoutMs: 90000, log: "Semana carregada" });
+  if (result) {
+    if ($("weekDialog").open) $("weekDialog").close();
+    toast("Programa atualizado.", { ok: true, duration: 3000 });
+  }
+}
+$("weekForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const identity = weekMode === "date" && $("weekDateRemote").value
+    ? isoWeekOfRemote($("weekDateRemote").value)
+    : { year: Number($("weekYearRemote").value), week: Number($("weekNumberRemote").value) };
+  if (!identity.year || !identity.week) return;
+  const special = specialMarksInWeekRemote(identity);
+  if (special.length) {
+    pendingSpecialWeekRemote = { identity, labels: special.map((m) => m.label) };
+    $("specialWeekMessageRemote").textContent =
+      special.map((m) => m.label).join(" ") + " Carregar esta semana mesmo assim?";
+    $("weekDialog").close();
+    openDialog("specialWeekDialogRemote");
+    return;
+  }
+  await loadWeekRemote(identity, $("weekLoadBtn"));
+});
+$("specialWeekConfirmRemote").addEventListener("click", async (e) => {
+  const pending = pendingSpecialWeekRemote;
+  pendingSpecialWeekRemote = null;
+  $("specialWeekDialogRemote").close();
+  if (pending) await loadWeekRemote(pending.identity, e.currentTarget);
+});
+$("specialWeekDialogRemote").addEventListener("close", () => {
+  // Cancelar/fechar fica na semana atual e deixa o aviso, como o painel.
+  if (!pendingSpecialWeekRemote) return;
+  const labels = pendingSpecialWeekRemote.labels;
+  pendingSpecialWeekRemote = null;
+  toast(labels.join(" "), { duration: 6000 });
+});
+$("specialWeekCancelRemote").addEventListener("click", () =>
+  $("specialWeekDialogRemote").close());
+$("refreshWeekBtn").addEventListener("click", async (e) => {
+  // Atualizar a semana carregada, não a de hoje (igual ao painel).
+  const meeting = state?.meeting;
+  const payload = meeting?.year && meeting?.week
+    ? { year: meeting.year, week: meeting.week } : {};
+  const result = await post("/api/refresh", payload,
+    { button: e.currentTarget, timeoutMs: 90000, log: "Semana atualizada" });
+  if (result) toast("Programa atualizado.", { ok: true, duration: 3000 });
+});
+loadCalendarMarks();
+
 loadSession();
 connectEvents();
 fetch("/api/state").then((r) => r.json()).then(apply).then(() => setConn("ok")).catch(() => { $("meetingLabel").textContent = "Sem conexão com o PC"; setConn("down"); startPolling(); });
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
 MobileKit.i18n({
+  "Escolher semana": "Choose week",
+  "Atualizar agora": "Update now",
+  "Cântico inicial": "Opening song",
+  "Escolher cântico": "Choose song",
+  "Mostrar mídias": "Show media",
+  "Oculto": "Hidden",
+  "Exibindo": "Showing",
+  "Título oculto": "Title hidden",
+  "Título visível": "Title visible",
+  "Mídia anterior": "Previous media",
+  "Próxima mídia": "Next media",
+  "Mídia selecionada": "Selected media",
+  "Nenhuma mídia selecionada": "No media selected",
+  "Toque numa mídia para selecionar; Exibir no OBS coloca no ar.": "Tap media to select it; Show on OBS puts it on air.",
+  "Exibir no OBS": "Show on OBS",
+  "No ar · toque para ocultar": "On air · tap to hide",
+  "Adicionar": "Add",
+  "Editar": "Edit",
+  "Excluir": "Delete",
+  "Visão geral": "Overview",
+  "Imagem": "Image",
+  "Vídeo": "Video",
+  "indisponível": "unavailable",
+  "indisponível no PC": "unavailable on the PC",
+  "Mídia": "Media",
+  "Editar mídia": "Edit media",
+  "Adicionar mídia": "Add media",
+  "Título": "Title",
+  "Tipo": "Type",
+  "Link do arquivo": "File link",
+  "Miniatura opcional": "Optional thumbnail",
+  "Salvar mídia": "Save media",
+  "Cancelar": "Cancel",
+  "Fechar": "Close",
+  "Fechar editor de mídia": "Close media editor",
+  "Fechar confirmação": "Close confirmation",
+  "Excluir mídia?": "Delete media?",
+  "Informe o link da mídia.": "Enter the media link.",
+  "Mídia salva.": "Media saved.",
+  "Mídia excluída.": "Media deleted.",
+  "Mídia ocultada": "Media hidden",
+  "Título da imagem visível": "Image title visible",
+  "Título da imagem oculto": "Image title hidden",
+  "Mostrar ou ocultar a mídia no OBS": "Show or hide the media on OBS",
+  "Mostrar o título da imagem no OBS": "Show the image title on OBS",
+  "Selecione uma imagem para ativar o título": "Select an image to enable the title",
+  "Mostrar ou ocultar o título da imagem": "Show or hide the image title",
+  "Ocultas": "Hidden",
+  "No ar": "On air",
+  "Slots no painel": "Panel slots",
+  "2 lower thirds": "2 lower thirds",
+  "4 lower thirds": "4 lower thirds",
+  "Distribuição": "Distribution",
+  "Dividir espaço automaticamente": "Split space automatically",
+  "Posições manuais": "Manual positions",
+  "Nomes longos": "Long names",
+  "Reduzir a fonte": "Shrink the font",
+  "Aumentar a altura": "Grow the height",
+  "Exibição conjunta — selecione de 1 a 4": "Show together — select 1 to 4",
+  "Exibição conjunta de lower thirds": "Show lower thirds together",
+  "Exibir selecionadas": "Show selected",
+  "Exibir": "Show",
+  "Sem nome": "No name",
+  "Nome": "Name",
+  "Descrição": "Description",
+  "Mostrar descrição": "Show description",
+  "Posição": "Position",
+  "Esquerda": "Left",
+  "Centro": "Center",
+  "Direita": "Right",
+  "Salvar": "Save",
+  "Opcional": "Optional",
+  "Lower third atualizada.": "Lower third updated.",
+  "Lower thirds no ar": "Lower thirds on air",
+  "Lower thirds removidas": "Lower thirds removed",
+  "Lower thirds ocultadas": "Lower thirds hidden",
+  "Mostrar ou ocultar as lower thirds selecionadas no OBS": "Show or hide the selected lower thirds on OBS",
+  "Fim de semana": "Weekend",
+  "Cântico de abertura": "Opening song",
+  "Localizar cântico": "Find a song",
+  "Número ou título": "Number or title",
+  "Lista oficial de cânticos": "Official song list",
+  "Usar programação": "Use the program",
+  "Usar no início": "Use at the start",
+  "atual": "current",
+  "Carregando cânticos…": "Loading songs…",
+  "Nenhum cântico encontrado.": "No song found.",
+  "Cântico de abertura atualizado.": "Opening song updated.",
+  "A programação voltou a ser usada no início.": "The program is used at the start again.",
+  "Reunião": "Meeting",
+  "Método para escolher semana": "How to choose the week",
+  "Número da semana": "Week number",
+  "Calendário": "Calendar",
+  "Ano": "Year",
+  "Semana": "Week",
+  "Carregar semana": "Load week",
+  "Semanas marcadas são atípicas: toque para ver o que é.": "Marked weeks are atypical: tap to see what it is.",
+  "Semana atípica": "Atypical week",
+  "Sem reunião local nesta semana": "No local meeting this week",
+  "Ficar nesta semana": "Stay on this week",
+  "Carregar mesmo assim": "Load anyway",
+  "Mídia oficial não pode ser excluída; edite para criar uma cópia sua": "Official media cannot be deleted; edit it to create your own copy",
+  "Excluir a mídia selecionada": "Delete the selected media",
+  "Programa atualizado.": "Program updated.",
+  "Celebração": "Memorial",
+  "Congresso": "Convention",
+  "Assembleia": "Assembly",
+  "Visita do viajante": "Circuit overseer visit",
+  "Circuito": "Circuit",
+  "Configurações do sistema, envio de arquivos, ensaio e atualização ficam só no PC. Quem pode operar edita mídias, lower thirds, cântico inicial e a semana daqui.": "System settings, file uploads, rehearsal and updates stay on the PC. Whoever can operate edits media, lower thirds, the opening song and the week from here.",
   "Meeting Panel — controle": "Meeting Panel — control",
   "Conectando…": "Connecting…",
   "Conectado": "Connected",
@@ -1621,7 +2627,18 @@ MobileKit.i18n({
   [/^Permissão: (.+)$/, "Permission: $1"],
   [/^Próxima: (.+)$/, "Next: $1"],
   [/^Cântico (\d+)$/, "Song $1"],
-  [/^(.+) até (.+)$/, "$1 until $2"]
+  [/^(.+) até (.+)$/, "$1 until $2"],
+  [/^(\d+) espaços$/, "$1 slots"],
+  [/^Atual: (.+)$/, "Current: $1"],
+  [/^Editar lower third (\d+)$/, "Edit lower third $1"],
+  [/^Lower third (\d+) atualizada$/, "Lower third $1 updated"],
+  [/^Excluir “(.+)” da biblioteca\?$/, "Delete “$1” from the library?"],
+  [/^Semana (\d+) de (\d+) · de (.+) a (.+)\.$/, "Week $1 of $2 · from $3 to $4."],
+  [/^Celebração · (.+) · sem reunião$/, "Memorial · $1 · no meeting"],
+  [/^Congresso · (.+) → (.+) · sem reunião local$/, "Convention · $1 → $2 · no local meeting"],
+  [/^Assembleia (.*) · (.+) · sem reunião local$/, "Assembly $1 · $2 · no local meeting"],
+  [/^Visita do viajante · semana de (.+)$/, "Circuit overseer visit · week of $1"],
+  [/^(.+) Carregar esta semana mesmo assim\?$/, "$1 Load this week anyway?"]
 ]);
 </script>
 </body>

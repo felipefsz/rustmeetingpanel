@@ -1053,7 +1053,10 @@ pub async fn import_playlist_commit(
                     "available": true, "warning": item["warning"],
                     "sourceUrl": text("sourceUrl"), "canonicalUrl": text("canonicalUrl"),
                     "resolvedAt": text("resolvedAt"), "resolverVersion": text("resolverVersion"),
-                    "scope": scope
+                    "scope": scope,
+                    // Playlist items belong to the importing congregation
+                    // only (official media stays shared between profiles).
+                    "profileId": state["activeProfileId"].as_str().unwrap_or("")
                 }));
             }
             state["mediaItems"] = Value::Array(media_items);

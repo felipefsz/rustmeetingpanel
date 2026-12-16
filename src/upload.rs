@@ -26,8 +26,10 @@ use std::{path::PathBuf, pin::Pin, sync::Arc};
 use tokio::io::AsyncWriteExt;
 
 const MAX_BYTES: u64 = 2_147_483_648; // 2 GiB (video)
-/// Images share the remote-image cap (media::MAX_IMAGE_BYTES): a multi-GB
-/// "image" only freezes/OOMs the overlay decoder, it never displays.
+/// Local upload is PC-only, so it keeps the roomier cap; images imported
+/// by URL (reachable from an operate device) are capped far lower in
+/// media::MAX_IMAGE_BYTES. Either way a multi-GB "image" only
+/// freezes/OOMs the overlay decoder, it never displays.
 const MAX_IMAGE_BYTES: u64 = 134_217_728; // 128 MiB
 
 fn limit_for(is_image: bool) -> u64 {
@@ -273,8 +275,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn image_upload_cap_matches_remote_image_cap() {
-        assert_eq!(limit_for(true), crate::media::MAX_IMAGE_BYTES);
+    fn image_upload_cap_is_roomier_than_remote_url_cap() {
+        assert_eq!(limit_for(true), 134_217_728);
+        assert!(crate::media::MAX_IMAGE_BYTES < limit_for(true));
         assert_eq!(limit_for(false), MAX_BYTES);
     }
 

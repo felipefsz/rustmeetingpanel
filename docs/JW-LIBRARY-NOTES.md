@@ -113,7 +113,7 @@ de congregação e `api/meeting-search` p/ assembleia/congresso e
 horários — **por perfil de congregação**, cache do calendário por
 perfil) e `wol.jw.org/wol/api/v1/availability/document/yeartext` +
 texto diário (`calendar.rs`, cache `storage/runtime/calendar.json`).
-Backend oficial é o Rust na `main` (pública 2.5.0, 2.6.0 em
+Backend oficial é o Rust na `main` (pública 2.6.0, 2.7.0 em
 desenvolvimento); o PowerShell em `legacy/ps1/` é legado.
 `/api/sources/status` lê presença de `Catalog/Production/catalog.db` do
 JW Library instalado, sem abrir o schema. Não usados: mediator,

@@ -176,6 +176,13 @@ Checkbox/radio usam a cor do tema; arquivo tem botão estilizado; volume é slid
 Grade do mês com números de semana ISO e semana inteira realçada; escreve
 `yyyy-mm-dd` no input fonte. Teclado: setas/Home/End/PageUp/PageDown.
 
+Semanas atípicas: `UIKit.setCalendarMarks(host, [{kind, date, endDate?,
+label, kindLabel}])` com `kind` em `memorial|convention|assembly|visit|
+circuit` tinta a semana inteira na cor do tipo (paleta do projeto, mesmo
+peso da semana selecionada), põe ponto nos dias exatos, legenda sob a
+grade e, ao tocar na semana, nota nomeando o que é (painel e mobile
+alimentam com hub + datas manuais + semana da visita).
+
 ### Tooltip / Kbd
 
 Todo `button[title]`/`a[title]` ganha tooltip do kit (o `title` nativo é suprimido).

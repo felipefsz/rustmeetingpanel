@@ -1,6 +1,6 @@
 # Inventário de rotas /api/*
 
-Estado real (2026-12-16; pública 2.5.0, 2.6.0 em desenvolvimento):
+Estado real (2026-12-16; pública 2.6.0, 2.7.0 em desenvolvimento):
 backend Rust oficial na `main` (`src/main.rs`, axum) é a fonte das
 rotas; a tabela abaixo registra a origem PowerShell legado
 (`legacy/ps1/server/Routes.ps1`) e a fase do porte. Total no Rust:

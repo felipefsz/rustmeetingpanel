@@ -760,6 +760,14 @@
         </form>
     </dialog>
 
+    <dialog class="modal confirm-modal" id="specialWeekDialog" role="alertdialog" aria-labelledby="specialWeekTitle" aria-describedby="specialWeekMessage">
+        <form method="dialog">
+            <header class="modal-heading"><div><p class="eyebrow" data-i18n="specialWeekEyebrow">Semana atípica</p><h2 id="specialWeekTitle" data-i18n="specialWeekTitle">Sem reunião local nesta semana</h2></div><button type="button" class="icon-button modal-close" id="specialWeekClose" aria-label="Fechar confirmação"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
+            <p id="specialWeekMessage"></p>
+            <div class="modal-actions"><button class="button button-modal-cancel" type="button" id="specialWeekCancel" data-i18n="specialWeekStay">Ficar nesta semana</button><button class="button" type="button" id="specialWeekConfirm" data-i18n="specialWeekLoad">Carregar mesmo assim</button></div>
+        </form>
+    </dialog>
+
     <dialog class="modal settings-modal" id="settingsDialog" aria-labelledby="settingsDialogTitle">
         <form class="settings-dialog-content" id="settingsForm" method="dialog">
             <div class="modal-heading">

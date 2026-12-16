@@ -609,14 +609,71 @@ fn enforce_quota_bytes(root: &Path, quota: u64, state: &Value, items: &[Value]) 
     expired
 }
 
+/// What a prune actually deleted, so callers can warn/record instead
+/// of deleting in silence (operator rule: no silent exclusion).
+#[derive(Debug, Default, Clone)]
+pub struct PruneReport {
+    pub expired_ids: Vec<String>,
+    pub removed_weeks: Vec<String>,
+    pub freed_bytes: u64,
+}
+
+impl PruneReport {
+    pub fn is_empty(&self) -> bool {
+        self.expired_ids.is_empty() && self.removed_weeks.is_empty() && self.freed_bytes == 0
+    }
+    /// Notification-history entry describing the automatic cleanup.
+    pub fn notification(&self) -> Value {
+        json!({
+            "id": format!("cache-prune-{}", crate::clock::now_iso_secs()),
+            "message": format!(
+                "Limpeza automática do cache: {} semana(s) antiga(s) e {} mídia(s) expirada(s) removidas, {} MB liberados.",
+                self.removed_weeks.len(), self.expired_ids.len(),
+                self.freed_bytes / 1_048_576),
+            "tone": "info",
+            "code": "cachePruned",
+            "params": {"weeks": self.removed_weeks.len(),
+                       "items": self.expired_ids.len(),
+                       "mb": self.freed_bytes / 1_048_576},
+            "timestamp": crate::clock::now_iso_secs(),
+        })
+    }
+}
+
+/// Append a notification entry (history capped at 100, as /api/notification).
+pub fn push_notification(state: &mut Value, entry: Value) {
+    let mut list = state["notifications"].as_array().cloned().unwrap_or_default();
+    list.retain(|n| n["id"] != entry["id"]);
+    list.push(entry);
+    let start = list.len().saturating_sub(100);
+    state["notifications"] = Value::Array(list[start..].to_vec());
+}
+
 /// Retention from a state snapshot (settings.cacheWeeks + active meeting).
 pub fn prune_for_state(root: &Path, state: &Value) -> Vec<String> {
+    prune_for_state_report(root, state).expired_ids
+}
+
+pub fn prune_for_state_report(root: &Path, state: &Value) -> PruneReport {
     let keep = state["settings"]["cacheWeeks"].as_i64().unwrap_or(3);
     let items = state["mediaItems"].as_array().cloned().unwrap_or_default();
     let active = if state["meeting"].is_object() { Some(&state["meeting"]) } else { None };
+    let weeks_before: HashSet<String> = week_folders(&root.join("cache/weeks"))
+        .into_iter().map(|(name, _, _)| name).collect();
+    let bytes_before = cache_bytes(root);
     let mut expired = prune(root, keep, active, &items);
     expired.extend(enforce_quota(root, state, &items));
-    expired
+    expired.sort();
+    expired.dedup();
+    let mut removed_weeks: Vec<String> = weeks_before.into_iter()
+        .filter(|name| !root.join("cache/weeks").join(name).is_dir())
+        .collect();
+    removed_weeks.sort();
+    PruneReport {
+        expired_ids: expired,
+        removed_weeks,
+        freed_bytes: bytes_before.saturating_sub(cache_bytes(root)),
+    }
 }
 
 pub fn drop_media_items(state: &mut Value, expired_ids: &[String]) {
@@ -762,6 +819,31 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&root);
     }
+    #[test]
+    fn prune_report_names_removed_weeks_and_items() {
+        // Automatic deletion must be reportable, never silent.
+        let root = temp_root("prune-report");
+        for week in [48, 49, 50, 51] {
+            save(&root, &meeting(2026, week, "midweek")).unwrap();
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        let state = json!({
+            "meeting": meeting(2026, 51, "midweek"),
+            "settings": {"cacheWeeks": 2, "cacheMaxGb": 8},
+            "mediaItems": [{"id": "old", "scope": "2026-48", "url": ""}],
+            "notifications": [],
+        });
+        let report = prune_for_state_report(&root, &state);
+        assert_eq!(report.removed_weeks, ["week-2026-48", "week-2026-49"]);
+        assert_eq!(report.expired_ids, ["old"]);
+        assert!(!report.is_empty());
+        let mut state = state;
+        push_notification(&mut state, report.notification());
+        assert_eq!(state["notifications"][0]["code"], "cachePruned");
+        assert_eq!(state["notifications"][0]["params"]["weeks"], 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn quota_drops_oldest_never_active() {
         let root = temp_root("quota");

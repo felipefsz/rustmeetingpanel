@@ -394,6 +394,13 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
                     state["overlay"]["activeSpeakerIndices"] = json!([]);
                 }
                 "speaker" => {
+                    // A hidden song's frozen time is booked before the
+                    // lower third takes over; it must not vanish.
+                    timeline::book_frozen_segment(
+                        state,
+                        crate::clock::steady_now(),
+                        true,
+                    );
                     let index = speaker.unwrap_or(0);
                     state["overlay"]["activeSpeakerIndex"] = json!(index);
                     state["overlay"]["activeSpeakerIndices"] = json!([index]);

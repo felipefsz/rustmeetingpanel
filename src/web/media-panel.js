@@ -213,17 +213,51 @@ function sortMediaItems(items) {
     });
 }
 
-// Playlists and manual media belong to the week (and meeting type) where they were added.
-function mediaItemsForActiveWeek(items, meeting) {
+// Playlists and manual media belong to the week (and meeting type) where they were added,
+// and to the congregation that added/modified them. Official media/info is
+// shared between profiles (same week cache); a custom item with a
+// profileId shows only for its owner, so another congregation sees the
+// untouched official original instead of the modified copy. Legacy items
+// without profileId stay visible until edited (then they gain an owner).
+function mediaItemsForActiveWeek(items, meeting, profileId = "") {
     const scope = meeting ? `${String(meeting.year).padStart(4, "0")}-${String(meeting.week).padStart(2, "0")}` : "";
     const type = meeting ? (meeting.type || "midweek") : "";
     return (Array.isArray(items) ? items : []).filter(item => item
         && (!item.scope || !scope || item.scope === scope)
-        && (!item.meetingType || !type || item.meetingType === type));
+        && (!item.meetingType || !type || item.meetingType === type)
+        && (!item.profileId || !profileId || item.profileId === profileId));
+}
+
+// Standard song name (Andrey): "Cântico 22. Que venha o reino de Deus!".
+function songNumberOfMedia(item) {
+    const direct = Number(item?.number) || 0;
+    if (direct > 0) return direct;
+    const ref = String(item?.sourceId || item?.id || "").match(/^(?:official-)?song:(\d+):(\d+)$/);
+    if (ref) return Number(ref[2]) || 0;
+    const titled = String(item?.title || "").trim().match(/^(?:cântico|cantico|song)\s+(\d+)/i);
+    return titled ? Number(titled[1]) || 0 : 0;
+}
+function standardSongTitle(item) {
+    const number = songNumberOfMedia(item);
+    const raw = String(item?.title || "").trim();
+    if (!number) return raw;
+    const label = /^song\b/i.test(raw) ? "Song" : uiText("song", "Cântico");
+    const name = raw
+        .replace(/^(?:cântico|cantico|song)\b\s*/i, "")
+        .replace(/^\d+\s*(?:[.\-:) ]\s*)?/, "")
+        .trim();
+    return !name || name.toLowerCase() === label.toLowerCase()
+        ? `${label} ${number}`
+        : `${label} ${number}. ${name}`;
+}
+function withStandardSongTitle(item) {
+    const songLike = item?.role === "song" || songNumberOfMedia(item) > 0
+        && /^(?:cântico|cantico|song)\b/i.test(String(item?.title || "").trim());
+    return songLike ? { ...item, title: standardSongTitle(item) } : item;
 }
 
 function availableMedia({ includeUnavailable = false } = {}) {
-    const custom = sortMediaItems(mediaItemsForActiveWeek(state?.mediaItems, state?.meeting));
+    const custom = sortMediaItems(mediaItemsForActiveWeek(state?.mediaItems, state?.meeting, state?.activeProfileId || ""));
     const overridden = new Set(custom.map(item => item.sourceId).filter(Boolean));
     const derived = Array.isArray(state?.meeting?.mediaLibrary) ? state.meeting.mediaLibrary : [];
     // Chosen opening song: older saved states may have it only in
@@ -287,6 +321,15 @@ function availableMedia({ includeUnavailable = false } = {}) {
         const key = mediaIdentity(item);
         const idKey = item.id ? String(item.id) : "";
         const openingSlot = item.role === "song" && Number(item.occurrence) === 0;
+        // Older libraries list the midweek opening song twice (occurrence
+        // 0 + songs[0] at occurrence 1, same number). Weekend Watchtower
+        // songs are genuine repeats and stay.
+        const openingDuplicate = item.role === "song"
+            && state?.meeting?.type !== "weekend"
+            && Number(item.occurrence) === 1
+            && Number(opening?.number) > 0
+            && songNumberOfMedia(item) === Number(opening.number);
+        if (openingDuplicate) continue;
         if (known.has(key) || (idKey && knownIds.has(idKey)) || (openingSlot && known.has("opening-song"))) continue;
         known.add(key);
         if (idKey) knownIds.add(idKey);
@@ -295,7 +338,10 @@ function availableMedia({ includeUnavailable = false } = {}) {
     }
     const officialFirst = state?.settings?.sourceOptions?.officialFirst !== false;
     const visibleOfficial = includeUnavailable ? official : official.filter(item => item.available !== false);
-    return officialFirst ? [...sortMediaItems(visibleOfficial), ...custom] : [...custom, ...sortMediaItems(visibleOfficial)];
+    const ordered = officialFirst
+        ? [...sortMediaItems(visibleOfficial), ...custom]
+        : [...custom, ...sortMediaItems(visibleOfficial)];
+    return ordered.map(withStandardSongTitle);
 }
 
 function selectedMedia() {
@@ -587,6 +633,7 @@ function renderMediaOverview() {
         if (!expandedItem || collapsedGroups[mediaGroupKey(expandedItem)] === true || mediaOverviewDeleteMode) mediaOverviewExpandedId = null;
     }
     const renderSignature = JSON.stringify({
+        meeting: [state?.meeting?.year, state?.meeting?.week, state?.meeting?.type, state?.activeProfileId],
         mode: mediaOverviewDeleteMode ? "delete" : "browse",
         view: mediaOverviewDeleteMode ? "list" : mediaOverviewViewMode,
         page: mediaOverviewPage,
@@ -924,6 +971,11 @@ async function openMediaOverview(deleteMode = false, source = document.activeEle
     try {
         const result = await request("/api/media", { method: "POST", body: JSON.stringify({ action: "reconcile" }) });
         if (session !== mediaOverviewSession || !mediaElements.mediaOverviewDialog.open) return;
+        // Automatic removal of items whose file vanished is announced,
+        // never silent (also recorded in the notification history).
+        if (result.removedIds?.length) {
+            notifyKey("mediaMissingRemoved", `${result.removedIds.length} mídia(s) removida(s) da lista porque o arquivo não existe mais no computador.`, "warning", { count: result.removedIds.length });
+        }
         renderState(result.state);
     } catch (error) {
         if (session !== mediaOverviewSession || !mediaElements.mediaOverviewDialog.open) return;
@@ -1066,11 +1118,26 @@ mediaElements.mediaForm.addEventListener("submit", async event => {
     setFormFeedback(mediaElements.mediaForm);
     setFormBusy(mediaElements.mediaForm, true);
     try {
+        // Preserve every context field the server save writes from the
+        // payload (partId/role/occurrence/description/groupTitle/...):
+        // omitting one zeroes it on the edited copy.
+        const context = {};
+        for (const field of ["sourceOrder", "partId", "materialId", "documentId",
+            "paragraph", "referenceText", "description", "groupTitle", "collectionTitle",
+            "meetingType", "sectionKey", "sectionTitle", "partNumber", "partTitle",
+            "publicationTitle", "bookTitle", "materialTitle", "materialKind",
+            "materialIndex", "groupId", "groupOrder", "caption", "paragraphId",
+            "sourcePosition", "displayOrder", "occurrence", "role", "number",
+            "editorialOrder", "duration", "sourceUrl", "canonicalUrl", "resolvedAt",
+            "resolverVersion"]) {
+            if (edited && edited[field] !== undefined) context[field] = edited[field];
+        }
         const payload = await request("/api/media", {method:"POST", body:JSON.stringify({
             action:"save", id: edited?.official ? "" : edited?.id,
             sourceId: edited?.sourceId || "", source: edited?.source || "manual", type: mediaElements.mediaType.value,
             sortOrder: edited?.sortOrder, title:mediaElements.mediaTitle.value.trim(),
-            url:mediaElements.mediaUrl.value.trim(), poster:mediaElements.mediaPoster.value.trim()
+            url:mediaElements.mediaUrl.value.trim(), poster:mediaElements.mediaPoster.value.trim(),
+            ...context
         })});
         if (session !== mediaEditorSession || !mediaElements.mediaDialog.open) return;
         if (!isStateObject(payload?.state) || !Array.isArray(payload.state.mediaItems)) throw new Error(uiText("invalidServerResponse", "Resposta inválida do servidor."));

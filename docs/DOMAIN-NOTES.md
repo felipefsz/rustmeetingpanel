@@ -116,3 +116,44 @@ assembleia do hub casa circuito+grupo exatos (CE-021A ≠ CE-021B).
 Downgrade para 2.4 e volta: a 2.4 edita os campos planos legados; ao
 voltar para a 2.5 o perfil guardado tem precedência e pode sobrescrever
 essa edição — confira a congregação do perfil após um downgrade.
+
+### Datas automáticas do hub + datas atípicas (v2.7.0 dev, 2026-12-16)
+`GET /api/calendar` confere o hub todo dia (cache diário + entrada
+negativa de 10 min em falha): Celebração (`api/memorial`), assembleia
+do circuito+grupo e congresso (`meeting-search` por bounds da UF).
+Cada data carrega **origem** (`source: hub|manual`), tema/texto
+bíblico/local **quando o hub os envia** (campos lidos de forma
+defensiva; ausente fica vazio, nunca inventado) e `hubStatus`
+(`found|notFound|unavailable|notConfigured` + `checkedOn`) para a
+configuração dizer "veio do site oficial" ou "não achei no site
+oficial". Data manual continua tendo precedência; editar para longe
+da data do hub pede confirmação na tela, limpar volta ao hub. Data
+que já passou some da indicação (selo, `events`, `specialDates`).
+**`calendar.specialDates[]`** é a forma consumível das datas
+atípicas para o calendário de escolher semana (painel e mobile):
+`{kind: memorial|convention|assembly|visit, date, endDate, label,
+theme, scripture, venue, source}` em ISO; visita do viajante é
+manual (o hub não publica) e vira segunda–domingo da semana. No
+painel, selecionar uma data atípica no calendário avisa na hora
+(notificação) e "Carregar semana" abre confirmação visível — fechar
+fica na semana atual e mantém o aviso; o texto é o mesmo padrão do
+congresso ("sem reunião local") para assembleia e Celebração.
+O hub **não** fornece: circuito da congregação (manual), semana da
+visita, nem garante tema/texto da assembleia/congresso em toda
+resposta; congresso vem por bounds da UF (sem filtro de circuito na
+API), então a data manual pode corrigir um congresso de outra cidade.
+Catálogo WOL: atualização automática em segundo plano na
+inicialização quando ausente/vencido (respeita `wolCatalogMode=off`
+e o prazo em dias; catálogo fresco = zero rede; falha automática só
+repete após 24 h), sem travar o boot.
+Bug "formato da página do programa mudou" em semana atípica: a
+listagem WOL era lida pegando o **primeiro** link de documento (o
+regex `class="today"` no `<a>` nunca casava — a classe fica no
+`<li>` pai); em semana especial outro artigo vem primeiro e o parser
+do meio de semana recebia o artigo errado. Agora os candidatos são
+ranqueados (contêiner `pub-mwb`/`docClass-106`, seção Vida e
+Ministério, resto sem o estudo de A Sentinela) e tentados até um
+interpretar como programa; semana futura sem apostila publicada dá
+"não encontrada", não erro de formato. "Atualizar agora" também
+recarregava a semana **atual** em vez da selecionada (o "tentar
+novamente" repetia a semana certa); agora atualiza a semana ativa.

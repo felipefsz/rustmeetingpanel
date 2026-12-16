@@ -164,3 +164,46 @@ body[data-motion="off"] *,body[data-motion="off"] *::before,body[data-motion="of
 html,body{overflow-x:clip}
 
 body.tabbed section{animation:none}
+
+/* ---- Diálogos/sheets mobile: mesma ordem de peso dos modais do painel ----
+   eyebrow < ajuda/meta < rótulo < corpo < título do item < título.
+   Bottom sheet no celular, centrado em telas maiores; rodapé fixo com
+   cancelar (leve) + ação principal (pesada), excluir separado. */
+dialog.sheet{border:1px solid var(--line);background:var(--surface);color:var(--ink);
+  border-radius:var(--ui-radius-container);padding:0;width:min(560px,calc(100vw - 24px));
+  max-height:calc(100dvh - 24px);box-shadow:var(--ui-shadow-popover);overflow:hidden}
+dialog.sheet::backdrop{background:rgba(23,26,27,.48)}
+dialog.sheet form{display:grid;grid-template-rows:auto minmax(0,1fr) auto;max-height:calc(100dvh - 24px)}
+dialog.sheet .sheet-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;
+  padding:16px 16px 12px;border-bottom:1px solid var(--line)}
+dialog.sheet .sheet-eyebrow{margin:0;font-size:.68rem;font-weight:800;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--ink-soft);line-height:1.2}
+dialog.sheet h2{margin:2px 0 0;font-size:clamp(1.08rem,4.6vw,1.32rem);font-weight:750;
+  line-height:1.15;letter-spacing:-.01em;text-transform:none;color:var(--ink)}
+dialog.sheet .sheet-close{width:44px;height:44px;min-height:44px;flex:none;padding:0;
+  border-radius:999px;color:var(--ink-soft)}
+dialog.sheet .sheet-close svg{width:16px;height:16px;fill:none;stroke:currentColor;
+  stroke-width:1.8;stroke-linecap:round}
+dialog.sheet .sheet-body{display:grid;gap:12px;align-content:start;padding:16px;overflow:auto;
+  overscroll-behavior:contain;scroll-padding-block:16px}
+dialog.sheet .sheet-body>p{margin:0;color:var(--ink-soft);font-size:.875rem;line-height:1.45}
+dialog.sheet label{display:grid;gap:6px;font-size:.78rem;font-weight:700;line-height:1.3;color:var(--ink-soft)}
+dialog.sheet :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea){
+  width:100%;min-height:44px;padding:9px 11px;border:1px solid var(--line);
+  border-radius:var(--ui-radius-inner);background:var(--surface-soft);color:var(--ink);
+  font:inherit;font-size:1rem;line-height:1.35}
+dialog.sheet .sheet-help{margin:0;font-size:.8rem;line-height:1.45;color:var(--ink-soft)}
+dialog.sheet .sheet-actions{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px;
+  border-top:1px solid var(--line);background:var(--surface)}
+dialog.sheet .sheet-actions button{flex:1 1 0;min-width:0;min-height:44px;
+  font-size:.875rem;font-weight:700;line-height:1.2}
+dialog.sheet .sheet-actions .primary{font-weight:800}
+dialog.sheet .sheet-actions .danger{flex:0 1 auto;margin-right:auto;background:var(--wine);
+  border-color:var(--wine);color:#fff;font-weight:800}
+@media(max-width:640px){
+  dialog.sheet{margin:auto 0 0;width:100%;max-width:none;max-height:calc(100dvh - 12px);
+    border-radius:var(--ui-radius-container) var(--ui-radius-container) 0 0;
+    animation:mp-sheet-in var(--motion-duration-standard) var(--ease) both}
+  dialog.sheet form{max-height:calc(100dvh - 12px)}
+  dialog.sheet .sheet-actions{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+}

@@ -61,16 +61,23 @@ pub(crate) fn write_pre_dev_backup(root: &std::path::Path, state: &Value) -> std
 pub async fn cache_prune(State(app): State<Arc<AppState>>) -> Response {
     let state = app.store.snapshot().await;
     let root = app.root.clone();
-    let (before, removed, after) = tokio::task::spawn_blocking(move || {
-        let before = crate::weekcache::cache_bytes(&root);
-        let removed = crate::weekcache::prune_for_state(&root, &state);
+    let (report, after) = tokio::task::spawn_blocking(move || {
+        let report = crate::weekcache::prune_for_state_report(&root, &state);
         let after = crate::weekcache::cache_bytes(&root);
-        (before, removed, after)
+        (report, after)
     }).await.unwrap_or_default();
+    if !report.is_empty() {
+        let report = report.clone();
+        app.store.update(|state| {
+            crate::weekcache::drop_media_items(state, &report.expired_ids);
+            crate::weekcache::push_notification(state, report.notification());
+        }).await;
+    }
     Json(json!({
         "ok": true,
-        "removed": removed.len(),
-        "freedBytes": before.saturating_sub(after),
+        "removed": report.expired_ids.len(),
+        "removedWeeks": report.removed_weeks,
+        "freedBytes": report.freed_bytes,
         "cacheBytes": after,
     }))
     .into_response()

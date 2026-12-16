@@ -385,18 +385,48 @@ pub fn extract_docids(listing_html: &str, article_prefix: &str) -> Vec<String> {
     ids
 }
 
-/// Midweek article href from the listing: prefer `class="today"`, else the
-/// first document link (Get-MeetingData). Returns the href path.
-pub fn midweek_article_href(listing_html: &str, article_prefix: &str) -> Option<String> {
-    let today = format!(
-        r#"(?is)<a\b[^>]*href="({}\d+)"[^>]*class="[^"]*\btoday\b[^"]*""#,
-        regex::escape(article_prefix)
-    );
-    if let Some(caps) = re(&today).captures(listing_html) {
-        return Some(caps[1].to_string());
+/// Midweek article candidates from the listing, best first.
+///
+/// Root cause of the "formato da página do programa mudou" error on
+/// atypical weeks (Memorial/assembly/convention dates picked from the
+/// hub, or a future week whose workbook is not out yet): the old code
+/// took the FIRST document link in the listing (its `class="today"`
+/// anchor regex never matches — WOL puts `today`/`pub-mwb` on the
+/// parent `<li>`, not the `<a>`). On a normal week the first link is
+/// the workbook, but on special weeks another article (Memorial,
+/// Watchtower study, other publications) can come first, so the
+/// midweek parser received the wrong article and reported a format
+/// change. Candidates are therefore ranked: workbook container
+/// (`pub-mwb`/`docClass-106`) first, then links under the
+/// Life-and-Ministry heading, then the rest (Watchtower study link
+/// excluded); the caller tries each until one parses as a program.
+pub fn midweek_article_candidates(listing_html: &str, profile: &SourceProfile) -> Vec<String> {
+    let prefix = profile.article_prefix();
+    let href_re = re(&format!(r#"href="({}\d+)""#, regex::escape(&prefix)));
+    let heading_re = re(r"(?is)<h2\b[^>]*>(.*?)</h2>");
+    let headings: Vec<(usize, String)> = heading_re.captures_iter(listing_html)
+        .map(|caps| (caps.get(0).unwrap().start(), plain_text(&caps[1]).to_lowercase()))
+        .collect();
+    let watchtower = watchtower_study_link(listing_html, profile).map(|(href, _)| href);
+    let mut ranked: Vec<(u8, usize, String)> = Vec::new();
+    for (order, caps) in href_re.captures_iter(listing_html).enumerate() {
+        let href = caps[1].to_string();
+        if ranked.iter().any(|(_, _, known)| *known == href) { continue; }
+        if watchtower.as_deref() == Some(href.as_str()) { continue; }
+        let start = caps.get(0).unwrap().start();
+        // The container <li> right before the anchor carries pub-mwb.
+        let mut from = start.saturating_sub(600);
+        while from < start && !listing_html.is_char_boundary(from) { from += 1; }
+        let before = &listing_html[from..start];
+        let workbook = before.contains("pub-mwb") || before.contains("docClass-106");
+        let section = headings.iter().rev().find(|(at, _)| *at < start)
+            .map(|(_, text)| text.as_str()).unwrap_or("");
+        let ministry = section.contains("minist");
+        let rank = if workbook { 0 } else if ministry { 1 } else { 2 };
+        ranked.push((rank, order, href));
     }
-    let any = format!(r#"href="({}\d+)""#, regex::escape(article_prefix));
-    re(&any).captures(listing_html).map(|caps| caps[1].to_string())
+    ranked.sort_by_key(|(rank, order, _)| (*rank, *order));
+    ranked.into_iter().map(|(_, _, href)| href).collect()
 }
 
 /// Watchtower study link from the listing: first `/d/.../<docid>` link inside
@@ -1006,19 +1036,29 @@ pub fn parse_midweek(article_html: &str, profile: &SourceProfile, source_url: &s
     let mut bible_reading = String::new();
     let mut section = String::new();
     let mut parts: Vec<Value> = Vec::new();
+    // Media between a section (or song) heading and the next numbered
+    // part heading belongs to that part: the workbook prints the first
+    // part's figure above its title, right after the section heading
+    // (2026-W51 fixture: img at 15536, part 1 heading at 15743), and
+    // slicing only after the title silently dropped it from both
+    // "exibir parte" and the media overview.
+    let mut orphan_start: Option<usize> = None;
     for (index, heading) in headings.iter().enumerate() {
         let text = plain_text(&heading[2]);
         if profile.section_key(&text) != "neutral" {
             section = text;
+            orphan_start = Some(heading.get(0).unwrap().end());
             continue;
         }
         if &heading[1] == "2" {
             if bible_reading.is_empty() {
                 bible_reading = text;
             }
+            orphan_start = Some(heading.get(0).unwrap().end());
             continue;
         }
         if !numbered_re.is_match(&text) {
+            orphan_start = Some(heading.get(0).unwrap().end());
             continue;
         }
         let content_start = heading.get(0).unwrap().end();
@@ -1045,7 +1085,13 @@ pub fn parse_midweek(article_html: &str, profile: &SourceProfile, source_url: &s
             &duration,
             &detail,
         );
-        part["mediaCandidates"] = json!(media_candidates(content, source_url, content_start));
+        let mut candidates = match orphan_start.take() {
+            Some(start) if start < heading.get(0).unwrap().start() => media_candidates(
+                &article_html[start..heading.get(0).unwrap().start()], source_url, start),
+            _ => Vec::new(),
+        };
+        candidates.extend(media_candidates(content, source_url, content_start));
+        part["mediaCandidates"] = json!(candidates);
         if profile.is_study_part(numbered_re.replace(&text, "").trim()) {
             part["studyLinks"] = json!(study_links(content));
         }
@@ -1196,13 +1242,39 @@ mod tests {
             vec!["202026407", "2026602"]
         );
         assert_eq!(
-            midweek_article_href(LISTING, "/pt/wol/d/r5/lp-t/").as_deref(),
+            midweek_article_candidates(LISTING, &SourceProfile::portuguese())
+                .first().map(String::as_str),
             Some("/pt/wol/d/r5/lp-t/202026407")
         );
         let (href, docid) =
             watchtower_study_link(LISTING, &SourceProfile::portuguese()).unwrap();
         assert_eq!(docid, "2026602");
         assert!(href.ends_with("/2026602"), "{href}");
+    }
+
+    #[test]
+    fn midweek_candidates_skip_special_week_articles() {
+        // Atypical week: a Memorial/other article and the Watchtower
+        // study link precede the workbook in the listing. The old
+        // first-link pick fed the wrong article to parse_midweek,
+        // which surfaced as "formato da página do programa mudou".
+        let listing = r#"<h2>Celebração da morte de Jesus</h2>
+            <li class="todayItem pub-wt docId-1102016006"><a href="/pt/wol/d/r5/lp-t/1102016006">Celebração</a></li>
+            <h2>Vida e Ministério</h2>
+            <li class="todayItem today pub-mwb docId-202026407 docClass-106"><a href="/pt/wol/d/r5/lp-t/202026407">14-20 de dezembro</a></li>
+            <h2>Estudo de A Sentinela</h2>
+            <li class="todayItem publicationCitation pub-w docId-2026602"><a href="/pt/wol/d/r5/lp-t/2026602">Estudo</a></li>"#;
+        let profile = SourceProfile::portuguese();
+        let candidates = midweek_article_candidates(listing, &profile);
+        assert_eq!(candidates.first().map(String::as_str), Some("/pt/wol/d/r5/lp-t/202026407"));
+        assert!(!candidates.iter().any(|h| h.ends_with("/2026602")),
+            "watchtower study is never a midweek candidate: {candidates:?}");
+        // Workbook not published yet (future hub date): only the
+        // Watchtower link exists -> no candidate, honest not-found
+        // instead of a bogus format error.
+        let future = r#"<h2>Estudo de A Sentinela</h2>
+            <li class="pub-w docId-2026602"><a href="/pt/wol/d/r5/lp-t/2026602">Estudo</a></li>"#;
+        assert!(midweek_article_candidates(future, &profile).is_empty());
     }
 
     #[test]
@@ -1374,6 +1446,13 @@ mod tests {
         )
         .unwrap();
         let program = meeting["program"].as_array().unwrap();
+        // Regression (week 50 report, same layout in W51 fixture): the
+        // first part's figure sits between the section heading and the
+        // part title; it must reach part 1, not vanish.
+        let part1 = program[0]["mediaCandidates"].as_array().unwrap();
+        assert_eq!(part1.len(), 1, "{part1:?}");
+        assert_eq!(part1[0]["kind"], "image");
+        assert_eq!(part1[0]["url"], "https://wol.jw.org/pt/wol/mp/r5/lp-t/mwb26/2026/459");
         assert_eq!(program[5]["mediaCandidates"].as_array().unwrap().len(), 1);
         let part7 = program[6]["mediaCandidates"].as_array().unwrap();
         let kinds: Vec<&str> = part7.iter().map(|c| c["kind"].as_str().unwrap()).collect();

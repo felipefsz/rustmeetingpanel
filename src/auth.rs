@@ -157,9 +157,9 @@ fn is_localhost_only(method: &str, path: &str) -> bool {
     }
     match path {
         "/api/pair/token" | "/api/shutdown" | "/api/app/status" | "/api/autostart" | "/api/settings" | "/api/profiles" | "/api/history" | "/api/backup" | "/api/backup/restore" | "/api/backup/undo" | "/api/diagnostics" | "/api/congregations" | "/api/rehearsal" | "/api/cache/prune" | "/api/obs/scenes"
-        | "/api/media" | "/api/media/upload" | "/api/video/upload" | "/api/refresh"
+        | "/api/media/upload" | "/api/video/upload"
         | "/api/catalog/refresh" | "/api/program" | "/api/meeting-type"
-        | "/api/weekend-opening-song" | "/api/obs/password" | "/app.html" | "/overlay.html" | "/app" | "/overlay" => true,
+        | "/api/obs/password" | "/app.html" | "/overlay.html" | "/app" | "/overlay" => true,
         "/api/state" => method != "GET" && method != "HEAD",
         _ => false,
     }
@@ -174,12 +174,26 @@ fn is_view_api(path: &str) -> bool {
     )
 }
 
-/// Operation POSTs an "operate" device may use (phase 3 remote control).
+/// Operation POSTs an "operate" device may use. Beyond running the
+/// meeting, "operate" is the modify permission (Andrey, v2.7.0): it may
+/// edit meeting content from the phone — media library entries
+/// (save/delete/restore), the weekend opening song and the loaded week
+/// — almost 1:1 with the panel. System surface stays localhost-only:
+/// settings, profiles, uploads, backup, update, shutdown, rehearsal.
 fn is_operate_api(path: &str) -> bool {
     matches!(
         path,
         "/api/timer" | "/api/action" | "/api/video" | "/api/speaker" | "/api/notification"
+            | "/api/media" | "/api/weekend-opening-song" | "/api/refresh"
     )
+}
+
+/// Loopback mutations that still need the local CSRF proof even though
+/// an operate device may use them remotely: a cross-site page in the
+/// operator's browser must not delete media or swap the week.
+fn needs_local_csrf(method: &str, path: &str) -> bool {
+    is_localhost_only(method, path)
+        || matches!(path, "/api/media" | "/api/weekend-opening-song" | "/api/refresh")
 }
 
 pub fn authorize(info: &RequestInfo) -> Access {
@@ -194,7 +208,7 @@ pub fn authorize(info: &RequestInfo) -> Access {
         // separates it from the panel. Operate POSTs (Stream Deck) and
         // reads stay exempt.
         if !matches!(info.method, "GET" | "HEAD")
-            && is_localhost_only(info.method, info.path)
+            && needs_local_csrf(info.method, info.path)
             && !info.local_csrf_ok
         {
             return CSRF;
@@ -370,7 +384,8 @@ mod tests {
 
     #[test]
     fn operate_runs_the_meeting_but_not_the_server() {
-        for path in ["/api/timer", "/api/action", "/api/video", "/api/speaker"] {
+        for path in ["/api/timer", "/api/action", "/api/video", "/api/speaker",
+            "/api/media", "/api/weekend-opening-song", "/api/refresh"] {
             assert_eq!(authorize(&remote("POST", path, Some("operate"))), Access::Allow, "{path}");
         }
         // Real methods from the route table in main.rs.
@@ -379,8 +394,8 @@ mod tests {
             ("POST", "/api/shutdown"), ("POST", "/api/update/apply"),
             ("GET", "/api/update/check"), ("POST", "/api/media/upload"),
             ("POST", "/api/video/upload"), ("POST", "/api/settings"),
-            ("POST", "/api/refresh"), ("POST", "/api/import-playlist/commit"),
-            ("POST", "/api/media"), ("POST", "/api/program"),
+            ("POST", "/api/import-playlist/commit"),
+            ("POST", "/api/program"),
             ("POST", "/api/profiles"), ("GET", "/api/congregations"),
             ("GET", "/api/backup"), ("POST", "/api/backup/restore"),
             ("POST", "/api/backup/undo"), ("POST", "/api/cache/prune"),
@@ -394,6 +409,10 @@ mod tests {
         assert_eq!(authorize(&remote("GET", "/app.html", Some("operate"))), LOCAL_ONLY);
         assert_eq!(authorize(&remote("GET", "/overlay.html", Some("operate"))), LOCAL_ONLY);
         assert_eq!(authorize(&remote("POST", "/api/state", Some("operate"))), LOCAL_ONLY);
+        // View-only never edits, not even the new content routes.
+        for path in ["/api/media", "/api/weekend-opening-song", "/api/refresh", "/api/speaker"] {
+            assert_eq!(authorize(&remote("POST", path, Some("view"))), VIEW_ONLY, "view {path}");
+        }
     }
 
     #[test]
