@@ -59,6 +59,7 @@ fn exe_path() -> Result<PathBuf, String> {
         .map_err(|_| "Não foi possível localizar o executável do Meeting Panel.".to_string())
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 fn exe_string(exe: &Path) -> Result<String, String> {
     let text = exe.to_string_lossy().into_owned();
     if text.is_empty() || text.contains(['\n', '\r']) {
@@ -76,6 +77,7 @@ fn command_value(exe: &Path) -> Result<String, String> {
 /// Desktop Entry `Exec` value: the argument is double-quoted and the
 /// reserved characters `"`, `` ` ``, `$`, `\` are backslash-escaped
 /// inside the quotes; `%` is doubled so it is not read as a field code.
+#[cfg(any(target_os = "linux", test))]
 fn desktop_exec(exe: &Path) -> Result<String, String> {
     let raw = exe_string(exe)?;
     let mut escaped = String::with_capacity(raw.len() + 16);
@@ -92,6 +94,7 @@ fn desktop_exec(exe: &Path) -> Result<String, String> {
     Ok(format!("\"{escaped}\" {FLAG}"))
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn desktop_content(exe: &Path) -> Result<String, String> {
     Ok(format!(
         "[Desktop Entry]\n\
