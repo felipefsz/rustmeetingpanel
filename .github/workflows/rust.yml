@@ -5,28 +5,28 @@ on:
     branches: [main]
     paths:
       - "src/**"
+      - "Cargo.*"
+      - "build.rs"
       - "tests/**"
+      - "package.json"
+      - "package-lock.json"
       - "config/**"
       - "seed/**"
       - "docs/guide.html"
-      - "build.rs"
-      - "Cargo.*"
       - "deny.toml"
-      - "package.json"
-      - "package-lock.json"
       - ".github/workflows/rust.yml"
   pull_request:
     paths:
       - "src/**"
+      - "Cargo.*"
+      - "build.rs"
       - "tests/**"
+      - "package.json"
+      - "package-lock.json"
       - "config/**"
       - "seed/**"
       - "docs/guide.html"
-      - "build.rs"
-      - "Cargo.*"
       - "deny.toml"
-      - "package.json"
-      - "package-lock.json"
       - ".github/workflows/rust.yml"
   workflow_dispatch:
 
@@ -84,7 +84,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm run check:js && npm run check:i18n && npm run check:encoding && npm run test:layout
+      - run: npm run check:js && npm run check:i18n && npm run check:encoding && npm run test:layout && npm run test:cfg
 
   deny:
     name: cargo deny
