@@ -71,7 +71,7 @@
   },
   "devDependencies": {
     "esbuild": "0.28.2",
-    "motion": "13.2.0",
+    "motion": "15.0.2",
     "playwright": "1.62.1"
   }
 }
