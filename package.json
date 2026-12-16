@@ -1,6 +1,6 @@
 {
   "name": "meetingpanel",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "private": true,
   "engines": {
     "node": ">=20"
@@ -56,7 +56,9 @@
     "test:media-hard": "node ./tests/media-hard.cjs",
     "test:seek-timer": "node ./tests/seek-timer.cjs",
     "test:palette": "node ./tests/palette-settings.cjs",
-    "test:visual": "node ./tests/visual-kit.cjs"
+    "test:visual": "node ./tests/visual-kit.cjs",
+    "test:autostart": "node ./tests/autostart-static.cjs",
+    "test:a11y-static": "node ./tests/a11y-static.cjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

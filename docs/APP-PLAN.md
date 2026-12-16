@@ -1,6 +1,6 @@
 # Plano de apps — desktop e celular
 
-Pesquisa em 2026-12-14; estado em 2026-12-16 (pública 2.4.0, 2.5.0 em
+Pesquisa em 2026-12-14; estado em 2026-12-16 (pública 2.5.0, 2.6.0 em
 desenvolvimento). **Fases 1–3 entregues**: janela do exe (wry/tao,
 fechar destrói o webview), LAN opt-in com middleware de autenticação
 e pareamento QR por papéis, remote mobile `/remote` + `/pair` + PWA.

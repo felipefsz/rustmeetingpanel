@@ -191,6 +191,7 @@
     sourceUnavailable: ["O site oficial não respondeu. Tente de novo em instantes.", "The official site did not answer. Try again in a moment."],
     obsAuthFailed: ["O OBS recusou a identificação (senha errada). Confira a senha do obs-websocket.", "OBS refused the identification (wrong password). Check the obs-websocket password."],
     obsUnreachable: ["O OBS não respondeu. Confira se ele está aberto e o obs-websocket ligado.", "OBS did not answer. Check that it is open and obs-websocket is enabled."],
+    autostartFailed: ["Não foi possível alterar o início automático neste computador.", "Could not change automatic start on this computer."],
     obsPasswordSaveFailed: ["Não foi possível guardar a senha do OBS neste computador.", "Could not save the OBS password on this computer."]
   };
   // Server errors mapped by errorCode, never raw PT on an EN device.

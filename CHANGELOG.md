@@ -2,7 +2,41 @@
 
 Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, major só quebrando contrato; sem pular número nas releases).
 
-## v2.5.0 (em desenvolvimento; versão pública: 2.4.0)
+## v2.6.0 (em desenvolvimento; versão pública: 2.5.0)
+
+- Leitor de tela: o ritmo da reunião anuncia só a mudança de faixa
+  (no ritmo/atenção/crítico), sem falar a cada segundo; o cronômetro
+  não interrompe; todos os diálogos têm nome (e descrição nas
+  confirmações) e abrem focados no primeiro campo, não no X; cânticos
+  funcionam como grupo de opções com setas; “no ar” é anunciado uma
+  vez; toasts não repetem progresso; busca (Ctrl+K) e busca de
+  congregação anunciam quantos resultados há; alças de arrastar/
+  redimensionar dizem o nome da seção; link “Ir para o ritmo da reunião” no
+  primeiro Tab e a barra de seções foca o título ao navegar por
+  teclado.
+- Imprimir e exportar: botões “Imprimir relatório e checklist” e “Exportar .txt”
+  na linha do tempo e no rodapé do checklist (também no Ctrl+K). A
+  folha impressa (A4, sempre clara, mesmo no tema escuro) traz a
+  tabela do relatório — parte, planejado, real, diferença com sinal e
+  estado — e o checklist conferido na hora; o .txt junta relatório e
+  checklist. Se a impressão não abrir na janela do programa, o .txt é
+  a alternativa.
+
+- Iniciar com o sistema (opt-in, desligado por padrão): botão na tela do
+  servidor (Servidor → Iniciar com o sistema) grava a entrada de
+  inicialização do Windows/Linux: no Windows abre só na bandeja, sem
+  janela nem navegador; no Linux o servidor abre em segundo plano, sem
+  janela (reabra executando o programa de novo ou em
+  http://127.0.0.1:9387/app neste computador). Instalador e restauração de backup nunca ligam;
+  entrada removida/desligada fora do programa não é recriada sozinha — a
+  tela mostra a divergência entre o desejado e o real. Desinstalar pelo
+  instalador remove a entrada.
+- Preparação SignPath (assinatura gratuita p/ open source): checklist
+  conferido, rascunho de candidatura e política pública prontos em
+  `docs/SIGNPATH.md` — nenhuma conta criada, nada enviado, o programa
+  ainda não é assinado.
+
+## v2.5.0 (publicada em 2026-12-16)
 
 - Perfis de congregação: 2 ou mais no mesmo PC, tela de escolha estilo
   Netflix, troca pelo cabeçalho, circuito com grupo A/B; cadastro atual

@@ -264,6 +264,11 @@ mod tests {
         assert!(sanitized_settings(&backup).is_none());
         backup["settings"] = json!({"sourceLanguage": "en"});
         assert!(sanitized_settings(&backup).is_some());
+        // Autostart: only the desired flag may travel. Restore applies
+        // settings through settings_post, which never touches the OS
+        // entry — enabling still needs the toggle in the app page.
+        backup["settings"] = json!({"autostartEnabled": true});
+        assert_eq!(sanitized_settings(&backup).unwrap()["autostartEnabled"], json!(true));
         // Oversized/forged shapes fail closed.
         backup["mediaItems"] = json!(vec![json!({"x": "y".repeat(70_000)})]);
         assert!(!valid_backup(&backup));

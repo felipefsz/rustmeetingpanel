@@ -1,6 +1,6 @@
 # Dependências — auditoria e vereditos
 
-Data: 2026-12-14 (revisado em 2026-12-16; pública 2.4.0, 2.5.0 em
+Data: 2026-12-14 (revisado em 2026-12-16; pública 2.5.0, 2.6.0 em
 desenvolvimento). Escopo: `Cargo.toml` (15 deps diretas + 3 Windows +
 `winresource` como build-dependency só Windows). `Cargo.lock` tem
 **409 pacotes** (eram 431 antes do enxugamento; inclui

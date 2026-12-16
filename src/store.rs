@@ -276,7 +276,7 @@ pub fn default_state() -> Value {
                 "fastUpdates": true},
             "qrPanelEnabled": true, "qrSelectionMode": "all",
             "qrDisplayMode": "detailed", "qrCustomItems": [], "qrPartIds": [],
-            "qrInPartEnabled": true, "lanEnabled": false,
+            "qrInPartEnabled": true, "lanEnabled": false, "autostartEnabled": false,
             "obsEnabled": false, "obsHost": "127.0.0.1", "obsPort": 4455,
             "obsSceneCover": "", "obsScenePart": "", "obsSceneHidden": "",
             "studyMaterialRotationMode": "manual",
@@ -922,6 +922,7 @@ mod tests {
         assert_eq!(state["overlay"]["speakers"].as_array().unwrap().len(), 4);
         assert_eq!(state["timer"]["autoCover"], true);
         assert_eq!(state["settings"]["qrPanelEnabled"], true);
+        assert_eq!(state["settings"]["autostartEnabled"], false, "autostart é opt-in");
         assert_eq!(state["startup"]["status"], "idle");
     }
 

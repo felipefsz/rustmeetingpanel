@@ -264,6 +264,14 @@
       </div>
       <p class="msg" id="updateMsg"></p>
     </section>
+  <section aria-labelledby="autostartTitle" id="autostartSection" style="--i:4">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.5a8 8 0 1 0 11.4 0"/></svg></span><h2 id="autostartTitle">Iniciar com o sistema</h2></div>
+    <p class="msg" id="autostartMsg" role="status">Verificando…</p>
+    <div class="row">
+      <button id="autostartToggle" type="button" disabled>Verificando…</button>
+    </div>
+    <p class="msg" id="autostartHint">Opcional e desligado por padrão. Só o botão acima liga ou desliga.</p>
+  </section>
   <section aria-labelledby="obsTitle" data-tone="wine" style="--i:5">
     <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg></span><h2 id="obsTitle">OBS — trocar cena automaticamente</h2></div>
     <p class="msg" id="obsMsg">Desligado.</p>
@@ -343,7 +351,11 @@ function uptimeText(seconds) {
 }
 // Tema por aparelho + navegação/menu: mobile-kit.js (independente do PC).
 const VIEW_TITLES = { home: "Meeting Panel", pair: "Parear celular", server: "Servidor", more: "Mais" };
-MobileKit.bindTabs($("tabbar"), (name) => { $("viewTitle").textContent = VIEW_TITLES[name] || "Meeting Panel"; });
+const appTabs = MobileKit.bindTabs($("tabbar"), (name) => { $("viewTitle").textContent = VIEW_TITLES[name] || "Meeting Panel"; });
+if (location.hash === "#autostart") {
+  appTabs.show("server");
+  requestAnimationFrame(() => $("autostartSection")?.scrollIntoView({ block: "center" }));
+}
 MobileKit.bindTopMenu("topMenuBtn", "topMenu");
 MobileKit.bindThemeSegs(document);
 const PROFILE_COLORS = ["#2a6b77", "#942924", "#ab7800", "#577375", "#4f2b0f", "#345050"];
@@ -450,6 +462,7 @@ async function refresh() {
             ? " Descoberta automática ligada nas configurações — vale ao reiniciar com a rede local."
             : "";
     set("lanMsg", lanText + mdnsText);
+    renderAutostart(d.autostart, d.port);
   } catch {
     $("dot").classList.add("off");
     $("seal").className = "seal down";
@@ -503,6 +516,62 @@ async function refreshDevices() {
     }
   } catch { /* status poll already reports a dead server */ }
 }
+let autostart = null; // null until the first status refresh answers
+let autostartPort = 9387;
+function renderAutostart(value, port) {
+  if (port) autostartPort = port;
+  autostart = value && typeof value === "object" ? value : autostart;
+  if (!autostart) return;
+  const en = MobileKit.isEn();
+  const linux = autostart.os === "linux";
+  const localApp = "http://127.0.0.1:" + autostartPort + "/app";
+  const btn = $("autostartToggle");
+  btn.disabled = !autostart.supported;
+  btn.classList.toggle("toggle-on", !!autostart.active);
+  // Verb label, no aria-pressed (same pattern as the LAN toggle):
+  // the button says what pressing it does; the status line says state.
+  btn.textContent = autostart.active
+    ? (en ? "Turn off automatic start" : "Desligar início automático")
+    : autostart.enabled
+      ? (en ? "Activate automatic start" : "Ativar início automático")
+      : (en ? "Turn on automatic start" : "Ligar início automático");
+  set("autostartHint", linux
+    ? (en ? "Optional and off by default. When on, the server starts in the background when you sign in, with no window. To open this screen again, run Meeting Panel again or open " + localApp + " on this computer."
+          : "Opcional e desligado por padrão. Ligado, o servidor abre em segundo plano ao entrar no sistema, sem janela. Para reabrir esta tela, execute o Meeting Panel de novo ou acesse " + localApp + " neste computador.")
+    : (en ? "Optional and off by default. When on, Meeting Panel opens only in the tray when you sign in to Windows, with no window or browser. Click the tray icon to reopen it."
+          : "Opcional e desligado por padrão. Ligado, o Meeting Panel abre só na bandeja ao entrar no Windows, sem janela nem navegador. Use o ícone da bandeja para reabrir."));
+  set("autostartMsg", !autostart.supported
+    ? (en ? "Not supported on this system." : "Não suportado neste sistema.")
+    : autostart.enabled && autostart.active
+      ? (linux
+          ? (en ? "On: the server starts in the background when you sign in, with no window. Open " + localApp + " on this computer to get back here."
+                : "Ligado: o servidor abre em segundo plano ao entrar no sistema, sem janela. Para voltar a esta tela, acesse " + localApp + " neste computador.")
+          : (en ? "On: it opens in the tray when you sign in to Windows."
+                : "Ligado: abre na bandeja ao entrar no Windows."))
+      : autostart.enabled && !autostart.active
+        ? (en ? "On in settings, but not active in the system (removed or turned off outside the program, or restored from a backup). Use the button to activate it again."
+              : "Ligado nas configurações, mas não está ativo no sistema (removido ou desligado fora do programa, ou restaurado de um backup). Use o botão para ativar de novo.")
+        : !autostart.enabled && autostart.active
+          ? (en ? "Active in the system, but off in settings. Turn it off here to align both."
+                : "Ativo no sistema, mas desligado nas configurações. Desligue aqui para alinhar os dois.")
+          : (en ? "Off: the program only opens when you open it." : "Desligado: o programa só abre quando você abre."));
+}
+$("autostartToggle").addEventListener("click", async () => {
+  if (!autostart) return;
+  $("autostartToggle").disabled = true;
+  try {
+    const r = await fetch("/api/autostart", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-MeetingPanel-Action": "1" },
+      body: JSON.stringify({ enabled: !autostart.active }),
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(MobileKit.errorText(d));
+    renderAutostart(d.autostart);
+    await refresh();
+  } catch (e) { set("autostartMsg", e.message); }
+  $("autostartToggle").disabled = !autostart?.supported;
+});
 let lanEnabled = false;
 let mdnsEnabled = false;
 $("mdnsToggle").addEventListener("click", async () => {
@@ -697,6 +766,10 @@ MobileKit.i18n({
   "Copiar endereço": "Copy address",
   "Nenhum celular pareado.": "No phones paired.",
   "Atualização": "Update",
+  "Iniciar com o sistema": "Start with the system",
+  "Ligar início automático": "Turn on automatic start",
+  "Opcional e desligado por padrão. Só o botão acima liga ou desliga.": "Optional and off by default. Only the button above turns it on or off.",
+  "Verificando…": "Checking…",
   "Verificar atualização": "Check for updates",
   "Atualizar agora": "Update now",
   "OBS — trocar cena automaticamente": "OBS — switch scenes automatically",

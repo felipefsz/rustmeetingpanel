@@ -2056,10 +2056,12 @@ button:disabled {
 
 .modal-actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 7px;
     padding-top: 5px;
 }
+#preflightDialog .modal-actions .control-help { flex: 1 1 auto; align-self: center; }
 
 .modal-actions .button {
     min-height: 34px;
@@ -5303,3 +5305,48 @@ body[data-panel-theme="dark"] .date-picker-trigger:hover { background: var(--mon
     outline: 3px solid var(--month-line); outline-offset: 2px;
 }
 .button-compact { min-height: 44px; }
+
+/* Skip link: first Tab stop, visible only on focus. */
+.skip-link {
+    position: absolute; left: 12px; top: -60px; z-index: 400;
+    padding: 10px 16px; border-radius: 0 0 10px 10px;
+    background: var(--surface); color: var(--ink); font-weight: 700;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, .25); transition: top .15s ease;
+}
+.skip-link:focus-visible { top: 0; }
+
+/* Print/export sheet: built by panel.js (textContent only), screen-hidden. */
+#printSheet { display: none; }
+@page { size: A4; margin: 16mm 14mm; }
+@media print {
+    /* Force light ink on white whatever the panel theme is. */
+    html, body { background: #fff !important; color: #111 !important; }
+    /* Only hide the panel when the sheet actually has content
+       (body.print-has-sheet, set by buildPrintSheet): a bare Ctrl+P
+       with nothing to report prints the page as-is, not a blank. */
+    body.print-has-sheet > *:not(#printSheet) { display: none !important; }
+    body.print-has-sheet #printSheet {
+        display: block !important; color: #111; background: #fff;
+        font: 11pt/1.45 system-ui, "Segoe UI", Arial, sans-serif;
+    }
+    #printSheet h1 { font-size: 17pt; margin: 0 0 2mm; }
+    #printSheet h1, #printSheet h2 { break-after: avoid; }
+    #printSheet h2 { font-size: 13pt; margin: 7mm 0 2mm; }
+    #printSheet .print-meta { color: #333; margin: 0 0 4mm; }
+    #printSheet .print-summary { margin: 0 0 4mm; padding: 0; list-style: none; }
+    #printSheet table { width: 100%; border-collapse: collapse; }
+    #printSheet thead { display: table-header-group; }
+    #printSheet th, #printSheet td {
+        border-bottom: .5pt solid #bbb; padding: 1.6mm 2mm;
+        text-align: left; vertical-align: top;
+    }
+    #printSheet th { border-bottom: 1pt solid #111; }
+    #printSheet td.print-num, #printSheet th.print-num { text-align: right; white-space: nowrap; }
+    #printSheet tr { break-inside: avoid; }
+    #printSheet td.print-detail { overflow-wrap: anywhere; }
+    /* Delta keeps its sign in text; color is only a second cue. */
+    #printSheet .print-delta-over { color: #9c1c1c; font-weight: 700; }
+    #printSheet .print-delta-under { color: #14532d; font-weight: 700; }
+    #printSheet .print-status-error { color: #9c1c1c; font-weight: 700; }
+    #printSheet .print-status-warning { color: #7a4d00; font-weight: 700; }
+}

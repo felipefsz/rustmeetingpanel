@@ -118,7 +118,7 @@ fn port_busy_marker() -> Option<(std::time::SystemTime, String)> {
 }
 
 #[cfg(windows)]
-pub fn run(port: u16) {
+pub fn run(port: u16, autostart_launch: bool) {
     use tao::dpi::LogicalSize;
     use tao::event::{Event, WindowEvent};
     use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopWindowTarget};
@@ -259,7 +259,8 @@ pub fn run(port: u16) {
     // server thread and lands on a connection error page. Requests
     // before ready are queued, not dropped.
     let mut server_ready = false;
-    let mut want_window = std::env::var_os("MEETINGPANEL_NO_WINDOW").is_none();
+    // --autostart: tray only at logon; the window opens from the tray.
+    let mut want_window = !autostart_launch && std::env::var_os("MEETINGPANEL_NO_WINDOW").is_none();
     {
         let proxy = event_loop.create_proxy();
         std::thread::spawn(move || {

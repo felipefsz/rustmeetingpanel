@@ -61,6 +61,8 @@ gratuitas — e o que não dá para resolver grátis, dito sem rodeio.
   o SmartScreen e o SignPath usam. Assinar exe e instalador. Azure
   Trusted Signing não serve hoje (indivíduo só EUA/Canadá) e EV não
   pula mais o SmartScreen desde 2024 — não comprar nenhum dos dois.
+  Preparação (checklist, rascunho de candidatura e política pronta,
+  nada enviado): `docs/SIGNPATH.md`.
 - Antivírus: falso positivo se combate com o mesmo pacote — código
   aberto, checksum publicado, atestação de proveniência (quando
 existir, ver acima) e, se um antivírus bloquear, enviar o arquivo para análise no portal gratuito

@@ -1,9 +1,8 @@
 # Empacotamento e distribuição
 
 > Estado (2026-12-16): **Rust é o oficial na `main`** (PowerShell é
-> legado em `legacy/ps1/`). Releases publicadas até a **2.4.0**
-> (Windows + Linux juntos); **2.5.0 em desenvolvimento**,
-> aguardando publicação. Caminho gratuito completo em
+> legado em `legacy/ps1/`). Releases publicadas até a **2.5.0**
+> (Windows + Linux juntos); **2.6.0 em desenvolvimento**. Caminho gratuito completo em
 > `docs/DISTRIBUTION.md` (Camada 5).
 
 ## Forma de distribuição
@@ -68,7 +67,7 @@
   tag `vX.Y.Z` (maior que a do `Cargo.toml` instalado, sem pular
   número), assets `meetingpanel.exe` + `meetingpanel` (artifacts do
   CI); `SHA256SUMS`, .deb, AppImage e instalador NSIS quando anexados.
-  Publicadas até a 2.4.0; 2.5.0 em desenvolvimento.
+  Publicadas até a 2.5.0; 2.6.0 em desenvolvimento.
   Automatizar depois: job no workflow, em push de tag `v*`, que cria a
   release e anexa os assets — requer edição do workflow por quem tem
   acesso.

@@ -54,6 +54,8 @@ Section "Meeting Panel"
     "UninstallString" '"$INSTDIR\uninstall.exe"'
 SectionEnd
 
+; Autostart is opt-in inside the app only: the installer never enables
+; it. Uninstall removes the entry if the operator had turned it on.
 Section "Uninstall"
   ; Program only: storage/ and cache/ (operator data) stay untouched.
   Delete "$INSTDIR\meetingpanel.exe"
@@ -65,4 +67,6 @@ Section "Uninstall"
   RMDir "$SMPROGRAMS\Meeting Panel"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MeetingPanel"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "MeetingPanel"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "MeetingPanel"
 SectionEnd

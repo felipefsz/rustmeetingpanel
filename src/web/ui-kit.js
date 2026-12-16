@@ -84,7 +84,12 @@
             this.typeahead = { text: "", timer: 0 };
             this.isOpen = false;
             if (!this.panel.id) this.panel.id = `ui-panel-${++uid}`;
-            this.trigger.setAttribute("aria-haspopup", menu ? "menu" : "dialog");
+            // Informational popovers (sync status, notification history)
+            // are not dialogs: no aria-haspopup/role=dialog, just an
+            // expanded toggle controlling a labelled group. Keyboard
+            // opening still moves focus into the panel so it is read.
+            this.info = !menu && root.hasAttribute("data-ui-info");
+            if (!this.info) this.trigger.setAttribute("aria-haspopup", menu ? "menu" : "dialog");
             this.trigger.setAttribute("aria-expanded", "false");
             this.trigger.setAttribute("aria-controls", this.panel.id);
             if (menu) {
@@ -93,7 +98,7 @@
                 if (this.trigger.id) this.panel.setAttribute("aria-labelledby", this.trigger.id);
             }
             else {
-                this.panel.setAttribute("role", "dialog");
+                this.panel.setAttribute("role", this.info ? "group" : "dialog");
                 if (!this.panel.hasAttribute("aria-label") && !this.panel.hasAttribute("aria-labelledby")) {
                     this.panel.setAttribute("aria-label", this.trigger.getAttribute("aria-label") || this.trigger.textContent.trim());
                 }
@@ -181,6 +186,10 @@
                 && search.getClientRects().length > 0
                 && getComputedStyle(search).visibility !== "hidden";
             if (searchVisible && target !== "last") { search.focus({ preventScroll: true }); search.select?.(); }
+            else if (this.info && viaKeyboard) {
+                this.panel.tabIndex = -1;
+                this.panel.focus({ preventScroll: true });
+            }
             else if (this.menu) {
                 const items = this.items();
                 if (target === "last") items.at(-1)?.focus();
@@ -293,7 +302,9 @@
                 const focusables = [...this.panel.querySelectorAll("button, [href], input, select, textarea, [tabindex]")]
                     .filter((el) => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length > 0);
                 const edge = event.shiftKey ? focusables[0] : focusables.at(-1);
-                if (document.activeElement === edge) this.close({ restoreFocus: false });
+                if (document.activeElement === this.panel || document.activeElement === edge) {
+                    this.close({ restoreFocus: false });
+                }
                 return;
             }
             if (!this.menu) return;

@@ -34,6 +34,13 @@ headers CORS. Aparelhos pareados podem ser revogados na janela do app.
   alheios, guid da congregação ou diagnósticos) em `/api/state`, SSE e
   `/api/calendar`; revogar o aparelho ou expirar a sessão encerra o stream
   ao vivo em até um ping.
+- Iniciar com o sistema é opt-in e desligado por padrão
+  (`settings.autostartEnabled`): só o botão na tela do servidor, neste PC
+  (rota localhost-only com CSRF), grava a entrada do sistema (Windows:
+  valor `MeetingPanel` no `HKCU\...\Run`; Linux:
+  `~/.config/autostart/meetingpanel.desktop`). Instalador e restauração de
+  backup nunca ligam; se a entrada for removida/desligada fora do programa,
+  ele não recria sozinho — mostra a divergência na tela do servidor.
 - Descoberta mDNS é opt-in e desligada por padrão; só anuncia o serviço na
   rede local, sem abrir acesso (pareamento continua obrigatório).
 - Atualização automática: só releases do GitHub do próprio projeto,

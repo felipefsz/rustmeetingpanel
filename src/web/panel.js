@@ -318,9 +318,7 @@ const elements = {
 };
 
 const priorityElements = {
-    hud: document.querySelector("#priorityHud"),
-    live: document.querySelector("#priorityLiveIndicator"),
-    liveLabel: document.querySelector("#priorityLiveIndicatorLabel")
+    hud: document.querySelector("#priorityHud")
 };
 let overviewActiveIdentity = "";
 const openDialogStack = [];
@@ -331,23 +329,35 @@ const dialogCloseTimers = new WeakMap();
 const dialogTransitionTokens = new WeakMap();
 let priorityResizeObserver = null;
 
+let onAirAnnounced = null; // null = baseline not established yet
 function syncPriorityHud() {
+    // Visual VIVO pill + its priority-HUD mirror (above modal dialogs)
+    // are aria-hidden; screen readers get the state change once, from
+    // the visually-hidden #onAirLive status region. The initial state
+    // is never announced: only a real transition speaks.
     const live = Boolean(elements.liveIndicator?.classList.contains("is-visible"));
-    const fullscreenElement = document.getElementById("videoFullscreenModal");
-    const fullscreen = Boolean(fullscreenElement && !fullscreenElement.hidden);
-    const modalOpen = Boolean(document.querySelector("dialog[open]"));
-    const mirror = live && (modalOpen || fullscreen);
-    if (priorityElements.live) {
-        priorityElements.live.hidden = !mirror;
-        priorityElements.live.setAttribute("aria-hidden", String(!mirror));
-        priorityElements.live.setAttribute("aria-label", elements.liveIndicator?.getAttribute("aria-label") || "");
-        priorityElements.live.classList.toggle("is-visible", mirror);
+    const mirror = document.getElementById("priorityLiveIndicator");
+    if (mirror) {
+        mirror.hidden = !live;
+        mirror.classList.toggle("is-visible", live);
+        const label = document.getElementById("priorityLiveLabel");
+        if (label) {
+            label.textContent = elements.liveIndicatorLabel?.textContent || uiText("live", "VIVO");
+            label.hidden = Boolean(elements.liveIndicatorLabel?.hidden);
+        }
     }
-    if (priorityElements.liveLabel) priorityElements.liveLabel.textContent = elements.liveIndicatorLabel?.textContent || uiText("live", "VIVO");
-    const liveSpace = mirror ? Math.ceil(priorityElements.live?.getBoundingClientRect().height || 0) + 28 : 0;
-    const liveAtBottom = document.body.dataset.liveIndicatorPosition?.startsWith("bottom");
-    document.documentElement.style.setProperty("--live-hud-top", `${liveAtBottom ? 0 : liveSpace}px`);
-    document.documentElement.style.setProperty("--live-hud-bottom", `${liveAtBottom ? liveSpace : 0}px`);
+    const atBottom = String(document.body?.dataset.liveIndicatorPosition || "").startsWith("bottom");
+    document.documentElement.style.setProperty("--live-hud-top", live && !atBottom ? "54px" : "0px");
+    document.documentElement.style.setProperty("--live-hud-bottom", live && atBottom ? "54px" : "0px");
+    if (onAirAnnounced === null) { onAirAnnounced = live; return; }
+    if (live === onAirAnnounced) return;
+    onAirAnnounced = live;
+    const announcer = document.getElementById("onAirLive");
+    if (announcer) {
+        announcer.textContent = live
+            ? uiText("contentOnAir", "Há conteúdo no ar")
+            : uiText("nothingOnAir", "Nenhum conteúdo no ar");
+    }
 }
 
 function setupPriorityHud() {
@@ -535,6 +545,7 @@ let commandPaletteIndexCache = { key: "", entries: [] };
 let multiviewTransitionToken = 0;
 let preflightRequest = null;
 let preflightPendingCount = 0;
+let lastPreflightReport = null;
 let touchGestureBindings = [];
 let timelineCollapseToken = 0;
 let timelineCollapseInitialized = false;
@@ -734,9 +745,22 @@ function showDialog(dialog, source = document.activeElement) {
     window.PanelMotion?.openDialog(dialog, source);
     if (dialog.id === "settingsDialog") dialog.querySelector(".settings-pages")?.scrollTo({ top: 0 });
     if (!dialog.contains(document.activeElement) || document.activeElement === dialog) {
-        const initial = dialog.querySelector("[autofocus]")
-            || dialog.querySelector(".modal-close, .icon-button[aria-label]")
-            || dialog.querySelector("input:not([type=hidden]), select, textarea, button:not([disabled])");
+        // Land on the first field (or the title), never on the close X:
+        // a screen reader should hear what the dialog is, not "Fechar".
+        const titleId = dialog.getAttribute("aria-labelledby");
+        const title = titleId ? document.getElementById(titleId) : dialog.querySelector("h2");
+        if (title && !title.hasAttribute("tabindex")) title.setAttribute("tabindex", "-1");
+        // First VISIBLE field: hidden settings pages/panels must not
+        // swallow the initial focus (it would land nowhere audible).
+        const isVisible = (el) => Boolean(el) && !el.disabled
+            && (typeof el.checkVisibility === "function"
+                ? el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+                : el.getClientRects().length > 0);
+        const fields = dialog.querySelectorAll(
+            "[autofocus], input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled])");
+        const initial = [...fields].find(isVisible)
+            || title
+            || [...dialog.querySelectorAll("button:not([disabled]):not(.modal-close)")].find(isVisible);
         initial?.focus?.({ preventScroll: true });
     }
     window.requestAnimationFrame(restorePageScroll);
@@ -1047,9 +1071,9 @@ function notify(message, tone = "info", options = {}) {
         detail.hidden = true;
         const progress = document.createElement("div");
         progress.className = "toast-progress";
-        progress.setAttribute("role", "progressbar");
-        progress.setAttribute("aria-valuemin", "0");
-        progress.setAttribute("aria-valuemax", "100");
+        // Decorative for AT: the toast itself (role=status/alert)
+        // announces the message; a live progressbar would chatter %.
+        progress.setAttribute("aria-hidden", "true");
         progress.hidden = true;
         progress.append(document.createElement("span"));
         const action = document.createElement("button");
@@ -1114,8 +1138,6 @@ function notify(message, tone = "info", options = {}) {
     if (hasProgress) {
         const percent = Math.max(0, Math.min(100, Number(options.progress) || 0));
         if (options.progressId) progress.id = options.progressId;
-        progress.setAttribute("aria-label", options.progressLabel || displayMessage);
-        progress.setAttribute("aria-valuenow", String(Math.round(percent)));
         progress.firstElementChild.style.width = `${percent}%`;
     }
     armToast(toast, options.duration ?? 3600);
@@ -1827,7 +1849,9 @@ function renderWeekendSongList() {
                 : "Não foi possível carregar o catálogo oficial de cânticos. Verifique a conexão e abra novamente.";
         fragment.append(empty);
     }
-    for (const song of filtered) {
+    const hadFocusInList = list.contains(document.activeElement);
+    const anySelected = filtered.some(song => Number(song.number) === Number(weekendSongSelectedNumber));
+    filtered.forEach((song, index) => {
         const button = document.createElement("button");
         const selected = Number(song.number) === Number(weekendSongSelectedNumber);
         button.type = "button";
@@ -1835,6 +1859,8 @@ function renderWeekendSongList() {
         button.dataset.songNumber = String(song.number);
         button.setAttribute("role", "radio");
         button.setAttribute("aria-checked", String(selected));
+        // Roving tabindex: one Tab stop for the whole radiogroup.
+        button.tabIndex = selected || (!anySelected && index === 0) ? 0 : -1;
         const number = document.createElement("span");
         number.className = "song-picker-number";
         number.textContent = String(song.number);
@@ -1849,8 +1875,16 @@ function renderWeekendSongList() {
             updateWeekendSongPicker();
         });
         fragment.append(button);
-    }
+    });
     list.replaceChildren(fragment);
+    // Re-render must not drop keyboard focus to <body>: restore it on
+    // the selected radio when focus was inside the list.
+    if (hadFocusInList) {
+        // Selected radio, or the first one when the filter hid it:
+        // focus must never fall back to <body> mid-list.
+        (list.querySelector('[role="radio"][aria-checked="true"]')
+            || list.querySelector('[role="radio"]'))?.focus({ preventScroll: true });
+    }
     list.setAttribute("aria-busy", String(weekendSongCatalogStatus === "loading" && !filtered.length));
 }
 
@@ -2107,7 +2141,6 @@ function renderActionState() {
     elements.resourceVisibilityToggle.checked = resourceVisible;
     elements.resourceVisibilityLabel.textContent = resourceVisible ? uiText("onAir", "No ar") : uiText("hidden", "Oculto");
     elements.liveIndicator.classList.toggle("is-visible", anythingOnAir);
-    elements.liveIndicator.setAttribute("aria-label", anythingOnAir ? uiText("contentOnAir", "Há conteúdo no ar") : uiText("nothingOnAir", "Nenhum conteúdo no ar"));
     syncPriorityHud();
     [elements.showCover, elements.showSelectedPart, elements.showTimer, elements.showProgramPart, elements.showResource].forEach((button) => {
         if (!button) return;
@@ -2458,11 +2491,14 @@ function buildCommandPaletteIndex() {
         ["openProfiles", uiText("commandProfiles", "Perfis de congregação"), "", "perfis profiles congregacao congregation trocar switch conta account"],
         ["openGuide", uiText("commandGuide", "Guia rápido"), "", "guia guide ajuda help manual tutorial"],
         ["copyReport", uiText("commandReport", "Copiar relatório da reunião"), "", "relatorio report tempos times copiar copy"],
+        ["printReport", uiText("commandPrintReport", "Imprimir relatório e checklist"), "", "imprimir print relatorio report checklist papel paper pdf"],
+        ["exportReport", uiText("commandExportReport", "Exportar relatório em .txt"), "", "exportar export relatorio report txt arquivo file baixar download"],
         ["toggleTheme", uiText("commandTheme", "Alternar tema claro/escuro"), "", "tema theme claro escuro light dark modo mode"],
         ["toggleRehearsal", uiText("commandRehearsal", "Modo ensaio"), "", "ensaio rehearsal teste test nada ao ar"],
         ["exportBackup", uiText("commandBackup", "Exportar backup"), "", "backup exportar export salvar save copia copy"],
         ["restoreBackup", uiText("commandRestoreBackup", "Restaurar backup de arquivo"), "", "backup restaurar restore importar import arquivo file"],
         ["openServerScreen", uiText("commandLanObs", "Rede local, celular e OBS (tela do servidor)"), "", "rede local lan celular phone parear pair qr obs servidor server wifi"],
+        ["openAutostart", uiText("commandAutostart", "Iniciar com o sistema"), "", "iniciar sistema autostart automatico logon boot bandeja tray servidor server"],
         ["refreshWeek", uiText("commandRefreshWeek", "Atualizar a semana"), "", "atualizar refresh semana week recarregar reload baixar download"]
     ];
     // Dead commands are not listed: disabled features stay out.
@@ -2625,11 +2661,14 @@ function activateCommandPaletteResult(entry) {
             case "openProfiles": window.setTimeout(() => openProfilesDialog(), 60); break;
             case "openGuide": window.open("/guide", "_blank", "noopener"); break;
             case "copyReport": document.getElementById("copyReport")?.click(); break;
+            case "printReport": void printMeetingReport(); break;
+            case "exportReport": void exportMeetingReportTxt(); break;
             case "toggleTheme": elements.themeToggle?.click(); break;
             case "toggleRehearsal": document.getElementById("rehearsalToggle")?.click(); break;
             case "exportBackup": document.getElementById("exportBackup")?.click(); break;
             case "restoreBackup": window.setTimeout(() => { openSettingsDialog("reset"); document.getElementById("restoreBackup")?.focus(); }, 60); break;
             case "openServerScreen": window.open("/app", "_blank", "noopener"); break;
+            case "openAutostart": window.open("/app#autostart", "_blank", "noopener"); break;
             case "refreshWeek": refreshWeek(); break;
             case "mediaPlayPause": runShortcut("mediaPlayPause"); break;
             case "mediaRewind10": runShortcut("mediaRewind10"); break;
@@ -2672,6 +2711,12 @@ function renderCommandPaletteResults(query = "") {
     commandPaletteResults = matches;
     commandPaletteIndex = matches.length ? Math.min(Math.max(commandPaletteIndex, 0), matches.length - 1) : -1;
     elements.commandPaletteInput?.setAttribute("aria-expanded", String(matches.length > 0));
+    const paletteCount = document.getElementById("commandPaletteCount");
+    if (paletteCount) {
+        paletteCount.textContent = matches.length === 1
+            ? uiText("paletteResultsOne", "1 resultado")
+            : uiTextFormat("paletteResultsMany", "{count} resultados", { count: matches.length });
+    }
     elements.commandPaletteResults.replaceChildren();
     elements.commandPaletteEmpty.hidden = matches.length > 0;
     elements.commandPaletteEmpty.textContent = normalizedQuery
@@ -3013,8 +3058,10 @@ function renderTimelineTrack() {
     const fragment = document.createDocumentFragment();
     items.forEach((item) => {
         const segment = item.kind === "part" ? document.createElement("button") : document.createElement("div");
-        segment.setAttribute("role", "listitem");
+        // A button cannot be a listitem; non-interactive segments are
+        // labelled images so their aria-label is actually exposed.
         if (item.kind === "part") segment.type = "button";
+        else segment.setAttribute("role", "img");
         segment.className = "timeline-segment";
         segment.dataset.section = String(item.sectionKey || item.part?.sectionKey || (item.kind === "song" ? "song" : "neutral"));
         segment.dataset.kind = String(item.kind || "part");
@@ -3069,6 +3116,35 @@ function songSeekPosition(phase, video, timeline, segmentElapsed) {
     return Math.abs(position - segmentElapsed) > 2 ? position : null;
 }
 
+let pacingBandAnnounced = ""; // "" = baseline not established yet
+let pacingBandPending = { band: "", since: 0 };
+function announcePacingBand(band) {
+    // Screen readers hear band changes (on time / attention / critical),
+    // never the per-second offset ticking in #timelinePacing. The first
+    // band is a silent baseline, and a new band must hold ~10 s before
+    // it speaks, so a boundary flicker never announces back and forth.
+    if (!band || band === pacingBandAnnounced) { pacingBandPending.band = ""; return; }
+    if (!pacingBandAnnounced) { pacingBandAnnounced = band; return; }
+    const now = Date.now();
+    if (pacingBandPending.band !== band) {
+        pacingBandPending = { band, since: now };
+        return;
+    }
+    if (now - pacingBandPending.since < 10000) return;
+    pacingBandPending.band = "";
+    pacingBandAnnounced = band;
+    const announcer = document.getElementById("pacingLive");
+    if (!announcer) return;
+    const labels = {
+        onTime: uiText("pacingBandOnTime", "Ritmo da reunião: no ritmo"),
+        early: uiText("pacingBandEarly", "Ritmo da reunião: adiantado"),
+        attention: uiText("pacingBandAttention", "Ritmo da reunião: atenção, atrasando"),
+        critical: uiText("pacingBandCritical", "Ritmo da reunião: crítico, bem atrasado"),
+        unknown: uiText("pacingBandUnknown", "Ritmo da reunião: indeterminado")
+    };
+    announcer.textContent = labels[band] || "";
+}
+
 function updateTimelinePacing() {
     const settings = operationSettings();
     if (!elements.timelinePacing || !elements.timelineStatus) return;
@@ -3079,6 +3155,7 @@ function updateTimelinePacing() {
         const status = uiText("timelineDisabled", "A linha do tempo esta desativada nas configuracoes.");
         if (elements.timelineStatus.textContent !== status) elements.timelineStatus.textContent = status;
         elements.timelineReset.disabled = true;
+        pacingBandAnnounced = ""; pacingBandPending.band = "";
         return;
     }
     const timeline = state?.operation?.timeline || {};
@@ -3091,6 +3168,7 @@ function updateTimelinePacing() {
         const status = uiText("timelineAutoHint", "O ritmo começa quando o primeiro temporizador é iniciado.");
         if (elements.timelineStatus.textContent !== status) elements.timelineStatus.textContent = status;
         elements.timelineReset.disabled = true;
+        pacingBandAnnounced = ""; pacingBandPending.band = "";
         return;
     }
     if (!hasSession) {
@@ -3100,6 +3178,7 @@ function updateTimelinePacing() {
         const status = uiText("timelineWaitingForTimer", "Aguardando o primeiro temporizador.");
         if (elements.timelineStatus.textContent !== status) elements.timelineStatus.textContent = status;
         elements.timelineReset.disabled = true;
+        pacingBandAnnounced = ""; pacingBandPending.band = "";
         return;
     }
     const items = timelineItems();
@@ -3185,8 +3264,11 @@ function updateTimelinePacing() {
         : uiText("timelineNoDurations", "Ritmo indeterminado");
     if (elements.timelinePacing.textContent !== pacingText) {
         elements.timelinePacing.textContent = pacingText;
-        elements.timelinePacing.setAttribute("aria-label", pacingText);
     }
+    announcePacingBand(!canPaceSafely ? "unknown"
+        : delta > warning ? "critical"
+        : delta > tolerance ? "attention"
+        : delta < -tolerance ? "early" : "onTime");
     const statusText = uiTextFormat("timelineActiveExpected", "{phase} - Atual: {active} - Proximo: {expected}", {
         phase: phaseLabels[phase] || uiText("timelineRunningStatus", "Em andamento"),
         active: active?.title || uiText("timelineActiveLabel", "Nenhum bloco ativo"),
@@ -3425,6 +3507,7 @@ function preflightStatusLabel(status) {
 }
 
 function renderPreflightReport(report) {
+    if (report) lastPreflightReport = report;
     const list = elements.preflightList;
     if (!list) return;
     list.replaceChildren();
@@ -3511,6 +3594,7 @@ function preflightPendingText(pending) {
 }
 
 function updatePreflightBadge(report) {
+    if (report) lastPreflightReport = report;
     const checks = Array.isArray(report?.checks) ? report.checks : [];
     const items = Array.isArray(report?.items) ? report.items : [];
     const pending = [...checks, ...items]
@@ -4311,11 +4395,25 @@ function syncSectionNavigation() {
     if (!elements.sectionRailList) return;
     const sections = [...elements.dockSections.querySelectorAll(":scope > .dock-section")];
     sections.forEach((section) => {
+        const heading = section.querySelector("h2")?.textContent?.trim() || section.dataset.sectionId || "";
         const handle = section.querySelector(":scope .section-drag-handle");
-        if (!handle) return;
-        handle.setAttribute("aria-label", uiText("reorderSection", "Reorganizar seção"));
-        handle.title = uiText("reorderSectionHint", "Arraste ou use as setas para reorganizar");
-        handle.dataset.uiShortcut = "↑ ↓ Home End";
+        if (handle) {
+            handle.setAttribute("aria-label",
+                uiTextFormat("reorderSectionNamed", "Reorganizar seção {section}", { section: heading }));
+            handle.setAttribute("aria-describedby", "sectionHandleHint");
+            handle.title = uiText("reorderSectionHint", "Arraste ou use as setas para reorganizar");
+            handle.dataset.uiShortcut = "↑ ↓ Home End";
+        }
+        const resize = section.querySelector(":scope > .section-resize-handle");
+        if (resize) {
+            resize.setAttribute("aria-label",
+                uiTextFormat("resizeSectionNamed", "Redimensionar seção {section}", { section: heading }));
+            resize.setAttribute("aria-describedby", "sectionHandleHint");
+        }
+    });
+    document.querySelectorAll("[data-speaker-field='showDescription']").forEach((input) => {
+        input.setAttribute("aria-label", uiTextFormat("showDescriptionSlot",
+            "Mostrar descrição da LT {index}", { index: Number(input.dataset.index) + 1 }));
     });
     const buttons = new Map(elements.sectionRailButtons.map(button => [button.dataset.sectionTarget, button]));
     const orderedButtons = sections.map(section => buttons.get(section.dataset.sectionId)).filter(Boolean);
@@ -4333,7 +4431,7 @@ function syncSectionNavigation() {
     scheduleSectionNavigationUpdate();
 }
 
-function locateDockSection(sectionId, block = "start") {
+function locateDockSection(sectionId, block = "start", { focusHeading = false } = {}) {
     const target = elements.dockSections.querySelector(`[data-section-id="${sectionId}"]`);
     if (!target || target.hidden) return;
     const reduced = document.body.dataset.motion !== "full"
@@ -4344,11 +4442,26 @@ function locateDockSection(sectionId, block = "start") {
     target.classList.add("is-located");
     target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block, inline: "nearest" });
     window.setTimeout(() => target.classList.remove("is-located"), 650);
+    if (focusHeading) {
+        const heading = target.querySelector("h2");
+        if (heading) {
+            if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+            heading.focus({ preventScroll: true });
+        }
+    }
 }
 
 function setupSectionNavigation() {
     elements.sectionRailButtons.forEach((button) => {
-        button.addEventListener("click", () => locateDockSection(button.dataset.sectionTarget));
+        // Keyboard activation (detail 0) moves focus to the heading so
+        // the next Tab lands inside the section, not back on the rail.
+        button.addEventListener("click", (event) =>
+            locateDockSection(button.dataset.sectionTarget, "start", { focusHeading: event.detail === 0 }));
+    });
+    document.getElementById("skipLink")?.addEventListener("click", (event) => {
+        event.preventDefault();
+        document.getElementById("operationHeading")?.focus({ preventScroll: false });
+        document.getElementById("operationStrip")?.scrollIntoView({ block: "start" });
     });
     window.addEventListener("scroll", () => scheduleSectionNavigationUpdate(), { passive: true });
     document.addEventListener("focusin", (event) => {
@@ -6029,7 +6142,9 @@ function setupSectionResizing() {
         handle.type = "button";
         handle.className = "section-resize-handle";
         handle.title = uiText("resizeHint", "Arraste ou clique para alternar o tamanho");
-        handle.setAttribute("aria-label", uiText("resizeSection", "Redimensionar seção"));
+        handle.setAttribute("aria-label", uiTextFormat("resizeSectionNamed", "Redimensionar seção {section}",
+            { section: section.querySelector("h2")?.textContent?.trim() || section.dataset.sectionId || "" }));
+        handle.setAttribute("aria-describedby", "sectionHandleHint");
         handle.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 4 2 8l3 4M11 4l3 4-3 4"/></svg>';
         section.append(handle);
         handle.dataset.uiShortcut = "← → Home End";
@@ -6171,6 +6286,19 @@ elements.meetingModeButtons.forEach((button) => button.addEventListener("click",
 elements.meetingMode.addEventListener("change", () => setMeetingMode(elements.meetingMode.value));
 elements.chooseWeekendSong?.addEventListener("click", event => void openWeekendSongPicker(event.currentTarget));
 elements.weekendSongSearch?.addEventListener("input", () => renderWeekendSongList());
+elements.weekendSongList?.addEventListener("keydown", (event) => {
+    if (!["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft", "Home", "End"].includes(event.key)) return;
+    const radios = [...elements.weekendSongList.querySelectorAll('[role="radio"]')];
+    const index = radios.indexOf(document.activeElement);
+    if (index < 0 || !radios.length) return;
+    event.preventDefault();
+    const next = event.key === "Home" ? 0
+        : event.key === "End" ? radios.length - 1
+        : (index + (["ArrowDown", "ArrowRight"].includes(event.key) ? 1 : -1) + radios.length) % radios.length;
+    weekendSongSelectedNumber = Number(radios[next].dataset.songNumber) || 0;
+    renderWeekendSongList();
+    updateWeekendSongPicker();
+});
 elements.weekendSongClear?.addEventListener("click", () => {
     weekendSongSelectedNumber = 0;
     renderWeekendSongList();
@@ -6480,11 +6608,20 @@ for (const [fieldId, buttonId] of [["congregationSearch", "congregationSearchBtn
 document.getElementById("congregationSearchBtn").addEventListener("click", async () => {
     const query = document.getElementById("congregationSearch").value.trim();
     const box = document.getElementById("congregationResults");
+    const status = document.getElementById("congregationStatus");
     box.replaceChildren();
     if (query.length < 3) return;
+    if (status) status.textContent = uiText("congregationSearching", "Buscando congregações…");
     try {
         const result = await request(`/api/congregations?q=${encodeURIComponent(query)}`);
         const list = result.congregations || [];
+        if (status) {
+            status.textContent = !list.length
+                ? uiText("congregationNotFound", "Nenhuma congregação encontrada. Confira o nome ou ID.")
+                : list.length === 1
+                    ? uiText("congregationResultsOne", "1 congregação encontrada")
+                    : uiTextFormat("congregationResultsMany", "{count} congregações encontradas", { count: list.length });
+        }
         if (!list.length) { box.textContent = uiText("congregationNotFound", "Nenhuma congregação encontrada. Confira o nome ou ID."); return; }
         for (const item of list) {
             const button = document.createElement("button");
@@ -6501,7 +6638,10 @@ document.getElementById("congregationSearchBtn").addEventListener("click", async
             });
             box.append(button);
         }
-    } catch (error) { box.textContent = error?.message || uiText("hubOffline", "Sem conexão com o site oficial. Confira a internet e tente de novo."); }
+    } catch (error) {
+        box.textContent = error?.message || uiText("hubOffline", "Sem conexão com o site oficial. Confira a internet e tente de novo.");
+        if (status) status.textContent = box.textContent;
+    }
 });
 document.getElementById("cachePrune").addEventListener("click", async () => {
     const result = await request("/api/cache/prune", { method: "POST", body: "{}" });
@@ -6582,6 +6722,12 @@ function buildMeetingReportText(timeline, dateRange) {
                 if (item.durationKnown !== false) line += ` · ${signed(actual - planned)}`;
             }
             line += " ✓";
+        } else if (item.id === timeline.activeItemId
+            && seconds(timeline.segmentElapsedSeconds) > 0) {
+            // Part in progress: partial real time, clearly labelled;
+            // it stays out of the completed totals above.
+            line += ` · ${uiText("reportActualPartial", "real parcial")} ${fmt(timeline.segmentElapsedSeconds)}`
+                + ` · ${uiText("reportStatusRunning", "Em andamento")}`;
         }
         lines.push(line);
     }
@@ -6617,6 +6763,229 @@ document.getElementById("copyReport").addEventListener("click", async () => {
     if (await copyTextWithFallback(text)) notify(uiText("reportCopied", "Relatório copiado."), "success");
     else notify(uiText("reportCopyFailed", "Não foi possível copiar o relatório."), "error");
 });
+
+// ---- Print / export -------------------------------------------------
+// One sheet (#printSheet, screen-hidden) with the meeting report table
+// and the pre-meeting checklist. Built with textContent only; the print
+// CSS forces light ink on white in either theme. window.print() inside
+// the wry/WebView2 window still needs confirming on the operator PC;
+// the .txt export is the always-available fallback.
+function buildChecklistText(report) {
+    const checks = Array.isArray(report?.checks) ? report.checks : [];
+    const items = Array.isArray(report?.items) ? report.items : [];
+    if (!checks.length && !items.length) return "";
+    const lines = [uiText("preflightTitle", "Checklist pré-reunião")];
+    if (report?.checkedAt) {
+        lines.push(uiTextFormat("checkedAt", "Verificado às {time}",
+            { time: formatTimestamp(report.checkedAt) }));
+    }
+    for (const entry of [...checks, ...items]) {
+        const detail = entry.detail ? ` — ${entry.detail}` : "";
+        lines.push(`- ${entry.label || entry.title || uiText("check", "Verificação")}: ${preflightStatusLabel(entry.status)}${detail}`);
+    }
+    return lines.join("\n");
+}
+
+async function freshPreflightReport() {
+    // Re-check before printing/exporting; offline or server error falls
+    // back to the last report we already have instead of blocking.
+    try {
+        const report = await request("/api/preflight");
+        renderPreflightReport(report);
+        return report;
+    } catch {
+        return lastPreflightReport;
+    }
+}
+
+function buildPrintSheet(report) {
+    const sheet = document.getElementById("printSheet");
+    if (!sheet) return false;
+    sheet.replaceChildren();
+    const timeline = state?.operation?.timeline;
+    const schedule = Array.isArray(timeline?.schedule) ? timeline.schedule : [];
+    const checks = Array.isArray(report?.checks) ? report.checks : [];
+    const items = Array.isArray(report?.items) ? report.items : [];
+    if (!schedule.length && !checks.length && !items.length) {
+        document.body.classList.remove("print-has-sheet");
+        return false;
+    }
+    const el = (tag, text, className) => {
+        const node = document.createElement(tag);
+        if (text != null) node.textContent = text;
+        if (className) node.className = className;
+        return node;
+    };
+    const dateRange = state?.meeting?.dateRange || "";
+    sheet.append(el("h1",
+        `${uiText("reportTitle", "Relatório da reunião")}${dateRange ? ` — ${dateRange}` : ""}`));
+    const congregation = state?.settings?.congregation?.name || "";
+    const generated = uiTextFormat("printGeneratedAt", "Gerado em {time}",
+        { time: new Date().toLocaleString(interfaceLocale()) });
+    sheet.append(el("p", [congregation, generated].filter(Boolean).join(" · "), "print-meta"));
+
+    if (schedule.length) {
+        // Summary lines come from the same builder as copy/.txt so the
+        // numbers can never drift between outputs.
+        const reportLines = buildMeetingReportText(timeline, dateRange).split("\n");
+        const summary = el("ul", null, "print-summary");
+        for (const line of reportLines.slice(1)) {
+            if (line.startsWith("- ")) break;
+            summary.append(el("li", line));
+        }
+        sheet.append(summary);
+        const completed = new Set(Array.isArray(timeline.completedItemIds)
+            ? timeline.completedItemIds : []);
+        const actualByItem = timeline.actualSecondsByItemId
+            && typeof timeline.actualSecondsByItemId === "object"
+            ? timeline.actualSecondsByItemId : {};
+        const seconds = (value) => Math.max(0, Math.floor(Number(value) || 0));
+        const fmt = (value) => `${Math.floor(seconds(value) / 60)}:${String(seconds(value) % 60).padStart(2, "0")}`;
+        const table = el("table");
+        const head = el("thead");
+        const headRow = el("tr");
+        headRow.append(
+            el("th", uiText("printColumnPart", "Parte")),
+            el("th", uiText("printColumnPlanned", "Planejado (min:s)"), "print-num"),
+            el("th", uiText("printColumnActual", "Real (min:s)"), "print-num"),
+            el("th", uiText("printColumnDelta", "Diferença (min:s)"), "print-num"),
+            el("th", uiText("printColumnStatus", "Estado")));
+        head.append(headRow);
+        const body = el("tbody");
+        for (const item of schedule) {
+            const done = completed.has(item.id);
+            const running = !done && item.id === timeline.activeItemId
+                && seconds(timeline.segmentElapsedSeconds) > 0;
+            const hasActual = done && item.id in actualByItem;
+            const planned = seconds(item.durationSeconds);
+            const row = el("tr");
+            row.append(el("td", item.title || item.id));
+            row.append(el("td", item.durationKnown === false ? "—" : fmt(planned), "print-num"));
+            row.append(el("td", hasActual ? fmt(actualByItem[item.id])
+                : running ? fmt(timeline.segmentElapsedSeconds) : "—", "print-num"));
+            let deltaText = "—";
+            let deltaClass = "print-num";
+            if (hasActual && item.durationKnown !== false) {
+                const delta = seconds(actualByItem[item.id]) - planned;
+                deltaText = `${delta > 0 ? "+" : delta < 0 ? "-" : ""}${fmt(Math.abs(delta))}`;
+                if (delta > 0) deltaClass += " print-delta-over";
+                else if (delta < 0) deltaClass += " print-delta-under";
+            }
+            row.append(el("td", deltaText, deltaClass));
+            row.append(el("td", done
+                ? uiText("reportStatusDone", "Concluída")
+                : running
+                    ? uiText("reportStatusRunning", "Em andamento")
+                    : uiText("reportStatusPending", "Pendente")));
+            body.append(row);
+        }
+        table.append(head, body);
+        sheet.append(table);
+    }
+
+    if (checks.length || items.length) {
+        sheet.append(el("h2", uiText("preflightTitle", "Checklist pré-reunião")));
+        if (report?.checkedAt) {
+            sheet.append(el("p", uiTextFormat("checkedAt", "Verificado às {time}",
+                { time: formatTimestamp(report.checkedAt) }), "print-meta"));
+        }
+        const table = el("table");
+        const head = el("thead");
+        const headRow = el("tr");
+        headRow.append(
+            el("th", uiText("printCheckColumn", "Verificação")),
+            el("th", uiText("printDetailColumn", "Detalhe")),
+            el("th", uiText("printColumnStatus", "Estado")));
+        head.append(headRow);
+        const body = el("tbody");
+        for (const entry of [...checks, ...items]) {
+            const row = el("tr");
+            row.append(el("td", entry.label || entry.title || uiText("check", "Verificação")));
+            row.append(el("td", entry.detail || "", "print-detail"));
+            const status = ["ok", "warning", "error"].includes(entry.status)
+                ? entry.status : "unknown";
+            row.append(el("td", preflightStatusLabel(entry.status),
+                `print-status-${status}`));
+            body.append(row);
+        }
+        table.append(head, body);
+        sheet.append(table);
+    }
+    document.body.classList.add("print-has-sheet");
+    return true;
+}
+
+let reportActionBusy = false;
+function setReportBusy(busy) {
+    reportActionBusy = busy;
+    for (const id of ["printReport", "exportReport", "printChecklist", "exportChecklist"]) {
+        const button = document.getElementById(id);
+        if (!button) continue;
+        button.disabled = busy;
+        if (busy) button.setAttribute("aria-busy", "true");
+        else button.removeAttribute("aria-busy");
+    }
+}
+
+async function printMeetingReport() {
+    if (reportActionBusy) return;
+    setReportBusy(true);
+    try {
+        const report = await freshPreflightReport();
+        if (!buildPrintSheet(report)) {
+            notify(uiText("reportEmpty", "Sem reunião carregada: nada para relatar ainda."), "info");
+            return;
+        }
+        window.print();
+    } finally {
+        setReportBusy(false);
+    }
+}
+
+async function exportMeetingReportTxt() {
+    if (reportActionBusy) return;
+    setReportBusy(true);
+    try {
+    const report = await freshPreflightReport();
+    const parts = [
+        buildMeetingReportText(state?.operation?.timeline, state?.meeting?.dateRange || ""),
+        buildChecklistText(report)
+    ].filter(Boolean);
+    if (!parts.length) {
+        notify(uiText("reportEmpty", "Sem reunião carregada: nada para relatar ainda."), "info");
+        return;
+    }
+    const blob = new Blob([`${parts.join("\n\n")}\n`],
+        { type: "text/plain;charset=utf-8" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    // Local date (not UTC) and a filename in the interface language.
+    const now = new Date();
+    const stamp = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+        .map((part, index) => index ? String(part).padStart(2, "0") : String(part)).join("-");
+    link.download = interfaceLocale() === "en-US"
+        ? `meetingpanel-report-${stamp}.txt`
+        : `meetingpanel-relatorio-${stamp}.txt`;
+    // In the DOM for the click (some WebViews ignore detached anchors),
+    // revoked on a timeout so the download can actually start.
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+    notify(uiText("reportExported", "Relatório exportado em .txt."), "success");
+    } finally {
+        setReportBusy(false);
+    }
+}
+
+document.getElementById("printReport")?.addEventListener("click", () => void printMeetingReport());
+document.getElementById("exportReport")?.addEventListener("click", () => void exportMeetingReportTxt());
+document.getElementById("printChecklist")?.addEventListener("click", () => void printMeetingReport());
+document.getElementById("exportChecklist")?.addEventListener("click", () => void exportMeetingReportTxt());
+// Ctrl+P / browser menu: populate synchronously with what we have.
+window.addEventListener("beforeprint", () => buildPrintSheet(lastPreflightReport));
+window.addEventListener("afterprint", () => document.body.classList.remove("print-has-sheet"));
+
 document.getElementById("copyDiagnostics").addEventListener("click", async () => {
     try {
         const result = await request("/api/diagnostics");
@@ -7522,8 +7891,8 @@ function setProfilesManageMode(on, showHint = true) {
     const hint = document.getElementById("profilesHint");
     hint.hidden = !showHint;
     if (showHint) hint.textContent = on
-        ? uiText("profilesManageHint", "Toque num perfil para renomear, mudar a cor ou excluir.")
-        : uiText("profilesPickHint", "Toque num perfil para usar o painel com ele.");
+        ? uiText("profilesManageHint", "Selecione um perfil para renomear, mudar a cor ou excluir.")
+        : uiText("profilesPickHint", "Selecione um perfil para usar o painel com ele.");
 }
 function openProfilesDialog() {
     // The picker always opens in pick mode: manage mode left on from a

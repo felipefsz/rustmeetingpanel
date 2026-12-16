@@ -1,8 +1,8 @@
 # Documentacao tecnica - Meeting Panel
 
 > **Histórico pré-corte (PowerShell).** Estado atual: Rust oficial na
-> `main` (PS1 legado em `legacy/ps1/`), v2.5.0 em desenvolvimento
-> (pública: 2.4.0), camadas 0–5 fechadas no essencial, Android pausado.
+> `main` (PS1 legado em `legacy/ps1/`), v2.6.0 em desenvolvimento
+> (pública: 2.5.0), camadas 0–5 fechadas no essencial, Android pausado.
 > Onde este texto divergir do código, vale o código (`src/*.rs`) e
 > `docs/ROADMAP.md` / `docs/API-INVENTORY.md`.
 
@@ -22,7 +22,7 @@ Este documento descreve a arquitetura local, os contratos entre arquivos e as co
 - Os perfis `low`, `normal` e `full` aplicam presets de animacao, fontes e polling. `custom` usa `settings.performanceOptions`; alterar uma opcao individual no painel seleciona esse perfil automaticamente.
 - O painel e a saida do OBS leem o mesmo estado JSON. O painel envia comandos; a saida nunca controla o programa. `BroadcastChannel` e apenas uma otimizacao; o servidor continua sendo a fonte de verdade.
 - Conteudo principal e lower thirds sao modos exclusivos: ativar um LT oculta capa, parte ou relogio; ativar uma apresentacao remove todos os LT.
-- A versao publica segue semver e hoje e `2.4.0` (`2.5.0` em desenvolvimento). O campo interno `version` do JSON e apenas a versao do esquema persistido e pode crescer independentemente.
+- A versao publica segue semver e hoje e `2.5.0` (`2.6.0` em desenvolvimento). O campo interno `version` do JSON e apenas a versao do esquema persistido e pode crescer independentemente.
 
 ## Arquivos e responsabilidades
 

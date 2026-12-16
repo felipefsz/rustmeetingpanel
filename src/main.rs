@@ -32,6 +32,7 @@ mod program;
 mod profiles;
 mod update;
 mod appstatus;
+mod autostart;
 mod backup;
 mod auth;
 mod selfupdate;
@@ -163,6 +164,7 @@ pub(crate) fn error_code(message: &str) -> &'static str {
 const API_ROUTES: &[(&str, &[&str])] = &[
     ("/api/health", &["GET", "HEAD"]),
     ("/api/app/status", &["GET"]),
+    ("/api/autostart", &["POST"]),
     ("/api/events", &["GET"]),
     ("/api/pair/token", &["POST"]),
     ("/api/pair/claim", &["POST"]),
@@ -320,11 +322,17 @@ fn port_busy_message(port: u16) -> String {
 }
 
 fn main() {
+    // Launched by the OS autostart entry: tray/server only, never a
+    // window or browser tab at logon (also when already running).
+    let autostart = std::env::args().any(|arg| arg == autostart::FLAG);
     let port: u16 = std::env::var("MEETINGPANEL_PORT")
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(9387);
     if std::env::var_os("MEETINGPANEL_RESTART").is_none() && already_running(port) {
+        if autostart {
+            return;
+        }
         // Second launch: the first instance is the server; just show it.
         eprintln!("meetingpanel: já está aberto em http://127.0.0.1:{port}/panel — abrindo no navegador.");
         open_browser(port);
@@ -336,21 +344,21 @@ fn main() {
     if std::env::var_os("MEETINGPANEL_NO_TRAY").is_none() {
         std::thread::spawn(move || {
             // A dead server must not leave a zombie tray icon behind.
-            if std::panic::catch_unwind(move || run_server(port)).is_err() {
+            if std::panic::catch_unwind(move || run_server(port, autostart)).is_err() {
                 eprintln!("meetingpanel: o servidor parou com erro; veja storage/meetingpanel.log.");
             }
             std::process::exit(1);
         });
-        tray::run(port);
+        tray::run(port, autostart);
         return;
     }
-    run_server(port);
+    run_server(port, autostart);
 }
 
-fn run_server(port: u16) {
+fn run_server(port: u16, autostart: bool) {
     tokio::runtime::Runtime::new()
         .expect("runtime")
-        .block_on(serve(port));
+        .block_on(serve(port, autostart));
 }
 
 /// Embedded page through the static-asset pipeline (gzip + strong ETag +
@@ -441,7 +449,7 @@ fn resolve_root() -> PathBuf {
     root
 }
 
-async fn serve(port: u16) {
+async fn serve(port: u16, autostart_launch: bool) {
     let root = resolve_root();
     // Stale port-busy marker from a previous boot must not accuse this
     // one: clear it now, before the bind that may write a fresh one.
@@ -454,6 +462,11 @@ async fn serve(port: u16) {
     ));
     sweep_part_files(&root);
     let store = store::Store::load(&root).await;
+    // Real autostart state into the status cache; repairs only a stale
+    // exe path, never creates/deletes the entry (autostart.rs).
+    autostart::reconcile_at_boot(
+        store.snapshot().await["settings"]["autostartEnabled"].as_bool().unwrap_or(false),
+    );
     // LAN is opt-in (settings.lanEnabled, toggled on the app page; takes
     // effect on restart). MEETINGPANEL_LAN=1/0 overrides for tests/dev.
     let lan_bound = match std::env::var("MEETINGPANEL_LAN").ok().as_deref() {
@@ -506,6 +519,7 @@ async fn serve(port: u16) {
         .route("/icons/{name}", get(icons::icon))
         .route("/api/health", get(health))
         .route("/api/app/status", get(appstatus::status))
+        .route("/api/autostart", post(autostart::autostart_post))
         .route("/api/events", get(events::events))
         .route("/api/pair/token", post(pairing::pair_token))
         .route("/api/pair/claim", post(pairing::pair_claim))
@@ -669,12 +683,14 @@ async fn serve(port: u16) {
     // Windows with tray: the app window is the front door, no browser
     // tab on top of it. Elsewhere (and MEETINGPANEL_NO_TRAY) the panel
     // opens in the browser like the PS1 menu did.
-    #[cfg(windows)]
-    if std::env::var_os("MEETINGPANEL_NO_TRAY").is_some() {
+    if !autostart_launch {
+        #[cfg(windows)]
+        if std::env::var_os("MEETINGPANEL_NO_TRAY").is_some() {
+            open_browser(port);
+        }
+        #[cfg(not(windows))]
         open_browser(port);
     }
-    #[cfg(not(windows))]
-    open_browser(port);
     // Bound and about to serve: if this boot came from a self-update, the
     // new version proved itself — clear the `.old.exe` rollback copy.
     selfupdate::cleanup_after_update();

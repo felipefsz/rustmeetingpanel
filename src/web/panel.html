@@ -13,6 +13,10 @@
     <link rel="stylesheet" href="/ui-kit.css">
 </head>
 <body data-performance="low" data-panel-scale="normal" data-panel-theme="dark">
+    <a class="skip-link" id="skipLink" href="#operationHeading" data-i18n="skipToSections">Ir para o ritmo da reunião</a>
+    <p class="visually-hidden" id="pacingLive" role="status"></p>
+    <p class="visually-hidden" id="onAirLive" role="status"></p>
+    <p class="visually-hidden" id="sectionHandleHint" data-i18n="sectionHandleHint">Use as setas do teclado para mover ou redimensionar; Home e End vão aos extremos.</p>
     <script>try{document.body.dataset.panelTheme=localStorage.getItem("mp-panel-theme")==="light"?"light":"dark"}catch(e){}</script>
     <main class="app-shell">
         <header class="app-header">
@@ -28,8 +32,8 @@
                 <button class="header-icon-button search-trigger" id="openSearch" type="button" aria-label="Abrir busca" title="Buscar no painel (Ctrl+K)">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4.6 4.6"/></svg>
                 </button>
-                <div class="connection-menu" data-ui-popover>
-                    <button class="connection" id="connectionStatus" type="button" data-ui-trigger aria-live="polite">
+                <div class="connection-menu" data-ui-popover data-ui-info>
+                    <button class="connection" id="connectionStatus" type="button" data-ui-trigger>
                         <span class="connection-dot"></span>
                         <span id="connectionLabel">Conectando</span>
                         <span class="connection-mobile-label" aria-hidden="true">Painel</span>
@@ -42,11 +46,11 @@
                         <p><span class="sync-label">Local</span><strong id="lastLocalUpdate">-</strong></p>
                     </div>
                 </div>
-                <div class="live-indicator" id="liveIndicator" role="status" aria-live="polite" aria-label="Conteúdo no ar">
+                <div class="live-indicator" id="liveIndicator" aria-hidden="true">
                     <span class="live-indicator-dot" aria-hidden="true"></span>
                     <strong id="liveIndicatorLabel" data-i18n="live">VIVO</strong>
                 </div>
-                <div class="notification-menu" data-ui-popover>
+                <div class="notification-menu" data-ui-popover data-ui-info>
                     <button class="header-icon-button history-trigger" type="button" data-ui-trigger aria-label="Abrir histórico de notificações" title="Histórico de notificações">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.6M4 4v4.6h4.6M12 7.5V12l3 2"/></svg>
                         <span class="history-count" id="historyCount" hidden>0</span>
@@ -69,7 +73,7 @@
             </div>
         </header>
 
-        <button class="on-air-ribbon" id="onAirRibbon" type="button" hidden aria-live="polite" title="Ir para o controle que está no ar">
+        <button class="on-air-ribbon" id="onAirRibbon" type="button" hidden title="Ir para o controle que está no ar">
             <span class="on-air-ribbon-dot" aria-hidden="true"></span>
             <span class="on-air-ribbon-copy"><small id="onAirRibbonLabel">No ar</small><strong id="onAirRibbonTitle">-</strong></span>
             <span class="on-air-ribbon-jump" aria-hidden="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></span>
@@ -158,7 +162,7 @@
             <div class="operation-strip-heading">
                 <div>
                     <p class="eyebrow" data-i18n="operationEyebrow">Operação</p>
-                    <h2 id="operationHeading" data-i18n="operationHeading">Ritmo da reunião</h2>
+                    <h2 id="operationHeading" tabindex="-1" data-i18n="operationHeading">Ritmo da reunião</h2>
                 </div>
                 <div class="operation-actions" role="group" aria-label="Ferramentas de operação">
                     <button class="button button-operation-primary" id="smartNextCue" type="button" data-i18n="nextCue">Próxima deixa</button>
@@ -173,16 +177,18 @@
                             <p class="eyebrow" data-i18n="timelineEyebrow">Sequência</p>
                             <h3 id="timelineHeading" data-i18n="timelineHeading">Linha do tempo</h3>
                         </div>
-                        <span class="operation-status" id="timelinePacing" aria-live="polite" data-i18n="timelineNotStarted">Não iniciada</span>
+                        <span class="operation-status" id="timelinePacing" data-i18n="timelineNotStarted">Não iniciada</span>
                         <button class="timeline-toggle" id="timelineToggle" type="button" aria-expanded="true" aria-controls="timelinePanelBody" aria-label="Recolher ritmo da reunião" title="Recolher ritmo da reunião"><svg class="ui-collapsible-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
                     </div>
                     <div class="timeline-panel-body" id="timelinePanelBody">
-                        <div class="timeline-track" id="timelineTrack" role="list" aria-label="Sequência editorial" data-ui-scrollable></div>
+                        <div class="timeline-track" id="timelineTrack" role="group" aria-label="Sequência editorial" data-ui-scrollable></div>
                         <div class="timeline-footer">
                             <span class="timeline-status" id="timelineStatus" data-i18n="timelineAutoHint">O ritmo começa quando o primeiro temporizador é iniciado.</span>
                             <div class="timeline-actions">
                                 <button class="button button-secondary" id="timelineNextPart" type="button" aria-pressed="false" data-i18n="timelineShowNextPart">Mostrar próxima parte</button>
                                 <button class="button button-secondary" id="timelineReset" type="button" data-i18n="timelineReset">Reiniciar</button>
+                                <button class="button button-secondary" id="printReport" type="button" data-i18n="printReport">Imprimir relatório e checklist</button>
+                                <button class="button button-secondary" id="exportReport" type="button" data-i18n="exportReport">Exportar .txt</button>
                             </div>
                         </div>
                         <div class="waveform-markers" id="waveformMarkers" hidden aria-label="Marcadores de áudio"></div>
@@ -194,7 +200,7 @@
                             <p class="eyebrow" data-i18n="previewProgramEyebrow">Prévia e programa</p>
                             <h3 id="multiviewHeading" data-i18n="multiviewHeading">Dois quadros, uma decisão</h3>
                         </div>
-                        <span class="operation-status" id="multiviewStatus" aria-live="polite"></span>
+                        <span class="operation-status" id="multiviewStatus"></span>
                     </div>
                     <div class="multiview-grid">
                         <article class="multiview-frame" data-view="preview">
@@ -291,7 +297,7 @@
                         <span class="scene-button-hint">Tela transparente</span>
                     </button>
                 </div>
-                <div class="on-air-preview" id="onAirPreview" hidden aria-live="polite">
+                <div class="on-air-preview" id="onAirPreview" hidden>
                     <button class="on-air-preview-jump" id="onAirPreviewJump" type="button" title="Ir para o painel ativo" aria-label="Ir para o painel ativo"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></button>
                     <div class="on-air-preview-stage" id="onAirPreviewStage" data-mode="cover"><span id="onAirPreviewLabel">No ar</span><strong id="onAirPreviewTitle">-</strong><small id="onAirPreviewMeta"></small></div>
                     <p><span class="on-air-preview-dot" aria-hidden="true"></span><strong id="onAirPreviewText">Nenhum conteúdo no ar</strong></p>
@@ -326,7 +332,7 @@
                     </label>
                 </div>
                 <div class="timer-row">
-                    <output class="timer-display" id="timerDisplay" aria-label="Tempo exibido">5:00</output>
+                    <output class="timer-display" id="timerDisplay" aria-live="off" aria-label="Tempo exibido">5:00</output>
                     <div class="timer-actions">
                         <button class="button button-timer-start" id="timerStart" type="button">Iniciar</button>
                         <button class="button button-timer-pause" id="timerPause" type="button">Pausar</button>
@@ -491,7 +497,7 @@
                         <div class="slot-heading"><strong>LT 1</strong><span class="slot-actions"><button class="slot-update" data-slot-update="0" type="button" hidden>Atualizar</button><button class="slot-air" data-slot-action="0" type="button">Exibir</button></span></div>
                         <label class="field-label" for="speakerName0">Nome</label>
                         <input id="speakerName0" data-speaker-field="name" data-index="0" type="text" maxlength="90" autocomplete="off" placeholder="Opcional">
-                        <label class="slot-description-label" for="speakerDescription0"><span>Descrição</span><span><input id="showDescription0" data-speaker-field="showDescription" data-index="0" type="checkbox" checked> mostrar</span></label>
+                        <label class="slot-description-label" for="speakerDescription0"><span>Descrição</span><span><input id="showDescription0" data-speaker-field="showDescription" data-index="0" type="checkbox" checked aria-label="Mostrar descrição da LT 1"> mostrar</span></label>
                         <input id="speakerDescription0" data-speaker-field="description" data-index="0" type="text" maxlength="160" autocomplete="off" placeholder="Opcional">
                         <label class="speaker-position-field">Posição<select data-speaker-position="0"><option value="left">Esquerda</option><option value="center">Centro</option><option value="right">Direita</option></select></label>
                     </article>
@@ -499,7 +505,7 @@
                         <div class="slot-heading"><strong>LT 2</strong><span class="slot-actions"><button class="slot-update" data-slot-update="1" type="button" hidden>Atualizar</button><button class="slot-air" data-slot-action="1" type="button">Exibir</button></span></div>
                         <label class="field-label" for="speakerName1">Nome</label>
                         <input id="speakerName1" data-speaker-field="name" data-index="1" type="text" maxlength="90" autocomplete="off" placeholder="Opcional">
-                        <label class="slot-description-label" for="speakerDescription1"><span>Descrição</span><span><input id="showDescription1" data-speaker-field="showDescription" data-index="1" type="checkbox" checked> mostrar</span></label>
+                        <label class="slot-description-label" for="speakerDescription1"><span>Descrição</span><span><input id="showDescription1" data-speaker-field="showDescription" data-index="1" type="checkbox" checked aria-label="Mostrar descrição da LT 2"> mostrar</span></label>
                         <input id="speakerDescription1" data-speaker-field="description" data-index="1" type="text" maxlength="160" autocomplete="off" placeholder="Opcional">
                         <label class="speaker-position-field">Posição<select data-speaker-position="1"><option value="left">Esquerda</option><option value="center">Centro</option><option value="right">Direita</option></select></label>
                     </article>
@@ -507,7 +513,7 @@
                         <div class="slot-heading"><strong>LT 3</strong><span class="slot-actions"><button class="slot-update" data-slot-update="2" type="button" hidden>Atualizar</button><button class="slot-air" data-slot-action="2" type="button">Exibir</button></span></div>
                         <label class="field-label" for="speakerName2">Nome</label>
                         <input id="speakerName2" data-speaker-field="name" data-index="2" type="text" maxlength="90" autocomplete="off" placeholder="Opcional">
-                        <label class="slot-description-label" for="speakerDescription2"><span>Descrição</span><span><input id="showDescription2" data-speaker-field="showDescription" data-index="2" type="checkbox" checked> mostrar</span></label>
+                        <label class="slot-description-label" for="speakerDescription2"><span>Descrição</span><span><input id="showDescription2" data-speaker-field="showDescription" data-index="2" type="checkbox" checked aria-label="Mostrar descrição da LT 3"> mostrar</span></label>
                         <input id="speakerDescription2" data-speaker-field="description" data-index="2" type="text" maxlength="160" autocomplete="off" placeholder="Opcional">
                         <label class="speaker-position-field">Posição<select data-speaker-position="2"><option value="left">Esquerda</option><option value="center">Centro</option><option value="right">Direita</option></select></label>
                     </article>
@@ -515,7 +521,7 @@
                         <div class="slot-heading"><strong>LT 4</strong><span class="slot-actions"><button class="slot-update" data-slot-update="3" type="button" hidden>Atualizar</button><button class="slot-air" data-slot-action="3" type="button">Exibir</button></span></div>
                         <label class="field-label" for="speakerName3">Nome</label>
                         <input id="speakerName3" data-speaker-field="name" data-index="3" type="text" maxlength="90" autocomplete="off" placeholder="Opcional">
-                        <label class="slot-description-label" for="speakerDescription3"><span>Descrição</span><span><input id="showDescription3" data-speaker-field="showDescription" data-index="3" type="checkbox" checked> mostrar</span></label>
+                        <label class="slot-description-label" for="speakerDescription3"><span>Descrição</span><span><input id="showDescription3" data-speaker-field="showDescription" data-index="3" type="checkbox" checked aria-label="Mostrar descrição da LT 4"> mostrar</span></label>
                         <input id="speakerDescription3" data-speaker-field="description" data-index="3" type="text" maxlength="160" autocomplete="off" placeholder="Opcional">
                         <label class="speaker-position-field">Posição<select data-speaker-position="3"><option value="left">Esquerda</option><option value="center">Centro</option><option value="right">Direita</option></select></label>
                     </article>
@@ -574,18 +580,18 @@
 
         <footer class="app-footer">
             <span id="lastUpdated">-</span>
-            <span class="app-version" id="appVersion" title="Versão do programa">v2.5.0</span>
+            <span class="app-version" id="appVersion" title="Versão do programa">v2.6.0</span>
             <span class="independence-note" id="projectNotice">Projeto independente, sem vínculo com JW.ORG, com as Testemunhas de Jeová ou com a Watch Tower Bible and Tract Society.</span>
             <a id="sourceLink" href="https://wol.jw.org/" target="_blank" rel="noreferrer">Abrir fonte oficial</a>
         </footer>
     </main>
 
-    <div class="priority-hud" id="priorityHud" popover="manual" aria-live="polite">
-        <div class="live-indicator priority-live-indicator" id="priorityLiveIndicator" role="status" aria-live="polite" aria-hidden="true" hidden>
+    <div class="priority-hud" id="priorityHud" popover="manual">
+        <div class="live-indicator priority-live-indicator" id="priorityLiveIndicator" aria-hidden="true" hidden>
             <span class="live-indicator-dot" aria-hidden="true"></span>
-            <strong id="priorityLiveIndicatorLabel">VIVO</strong>
+            <strong id="priorityLiveLabel">VIVO</strong>
         </div>
-        <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
+        <div class="toast-region" id="toastRegion"></div>
         <div class="video-mini-player" id="videoMiniPlayer" hidden>
             <div class="mini-player-info">
                 <span class="mini-player-status" id="miniPlayerStatus">Em exibição</span>
@@ -608,7 +614,7 @@
         </div>
     </div>
 
-    <dialog class="modal editor-modal" id="programDialog">
+    <dialog class="modal editor-modal" id="programDialog" aria-labelledby="programDialogTitle">
         <form method="dialog" id="programForm">
             <div class="modal-heading">
                 <div><p class="eyebrow">Programa</p><h2 id="programDialogTitle">Adicionar parte</h2></div>
@@ -657,7 +663,7 @@
                 <label>Link do material<input id="programQrUrl" type="url" maxlength="900" placeholder="https://.../"></label>
                 <p class="field-help">Preencha quando esta parte não tiver um material reconhecido automaticamente.</p>
             </div>
-            <div class="editor-preview" id="programDialogPreview" aria-live="polite">
+            <div class="editor-preview" id="programDialogPreview">
                 <p class="eyebrow">Pré-visualização da saída</p>
                 <strong id="programPreviewTitle">Título da parte</strong>
                 <span id="programPreviewStudy"></span>
@@ -680,7 +686,7 @@
         </form>
     </dialog>
 
-    <dialog class="modal editor-modal" id="resourceDialog">
+    <dialog class="modal editor-modal" id="resourceDialog" aria-labelledby="resourceDialogTitle">
         <form method="dialog" id="resourceForm">
             <div class="modal-heading">
                 <div><p class="eyebrow">Código QR</p><h2 id="resourceDialogTitle">Adicionar material</h2></div>
@@ -698,7 +704,7 @@
         </form>
     </dialog>
 
-    <dialog class="modal confirm-modal" id="confirmDialog" role="alertdialog" data-ui-role="alert">
+    <dialog class="modal confirm-modal" id="confirmDialog" role="alertdialog" data-ui-role="alert" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
         <form method="dialog" id="confirmForm">
             <header class="modal-heading"><div><p class="eyebrow">Confirmação</p><h2 id="confirmTitle">Apagar esta parte?</h2></div><button type="button" class="icon-button modal-close" value="cancel" aria-label="Fechar confirmação"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
             <p id="confirmMessage">Esta alteração fica salva no programa local.</p>
@@ -706,10 +712,10 @@
         </form>
     </dialog>
 
-    <dialog class="modal settings-modal" id="settingsDialog">
+    <dialog class="modal settings-modal" id="settingsDialog" aria-labelledby="settingsDialogTitle">
         <form class="settings-dialog-content" id="settingsForm" method="dialog">
             <div class="modal-heading">
-                <div><p class="eyebrow">Configurações</p><h2>Personalizar painel</h2></div>
+                <div><p class="eyebrow">Configurações</p><h2 id="settingsDialogTitle">Personalizar painel</h2></div>
                 <button class="modal-close" id="closeSettings" type="button" aria-label="Fechar"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
             </div>
             <div class="settings-workspace">
@@ -861,6 +867,7 @@
                         <div class="settings-dialog-grid">
                             <p class="settings-group-heading" data-i18n="congregationGroup">Congregação</p>
                             <label><span data-i18n="findCongregation">Buscar congregação</span><span class="settings-number-field"><input id="congregationSearch" type="search" minlength="3" placeholder="Nome da congregação"><button class="button" id="congregationSearchBtn" type="button" data-i18n="search">Buscar</button></span><small id="congregationCurrent"></small></label>
+                            <p class="visually-hidden" id="congregationStatus" role="status"></p>
                             <div id="congregationResults"></div>
                             <div class="settings-date-field"><span data-i18n="circuitVisitWeek">Semana da visita do viajante</span>
                                 <div class="date-picker" data-ui-popover>
@@ -1025,7 +1032,7 @@
 
 <script src="/vendor/qrcode/qrcode.js"></script>
     <script src="/vendor/plyr/plyr.min.js"></script>
-    <dialog id="mediaDialog" class="modal editor-modal">
+    <dialog id="mediaDialog" class="modal editor-modal" aria-labelledby="mediaDialogTitle">
         <form id="mediaForm" class="program-form">
             <header class="modal-heading"><div><p class="eyebrow">Mídia</p><h2 id="mediaDialogTitle">Editar mídia</h2></div><button type="button" class="icon-button modal-close" id="mediaDialogClose" aria-label="Fechar editor de mídia"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
             <div class="media-editor-fields modal-body">
@@ -1070,15 +1077,15 @@
             <div class="song-picker-list" id="weekendSongList" role="radiogroup" aria-label="Lista oficial de cânticos" aria-busy="true" data-ui-scrollable></div>
             <footer class="modal-actions song-picker-actions">
                 <button type="button" class="button button-secondary" id="weekendSongClear">Usar programação</button>
-                <span class="song-picker-selection" id="weekendSongSelection" aria-live="polite">Nenhum cântico selecionado</span>
+                <span class="song-picker-selection" id="weekendSongSelection">Nenhum cântico selecionado</span>
                 <button type="button" class="button button-modal-cancel" id="weekendSongCancel">Cancelar</button>
                 <button type="submit" class="button button-modal-save" id="weekendSongSave" disabled>Usar no início</button>
             </footer>
         </form>
     </dialog>
-    <dialog id="mediaOverviewDialog" class="modal">
+    <dialog id="mediaOverviewDialog" class="modal" aria-labelledby="mediaOverviewTitle">
         <form id="mediaOverviewForm" class="program-form">
-            <header class="modal-heading"><div><p class="eyebrow">Mídia</p><h2 data-i18n="mediaOverview">Visão geral</h2></div><button type="button" class="icon-button modal-close" id="mediaOverviewClose" data-i18n-attr="aria-label:closeOverview" aria-label="Fechar visão geral"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
+            <header class="modal-heading"><div><p class="eyebrow">Mídia</p><h2 id="mediaOverviewTitle" data-i18n="mediaOverview">Visão geral</h2></div><button type="button" class="icon-button modal-close" id="mediaOverviewClose" data-i18n-attr="aria-label:closeOverview" aria-label="Fechar visão geral"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
             <p class="control-help" id="mediaOverviewSummary" data-i18n="mediaOverviewIntro">Revise as mídias disponíveis ou ative a seleção para excluir arquivos externos.</p>
             <div class="media-overview-view" id="mediaOverviewView" role="group" aria-label="Modo de visualização" data-ui-segmented>
                 <span class="media-overview-view-label" data-i18n="mediaViewLabel">Exibição</span>
@@ -1102,16 +1109,16 @@
             <footer class="modal-actions"><button type="button" class="button button-secondary" id="mediaOverviewRefresh" data-i18n="verifyFiles">Verificar arquivos</button><button type="button" class="button button-modal-save" id="mediaOverviewSelectDelete" data-i18n="activateDeletion">Ativar exclusão</button><button type="button" class="button button-modal-cancel" id="mediaOverviewDeleteCancel" hidden>Cancelar seleção</button><button type="button" class="button button-modal-cancel" id="mediaOverviewCancel" data-i18n="back">Voltar</button><button type="submit" class="button button-modal-danger" id="mediaOverviewDelete" hidden>Excluir selecionadas</button></footer>
         </form>
     </dialog>
-    <dialog id="mediaDeleteConfirm" class="modal confirm-modal" role="alertdialog" data-ui-role="alert">
+    <dialog id="mediaDeleteConfirm" class="modal confirm-modal" role="alertdialog" data-ui-role="alert" aria-labelledby="mediaDeleteConfirmTitle" aria-describedby="mediaDeleteConfirmSummary">
         <form id="mediaDeleteConfirmForm" class="program-form">
-            <header class="modal-heading"><div><p class="eyebrow">Mídia</p><h2>Confirmar exclusão</h2></div><button type="button" class="icon-button modal-close" id="mediaDeleteConfirmClose" aria-label="Fechar confirmação"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
+            <header class="modal-heading"><div><p class="eyebrow">Mídia</p><h2 id="mediaDeleteConfirmTitle">Confirmar exclusão</h2></div><button type="button" class="icon-button modal-close" id="mediaDeleteConfirmClose" aria-label="Fechar confirmação"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
             <p class="control-help" id="mediaDeleteConfirmSummary">Tem certeza que deseja excluir as mídias selecionadas?</p>
             <div class="modal-actions"><button type="button" class="button button-modal-cancel" id="mediaDeleteConfirmCancel">Cancelar</button><button type="submit" class="button button-modal-danger">Excluir</button></div>
         </form>
     </dialog>
-    <dialog id="playlistReviewDialog" class="modal">
+    <dialog id="playlistReviewDialog" class="modal" aria-labelledby="playlistReviewTitle" aria-describedby="playlistReviewSummary">
         <form id="playlistReviewForm" class="program-form">
-            <header class="modal-heading"><div><p class="eyebrow">Playlist JW Library</p><h2>Revisar mídias</h2></div><button type="button" class="icon-button modal-close" id="playlistReviewClose" aria-label="Fechar revisão"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
+            <header class="modal-heading"><div><p class="eyebrow">Playlist JW Library</p><h2 id="playlistReviewTitle">Revisar mídias</h2></div><button type="button" class="icon-button modal-close" id="playlistReviewClose" aria-label="Fechar revisão"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
             <p class="control-help" id="playlistReviewSummary">Selecione as mídias que devem entrar na biblioteca local.</p>
             <div id="playlistReviewList" class="playlist-review-list" data-ui-scrollable></div>
             <footer class="modal-actions"><button type="button" class="button button-modal-cancel" id="playlistReviewCancel">Cancelar</button><button type="submit" class="button button-modal-save" id="playlistReviewSave">Adicionar selecionadas</button></footer>
@@ -1125,9 +1132,10 @@
             </header>
             <div class="command-palette-input-wrap">
                 <label for="commandPaletteInput" data-i18n="searchLabel">Pesquisar partes, mídias e comandos</label>
-                <input id="commandPaletteInput" name="commandPaletteInput" type="search" autocomplete="off" spellcheck="false" placeholder="Digite para buscar" data-i18n-attr="placeholder:searchPlaceholder" role="combobox" aria-expanded="true" aria-controls="commandPaletteResults" aria-autocomplete="list">
+                <input id="commandPaletteInput" name="commandPaletteInput" type="search" autocomplete="off" spellcheck="false" placeholder="Digite para buscar" data-i18n-attr="placeholder:searchPlaceholder" role="combobox" aria-expanded="false" aria-controls="commandPaletteResults" aria-autocomplete="list">
             </div>
-            <div class="command-palette-results" id="commandPaletteResults" role="listbox" aria-label="Resultados da busca" aria-live="polite" data-ui-scrollable></div>
+            <div class="command-palette-results" id="commandPaletteResults" role="listbox" aria-label="Resultados da busca" data-ui-scrollable></div>
+            <p class="visually-hidden" id="commandPaletteCount" role="status"></p>
             <p class="command-palette-empty ui-empty-state" id="commandPaletteEmpty" hidden data-i18n="searchEmpty">Digite uma palavra para começar.</p>
             <footer class="modal-actions command-palette-footer"><span class="control-help"><kbd>Enter</kbd><span data-i18n="searchHint">↑↓ navega · Enter abre o resultado selecionado · Esc fecha</span><kbd>Esc</kbd></span><button type="button" class="button button-modal-cancel" id="commandPaletteCancel" data-i18n="back">Voltar</button></footer>
         </form>
@@ -1138,9 +1146,9 @@
                 <div><p class="eyebrow" data-i18n="preflightEyebrow">Antes de começar</p><h2 id="preflightTitle" data-i18n="preflightTitle">Checklist pré-reunião</h2></div>
                 <button type="button" class="icon-button modal-close" id="preflightClose" aria-label="Fechar checklist"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
             </header>
-            <p class="control-help" id="preflightSummary" data-i18n="preflightSummary">Verifique os dados disponíveis antes de colocar a reunião no ar.</p>
-            <div class="preflight-list" id="preflightList" aria-live="polite" aria-busy="false" data-ui-scrollable></div>
-            <footer class="modal-actions"><span class="control-help" id="preflightCheckedAt"></span><button type="button" class="button button-secondary" id="preflightRefresh" data-i18n="refresh">Atualizar</button><button type="button" class="button button-modal-cancel" id="preflightCancel" data-i18n="back">Voltar</button></footer>
+            <p class="control-help" id="preflightSummary" role="status" data-i18n="preflightSummary">Verifique os dados disponíveis antes de colocar a reunião no ar.</p>
+            <div class="preflight-list" id="preflightList" aria-busy="false" data-ui-scrollable></div>
+            <footer class="modal-actions"><span class="control-help" id="preflightCheckedAt"></span><button type="button" class="button button-secondary" id="printChecklist" data-i18n="print">Imprimir relatório e checklist</button><button type="button" class="button button-secondary" id="exportChecklist" data-i18n="exportTxt">Exportar .txt</button><button type="button" class="button button-secondary" id="preflightRefresh" data-i18n="refresh">Atualizar</button><button type="button" class="button button-modal-cancel" id="preflightCancel" data-i18n="back">Voltar</button></footer>
         </form>
     </dialog>
     <dialog id="profilesDialog" class="modal profiles-dialog" aria-labelledby="profilesTitle">
@@ -1148,7 +1156,7 @@
             <div><p class="eyebrow" data-i18n="profilesEyebrow">Congregações neste computador</p><h2 id="profilesTitle" data-i18n="profilesTitle">Quem vai usar o painel?</h2></div>
             <button type="button" class="icon-button modal-close" id="profilesClose" aria-label="Fechar perfis"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
         </header>
-        <p class="profiles-hint" id="profilesHint" aria-live="polite" hidden></p>
+        <p class="profiles-hint" id="profilesHint" role="status" hidden></p>
         <div class="profiles-grid" id="profilesGrid"></div>
         <form class="profile-editor" id="profileEditor" hidden>
             <label><span data-i18n="profileName">Nome do perfil</span><input id="profileEditorName" type="text" maxlength="60"></label>
@@ -1164,6 +1172,7 @@
             <button type="button" class="button button-secondary" id="profilesManage" aria-pressed="false" data-i18n="profilesManage">Gerenciar</button>
         </footer>
     </dialog>
+    <section id="printSheet"></section>
     <script src="/vendor/motion/motion-mini.min.js"></script>
     <script src="/i18n.js"></script>
     <script src="/cover-renderer.js"></script>

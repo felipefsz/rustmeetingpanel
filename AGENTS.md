@@ -8,7 +8,7 @@ v1.1.0 é legado arquivado em `legacy/ps1/`, sem manutenção. O frontend é
 HTML, CSS e JavaScript sem framework de runtime, embutido no exe; não quebre
 o contrato de API. npm é usado apenas para validação e testes. O conteúdo
 JW/WOL é obtido em fontes oficiais e mantido no cache local conforme a
-configuração. Versão em desenvolvimento: v2.5.0 (pública: 2.4.0).
+configuração. Versão em desenvolvimento: v2.6.0 (pública: 2.5.0).
 
 > **REGRA DE RELEASE (Andrey): antes de atualizar/publicar qualquer versão,
 > conferir TODOS os `.md` do projeto e coisas do tipo — README, CHANGELOG,

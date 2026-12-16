@@ -2,8 +2,8 @@
 
 Binários e ZIPs não vão no git. Baixe em GitHub Releases:
 
-- `v2.4.0` — **versão pública atual** do Meeting Panel (Rust oficial).
-- `v2.5.0` — **em desenvolvimento, ainda não publicada** (não baixe como
+- `v2.5.0` — **versão pública atual** do Meeting Panel (Rust oficial).
+- `v2.6.0` — **em desenvolvimento, ainda não publicada** (não baixe como
   release até sair na página de releases).
 - `v1.1.0-ps1` — versão antiga sem Rust (PowerShell legado), pacote
   `meetingpanel-v1.1.0-ps1.zip`.

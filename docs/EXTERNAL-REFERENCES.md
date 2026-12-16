@@ -3,7 +3,7 @@
 Critérios: segurança é eliminatório; custo de tokens/complexidade conta; e nada
 aqui vira dependência do app entregue — o usuário final não depende de rede além
 das fontes oficiais de mídia. Estado do app: Rust oficial na `main`
-(pública 2.4.0, 2.5.0 em desenvolvimento); PowerShell é legado em
+(pública 2.5.0, 2.6.0 em desenvolvimento); PowerShell é legado em
 `legacy/ps1/`. Tudo abaixo é ferramenta de desenvolvimento ou
 fonte de ideias. Nada virou dependência do app; skills de desenvolvimento podem existir
 no ambiente do agente (ex.: `skills-lock.json`), fora do entregue.

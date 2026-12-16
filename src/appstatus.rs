@@ -85,6 +85,8 @@ pub async fn status(State(state): State<Arc<crate::AppState>>) -> Json<Value> {
         "sourceLanguage": text(&snapshot["settings"], "sourceLanguage"),
         "lanEnabled": snapshot["settings"]["lanEnabled"].as_bool().unwrap_or(false),
         "mdnsEnabled": snapshot["settings"]["mdnsEnabled"].as_bool().unwrap_or(false),
+        "autostart": crate::autostart::status_json(
+            snapshot["settings"]["autostartEnabled"].as_bool().unwrap_or(false)),
         "lanBound": state.lan_bound,
         "mdnsBound": state.mdns_bound,
         "lanIpValid": crate::pairing::lan_ip().is_some(),

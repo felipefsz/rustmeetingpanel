@@ -156,7 +156,7 @@ fn is_localhost_only(method: &str, path: &str) -> bool {
         return true;
     }
     match path {
-        "/api/pair/token" | "/api/shutdown" | "/api/app/status" | "/api/settings" | "/api/profiles" | "/api/backup" | "/api/backup/restore" | "/api/backup/undo" | "/api/diagnostics" | "/api/congregations" | "/api/rehearsal" | "/api/cache/prune" | "/api/obs/scenes"
+        "/api/pair/token" | "/api/shutdown" | "/api/app/status" | "/api/autostart" | "/api/settings" | "/api/profiles" | "/api/backup" | "/api/backup/restore" | "/api/backup/undo" | "/api/diagnostics" | "/api/congregations" | "/api/rehearsal" | "/api/cache/prune" | "/api/obs/scenes"
         | "/api/media" | "/api/media/upload" | "/api/video/upload" | "/api/refresh"
         | "/api/catalog/refresh" | "/api/program" | "/api/meeting-type"
         | "/api/weekend-opening-song" | "/api/obs/password" | "/app.html" | "/overlay.html" | "/app" | "/overlay" => true,
@@ -386,6 +386,7 @@ mod tests {
             ("POST", "/api/backup/undo"), ("POST", "/api/cache/prune"),
             ("GET", "/api/diagnostics"), ("POST", "/api/rehearsal"),
             ("GET", "/api/obs/scenes"), ("POST", "/api/obs/password"),
+            ("POST", "/api/autostart"),
         ] {
             assert_eq!(authorize(&remote(method, path, Some("operate"))), LOCAL_ONLY, "{method} {path}");
         }
@@ -419,6 +420,7 @@ mod tests {
             ("POST", "/api/update/apply"), ("POST", "/api/pair/token"),
             ("DELETE", "/api/pair/devices/abc"), ("POST", "/api/state"),
             ("POST", "/api/obs/password"), ("POST", "/api/rehearsal"),
+            ("POST", "/api/autostart"),
         ] {
             let mut info = loopback(method, path);
             info.local_csrf_ok = false;

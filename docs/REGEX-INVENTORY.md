@@ -1,8 +1,8 @@
 # Inventário de regex (porte PowerShell → Rust)
 
 > **Histórico pré-corte (PowerShell).** Estado atual: Rust oficial na
-> `main` (PS1 legado em `legacy/ps1/`), v2.5.0 em desenvolvimento
-> (pública: 2.4.0), camadas 0–5 fechadas no essencial, Android pausado.
+> `main` (PS1 legado em `legacy/ps1/`), v2.6.0 em desenvolvimento
+> (pública: 2.5.0), camadas 0–5 fechadas no essencial, Android pausado.
 > Onde este texto divergir do código, vale o código (`src/*.rs`) e
 > `docs/ROADMAP.md` / `docs/API-INVENTORY.md`.
 

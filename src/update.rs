@@ -87,7 +87,7 @@ fn default_settings() -> Value {
         "performanceOptions": {"animations": "full", "onlineFonts": true, "fastUpdates": true},
         "qrPanelEnabled": true, "qrSelectionMode": "all", "qrDisplayMode": "detailed",
         "qrCustomItems": [], "qrPartIds": [], "qrInPartEnabled": true,
-        "studyMaterialRotationMode": "manual", "studyMaterialRotationSeconds": 5, "lanEnabled": false, "mdnsEnabled": false,
+        "studyMaterialRotationMode": "manual", "studyMaterialRotationSeconds": 5, "lanEnabled": false, "mdnsEnabled": false, "autostartEnabled": false,
         "obsEnabled": false, "obsHost": "127.0.0.1", "obsPort": 4455,
         "obsSceneCover": "", "obsScenePart": "", "obsSceneHidden": "",
         "partQrIds": [], "partImageHiddenIds": [], "partStudyDetailsIds": [],
@@ -170,7 +170,7 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
                     let preserved: Vec<(&str, Value)> = [
                         "congregation", "circuitSection", "circuitGroup",
                         "circuitVisitWeek", "conventionDate", "assemblyDate",
-                        "memorialDate", "qrCustomItems", "lanEnabled",
+                        "memorialDate", "qrCustomItems", "lanEnabled", "autostartEnabled",
                         // Profile-owned: reset must not rewrite the
                         // active profile's cover/songs through the
                         // fold while other profiles keep theirs.
@@ -242,8 +242,11 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
         enum_field(&settings, state, "nextCueBehavior", &["preview", "air"]);
         enum_field(&settings, state, "coverSourceMidweek", &["publication", "banner"]);
         enum_field(&settings, state, "coverSourceWeekend", &["publication", "banner"]);
+        // autostartEnabled here only records the desired state (e.g. a
+        // backup restore): it never touches the OS entry. The effect
+        // lives in POST /api/autostart, which persists only on success.
         for key in ["timelineEnabled","timelineAutomatic","timelineAutoPrepare","timelineAutoStartOnHide",
-                    "mediaDownloadEnabled","multiviewEnabled","preflightEnabled","touchGestures","lanEnabled","mdnsEnabled","obsEnabled"] {
+                    "mediaDownloadEnabled","multiviewEnabled","preflightEnabled","touchGestures","lanEnabled","mdnsEnabled","autostartEnabled","obsEnabled"] {
             if has(&settings, key) { state["settings"][key] = json!(b(&settings[key])); }
         }
         for key in ["obsHost", "obsSceneCover", "obsScenePart", "obsSceneHidden"] {
