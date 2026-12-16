@@ -199,7 +199,7 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
         }
         if has(&settings, "circuitVisitWeek") {
             let week = s(&settings["circuitVisitWeek"]);
-            let valid = week.len() == 8 && week.as_bytes()[4] == b'-' && week.as_bytes()[5] == b'W';
+            let valid = crate::profiles::valid_week(&week);
             state["settings"]["circuitVisitWeek"] = json!(if valid { week } else { String::new() });
         }
         if has(&settings, "congregation") {

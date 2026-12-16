@@ -235,6 +235,7 @@ pub(crate) async fn download_image(
             }
             file.write_all(&chunk).await.map_err(|e| e.to_string())?;
         }
+        file.flush().await.map_err(|e| e.to_string())?;
         drop(file);
         let extension = image_signature_ext(&head)
             .ok_or_else(|| "A assinatura do arquivo não corresponde a uma imagem.".to_string())?;
@@ -989,6 +990,45 @@ mod tests {
         assert!(root.join(url.trim_start_matches('/')).is_file());
         // Declared type must match the signature.
         assert!(save_local_image(&root, &state, &format!("data:image/jpeg;base64,{png}")).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn corrupt_giant_and_missing_media_never_pass() {
+        let root = std::env::temp_dir().join(format!("meetingpanel-media-{}", guid()));
+        let state = json!({"meeting": {"year": 2026, "week": 51},
+                           "settings": {"sourceLanguage": "pt", "meetingMode": "midweek"}});
+        // Corrupt base64 and garbage-with-image-mime are plain errors.
+        assert!(save_local_image(&root, &state, "data:image/png;base64,!!!").is_err());
+        assert!(save_local_image(&root, &state, "data:image/png;base64,aGVsbG8=").is_err());
+        // Giant data URL rejected by length before decoding.
+        let giant = format!("data:image/png;base64,{}", "A".repeat(12_000_001));
+        let err = save_local_image(&root, &state, &giant).unwrap_err();
+        assert_eq!(crate::error_code(&err), "mediaTooLarge");
+        // Signature alone: truncated headers are not images.
+        assert_eq!(image_signature_ext(&[0x89, b'P', b'N']), None);
+        assert_eq!(image_signature_ext(b"RIFF\0\0\0\0WEB"), None);
+        // Playlist/manual item whose file vanished: reconcile drops it and
+        // reports the id; official item stays, marked unavailable+warning.
+        let mut state = json!({
+            "mediaItems": [
+                {"id": "gone", "type": "video", "source": "playlist",
+                 "url": "/cache/external/manual/gone.mp4"},
+                {"id": "remote", "type": "video", "source": "manual",
+                 "url": "https://example.com/v.mp4", "poster": "/cache/external/manual/gone.jpg"}
+            ],
+            "meeting": {"mediaLibrary": [
+                {"id": "off", "type": "video", "source": "official",
+                 "url": "/cache/shared/media/gone.mp4", "available": true, "warning": ""}
+            ]}
+        });
+        let (changed, removed) = reconcile(&root, &mut state, false);
+        assert!(changed);
+        assert_eq!(removed, vec!["gone".to_string()]);
+        assert_eq!(state["mediaItems"].as_array().unwrap().len(), 1);
+        assert_eq!(state["mediaItems"][0]["poster"], ""); // dead poster cleared
+        assert_eq!(state["meeting"]["mediaLibrary"][0]["available"], json!(false));
+        assert!(!s(&state["meeting"]["mediaLibrary"][0]["warning"]).is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

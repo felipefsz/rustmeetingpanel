@@ -319,7 +319,7 @@
                 hubOffline: "Sem conexão com o hub. Tente de novo.",
                 circuitVisitWeek: "Semana da visita do viajante",
                 circuitSection: "Circuito (ex.: CE-021)",
-                statusReady: "Pronto", statusUpdating: "Atualizando…", statusCache: "Cache", statusFailed: "Falhou — tente de novo", statusOffline: "Sem fonte online", copyReport: "Copiar relatório da reunião", copyReportHint: "Partes, planejado e tempo real.", reportCopied: "Relatório copiado.", rehearsalToggle: "Modo ensaio", freeSpace: "Liberar espaço agora", undo: "Desfazer", restoreUndone: "Restauração desfeita.", spaceFreed: "Espaço liberado: {mb} MB.", rehearsalExit: "Sair do modo ensaio?", firstRunHint: "Primeira vez? Configure sua congregação e circuito para ver assembleias e horários oficiais.",
+                statusReady: "Pronto", statusUpdating: "Atualizando…", statusCache: "Cache", statusFailed: "Falhou — tente de novo", statusOffline: "Sem fonte online", copyReport: "Copiar relatório da reunião", copyReportHint: "Partes, planejado e tempo real.", reportCopied: "Relatório copiado.", reportTitle: "Relatório da reunião", reportPartsDone: "Partes concluídas: {done} de {total}", reportPlannedTotal: "Planejado (total)", reportPlannedDone: "Planejado (concluído)", reportActualDone: "Tempo real (concluído)", reportDelta: "Diferença (concluído)", reportDeltaOver: "acima do planejado", reportDeltaUnder: "abaixo do planejado", reportDeltaOnTime: "no tempo planejado", reportPlanned: "planejado", reportActual: "real", reportEmpty: "Sem reunião carregada: nada para relatar ainda.", reportCopyFailed: "Não foi possível copiar o relatório.", preflightPendingOne: "1 item para verificar antes de começar.", preflightPendingMany: "{count} itens para verificar antes de começar.", reportUnknownExcludedOne: "sem 1 item sem duração planejada", reportUnknownExcludedMany: "sem {count} itens sem duração planejada", preflightAllReady: "Tudo pronto para começar.", rehearsalToggle: "Modo ensaio", freeSpace: "Liberar espaço agora", undo: "Desfazer", restoreUndone: "Restauração desfeita.", spaceFreed: "Espaço liberado: {mb} MB.", rehearsalExit: "Sair do modo ensaio?", firstRunHint: "Primeira vez? Configure sua congregação e circuito para ver assembleias e horários oficiais.",
                 finishingUpload: "Concluindo gravação...",
                 fileReady: "Arquivo pronto. Salve a mídia para incluí-la no painel.",
                 uploadFailed: "Falha no envio.",
@@ -403,7 +403,14 @@
                 serverRequestFailed: "O servidor não conseguiu concluir a solicitação.",
                 invalidVideoCommand: "O comando de vídeo não é válido.",
                 noVideoSelected: "Nenhum vídeo foi selecionado.",
-                mediaInvalid: "Selecione uma mídia válida antes de exibir."
+                mediaInvalid: "Selecione uma mídia válida antes de exibir.",
+                mediaTooLarge: "O arquivo é grande demais. Escolha um arquivo menor.", mediaTooLargeLimit: "O arquivo é grande demais (limite: {limit}). Escolha um arquivo menor.",
+                mediaCorrupt: "O arquivo parece danificado ou não é uma mídia válida. Escolha outro arquivo.",
+                mediaLinkInvalid: "O link da mídia é inválido. Use um link HTTPS válido ou envie o arquivo.",
+                mediaDownloadFailed: "Não foi possível baixar esta mídia agora. Verifique a conexão e tente novamente.",
+                mediaTypeUnsupported: "Formato não aceito. Use vídeo MP4, M4V, WebM ou Ogg, ou imagem JPG, PNG ou WebP.",
+                mediaPlaybackFailed: "Não foi possível reproduzir este vídeo. Verifique o arquivo, o formato e a conexão.",
+                imageDisplayFailed: "Não foi possível exibir esta imagem. O arquivo pode estar danificado ou ser grande demais. Escolha outra imagem."
             }
         },
         "en-US": {
@@ -754,7 +761,7 @@
                 hubOffline: "No connection to the hub. Try again.",
                 circuitVisitWeek: "Circuit overseer visit week",
                 circuitSection: "Circuit (e.g. CE-021)",
-                statusReady: "Ready", statusUpdating: "Updating…", statusCache: "Cache", statusFailed: "Failed — try again", statusOffline: "No online source", copyReport: "Copy meeting report", copyReportHint: "Parts, planned and actual time.", reportCopied: "Report copied.", rehearsalToggle: "Rehearsal mode", freeSpace: "Free up space now", undo: "Undo", restoreUndone: "Restore undone.", spaceFreed: "Space freed: {mb} MB.", rehearsalExit: "Leave rehearsal mode?", firstRunHint: "First time? Set your congregation and circuit to see assemblies and official times.",
+                statusReady: "Ready", statusUpdating: "Updating…", statusCache: "Cache", statusFailed: "Failed — try again", statusOffline: "No online source", copyReport: "Copy meeting report", copyReportHint: "Parts, planned and actual time.", reportCopied: "Report copied.", reportTitle: "Meeting report", reportPartsDone: "Parts completed: {done} of {total}", reportPlannedTotal: "Planned (total)", reportPlannedDone: "Planned (completed)", reportActualDone: "Actual time (completed)", reportDelta: "Difference (completed)", reportDeltaOver: "over plan", reportDeltaUnder: "under plan", reportDeltaOnTime: "on plan", reportPlanned: "planned", reportActual: "actual", reportEmpty: "No meeting loaded: nothing to report yet.", reportCopyFailed: "Could not copy the report.", preflightPendingOne: "1 item to check before starting.", preflightPendingMany: "{count} items to check before starting.", reportUnknownExcludedOne: "excluding 1 item with no planned duration", reportUnknownExcludedMany: "excluding {count} items with no planned duration", preflightAllReady: "Everything is ready to start.", rehearsalToggle: "Rehearsal mode", freeSpace: "Free up space now", undo: "Undo", restoreUndone: "Restore undone.", spaceFreed: "Space freed: {mb} MB.", rehearsalExit: "Leave rehearsal mode?", firstRunHint: "First time? Set your congregation and circuit to see assemblies and official times.",
                 finishingUpload: "Finishing upload...",
                 fileReady: "File ready. Save the media to add it to the panel.",
                 uploadFailed: "Upload failed.",
@@ -838,7 +845,14 @@
                 serverRequestFailed: "The server could not complete the request.",
                 invalidVideoCommand: "The video command is invalid.",
                 noVideoSelected: "No video has been selected.",
-                mediaInvalid: "Select a valid media item before showing it."
+                mediaInvalid: "Select a valid media item before showing it.",
+                mediaTooLarge: "The file is too large. Choose a smaller file.", mediaTooLargeLimit: "The file is too large (limit: {limit}). Choose a smaller file.",
+                mediaCorrupt: "The file looks damaged or is not valid media. Choose another file.",
+                mediaLinkInvalid: "The media link is invalid. Use a valid HTTPS link or upload the file.",
+                mediaDownloadFailed: "This media could not be downloaded right now. Check the connection and try again.",
+                mediaTypeUnsupported: "Unsupported format. Use an MP4, M4V, WebM or Ogg video, or a JPG, PNG or WebP image.",
+                mediaPlaybackFailed: "This video could not be played. Check the file, the format and the connection.",
+                imageDisplayFailed: "This image could not be displayed. The file may be damaged or too large. Choose another image."
             }
         }
     };

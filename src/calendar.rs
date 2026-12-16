@@ -799,6 +799,18 @@ mod tests {
     }
 
     #[test]
+    fn memorial_countdown_crosses_year_and_goes_negative() {
+        let mut cache = complete_cache();
+        cache["memorialDate"] = json!("2027-01-01");
+        assert_eq!(serve_cached(&cache, "2026-12-31")["memorialDays"], json!(1));
+        assert_eq!(serve_cached(&cache, "2027-01-01")["memorialDays"], json!(0));
+        // Past Memorial: negative, so the badge/notice (days >= 0) drop it.
+        assert_eq!(serve_cached(&cache, "2027-01-02")["memorialDays"], json!(-1));
+        cache["memorialDate"] = json!("lixo");
+        assert_eq!(serve_cached(&cache, "2027-01-01")["memorialDays"], Value::Null);
+    }
+
+    #[test]
     fn negative_never_crosses_profiles() {
         let mut cache = complete_cache();
         stamp_outcome(&mut cache, true, NOW);

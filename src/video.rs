@@ -67,6 +67,44 @@ fn find_reference<'a>(state: &'a Value, body: &Value) -> Option<&'a Value> {
     })
 }
 
+/// Overlay telemetry guard: same session + command revision, and only
+/// "error" may report for an image (sync/ended have no image meaning).
+fn telemetry_stale(video: &Value, action: &str, session: &str, command_revision: i64) -> bool {
+    text(&video["url"]).is_empty()
+        || (video["mediaType"] == "image" && action != "error")
+        || session != text(&video["sessionId"])
+        || command_revision != video["commandRevision"].as_i64().unwrap_or(0)
+}
+
+/// Plain-language playback failure (PT source + stable i18n code).
+fn playback_error(media_type: &str) -> (&'static str, &'static str) {
+    if media_type == "image" {
+        ("Não foi possível exibir esta imagem. O arquivo pode estar danificado ou ser grande demais. Escolha outra imagem.",
+         "imageDisplayFailed")
+    } else {
+        ("Não foi possível reproduzir este vídeo. Verifique o arquivo, o formato e a conexão.",
+         "mediaPlaybackFailed")
+    }
+}
+
+/// Apply a playback-error report. Returns false when this session
+/// already carries the error: a corrupt image re-firing `error` on
+/// every SSE re-render must not bump the revision / persist forever
+/// (the overlay also stops re-setting src; this is the server half).
+fn apply_playback_error(video: &mut Value) -> bool {
+    if video["status"] == "error" && !text(&video["errorCode"]).is_empty() {
+        return false;
+    }
+    let (message, code) = playback_error(&text(&video["mediaType"]));
+    video["playing"] = json!(false);
+    video["desiredPlaying"] = json!(false);
+    video["status"] = json!("error");
+    video["observedStatus"] = json!("error");
+    video["error"] = json!(message);
+    video["errorCode"] = json!(code);
+    true
+}
+
 pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
     let body: Value = match serde_json::from_slice(&raw) {
         Ok(value) => value,
@@ -88,11 +126,11 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         return Json(current).into_response();
     }
     if matches!(action.as_str(), "sync" | "ended" | "error") {
-        let stale = text(&video["url"]).is_empty()
-            || video["mediaType"] == "image"
-            || session != text(&video["sessionId"])
-            || body["commandRevision"].as_i64().unwrap_or(0)
-                != video["commandRevision"].as_i64().unwrap_or(0);
+        // sync/ended are video-only; error must also accept images, or a
+        // corrupt image leaves the overlay blank while the panel still
+        // says "image on air" (dead screen, no plain-language warning).
+        let stale = telemetry_stale(video, &action, &session,
+            body["commandRevision"].as_i64().unwrap_or(0));
         if stale {
             return Json(current).into_response();
         }
@@ -118,6 +156,21 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                 video["telemetryAt"] = json!(std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_millis() as i64).unwrap_or(0));
+            }).await;
+            return Json(state).into_response();
+        }
+        if action == "error" {
+            // Idempotent inside the lock: repeats of the same session's
+            // error return the state untouched (no bump, no persist).
+            let session_id = session.clone();
+            let command_revision = body["commandRevision"].as_i64().unwrap_or(0);
+            let (state, _) = app.store.update_if(|state| {
+                let video = &mut state["overlay"]["video"];
+                if text(&video["sessionId"]) != session_id
+                    || video["commandRevision"].as_i64().unwrap_or(0) != command_revision {
+                    return false;
+                }
+                apply_playback_error(video)
             }).await;
             return Json(state).into_response();
         }
@@ -195,6 +248,7 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
             "seekPosition": 0,
             "status": "loading",
             "error": "",
+            "errorCode": "",
             "showTitle": false,
             "sectionKey": if matches!(section.as_str(), "treasures" | "ministry" | "life" | "neutral") { section } else { "neutral".into() },
             "partId": field("partId"),
@@ -219,7 +273,7 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                 let media_type = text(&new_video["mediaType"]);
                 state["overlay"]["video"] = new_video;
                 timeline::set_automatic_media(
-                    state, &play_media, crate::clock::now(), &guid(),
+                    state, &play_media, crate::clock::steady_now(), &guid(),
                 );
                 state["overlay"]["visible"] = json!(true);
                 state["overlay"]["mode"] = json!(if media_type == "image" { "image" } else { "video" });
@@ -230,17 +284,12 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                 let video_before = state["overlay"]["video"].clone();
                 timeline::close_song_media(
                     state, &video_before, action == "ended",
-                    crate::clock::now(),
+                    crate::clock::steady_now(),
                 );
                 stop_video(state);
             }
             "error" => {
-                let v = &mut state["overlay"]["video"];
-                v["playing"] = json!(false);
-                v["desiredPlaying"] = json!(false);
-                v["status"] = json!("error");
-                v["observedStatus"] = json!("error");
-                v["error"] = json!("Não foi possível reproduzir este vídeo. Verifique o arquivo, o formato e a conexão.");
+                apply_playback_error(&mut state["overlay"]["video"]);
             }
             "setTitle" => {
                 let v = &mut state["overlay"]["video"];
@@ -261,6 +310,7 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                         v["desiredPlaying"] = json!(true);
                         v["status"] = json!("loading");
                         v["error"] = json!("");
+                        v["errorCode"] = json!("");
                     }
                     "volume" => {
                         v["volume"] = json!(number(&body["volume"]).clamp(0.0, 100.0));
@@ -300,5 +350,37 @@ mod tests {
         assert!(!valid_media_url(&root, "http://b.jw-cdn.org/x.mp4"));
         assert!(!valid_media_url(&root, "javascript:alert(1)"));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn image_error_telemetry_accepted_sync_rejected() {
+        let image = json!({"url": "/cache/x.png", "mediaType": "image",
+                           "sessionId": "s1", "commandRevision": 3});
+        assert!(!telemetry_stale(&image, "error", "s1", 3));
+        assert!(telemetry_stale(&image, "sync", "s1", 3));
+        assert!(telemetry_stale(&image, "ended", "s1", 3));
+        assert!(telemetry_stale(&image, "error", "old", 3));
+        assert!(telemetry_stale(&image, "error", "s1", 2));
+        let video = json!({"url": "/cache/x.mp4", "mediaType": "video",
+                           "sessionId": "s1", "commandRevision": 3});
+        assert!(!telemetry_stale(&video, "sync", "s1", 3));
+        assert_eq!(playback_error("image").1, "imageDisplayFailed");
+        assert_eq!(playback_error("video").1, "mediaPlaybackFailed");
+    }
+
+    #[test]
+    fn playback_error_repeat_is_idempotent() {
+        let mut video = json!({"mediaType": "image", "status": "loading",
+            "playing": false, "error": "", "errorCode": ""});
+        assert!(apply_playback_error(&mut video));
+        assert_eq!(video["status"], "error");
+        assert_eq!(video["errorCode"], "imageDisplayFailed");
+        // Every repeat (SSE re-render re-firing the image error) is a
+        // no-op, so update_if declines: no revision bump, no persist.
+        let settled = video.clone();
+        for _ in 0..5 {
+            assert!(!apply_playback_error(&mut video));
+        }
+        assert_eq!(video, settled);
     }
 }

@@ -294,6 +294,7 @@ pub fn default_timeline() -> Value {
         "pendingPartId": "", "pendingPrepareAt": "", "pendingCoverAt": "",
         "lastTransitionAt": "",
         "lastCompletedPartId": "", "mediaSessionId": "", "completedItemIds": [],
+        "actualSecondsByItemId": {},
     })
 }
 
@@ -406,6 +407,7 @@ pub fn set_active_event(
         timeline["startedAt"] = json!("");
         timeline["completedSeconds"] = json!(0);
         timeline["actualCompletedSeconds"] = json!(0);
+        timeline["actualSecondsByItemId"] = json!({});
         timeline["unknownSegmentCount"] = json!(0);
     }
     let same = ps(&state["operation"]["timeline"], &["activeItemId"]) == ps(&event, &["id"]);
@@ -442,7 +444,9 @@ pub fn set_active_event(
                 + parse_iso(&ps(timeline, &["activeStartedAt"]))
                     .map(|started| now_ts.duration_since(started.timestamp()).as_millis() as f64 / 1000.0)
                     .unwrap_or(0.0).max(0.0);
-            timeline["segmentElapsedSeconds"] = json!(frozen.floor() as i64);
+            // Round, not floor: repeated overlay show/hide cycles must
+            // not hand back up to 1 s each (long-meeting drift).
+            timeline["segmentElapsedSeconds"] = json!(frozen.round() as i64);
         }
         timeline["activeStartedAt"] = json!("");
     }
@@ -497,6 +501,7 @@ pub fn start_for_timer(state: &mut Value, now: Zoned, new_session_id: &str) -> b
     timeline["anchorPartId"] = json!("");
     timeline["completedSeconds"] = json!(0);
     timeline["actualCompletedSeconds"] = json!(0);
+    timeline["actualSecondsByItemId"] = json!({});
     timeline["unknownSegmentCount"] = json!(0);
     timeline["completedItemIds"] = json!([]);
     timeline["elapsedSeconds"] = json!(0);
@@ -662,6 +667,14 @@ pub fn complete_segment(state: &mut Value, now: Zoned) -> bool {
             + event["durationSeconds"].as_i64().unwrap_or(0).max(0));
     timeline["actualCompletedSeconds"] = json!(
         timeline["actualCompletedSeconds"].as_i64().unwrap_or(0).max(0) + elapsed);
+    // Per-item actual for the post-meeting report; accumulates exactly like
+    // the aggregate above so the parts always sum to the total.
+    if !timeline["actualSecondsByItemId"].is_object() {
+        timeline["actualSecondsByItemId"] = json!({});
+    }
+    let item_actual = timeline["actualSecondsByItemId"][&active_id]
+        .as_i64().unwrap_or(0).max(0) + elapsed;
+    timeline["actualSecondsByItemId"][&active_id] = json!(item_actual);
     if event["durationKnown"] != true {
         timeline["unknownSegmentCount"] =
             json!(timeline["unknownSegmentCount"].as_i64().unwrap_or(0).max(0) + 1);
@@ -1280,5 +1293,62 @@ mod tests {
         assert_eq!(elapsed_seconds(&st, &(now() + SignedDuration::from_secs(42))), 42);
         // re-hide while timing: no restart
         assert!(!start_part_timer_after_hide(&mut st, now(), "sess"));
+    }
+
+    #[test]
+    fn simulated_meeting_report_numbers() {
+        // Whole meeting with known actual times: per-item actual, planned
+        // vs actual totals and overruns must agree (post-meeting report).
+        let mut st = state();
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        assert!(start_for_timer(&mut st, now(), "sess-report"));
+        // Operational order: comments, opening song, parts, closing songs.
+        // (id, planned, actual)
+        let plan = [
+            ("opening-comments", 60, 70),       // +10 over
+            ("official-song:0:49", 200, 195),   // -5 under
+            ("p1", 600, 660),                   // +60 over
+            ("p2", 600, 540),                   // -60 under
+            ("p3", 1800, 1890),                 // +90 over
+            ("official-song:1:153", 180, 180),  // on time
+            ("official-song:2:133", 190, 200),  // +10 over
+        ];
+        for (id, _planned, actual) in plan {
+            let tl = ensure_timeline(&mut st);
+            assert_eq!(tl["activeItemId"], id, "operational order");
+            tl["phase"] = json!("running");
+            tl["activeStartedAt"] = json!("");
+            tl["segmentElapsedSeconds"] = json!(actual);
+            assert!(complete_segment(&mut st, now()), "complete {id}");
+        }
+        let tl = &st["operation"]["timeline"];
+        assert_eq!(tl["phase"], "complete");
+        assert_eq!(tl["completedItemIds"].as_array().unwrap().len(), plan.len());
+        let planned_total: i64 = plan.iter().map(|(_, p, _)| p).sum();
+        let actual_total: i64 = plan.iter().map(|(_, _, a)| a).sum();
+        assert_eq!(planned_total, 3630);
+        assert_eq!(actual_total, 3735);
+        assert_eq!(tl["completedSeconds"], planned_total);
+        assert_eq!(tl["actualCompletedSeconds"], actual_total);
+        // Per-item actuals sum to the aggregate; overruns are exact.
+        let by_item = tl["actualSecondsByItemId"].as_object().unwrap();
+        assert_eq!(by_item.len(), plan.len());
+        assert_eq!(by_item.values().map(|v| v.as_i64().unwrap()).sum::<i64>(), actual_total);
+        for (id, planned, actual) in plan {
+            assert_eq!(by_item[id], actual, "{id}");
+            let scheduled = tl["schedule"].as_array().unwrap().iter()
+                .find(|e| e["id"] == id).unwrap();
+            assert_eq!(scheduled["durationSeconds"], planned, "{id} planned");
+            assert_eq!(actual - planned, by_item[id].as_i64().unwrap() - planned);
+        }
+        assert_eq!(actual_total - planned_total, 105); // 1:45 over overall
+        // Reset (week rollover / explicit) clears the report numbers.
+        reset(&mut st);
+        let tl = &st["operation"]["timeline"];
+        assert_eq!(tl["actualCompletedSeconds"], 0);
+        assert_eq!(tl["completedSeconds"], 0);
+        assert!(tl["actualSecondsByItemId"].as_object().unwrap().is_empty());
+        assert!(tl["completedItemIds"].as_array().unwrap().is_empty());
+        assert!(!tl["schedule"].as_array().unwrap().is_empty()); // schedule kept
     }
 }

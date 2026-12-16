@@ -1,5 +1,5 @@
 //! Official media download queue (docs/DOWNLOAD-SPEC.md).
-//! Sequential, no resume, .part + atomic rename, progress in state.
+//! Sequential, resumable .part (Range) + atomic rename, progress in state.
 
 use crate::AppState;
 use serde_json::{json, Value};
@@ -59,6 +59,15 @@ fn valid_url(url: &str) -> bool {
         u.scheme() == "https"
             && u.host_str().map(|host| host == "jw-cdn.org" || host.ends_with(".jw-cdn.org")).unwrap_or(false)
     }).unwrap_or(false)
+}
+
+/// Redirect guard, checked right after `send()` before any body byte
+/// is read: a download that started on the official CDN must also end
+/// there. (Production URLs are pre-filtered by `valid_url` in
+/// run_queue; the non-official branch only keeps local test fixtures
+/// usable and never weakens the official path.)
+fn final_host_ok(original: &str, final_url: &str) -> bool {
+    !valid_url(original) || valid_url(final_url)
 }
 
 /// Sidecar path: dest + ".json" appended, extension kept
@@ -147,6 +156,13 @@ impl Progress {
         self.last_sample = Some((now_secs, self.transferred));
     }
 
+    /// Bytes already on disk from a resumed .part count toward percent
+    /// but were not transferred now: baseline them without feeding the
+    /// speed sampler (advance(append_at) spiked speed/ETA on resume).
+    fn resume_baseline(&mut self, written: u64) {
+        self.written = written;
+    }
+
     fn advance(&mut self, written: u64, now_secs: f64) {
         self.transferred += written.saturating_sub(self.written);
         self.written = written;
@@ -167,7 +183,9 @@ impl Progress {
     }
 
     fn finish_current(&mut self, actual: u64) {
-        self.transferred += actual.saturating_sub(self.written);
+        // advance() is the only speed sampler: bytes never advanced
+        // (416 already-complete, resumed prefix) were not transferred
+        // in this run and must not spike the next file's speed.
         self.sizes[self.current] = Some(actual).filter(|&n| n > 0);
         self.done_bytes += actual;
         self.current_done = true;
@@ -242,78 +260,318 @@ async fn set_progress(app: &Arc<AppState>, status: &str, snap: Snapshot,
     }).await;
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn download_one(client: &reqwest::Client, url: &str, dest: &PathBuf,
-                      app: &Arc<AppState>, progress: &mut Progress,
-                      index: usize, count: usize, title: &str, started: Instant) -> Result<u64, String> {
-    let mut response = client.get(url).send().await.map_err(|e| e.to_string())?;
-    if !valid_url(response.url().as_str()) {
-        return Err("host final fora do padrão oficial".into());
-    }
-    if response.content_length().map(|len| len > MAX_BYTES).unwrap_or(false) {
-        return Err("arquivo acima do limite".into());
-    }
-    // GET length (when present) supersedes HEAD; absence keeps the estimate.
-    progress.set_current_len(response.content_length());
-    progress.restart_sampling(started.elapsed().as_secs_f64());
-    set_progress(app, "running", progress.snapshot(), index, count, title,
-        format!("Baixando mídias ({index} de {count})")).await;
-    let part = dest.with_extension(format!("{}.part",
-        dest.extension().and_then(|e| e.to_str()).unwrap_or("mp4")));
-    let streamed = stream_to_part(&mut response, &part, app, progress,
-        index, count, title, started).await;
-    let (written, head) = match streamed {
-        Ok(done) => done,
-        Err(message) => {
-            let _ = tokio::fs::remove_file(&part).await;
-            return Err(message);
-        }
-    };
-    if !signature_ok(&head) {
-        let _ = tokio::fs::remove_file(&part).await;
-        return Err("assinatura inválida".into());
-    }
-    tokio::fs::rename(&part, dest).await.map_err(|e| e.to_string())?;
-    Ok(written)
+/// What to do with an existing `.part` given the response to a (possibly
+/// ranged) GET. Pure so the drop/resume table is unit-testable.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ResumePlan {
+    /// 206 starting exactly at the .part size: append.
+    Append { offset: u64, total: Option<u64> },
+    /// 200 (server ignored Range, or fresh download): start over.
+    Restart { total: Option<u64> },
+    /// 416 and the .part already holds the whole file: finalize as-is.
+    AlreadyComplete { total: u64 },
+    /// Anything else (4xx/5xx, mismatched Content-Range): fail the item.
+    Fail,
 }
 
+fn parse_content_range(value: &str) -> Option<(u64, u64, Option<u64>)> {
+    // "bytes <start>-<end>/<total|*>"
+    let rest = value.trim().strip_prefix("bytes ")?;
+    let (range, total) = rest.split_once('/')?;
+    let (start, end) = range.split_once('-')?;
+    Some((start.trim().parse().ok()?, end.trim().parse().ok()?,
+          if total.trim() == "*" { None } else { Some(total.trim().parse().ok()?) }))
+}
+
+fn resume_plan(status: u16, content_range: Option<&str>, content_length: Option<u64>,
+               offset: u64) -> ResumePlan {
+    match status {
+        200 => ResumePlan::Restart { total: content_length },
+        206 => match content_range.and_then(parse_content_range) {
+            Some((start, end, total)) if start == offset && end >= start
+                // Range must fit inside the announced total, and a
+                // Content-Length must describe exactly this range —
+                // otherwise the splice would corrupt the file.
+                && total.map(|total| end < total).unwrap_or(true)
+                && content_length
+                    .map(|len| len == end - start + 1)
+                    .unwrap_or(true) =>
+            {
+                let total = total.or_else(|| content_length.map(|len| offset + len));
+                ResumePlan::Append { offset, total }
+            }
+            _ => ResumePlan::Fail,
+        },
+        416 if offset > 0 => {
+            // "bytes */<total>": complete only when .part == total.
+            let total = content_range
+                .and_then(|v| v.trim().strip_prefix("bytes */"))
+                .and_then(|v| v.trim().parse::<u64>().ok());
+            match total {
+                Some(total) if total == offset => ResumePlan::AlreadyComplete { total },
+                _ => ResumePlan::Fail,
+            }
+        }
+        _ => ResumePlan::Fail,
+    }
+}
+
+/// Existing .part size usable for resume (0 = start fresh). Oversize or
+/// unreadable partials are discarded by the caller via Restart.
+async fn part_offset(part: &PathBuf) -> u64 {
+    tokio::fs::metadata(part).await
+        .map(|m| if m.is_file() && m.len() <= MAX_BYTES { m.len() } else { 0 })
+        .unwrap_or(0)
+}
+
+async fn read_head(path: &PathBuf) -> Vec<u8> {
+    use tokio::io::AsyncReadExt;
+    let mut head = vec![0u8; 16];
+    match tokio::fs::File::open(path).await {
+        Ok(mut file) => {
+            let read = file.read(&mut head).await.unwrap_or(0);
+            head.truncate(read);
+            head
+        }
+        Err(_) => Vec::new(),
+    }
+}
+
+/// Validator (ETag / Last-Modified) of the response that produced the
+/// current `.part`, stored beside it (`<part>.validator`, two
+/// `key: value` lines). Sent back as If-Range on resume so a file
+/// replaced on the CDN restarts (200) instead of splicing two versions;
+/// if the server ignores If-Range, a changed validator on the 206/416
+/// still discards the `.part`. No validator from the server = resume
+/// relies on the Content-Range checks alone (documented residual).
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+struct Validator { etag: Option<String>, last_modified: Option<String> }
+
+fn validator_path(part: &std::path::Path) -> PathBuf {
+    let mut path = part.as_os_str().to_owned();
+    path.push(".validator");
+    PathBuf::from(path)
+}
+
+impl Validator {
+    fn from_headers(headers: &reqwest::header::HeaderMap) -> Self {
+        let get = |name: reqwest::header::HeaderName| headers.get(name)
+            .and_then(|v| v.to_str().ok()).map(str::trim)
+            .filter(|v| !v.is_empty()).map(str::to_string);
+        Self { etag: get(reqwest::header::ETAG),
+               last_modified: get(reqwest::header::LAST_MODIFIED) }
+    }
+    fn is_empty(&self) -> bool { self.etag.is_none() && self.last_modified.is_none() }
+    /// If-Range value: strong ETag preferred (weak `W/` is not a valid
+    /// If-Range validator), else the Last-Modified date.
+    fn if_range(&self) -> Option<String> {
+        match &self.etag {
+            Some(etag) if !etag.starts_with("W/") => Some(etag.clone()),
+            _ => self.last_modified.clone(),
+        }
+    }
+    /// True when both sides carry a validator and they disagree.
+    fn changed(&self, other: &Validator) -> bool {
+        let differs = |a: &Option<String>, b: &Option<String>| match (a, b) {
+            (Some(a), Some(b)) => a != b,
+            _ => false,
+        };
+        differs(&self.etag, &other.etag)
+            || (self.etag.is_none() && other.etag.is_none()
+                && differs(&self.last_modified, &other.last_modified))
+    }
+    fn serialize(&self) -> String {
+        let mut out = String::new();
+        if let Some(etag) = &self.etag { out.push_str(&format!("etag: {etag}\n")); }
+        if let Some(lm) = &self.last_modified {
+            out.push_str(&format!("last-modified: {lm}\n"));
+        }
+        out
+    }
+    fn parse(text: &str) -> Self {
+        let mut validator = Self::default();
+        for line in text.lines() {
+            if let Some(v) = line.strip_prefix("etag: ") {
+                validator.etag = Some(v.trim().to_string());
+            } else if let Some(v) = line.strip_prefix("last-modified: ") {
+                validator.last_modified = Some(v.trim().to_string());
+            }
+        }
+        validator
+    }
+}
+
+async fn read_validator(part: &std::path::Path) -> Validator {
+    tokio::fs::read_to_string(validator_path(part)).await
+        .map(|text| Validator::parse(&text)).unwrap_or_default()
+}
+
+/// Fetch `url` into `part`, resuming from its current size with Range when
+/// possible. Transient failures (network drop, truncated body) KEEP the
+/// .part so the queue retry continues where it stopped; only a bad
+/// signature / oversize / final-host mismatch discards it (caller decides
+/// via `keep_part` in the error). Returns (total bytes, head, final url).
+#[derive(Debug)]
+struct FetchError { message: String, keep_part: bool }
+
 #[allow(clippy::too_many_arguments)]
-async fn stream_to_part(response: &mut reqwest::Response, part: &PathBuf,
-                        app: &Arc<AppState>, progress: &mut Progress,
-                        index: usize, count: usize, title: &str,
-                        started: Instant) -> Result<(u64, Vec<u8>), String> {
-    let mut file = tokio::fs::File::create(part).await.map_err(|e| e.to_string())?;
-    let mut written: u64 = 0;
-    let mut head: Vec<u8> = Vec::new();
+async fn fetch_to_part(client: &reqwest::Client, url: &str, part: &PathBuf,
+                       app: Option<&Arc<AppState>>, progress: &mut Progress,
+                       index: usize, count: usize, title: &str,
+                       started: Instant) -> Result<(u64, Vec<u8>, String), FetchError> {
+    let fail = |message: String, keep_part: bool| FetchError { message, keep_part };
+    let offset = part_offset(part).await;
+    let stored = if offset > 0 { read_validator(part).await } else { Validator::default() };
+    let mut request = client.get(url);
+    if offset > 0 {
+        request = request.header(reqwest::header::RANGE, format!("bytes={offset}-"));
+        if let Some(if_range) = stored.if_range() {
+            request = request.header(reqwest::header::IF_RANGE, if_range);
+        }
+    }
+    let mut response = request.send().await
+        .map_err(|e| fail(e.to_string(), offset > 0))?;
+    let final_url = response.url().to_string();
+    // Redirect off the official CDN: refuse before reading the body.
+    if !final_host_ok(url, &final_url) {
+        return Err(fail("host final fora do padrão oficial".into(), false));
+    }
+    let served = Validator::from_headers(response.headers());
+    let content_range = response.headers().get(reqwest::header::CONTENT_RANGE)
+        .and_then(|v| v.to_str().ok()).map(str::to_string);
+    let plan = resume_plan(response.status().as_u16(), content_range.as_deref(),
+                           response.content_length(), offset);
+    // File replaced on the server and If-Range ignored: appending (or
+    // finalizing) would splice two versions. Discard and retry fresh.
+    if matches!(plan, ResumePlan::Append { .. } | ResumePlan::AlreadyComplete { .. })
+        && stored.changed(&served)
+    {
+        return Err(fail("arquivo mudou no servidor".into(), false));
+    }
+    let (append_at, total) = match plan {
+        ResumePlan::Append { offset, total } => (offset, total),
+        ResumePlan::Restart { total } => (0, total),
+        ResumePlan::AlreadyComplete { total } => {
+            return Ok((total, read_head(part).await, final_url));
+        }
+        ResumePlan::Fail => return Err(fail(
+            format!("resposta inesperada do servidor ({})", response.status()),
+            // A 5xx/429 may heal; a mismatched range or 4xx will not.
+            matches!(response.status().as_u16(), 408 | 429) || response.status().is_server_error())),
+    };
+    if total.map(|len| len > MAX_BYTES).unwrap_or(false) {
+        return Err(fail("arquivo acima do limite".into(), false));
+    }
+    // Remember this response's validator beside the .part (before
+    // streaming, so a drop keeps it); none served = none stored.
+    if served.is_empty() {
+        let _ = tokio::fs::remove_file(validator_path(part)).await;
+    } else {
+        let _ = tokio::fs::write(validator_path(part), served.serialize()).await;
+    }
+    // GET length (when present) supersedes HEAD; absence keeps the estimate.
+    progress.set_current_len(total);
+    progress.resume_baseline(append_at);
+    progress.restart_sampling(started.elapsed().as_secs_f64());
+    if let Some(app) = app {
+        set_progress(app, "running", progress.snapshot(), index, count, title,
+            format!("Baixando mídias ({index} de {count})")).await;
+    }
+    let mut file = if append_at > 0 {
+        tokio::fs::OpenOptions::new().append(true).open(part).await
+    } else {
+        tokio::fs::File::create(part).await
+    }.map_err(|e| fail(e.to_string(), append_at > 0))?;
+    let mut head = if append_at > 0 { read_head(part).await } else { Vec::new() };
+    let mut written = append_at;
     let mut last_report = Instant::now();
     let mut last_snap = progress.snapshot();
     loop {
-        let chunk = response.chunk().await.map_err(|e| e.to_string())?;
-        let Some(chunk) = chunk else { break };
+        let chunk = match response.chunk().await {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            // Network fell mid-file: keep .part, retry resumes from here.
+            Err(e) => {
+                let _ = file.flush().await;
+                return Err(fail(e.to_string(), true));
+            }
+        };
         written += chunk.len() as u64;
         if written > MAX_BYTES {
-            return Err("arquivo acima do limite".into());
+            return Err(fail("arquivo acima do limite".into(), false));
+        }
+        // More bytes than the announced total: the .part can no longer
+        // be trusted as a prefix of the file. Discard, retry fresh.
+        if total.map(|total| written > total).unwrap_or(false) {
+            return Err(fail("download maior que o anunciado".into(), false));
         }
         if head.len() < 16 { head.extend_from_slice(&chunk[..chunk.len().min(16 - head.len())]); }
-        file.write_all(&chunk).await.map_err(|e| e.to_string())?;
+        file.write_all(&chunk).await.map_err(|e| fail(e.to_string(), true))?;
         progress.advance(written, started.elapsed().as_secs_f64());
         // At most every 400 ms, and only on a visible change (percent/ETA),
         // plus a 2 s heartbeat so bytes/speed stay fresh while percent
         // is held at its peak by a growing total estimate.
-        let since = last_report.elapsed();
-        if since >= Duration::from_millis(400) {
-            let snap = progress.snapshot();
-            if snap.percent != last_snap.percent || snap.eta != last_snap.eta
-                || since >= Duration::from_secs(2) {
-                last_snap = snap;
-                last_report = Instant::now();
-                set_progress(app, "running", snap, index, count, title,
-                    format!("Baixando mídias ({index} de {count})")).await;
+        if let Some(app) = app {
+            let since = last_report.elapsed();
+            if since >= Duration::from_millis(400) {
+                let snap = progress.snapshot();
+                if snap.percent != last_snap.percent || snap.eta != last_snap.eta
+                    || since >= Duration::from_secs(2) {
+                    last_snap = snap;
+                    last_report = Instant::now();
+                    set_progress(app, "running", snap, index, count, title,
+                        format!("Baixando mídias ({index} de {count})")).await;
+                }
             }
         }
     }
+    // tokio::fs::File buffers writes: without flush, drop+rename can
+    // publish a file shorter than `written` (observed in resume test).
+    file.flush().await.map_err(|e| fail(e.to_string(), true))?;
     drop(file);
-    Ok((written, head))
+    // A clean close short of the announced total is still a truncation:
+    // never publish it, keep the .part for the resume retry.
+    if let Some(total) = total {
+        if written < total {
+            return Err(fail("download interrompido antes do fim".into(), true));
+        }
+    }
+    if written == 0 {
+        return Err(fail("arquivo vazio".into(), false));
+    }
+    Ok((written, head, final_url))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn download_one(client: &reqwest::Client, url: &str, dest: &PathBuf,
+                      app: &Arc<AppState>, progress: &mut Progress,
+                      index: usize, count: usize, title: &str, started: Instant) -> Result<u64, String> {
+    let part = dest.with_extension(format!("{}.part",
+        dest.extension().and_then(|e| e.to_str()).unwrap_or("mp4")));
+    let (written, head, final_url) = match fetch_to_part(
+        client, url, &part, Some(app), progress, index, count, title, started).await {
+        Ok(done) => done,
+        Err(error) => {
+            if !error.keep_part {
+                let _ = tokio::fs::remove_file(&part).await;
+                let _ = tokio::fs::remove_file(validator_path(&part)).await;
+            }
+            return Err(error.message);
+        }
+    };
+    if !valid_url(&final_url) {
+        let _ = tokio::fs::remove_file(&part).await;
+        let _ = tokio::fs::remove_file(validator_path(&part)).await;
+        return Err("host final fora do padrão oficial".into());
+    }
+    if !signature_ok(&head) {
+        let _ = tokio::fs::remove_file(&part).await;
+        let _ = tokio::fs::remove_file(validator_path(&part)).await;
+        return Err("assinatura inválida".into());
+    }
+    tokio::fs::rename(&part, dest).await.map_err(|e| e.to_string())?;
+    let _ = tokio::fs::remove_file(validator_path(&part)).await;
+    Ok(written)
 }
 
 /// settings.mediaDownloadEnabled != false (Update-MediaDownload gate).
@@ -610,5 +868,235 @@ mod tests {
         let since_start = snap.bytes / 8; // distorted average: ~71 kB/s
         assert!(snap.speed < since_start, "ema={} avg={since_start}", snap.speed);
         assert!(snap.eta > ((snap.total - snap.bytes) / since_start) as i64);
+    }
+
+    #[test]
+    fn resume_plan_table() {
+        // Fresh / server ignores Range: restart, never append duplicates.
+        assert_eq!(resume_plan(200, None, Some(100), 0),
+                   ResumePlan::Restart { total: Some(100) });
+        assert_eq!(resume_plan(200, None, Some(100), 40),
+                   ResumePlan::Restart { total: Some(100) });
+        // Proper 206 at the .part size appends; total from Content-Range.
+        assert_eq!(resume_plan(206, Some("bytes 40-99/100"), Some(60), 40),
+                   ResumePlan::Append { offset: 40, total: Some(100) });
+        assert_eq!(resume_plan(206, Some("bytes 40-99/*"), Some(60), 40),
+                   ResumePlan::Append { offset: 40, total: Some(100) });
+        // Mismatched/garbled range must not splice two files together.
+        assert_eq!(resume_plan(206, Some("bytes 0-99/100"), Some(100), 40), ResumePlan::Fail);
+        assert_eq!(resume_plan(206, None, Some(60), 40), ResumePlan::Fail);
+        assert_eq!(resume_plan(206, Some("bytes x-y/z"), None, 40), ResumePlan::Fail);
+        // 416 only finalizes when .part already holds every byte.
+        assert_eq!(resume_plan(416, Some("bytes */100"), None, 100),
+                   ResumePlan::AlreadyComplete { total: 100 });
+        assert_eq!(resume_plan(416, Some("bytes */100"), None, 40), ResumePlan::Fail);
+        assert_eq!(resume_plan(404, None, None, 0), ResumePlan::Fail);
+        assert_eq!(resume_plan(503, None, None, 40), ResumePlan::Fail);
+        // Content-Range past the total, or Content-Length describing a
+        // different span than the range: never splice.
+        assert_eq!(resume_plan(206, Some("bytes 40-120/100"), Some(81), 40),
+                   ResumePlan::Fail);
+        assert_eq!(resume_plan(206, Some("bytes 40-99/100"), Some(80), 40),
+                   ResumePlan::Fail);
+        assert_eq!(resume_plan(206, Some("bytes 100-100/100"), Some(1), 100),
+                   ResumePlan::Fail);
+        // No Content-Length (chunked): range alone still appends; the
+        // streaming written>total guard bounds the body.
+        assert_eq!(resume_plan(206, Some("bytes 40-99/100"), None, 40),
+                   ResumePlan::Append { offset: 40, total: Some(100) });
+    }
+
+    #[test]
+    fn final_host_and_validator_rules() {
+        // Official start must end official; redirect off-CDN refused.
+        assert!(final_host_ok("https://b.jw-cdn.org/x.mp4",
+                              "https://cdn.jw-cdn.org/x.mp4"));
+        assert!(!final_host_ok("https://b.jw-cdn.org/x.mp4",
+                               "https://evil.example/x.mp4"));
+        assert!(!final_host_ok("https://b.jw-cdn.org/x.mp4",
+                               "http://b.jw-cdn.org/x.mp4"));
+        // If-Range: strong ETag wins, weak falls back to the date.
+        let strong = Validator { etag: Some("\"v1\"".into()),
+            last_modified: Some("Wed, 01 Jan 2025 00:00:00 GMT".into()) };
+        assert_eq!(strong.if_range().as_deref(), Some("\"v1\""));
+        let weak = Validator { etag: Some("W/\"v1\"".into()),
+            last_modified: strong.last_modified.clone() };
+        assert_eq!(weak.if_range(), strong.last_modified);
+        // Changed detection only when both sides carry a validator.
+        let v2 = Validator { etag: Some("\"v2\"".into()), last_modified: None };
+        assert!(strong.changed(&v2));
+        assert!(!strong.changed(&strong.clone()));
+        assert!(!strong.changed(&Validator::default()));
+        assert!(!Validator::default().changed(&v2));
+        // Sidecar round-trip.
+        assert_eq!(Validator::parse(&strong.serialize()), strong);
+        assert_eq!(validator_path(std::path::Path::new("a.mp4.part")),
+                   PathBuf::from("a.mp4.part.validator"));
+    }
+
+    #[test]
+    fn resume_baseline_does_not_spike_speed() {
+        let mut p = Progress::new(vec![Some(1_000_000)]);
+        p.begin(0, 0.0);
+        p.resume_baseline(900_000); // .part from a previous run
+        p.restart_sampling(0.0);
+        p.advance(910_000, 1.0); // 10 kB actually transferred in 1 s
+        let snap = p.snapshot();
+        assert_eq!(snap.bytes, 910_000);
+        assert!(snap.speed < 50_000, "speed={} (resumed bytes leaked in)", snap.speed);
+        // 416 already-complete finish must not spike the next file.
+        let mut p = Progress::new(vec![Some(500_000), Some(500_000)]);
+        p.begin(0, 0.0);
+        p.finish_current(500_000);
+        p.begin(1, 0.0);
+        p.restart_sampling(0.0);
+        p.advance(10_000, 1.0);
+        assert!(p.snapshot().speed < 50_000, "speed={}", p.snapshot().speed);
+    }
+
+    /// Local HTTP fixture: first GET drops mid-body, retry must send
+    /// Range and append; a Range-ignoring 200 restarts instead of
+    /// duplicating; 416 with a complete .part finalizes without a body.
+    #[tokio::test]
+    async fn download_resumes_after_drop() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut fixture = b"\0\0\0\x18ftypmp42".to_vec();
+        fixture.extend((0..100_000u32).map(|i| (i % 251) as u8));
+        let total = fixture.len();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let served = fixture.clone();
+        let server = tokio::spawn(async move {
+            let mut ranges: Vec<String> = Vec::new();
+            let mut if_ranges: Vec<String> = Vec::new();
+            for attempt in 0..6 {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                let mut buf = [0u8; 1024];
+                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let read = socket.read(&mut buf).await.unwrap();
+                    if read == 0 { break; }
+                    request.extend_from_slice(&buf[..read]);
+                }
+                let text = String::from_utf8_lossy(&request).to_lowercase();
+                let range = text.lines().find(|l| l.starts_with("range:"))
+                    .map(|l| l.trim().to_string()).unwrap_or_default();
+                ranges.push(range.clone());
+                if_ranges.push(text.lines().find(|l| l.starts_with("if-range:"))
+                    .map(|l| l.trim().to_string()).unwrap_or_default());
+                match attempt {
+                    // Drop after 40% despite the full Content-Length.
+                    0 => {
+                        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n");
+                        socket.write_all(head.as_bytes()).await.unwrap();
+                        socket.write_all(&served[..total * 2 / 5]).await.unwrap();
+                    }
+                    // Honor Range with the remainder.
+                    1 => {
+                        let offset: usize = range.trim_start_matches("range: bytes=")
+                            .trim_end_matches('-').parse().unwrap();
+                        let head = format!("HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {offset}-{}/{total}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n",
+                            total - offset, total - 1);
+                        socket.write_all(head.as_bytes()).await.unwrap();
+                        socket.write_all(&served[offset..]).await.unwrap();
+                    }
+                    // Ignore Range: full 200 again.
+                    2 => {
+                        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n");
+                        socket.write_all(head.as_bytes()).await.unwrap();
+                        socket.write_all(&served).await.unwrap();
+                    }
+                    // Already complete.
+                    3 => {
+                        let head = format!("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{total}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        socket.write_all(head.as_bytes()).await.unwrap();
+                    }
+                    // File replaced, If-Range ignored: 206 with a new ETag.
+                    4 => {
+                        let offset: usize = range.trim_start_matches("range: bytes=")
+                            .trim_end_matches('-').parse().unwrap();
+                        let head = format!("HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {offset}-{}/{total}\r\nETag: \"v2\"\r\nConnection: close\r\n\r\n",
+                            total - offset, total - 1);
+                        socket.write_all(head.as_bytes()).await.unwrap();
+                        socket.write_all(&served[offset..]).await.unwrap();
+                    }
+                    // Chunked body longer than the Content-Range total.
+                    _ => {
+                        let offset: usize = range.trim_start_matches("range: bytes=")
+                            .trim_end_matches('-').parse().unwrap();
+                        let head = format!("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {offset}-{}/{total}\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
+                            total - 1);
+                        socket.write_all(head.as_bytes()).await.unwrap();
+                        let body = &served[offset..];
+                        let chunk = format!("{:x}\r\n", body.len() + 10);
+                        socket.write_all(chunk.as_bytes()).await.unwrap();
+                        socket.write_all(body).await.unwrap();
+                        socket.write_all(b"0123456789\r\n0\r\n\r\n").await.unwrap();
+                    }
+                }
+                let _ = socket.shutdown().await;
+            }
+            (ranges, if_ranges)
+        });
+        let dir = std::env::temp_dir().join(format!("mp-resume-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let part = dir.join("video.mp4.part");
+        let _ = std::fs::remove_file(&part);
+        let client = reqwest::Client::builder().build().unwrap();
+        let url = format!("http://{addr}/video.mp4");
+        let mut progress = Progress::new(vec![None]);
+        progress.begin(0, 0.0);
+        async fn fetch(client: &reqwest::Client, url: &str, part: &PathBuf,
+                       progress: &mut Progress)
+                       -> Result<(u64, Vec<u8>, String), FetchError> {
+            fetch_to_part(client, url, part, None, progress, 1, 1, "t",
+                          Instant::now()).await
+        }
+        // 1) Connection drops: error, .part kept at the dropped size.
+        let error = fetch(&client, &url, &part, &mut progress).await.expect_err("drop must fail");
+        assert!(error.keep_part, "{}", error.message);
+        // RST may discard in-flight bytes: resume from whatever landed.
+        let landed = std::fs::metadata(&part).unwrap().len() as usize;
+        assert!(landed > 0 && landed < total, "landed={landed}");
+        // 2) Retry resumes and completes byte-identical.
+        let (written, head, _) = fetch(&client, &url, &part, &mut progress).await.expect("resume");
+        assert_eq!(written as usize, total);
+        assert!(signature_ok(&head));
+        let got = std::fs::read(&part).unwrap();
+        assert!(got == fixture, "len {} vs {}, first diff {:?}",
+                got.len(), fixture.len(),
+                got.iter().zip(&fixture).position(|(a, b)| a != b));
+        // 3) Range ignored (200): truncate+restart, no duplicated prefix.
+        std::fs::write(&part, &fixture[..1000]).unwrap();
+        let (written, _, _) = fetch(&client, &url, &part, &mut progress).await.expect("restart");
+        assert_eq!(written as usize, total);
+        let got = std::fs::read(&part).unwrap();
+        assert!(got == fixture, "len {} vs {}, first diff {:?}",
+                got.len(), fixture.len(),
+                got.iter().zip(&fixture).position(|(a, b)| a != b));
+        // 4) Complete .part + 416: finalize as-is.
+        let (written, head, _) = fetch(&client, &url, &part, &mut progress).await.expect("416 complete");
+        assert_eq!(written as usize, total);
+        assert!(signature_ok(&head));
+        // 5) Validator changed under an ignored If-Range: discard .part.
+        std::fs::write(&part, &fixture[..1000]).unwrap();
+        std::fs::write(validator_path(&part), "etag: \"v1\"\n").unwrap();
+        let error = fetch(&client, &url, &part, &mut progress).await
+            .expect_err("changed etag must fail");
+        assert!(!error.keep_part, "{}", error.message);
+        // 6) Body longer than the announced total: discard, never publish.
+        std::fs::write(&part, &fixture[..1000]).unwrap();
+        let _ = std::fs::remove_file(validator_path(&part));
+        let error = fetch(&client, &url, &part, &mut progress).await
+            .expect_err("overrun must fail");
+        assert!(!error.keep_part, "{}", error.message);
+        let (ranges, if_ranges) = server.await.unwrap();
+        assert_eq!(ranges[0], "");
+        assert_eq!(ranges[1], format!("range: bytes={landed}-"));
+        assert_eq!(if_ranges[1], "if-range: \"v1\"");
+        assert_eq!(ranges[2], "range: bytes=1000-");
+        assert_eq!(ranges[3], format!("range: bytes={total}-"));
+        assert_eq!(if_ranges[4], "if-range: \"v1\"");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

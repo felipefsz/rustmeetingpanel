@@ -1933,6 +1933,11 @@ mod tests {
         // 2026-W01 Monday is 29 Dec 2025 -> Nov/Dec 2025 workbook.
         assert_eq!(workbook_issue(2026, 1).as_deref(), Some("202511"));
         assert_eq!(workbook_issue(2026, 54), None);
+        // Year boundary: 2026-W53 Monday is 28 Dec 2026; 2027-W01
+        // Monday is 4 Jan 2027; 2027 has no W53.
+        assert_eq!(workbook_issue(2026, 53).as_deref(), Some("202611"));
+        assert_eq!(workbook_issue(2027, 1).as_deref(), Some("202701"));
+        assert_eq!(workbook_issue(2027, 53), None);
     }
 
     #[test]

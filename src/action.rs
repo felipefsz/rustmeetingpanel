@@ -273,8 +273,8 @@ pub async fn action(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                             .map(|e| e["id"].as_str().unwrap_or("").to_string())
                             .unwrap_or_default();
                         let tl = timeline(state);
-                        let now_utc = crate::clock::utc_iso_frac();
-                        let now_local = crate::clock::now_iso_frac();
+                        let now_utc = crate::clock::steady_utc_iso_frac();
+                        let now_local = crate::clock::steady_now_iso_frac();
                         tl["startedAt"] = json!(now_utc);
                         tl["anchorPartId"] = json!(anchor);
                         tl["sessionId"] = json!(guid());
@@ -345,7 +345,7 @@ pub async fn action(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                                     let part_id = part["id"].as_str().unwrap_or("").to_string();
                                     timeline::set_active_event(
                                         state, &part_id, Some("ready"), true,
-                                        crate::clock::now(), &guid(),
+                                        crate::clock::steady_now(), &guid(),
                                     );
                                 }
                             }
@@ -377,7 +377,7 @@ pub async fn action(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                             let previous_mode = state["overlay"]["mode"].as_str().unwrap_or("").to_string();
                             state["overlay"]["visible"] = json!(false);
                             state["overlay"]["activeSpeakerIndices"] = json!([]);
-                            let now = crate::clock::now();
+                            let now = crate::clock::steady_now();
                             if previous_mode == "cover" {
                                 // Cover removed: opening comments start counting.
                                 timeline::start_opening_comments(state, now, &guid());

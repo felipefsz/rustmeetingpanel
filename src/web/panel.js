@@ -498,6 +498,7 @@ let mediaDownloadAnnouncedAt = 0;
 let lastI18nAppliedLocale = "";
 let pollFailureCount = 0;
 let timelineElapsedFloor = { key: "", seconds: 0 };
+let timelineSegmentAnchor = null;
 const recentToasts = new Map();
 let pendingDeleteId = "";
 let pendingSettingsReset = "";
@@ -850,10 +851,24 @@ function showLoadingError(operation, error) {
     loadingHideTimer = window.setTimeout(() => hideLoading(operation), Math.max(2200 - elapsed, 0));
 }
 
+// Server messages name the size limit ("até 128 MB", "até 2 GB"); the
+// generic catalog text drops it, so surface it when it is known.
+function errorDisplayText(code, raw, params = {}) {
+    if (code === "mediaTooLarge" && !params?.limit) {
+        const match = String(raw || "").match(/(\d+(?:[.,]\d+)?)\s*(KB|MB|GB)\b/i);
+        if (match) {
+            return uiTextFormat("mediaTooLargeLimit",
+                "O arquivo é grande demais (limite: {limit}). Escolha um arquivo menor.",
+                { ...params, limit: `${match[1]} ${match[2].toUpperCase()}` });
+        }
+    }
+    return uiTextFormat(code, raw, params || {});
+}
+
 function friendlyError(error, fallback = uiText("unableAction", "Não foi possível concluir a ação.")) {
     const raw = String(error?.message || error || "").trim();
     if (!raw) return fallback;
-    if (error?.code) return uiTextFormat(error.code, raw, error.params || {});
+    if (error?.code) return errorDisplayText(error.code, raw, error.params || {});
     if (/formatar uma cadeia|índice \(baseado em zero\)|lista de argumentos/i.test(raw)) {
         return uiText("weekReadFailed", "Não foi possível ler essa semana. Tente atualizar novamente.");
     }
@@ -900,7 +915,7 @@ function renderNotificationHistory(entries = notificationHistory) {
             const messageElement = document.createElement("p");
             timeElement.textContent = time;
             messageElement.textContent = entry.code
-                ? uiTextFormat(entry.code, entry.message || "", entry.params || {})
+                ? errorDisplayText(entry.code, entry.message || "", entry.params || {})
                 : (window.PanelI18n?.translateValue(entry.message) || entry.message);
             item.append(timeElement, messageElement);
             elements.notificationHistoryList.append(item);
@@ -981,7 +996,7 @@ function notify(message, tone = "info", options = {}) {
     const messageCode = message?.code || inferErrorCode(originalMessage, tone);
     const rawMessage = tone === "error" ? friendlyError(message) : originalMessage;
     const displayMessage = messageCode
-        ? uiTextFormat(messageCode, rawMessage, message?.params || {})
+        ? errorDisplayText(messageCode, originalMessage, message?.params || {})
         : (window.PanelI18n?.translateValue(rawMessage) || rawMessage);
     const key = options.key || "";
     let toast = key ? keyedToasts.get(key) : null;
@@ -2144,7 +2159,9 @@ function getOnAirDescriptor(visible, mode, activeIndices) {
         const isImage = media.mediaType === "image" || mode === "image";
         label = isImage ? uiText("image", "Imagem") : uiText("media", "Mídia");
         title = media.title || (isImage ? uiText("image", "Imagem") : uiText("video", "Vídeo"));
-        meta = isImage
+        meta = media.error
+            ? uiText(media.errorCode || "mediaPlaybackFailed", media.error)
+            : isImage
             ? uiText("imageOnAir", "Imagem em exibição")
             : media.playing ? uiText("playing", "Reproduzindo") : uiText("paused", "Pausado");
     }
@@ -2907,6 +2924,20 @@ function timelineOffsetLabel(seconds) {
 }
 
 
+// Song seek detection for pacing: the counted segment total vs the
+// video's own position. A seek (panel/remote/native controls) moves
+// currentTime without moving the monotonic anchor, and the server
+// re-anchor carry-over kept the pre-seek total. Returns the position
+// to rebase to, or null when counting already agrees (<= 2 s, the
+// same drift threshold the server uses). Pure for tests.
+function songSeekPosition(phase, video, timeline, segmentElapsed) {
+    if (phase !== "media" || video?.status !== "playing") return null;
+    if (!video.sessionId || video.sessionId !== timeline?.mediaSessionId) return null;
+    const position = Number(video.currentTime);
+    if (!Number.isFinite(position) || position < 0) return null;
+    return Math.abs(position - segmentElapsed) > 2 ? position : null;
+}
+
 function updateTimelinePacing() {
     const settings = operationSettings();
     if (!elements.timelinePacing || !elements.timelineStatus) return;
@@ -2948,9 +2979,37 @@ function updateTimelinePacing() {
     const unknownSegments = Math.max(0, Number(timeline.unknownSegmentCount) || 0);
     let segmentElapsed = Math.max(0, Number(timeline.segmentElapsedSeconds) || 0);
     if (["running", "media"].includes(phase) && timeline.activeStartedAt) {
-        const started = Date.parse(String(timeline.activeStartedAt));
-        // Ignore sessions left behind from another day instead of counting days of "delay".
-        if (Number.isFinite(started) && Date.now() - started < 8 * 3600 * 1000) segmentElapsed += Math.max(0, (Date.now() - started) / 1000);
+        // Monotonic anchor: a PC clock step must not jump pacing. The
+        // wall-clock difference is read once, when the segment anchor
+        // first appears; after that performance.now() drives it.
+        const anchorKey = `${timeline.sessionId || ""}|${timeline.activeItemId || ""}`;
+        if (!timelineSegmentAnchor || timelineSegmentAnchor.key !== anchorKey) {
+            const started = Date.parse(String(timeline.activeStartedAt));
+            // Ignore sessions left behind from another day instead of counting days of "delay".
+            const wallElapsed = Number.isFinite(started) && Date.now() - started < 8 * 3600 * 1000
+                ? Math.max(0, (Date.now() - started) / 1000) : 0;
+            timelineSegmentAnchor = { key: anchorKey, startedAt: timeline.activeStartedAt, base: wallElapsed, segBase: segmentElapsed, at: performance.now() };
+        } else if (timelineSegmentAnchor.startedAt !== timeline.activeStartedAt) {
+            // Server re-anchored the same segment (song drift correction):
+            // carry the counted total over instead of re-reading the wall
+            // clock, which may have stepped since the segment began.
+            const total = timelineSegmentAnchor.segBase + timelineSegmentAnchor.base
+                + Math.max(0, (performance.now() - timelineSegmentAnchor.at) / 1000);
+            timelineSegmentAnchor = { key: anchorKey, startedAt: timeline.activeStartedAt, base: Math.max(0, total - segmentElapsed), segBase: segmentElapsed, at: performance.now() };
+        }
+        segmentElapsed += timelineSegmentAnchor.base + Math.max(0, (performance.now() - timelineSegmentAnchor.at) / 1000);
+        const seekPosition = songSeekPosition(phase, state?.overlay?.video, timeline, segmentElapsed);
+        if (seekPosition !== null) {
+            // Rebase the monotonic anchor on the video position and let
+            // the elapsed floor drop too (seeking back is real).
+            timelineSegmentAnchor = { key: anchorKey, startedAt: timeline.activeStartedAt,
+                base: seekPosition - (Number(timeline.segmentElapsedSeconds) || 0),
+                segBase: Number(timeline.segmentElapsedSeconds) || 0, at: performance.now() };
+            segmentElapsed = seekPosition;
+            timelineElapsedFloor = { key: "", seconds: 0 };
+        }
+    } else {
+        timelineSegmentAnchor = null;
     }
     segmentElapsed = Math.max(0, Math.floor(segmentElapsed));
     // Never let a jumping activeStartedAt make elapsed/pacing alternate backwards.
@@ -3290,6 +3349,7 @@ function renderPreflightReport(report) {
         });
     }
     elements.preflightCheckedAt.textContent = report?.checkedAt ? uiTextFormat("checkedAt", "Verificado às {time}", { time: formatTimestamp(report.checkedAt) }) : "";
+    updatePreflightBadge(report);
 }
 
 async function refreshPreflight() {
@@ -3313,17 +3373,39 @@ async function refreshPreflight() {
     return preflightRequest;
 }
 
-async function refreshPreflightBadge() {
-    if (!elements.openPreflight || !operationSettings().preflightEnabled) return;
-    try {
-        const report = await request("/api/preflight");
-        const pending = [...(report.checks || []), ...(report.items || [])]
-            .filter((entry) => entry.status === "warning" || entry.status === "error").length;
-        preflightPendingCount = pending;
+function preflightPendingText(pending) {
+    return pending === 1
+        ? uiText("preflightPendingOne", "1 item para verificar antes de começar.")
+        : uiTextFormat("preflightPendingMany", "{count} itens para verificar antes de começar.", { count: pending });
+}
+
+function updatePreflightBadge(report) {
+    const checks = Array.isArray(report?.checks) ? report.checks : [];
+    const items = Array.isArray(report?.items) ? report.items : [];
+    const pending = [...checks, ...items]
+        .filter((entry) => entry.status === "warning" || entry.status === "error").length;
+    preflightPendingCount = pending;
+    if (elements.openPreflight) {
         elements.openPreflight.textContent = pending
             ? `${uiText("preflight", "Checklist")} (${pending})`
             : uiText("preflight", "Checklist");
         elements.openPreflight.classList.toggle("has-pending", pending > 0);
+    }
+    const summary = document.getElementById("preflightSummary");
+    if (summary) {
+        summary.textContent = !checks.length && !items.length
+            ? uiText("preflightUnavailable", "Nenhuma verificação disponível agora.")
+            : pending
+                ? preflightPendingText(pending)
+                : uiText("preflightAllReady", "Tudo pronto para começar.");
+    }
+    return pending;
+}
+
+async function refreshPreflightBadge() {
+    if (!elements.openPreflight || !operationSettings().preflightEnabled) return;
+    try {
+        updatePreflightBadge(await request("/api/preflight"));
     } catch { /* badge is advisory only */ }
 }
 
@@ -5321,13 +5403,18 @@ async function confirmDelete(event) {
 }
 
 function isoWeekForDate(value) {
-    const date = new Date(`${value}T12:00:00`);
-    if (Number.isNaN(date.getTime())) return null;
-    const weekday = date.getDay() || 7;
-    date.setDate(date.getDate() + 4 - weekday);
-    const year = date.getFullYear();
-    const start = new Date(year, 0, 1);
-    const week = Math.ceil((((date - start) / 86400000) + 1) / 7);
+    // Pure UTC arithmetic on the calendar date: local noon/midnight mixes
+    // (and DST) shifted the result by a week for whole years whose
+    // Jan 1 is Fri/Sat/Sun (e.g. 2027-01-04 came out as 2027-W02).
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || "");
+    if (!match) return null;
+    const date = new Date(Date.UTC(+match[1], +match[2] - 1, +match[3]));
+    if (date.getUTCFullYear() !== +match[1] || date.getUTCMonth() !== +match[2] - 1
+        || date.getUTCDate() !== +match[3]) return null;
+    const weekday = date.getUTCDay() || 7;
+    date.setUTCDate(date.getUTCDate() + 4 - weekday);
+    const year = date.getUTCFullYear();
+    const week = Math.ceil((((date - Date.UTC(year, 0, 1)) / 86400000) + 1) / 7);
     return { year, week };
 }
 
@@ -6075,22 +6162,109 @@ document.getElementById("rehearsalToggle").addEventListener("click", async () =>
     if (!enabled && !window.confirm(uiText("rehearsalExit", "Sair do modo ensaio?"))) return;
     await request("/api/rehearsal", { method: "POST", body: JSON.stringify({ enabled }) });
 });
-document.getElementById("copyReport").addEventListener("click", async () => {
-    const timeline = state?.operation?.timeline || {};
-    const schedule = Array.isArray(timeline.schedule) ? timeline.schedule : [];
-    const planned = schedule.reduce((sum, item) => sum + (Number(item.durationSeconds) || 0), 0);
-    const actual = Number(timeline.actualCompletedSeconds) || 0;
-    const done = Array.isArray(timeline.completedItemIds) ? timeline.completedItemIds.length : 0;
-    const fmt = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+function buildMeetingReportText(timeline, dateRange) {
+    const schedule = Array.isArray(timeline?.schedule) ? timeline.schedule : [];
+    if (!schedule.length) return "";
+    const completed = new Set(Array.isArray(timeline.completedItemIds) ? timeline.completedItemIds : []);
+    const actualByItem = timeline.actualSecondsByItemId && typeof timeline.actualSecondsByItemId === "object"
+        ? timeline.actualSecondsByItemId : {};
+    const seconds = (value) => Math.max(0, Math.floor(Number(value) || 0));
+    const fmt = (value) => `${Math.floor(seconds(value) / 60)}:${String(seconds(value) % 60).padStart(2, "0")}`;
+    const signed = (value) => `${value > 0 ? "+" : value < 0 ? "-" : ""}${fmt(Math.abs(value))}`;
+    // Done counts only ids still in the schedule (stale ids from an older
+    // week must not inflate it past the total).
+    const doneItems = schedule.filter((item) => completed.has(item.id));
+    // Items with no planned duration (durationKnown:false, e.g. a song
+    // whose length is unknown) cannot enter planned sums or the delta:
+    // counting their real time against 0 planned would fake an overrun.
+    // They stay in the real total and per-item lines, with a note saying
+    // how many were left out of the planned side.
+    const known = (item) => item.durationKnown !== false;
+    const unknownTotal = schedule.filter((item) => !known(item)).length;
+    const unknownDone = doneItems.filter((item) => !known(item)).length;
+    const unknownNote = (count) => !count ? ""
+        : count === 1
+            ? uiText("reportUnknownExcludedOne", "sem 1 item sem duração planejada")
+            : uiTextFormat("reportUnknownExcludedMany",
+                "sem {count} itens sem duração planejada", { count });
+    const plannedTotal = schedule.filter(known)
+        .reduce((sum, item) => sum + seconds(item.durationSeconds), 0);
+    const plannedDone = doneItems.filter(known)
+        .reduce((sum, item) => sum + seconds(item.durationSeconds), 0);
+    // Per-item actuals (recorded by the timeline) sum to the aggregate;
+    // sessions from before they existed fall back to the aggregate.
+    const hasItemActuals = schedule.some((item) => item.id in actualByItem);
+    const actualDone = hasItemActuals
+        ? schedule.reduce((sum, item) => sum + seconds(actualByItem[item.id]), 0)
+        : seconds(timeline.actualCompletedSeconds);
+    // Delta compares like with like: real vs planned of completed items
+    // with a known duration only. The legacy aggregate cannot split out
+    // an unknown-duration item, so no delta is invented for it.
+    const comparable = doneItems.filter(known);
+    const canDelta = comparable.length > 0 && (hasItemActuals || !unknownDone);
+    const comparableActual = hasItemActuals
+        ? comparable.reduce((sum, item) => sum + seconds(actualByItem[item.id]), 0)
+        : actualDone;
+    const delta = comparableActual - plannedDone;
     const lines = [
-        `Relatório da reunião — ${state?.meeting?.dateRange || ""}`,
-        `Partes concluídas: ${done} de ${schedule.length}`,
-        `Planejado (total): ${fmt(planned)}`,
-        `Real (concluído): ${fmt(actual)}`,
-        ...schedule.map(item => `- ${item.title || item.id}: ${fmt(Number(item.durationSeconds) || 0)}${timeline.completedItemIds?.includes(item.id) ? " ✓" : ""}`)
+        `${uiText("reportTitle", "Relatório da reunião")}${dateRange ? ` — ${dateRange}` : ""}`,
+        uiTextFormat("reportPartsDone", "Partes concluídas: {done} de {total}", { done: doneItems.length, total: schedule.length }),
+        `${uiText("reportPlannedTotal", "Planejado (total)")}: ${fmt(plannedTotal)}${unknownTotal ? ` (${unknownNote(unknownTotal)})` : ""}`,
+        `${uiText("reportPlannedDone", "Planejado (concluído)")}: ${fmt(plannedDone)}${unknownDone && !canDelta ? ` (${unknownNote(unknownDone)})` : ""}`,
+        `${uiText("reportActualDone", "Tempo real (concluído)")}: ${fmt(actualDone)}`
     ];
-    await navigator.clipboard.writeText(lines.join("\n"));
-    notify(uiText("reportCopied", "Relatório copiado."), "success");
+    if (canDelta) {
+        const note = delta > 0 ? uiText("reportDeltaOver", "acima do planejado")
+            : delta < 0 ? uiText("reportDeltaUnder", "abaixo do planejado")
+                : uiText("reportDeltaOnTime", "no tempo planejado");
+        const excluded = unknownDone ? `; ${unknownNote(unknownDone)}` : "";
+        lines.push(`${uiText("reportDelta", "Diferença (concluído)")}: ${signed(delta)} (${note}${excluded})`);
+    }
+    for (const item of schedule) {
+        const planned = seconds(item.durationSeconds);
+        const plannedText = item.durationKnown === false ? "—" : fmt(planned);
+        let line = `- ${item.title || item.id}: ${uiText("reportPlanned", "planejado")} ${plannedText}`;
+        if (completed.has(item.id)) {
+            if (item.id in actualByItem) {
+                const actual = seconds(actualByItem[item.id]);
+                line += ` · ${uiText("reportActual", "real")} ${fmt(actual)}`;
+                if (item.durationKnown !== false) line += ` · ${signed(actual - planned)}`;
+            }
+            line += " ✓";
+        }
+        lines.push(line);
+    }
+    return lines.join("\n");
+}
+async function copyTextWithFallback(text) {
+    try {
+        if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text);
+            return true;
+        }
+    } catch { /* insecure context / denied: fall through to the legacy path */ }
+    try {
+        const area = document.createElement("textarea");
+        area.value = text;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.append(area);
+        area.select();
+        const copied = document.execCommand("copy");
+        area.remove();
+        return copied;
+    } catch { return false; }
+}
+
+document.getElementById("copyReport").addEventListener("click", async () => {
+    const text = buildMeetingReportText(state?.operation?.timeline, state?.meeting?.dateRange || "");
+    if (!text) {
+        notify(uiText("reportEmpty", "Sem reunião carregada: nada para relatar ainda."), "info");
+        return;
+    }
+    if (await copyTextWithFallback(text)) notify(uiText("reportCopied", "Relatório copiado."), "success");
+    else notify(uiText("reportCopyFailed", "Não foi possível copiar o relatório."), "error");
 });
 document.getElementById("copyDiagnostics").addEventListener("click", async () => {
     try {
@@ -6405,6 +6579,9 @@ function ensurePanelPlayerEngine(settings = {}) {
 
 
 function formatTime(seconds) {
+    // Unknown duration (audio/stream without metadata) is Infinity/NaN:
+    // show --:-- instead of Infinity:NaN or a misleading 0:00 total.
+    if (!Number.isFinite(Number(seconds))) return "--:--";
     const safe = Math.max(0, Number(seconds) || 0);
     const m = Math.floor(safe / 60);
     const s = Math.floor(safe % 60);
@@ -6542,12 +6719,16 @@ function renderVideoHud() {
     const miniTime = document.getElementById("miniPlayerTime");
     const miniPlay = document.getElementById("miniPlayPause");
     if (title) title.textContent = videoState.title || uiText("playingTitle", "Reproduzindo...");
-    if (status) status.textContent = isImage
+    if (status) status.textContent = videoState.error
+        ? uiText(videoState.errorCode || "mediaPlaybackFailed", videoState.error)
+        : isImage
         ? uiText("imageOnAir", "Imagem em exibição")
-        : videoState.error || (videoState.status === "awaiting-autoplay" ? uiText("autoplayWaiting", "Aguardando reprodução automática") : videoState.status === "loading"
+        : (videoState.status === "awaiting-autoplay" ? uiText("autoplayWaiting", "Aguardando reprodução automática") : videoState.status === "loading"
             ? uiText("loadingVideo", "Carregando vídeo...")
             : videoState.playing ? uiText("onAirStatus", "Em exibição") : uiText("paused", "Pausado"));
-    if (miniTime) miniTime.textContent = `${formatTime(current)}/${formatTime(total)}`;
+    if (miniTime) miniTime.textContent = total > 0
+        ? `${formatTime(current)}/${formatTime(total)}`
+        : `${formatTime(current)}/--:--`;
     if (miniPlay) {
         miniPlay.dataset.playbackState = videoState.playing ? "playing" : "paused";
         miniPlay.title = videoState.playing ? uiText("pause", "Pausar") : uiText("play", "Reproduzir");
@@ -6563,7 +6744,9 @@ function renderVideoHud() {
         const fsTime = document.getElementById("fullscreenTime");
         const fsPlay = document.getElementById("fsPlayPause");
         if (fsTitle) fsTitle.textContent = videoState.title || uiText("video", "Vídeo");
-        if (fsTime) fsTime.textContent = `${formatTime(current)}/${formatTime(total)}`;
+        if (fsTime) fsTime.textContent = total > 0
+            ? `${formatTime(current)}/${formatTime(total)}`
+            : `${formatTime(current)}/--:--`;
         if (fsPlay) {
             fsPlay.dataset.playbackState = videoState.playing ? "playing" : "paused";
             fsPlay.title = videoState.playing ? uiText("pause", "Pausar") : uiText("play", "Reproduzir");
@@ -6741,18 +6924,96 @@ function closeFullscreenModal() {
     syncPanelPreview();
 }
 
-// Safe automatic week rollover: only when nothing is on air.
+// Safe automatic week rollover: only when nothing is actually live.
+// Deliberately narrower than profiles::live_reasons (profile switch
+// keeps its strict gate): a forgotten paused timer or a timeline left
+// ready/paused with nothing on air must not block the week forever.
+// Overlay visible, video playing, timer running/waiting and timeline
+// running/media/waiting still block. The date is LOCAL: toISOString()
+// is UTC, so in UTC-3 the week rolled on Sunday at 21:00, mid meeting.
+let calendarNoticeDate = "";
 function checkWeekRollover() {
+    // Badge/daily text are fetched once per load; a panel left open
+    // across midnight would keep yesterday's until reload.
+    if (calendarNoticeDate && calendarNoticeDate !== localIso(new Date())) {
+        void showCalendarNotice();
+    }
     const meeting = state?.meeting;
     if (!meeting?.year || !meeting?.week) return;
-    if (state?.timer?.running || state?.overlay?.visible) return;
-    const today = new Date();
-    const identity = isoWeekForDate(today.toISOString().slice(0, 10));
+    if (state?.overlay?.visible || state?.overlay?.video?.playing) return;
+    if (["running", "waiting"].includes(state?.timer?.status)) return;
+    if (["running", "media", "waiting"]
+        .includes(state?.operation?.timeline?.phase)) return;
+    const identity = isoWeekForDate(localIso(new Date()));
     if (identity && (identity.year !== meeting.year || identity.week !== meeting.week)) {
         refreshWeek(identity);
     }
 }
+
+// One calendar badge: nearest week within 60 days wins; inside the same
+// week the priority is Memorial > convention > assembly > visit >
+// other circuit event. Pure (today injected) for tests/week-calendar.cjs.
+function calendarBadgeText(calendar, visitWeek, todayIso) {
+    const horizon = addDaysIso(todayIso, 60);
+    const fmt = (iso, year) => new Date(`${iso}T12:00:00`)
+        .toLocaleDateString(interfaceLocale(), { weekday: "short", day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) });
+    const candidates = [];
+    const push = (priority, date, text) => {
+        const identity = isoWeekForDate(date);
+        if (identity) candidates.push({ priority, date, monday: isoWeekMonday(identity.year, identity.week), text });
+    };
+    if (Number.isFinite(calendar?.memorialDays)
+        && calendar.memorialDays >= 0 && calendar.memorialDays <= 60
+        && isoWeekForDate(calendar.memorialDate)) {
+        push(0, calendar.memorialDate, uiTextFormat("badgeMemorial",
+            "Celebração · {date} · sem reunião", { date: fmt(calendar.memorialDate, true) }));
+    }
+    for (const event of calendar?.events || []) {
+        const endDate = event.endDate || event.date;
+        if (!isoWeekForDate(event.date) || !isoWeekForDate(endDate)
+            || endDate < todayIso || event.date > horizon) continue;
+        if (event.kind === "convention") {
+            // Range reads start → end with the year once, at the end
+            // (both ends when the range crosses the year turn).
+            const ranged = event.endDate && event.endDate !== event.date;
+            const sameYear = ranged && event.date.slice(0, 4) === event.endDate.slice(0, 4);
+            const end = ranged ? ` → ${fmt(event.endDate, true)}` : "";
+            push(1, event.date, uiTextFormat("badgeConvention",
+                "Congresso · {date}{end} · sem reunião local",
+                { date: fmt(event.date, !sameYear), end }));
+        } else if (event.kind === "assembly") {
+            push(2, event.date, uiTextFormat("badgeAssembly",
+                "Assembleia {label} · {date} · sem reunião local",
+                { label: event.label || "", date: fmt(event.date, true) }));
+        } else {
+            push(4, event.date, uiTextFormat("badgeCircuit",
+                "{label} · {date}", { label: event.label || event.kind || "", date: fmt(event.date, true) }));
+        }
+    }
+    if (/^\d{4}-W\d{2}$/.test(visitWeek || "") && visitWeek >= isoWeekOf(todayIso)) {
+        const [year, week] = visitWeek.split("-W").map(Number);
+        const monday = isoWeekMonday(year, week);
+        // Round-trip rejects phantom weeks (2027-W53 has no Monday).
+        if (isoWeekOf(monday) === visitWeek && monday <= horizon) {
+            const mondayLabel = new Date(`${monday}T12:00:00`)
+                .toLocaleDateString(interfaceLocale(), { day: "numeric", month: "short" });
+            push(3, monday, uiTextFormat("badgeVisit",
+                "Visita do viajante · semana de {date}", { date: mondayLabel }));
+        }
+    }
+    candidates.sort((a, b) => a.monday.localeCompare(b.monday)
+        || a.priority - b.priority || a.date.localeCompare(b.date));
+    return candidates[0]?.text || "";
+}
 window.setInterval(checkWeekRollover, 5 * 60 * 1000);
+
+// Append the OBS suffix once: showCalendarNotice re-runs at midnight
+// and used to stack "· OBS conectado" on every run. Pure for tests.
+function obsBadgeText(current, connected) {
+    const text = String(current || "");
+    if (/OBS (des)?conectado/.test(text)) return text;
+    return text + (connected ? " · OBS conectado" : " · OBS desconectado");
+}
 
 // Domain calendar notice (Memorial, year text, daily text) once per panel load.
 async function showCalendarNotice() {
@@ -6761,52 +7022,14 @@ async function showCalendarNotice() {
         const { calendar } = await response.json();
         if (!calendar) return;
         const badge = document.getElementById("calendarBadge");
-        const visitWeek = state?.settings?.circuitVisitWeek;
-        const now = new Date();
-        const todayIso = localIso(now);
-        const isoWeek = isoWeekOf(todayIso);
-        // One badge: the NEAREST upcoming event within 60 days, among
-        // Memorial, assembly/convention and the overseer visit.
-        const candidates = [];
-        if (calendar.memorialDate && calendar.memorialDays >= 0 && calendar.memorialDays <= 60) {
-            const date = new Date(`${calendar.memorialDate}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" });
-            candidates.push({ date: calendar.memorialDate, text: `Celebração · ${date} · sem reunião` });
-        }
-        for (const event of calendar.events || []) {
-            const endDate = event.endDate || event.date;
-            if (!event.date || endDate < todayIso || event.date > addDaysIso(todayIso, 60)) continue;
-            const date = new Date(`${event.date}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-            const end = event.endDate ? ` a ${new Date(`${event.endDate}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" })}` : "";
-            candidates.push({ date: event.date, text: event.kind === "assembly" ? `Assembleia ${event.label} · ${date} · sem reunião local` : `Congresso · ${date}${end} · sem reunião local` });
-        }
-        if (visitWeek && visitWeek >= isoWeek) {
-            const [year, week] = visitWeek.split("-W").map(Number);
-            const monday = isoWeekMonday(year, week);
-            if (monday <= addDaysIso(todayIso, 60)) {
-                candidates.push({ date: monday, text: `Visita do viajante · semana ${visitWeek.slice(6)}/${visitWeek.slice(0, 4)}` });
-            }
-        }
-        candidates.sort((a, b) => a.date.localeCompare(b.date));
-        badge.hidden = !candidates.length;
-        if (candidates.length) badge.textContent = candidates[0].text;
-        if (calendar.memorialDate && calendar.memorialDays >= 0 && calendar.memorialDays <= 60) {
-            const date = new Date(`${calendar.memorialDate}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" });
-            badge.textContent = `Celebração · ${date} · sem reunião`;
-            badge.hidden = false;
-        } else if (calendar.events?.length) {
-            const event = calendar.events[0];
-            const date = new Date(`${event.date}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-            const end = event.endDate ? ` a ${new Date(`${event.endDate}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" })}` : "";
-            badge.textContent = event.kind === "assembly" ? `Assembleia ${event.label} · ${date} · sem reunião local` : `Congresso · ${date}${end} · sem reunião local`;
-            badge.hidden = false;
-        } else if (visitWeek && visitWeek >= isoWeek) {
-            badge.textContent = `Visita do viajante · semana ${visitWeek.slice(6)}/${visitWeek.slice(0, 4)}`;
-            badge.hidden = false;
-        } else {
-            badge.hidden = true;
-        }
-        if (calendar.memorialDate && calendar.memorialDays >= 0 && calendar.memorialDays <= 60) {
-            const date = new Date(`${calendar.memorialDate}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+        const todayIso = localIso(new Date());
+        calendarNoticeDate = todayIso;
+        const badgeText = calendarBadgeText(calendar, state?.settings?.circuitVisitWeek, todayIso);
+        badge.hidden = !badgeText;
+        if (badgeText) badge.textContent = badgeText;
+        if (Number.isFinite(calendar.memorialDays) && calendar.memorialDays >= 0 && calendar.memorialDays <= 60
+            && isoWeekForDate(calendar.memorialDate)) {
+            const date = new Date(`${calendar.memorialDate}T12:00:00`).toLocaleDateString(interfaceLocale(), { weekday: "long", day: "numeric", month: "long" });
             notify(calendar.memorialDays === 0
                 ? `Hoje é a Celebração da morte de Jesus (${date}). Não há reunião.`
                 : `Celebração da morte de Jesus: ${date} (em ${calendar.memorialDays} dia(s)). Nesse dia não há reunião.`, "warning");
@@ -6824,7 +7047,7 @@ async function showCalendarNotice() {
             const appStatus = await (await fetch("/api/app/status")).json();
             if (appStatus.obs?.enabled) {
                 const badge = document.getElementById("readinessBadge");
-                if (badge) badge.textContent += appStatus.obs.connected ? " · OBS conectado" : " · OBS desconectado";
+                if (badge) badge.textContent = obsBadgeText(badge.textContent, appStatus.obs.connected);
             }
         } catch { /* app status optional */ }
         const dailyLabel = calendar.dailyStale ? `Texto diário (de ${calendar.dailyDate}, offline)` : "Texto diário";

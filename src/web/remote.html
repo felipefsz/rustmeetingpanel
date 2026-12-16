@@ -461,10 +461,24 @@ async function post(path, body) {
     return null;
   } finally { busy = false; document.body.classList.remove("busy"); }
 }
+let timerAnchor = null;
+// Ms-precise server base when exposed (elapsedMillis, additive); the
+// integer elapsedSeconds floor left the remote up to ~1 s behind.
+function serverElapsedSeconds(t) {
+  const ms = Number(t?.elapsedMillis);
+  return Number.isFinite(ms) ? ms / 1000 : Number(t?.elapsedSeconds) || 0;
+}
 function timerSeconds() {
   const t = state?.timer || {};
   if (t.status === "running" && t.startedAt) {
-    const elapsed = (Date.now() - Date.parse(t.startedAt)) / 1000;
+    // Monotonic anchor: phone/PC clock steps must not jump the count.
+    // Base from the server elapsed (ms-precise), re-anchored on disagreement.
+    const serverElapsed = serverElapsedSeconds(t); // may be negative after +adjust
+    if (!timerAnchor || timerAnchor.key !== t.startedAt
+        || Math.abs(serverElapsed - (timerAnchor.base + (performance.now() - timerAnchor.at) / 1000)) > 2) {
+      timerAnchor = { key: t.startedAt, base: serverElapsed, at: performance.now() };
+    }
+    const elapsed = timerAnchor.base + (performance.now() - timerAnchor.at) / 1000;
     return t.displayMode === "stopwatch" ? elapsed : (Number(t.durationSeconds) || 0) - elapsed;
   }
   return t.displayMode === "stopwatch" ? Number(t.elapsedSeconds) || 0 : Number(t.remainingSeconds) || 0;

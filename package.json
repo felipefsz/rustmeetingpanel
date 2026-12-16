@@ -48,8 +48,13 @@
     "test:kit-browser": "node ./tests/kit-browser.cjs",
     "test:soak": "node ./tests/soak.cjs",
     "test:mobile": "node ./tests/mobile-responsive.cjs",
+    "test:overlay-resolutions": "node ./tests/overlay-resolutions.cjs",
     "test:versioninfo": "node ./tests/versioninfo-static.cjs",
-    "test:backup-drill": "node ./tests/backup-drill.cjs"
+    "test:backup-drill": "node ./tests/backup-drill.cjs",
+    "test:report-checklist": "node ./tests/report-checklist.cjs",
+    "test:week-calendar": "node ./tests/week-calendar.cjs",
+    "test:media-hard": "node ./tests/media-hard.cjs",
+    "test:seek-timer": "node ./tests/seek-timer.cjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

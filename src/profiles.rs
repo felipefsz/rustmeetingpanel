@@ -17,12 +17,21 @@ fn trunc(value: &Value, max: usize) -> String {
     value.as_str().unwrap_or("").trim().chars().take(max).collect()
 }
 
-fn valid_week(value: &str) -> bool {
-    value.len() == 8
-        && value.as_bytes()[4] == b'-'
-        && value.as_bytes()[5] == b'W'
-        && value[..4].chars().all(|c| c.is_ascii_digit())
-        && value[6..].parse::<u32>().is_ok_and(|w| (1..=53).contains(&w))
+/// Real ISO week: shape alone accepted phantom weeks (2027-W53, a
+/// 52-week year) that later badge/sort as a week that never happens.
+pub(crate) fn valid_week(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.len() != 8 || bytes[4] != b'-' || bytes[5] != b'W'
+        || !value[..4].bytes().all(|b| b.is_ascii_digit())
+        || !value[6..].bytes().all(|b| b.is_ascii_digit())
+    {
+        return false;
+    }
+    let (Ok(year), Ok(week)) = (value[..4].parse::<i16>(), value[6..].parse::<i8>()) else {
+        return false;
+    };
+    year >= 1
+        && jiff::civil::ISOWeekDate::new(year, week, jiff::civil::Weekday::Monday).is_ok()
 }
 
 fn valid_date(value: &str) -> bool {
@@ -473,6 +482,21 @@ mod tests {
         assert_eq!(state["settings"]["congregation"]["guid"], "g2");
         assert_eq!(state["settings"]["circuitGroup"], "A");
         assert_eq!(state["settings"]["conventionDate"], "2027-07-16");
+    }
+
+    #[test]
+    fn valid_week_rejects_phantom_iso_weeks() {
+        assert!(valid_week("2026-W53")); // 2026 has 53 ISO weeks
+        assert!(valid_week("2027-W01"));
+        assert!(valid_week("2026-W52"));
+        assert!(!valid_week("2027-W53")); // 2027 has only 52
+        assert!(!valid_week("2026-W00"));
+        assert!(!valid_week("2026-W54"));
+        assert!(!valid_week("0000-W01"));
+        assert!(!valid_week("abcd-Wef"));
+        assert!(!valid_week("2026-W5x"));
+        assert!(!valid_week("2026-53"));
+        assert!(!valid_week(""));
     }
 
     #[test]

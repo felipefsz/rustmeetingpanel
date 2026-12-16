@@ -20,6 +20,11 @@ fn text(value: &Value) -> &str {
 
 pub async fn preflight(State(app): State<Arc<AppState>>) -> Response {
     let state = app.store.snapshot().await;
+    Json(build_report(&state)).into_response()
+}
+
+/// Pure checklist over a state snapshot (unit-testable; no I/O).
+fn build_report(state: &Value) -> Value {
     let meeting = &state["meeting"];
     let has_meeting = meeting.is_object();
     let program = items(&meeting["program"]);
@@ -49,9 +54,11 @@ pub async fn preflight(State(app): State<Arc<AppState>>) -> Response {
             "id": "meeting",
             "status": if has_meeting && !program.is_empty() { "ok" } else { "error" },
             "label": "Dados da reunião",
-            "detail": if has_meeting {
+            "detail": if has_meeting && !program.is_empty() {
                 format!("Semana {}/{} pronta", meeting["week"], meeting["year"])
                     .replace('"', "")
+            } else if has_meeting {
+                "Semana sem partes carregadas".to_string()
             } else {
                 "Nenhuma semana carregada".to_string()
             },
@@ -66,7 +73,9 @@ pub async fn preflight(State(app): State<Arc<AppState>>) -> Response {
                 "ok"
             },
             "label": "Mídias oficiais",
-            "detail": if missing_media > 0 {
+            "detail": if official_media.is_empty() {
+                "Nenhuma mídia oficial nesta semana".to_string()
+            } else if missing_media > 0 {
                 format!("{missing_media} mídia(s) ainda indisponível(is)")
             } else {
                 format!("{} mídia(s) disponível(is)", official_media.len())
@@ -79,6 +88,7 @@ pub async fn preflight(State(app): State<Arc<AppState>>) -> Response {
             "detail": match online {
                 "cached" => "Usando cópia local validada",
                 "online" => "Fonte online confirmada",
+                "offline" => "Sem conexão com a fonte; vale o que já está no aparelho",
                 _ => "Estado da fonte ainda não confirmado",
             },
         },
@@ -128,11 +138,78 @@ pub async fn preflight(State(app): State<Arc<AppState>>) -> Response {
         })
         .collect();
 
-    Json(json!({
+    json!({
         "ok": true,
         "items": items,
         "checkedAt": crate::clock::utc_iso_micros_z(),
         "checks": checks,
-    }))
-    .into_response()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check<'a>(report: &'a Value, id: &str) -> &'a Value {
+        report["checks"].as_array().unwrap().iter()
+            .find(|c| c["id"] == id).unwrap()
+    }
+    fn pending(report: &Value) -> usize {
+        // Same rule as the panel badge: warning + error, checks and items.
+        ["checks", "items"].iter()
+            .flat_map(|k| report[k].as_array().unwrap())
+            .filter(|e| matches!(e["status"].as_str(), Some("warning" | "error")))
+            .count()
+    }
+
+    #[test]
+    fn empty_state_is_honest() {
+        // No meeting at all, and a hollow meeting object: neither may claim
+        // a ready week, and the badge must show the pending problems.
+        for state in [json!({}), json!({"meeting": {}}),
+                      json!({"meeting": {"week": 51, "year": 2026, "program": []}})] {
+            let report = build_report(&state);
+            assert_eq!(check(&report, "meeting")["status"], "error");
+            let detail = check(&report, "meeting")["detail"].as_str().unwrap();
+            assert!(!detail.contains("pronta") && !detail.contains("null"), "{detail}");
+            assert_eq!(check(&report, "cache")["status"], "unknown");
+            assert!(check(&report, "cache")["detail"].as_str().unwrap()
+                .contains("Nenhuma mídia"));
+            assert!(report["items"].as_array().unwrap().is_empty());
+            assert!(pending(&report) >= 2); // meeting error + speakers warning
+        }
+    }
+
+    #[test]
+    fn all_ready_and_offline_detail() {
+        let state = json!({
+            "meeting": {"week": 51, "year": 2026,
+                "program": [{"id": "p1"}],
+                "mediaLibrary": [
+                    {"id": "m1", "title": "Vídeo", "available": true, "url": "/cache/m1.mp4"},
+                    {"id": "m2", "title": "Imagem", "available": true, "url": "https://x/y.jpg"},
+                    {"id": "m3", "title": "Sumiu", "available": false, "url": ""}]},
+            "overlay": {"speakers": [{"name": "Ana"}, {"name": " "}]},
+            "activity": {"onlineStatus": "online"}});
+        let report = build_report(&state);
+        assert_eq!(check(&report, "meeting")["detail"], "Semana 51/2026 pronta");
+        assert_eq!(check(&report, "cache")["status"], "warning"); // 1 missing
+        let statuses: Vec<&str> = report["items"].as_array().unwrap().iter()
+            .map(|i| i["status"].as_str().unwrap()).collect();
+        assert_eq!(statuses, ["ok", "warning", "error"]);
+        assert_eq!(pending(&report), 3); // cache + online-only + missing
+
+        // Everything local + online + named: nothing pending (all marked).
+        let mut ready = state.clone();
+        ready["meeting"]["mediaLibrary"] =
+            json!([{"id": "m1", "title": "Vídeo", "available": true, "url": "/cache/m1.mp4"}]);
+        assert_eq!(pending(&build_report(&ready)), 0);
+
+        // Offline is an error with an offline explanation, not "unconfirmed".
+        let mut offline = ready.clone();
+        offline["activity"]["onlineStatus"] = json!("offline");
+        let report = build_report(&offline);
+        assert_eq!(check(&report, "source")["status"], "error");
+        assert!(check(&report, "source")["detail"].as_str().unwrap().contains("Sem conexão"));
+    }
 }

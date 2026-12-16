@@ -119,6 +119,21 @@ pub(crate) fn error_code(message: &str) -> &'static str {
         "invalidVideoCommand"
     } else if text.contains("nenhum vídeo foi selecionado") {
         "noVideoSelected"
+    } else if has(&["deve ter até", "excede o limite de tamanho", "é muito grande",
+                    "deve ter no máximo"]) {
+        "mediaTooLarge"
+    } else if has(&["assinatura do arquivo", "não corresponde a uma imagem",
+                    "não corresponde ao tipo selecionado",
+                    "não corresponde a um vídeo válido", "arquivo enviado está vazio"]) {
+        "mediaCorrupt"
+    } else if has(&["url da imagem deve usar https", "domínio da imagem não é permitido",
+                    "link https válido"]) {
+        "mediaLinkInvalid"
+    } else if has(&["não foi possível baixar uma imagem", "mídia oficial não pôde ser recuperada",
+                    "arquivo oficial ausente"]) {
+        "mediaDownloadFailed"
+    } else if has(&["use vídeo mp4", "use um arquivo mp4", "imagem deve ser jpg"]) {
+        "mediaTypeUnsupported"
     } else {
         ""
     }
@@ -695,6 +710,10 @@ async fn auth_middleware(
 }
 
 /// Remove orphaned partial downloads from a previous crash/close.
+/// Exception: cache/shared/media/*.part is the resumable official-video
+/// download (download.rs Range resume) — keeping it lets a restart
+/// continue instead of re-downloading a large video from zero. It is
+/// bounded by the download size cap and the cache quota/prune.
 fn sweep_part_files(root: &std::path::Path) {
     fn walk(dir: &std::path::Path, depth: usize) {
         if depth > 6 {
@@ -711,6 +730,9 @@ fn sweep_part_files(root: &std::path::Path) {
                 .file_name()
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n.contains(".part"))
+                && !path.parent().is_some_and(|parent| {
+                    parent.ends_with("cache/shared/media")
+                })
             {
                 let _ = std::fs::remove_file(&path);
             }
@@ -772,6 +794,7 @@ fn cache_control_for(status: StatusCode) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{cache_control_for, choose_root, error_code, jw_icons_font_response,
+        sweep_part_files,
         migrate_storage_if_needed};
     use std::path::PathBuf;
     use axum::http::StatusCode;
@@ -784,6 +807,23 @@ mod tests {
                        StatusCode::INTERNAL_SERVER_ERROR] {
             assert_eq!(cache_control_for(status), "no-store", "{status}");
         }
+    }
+
+    #[test]
+    fn sweep_keeps_resumable_download_part_only() {
+        let root = std::env::temp_dir().join(format!("mp-sweep-{}", std::process::id()));
+        let media = root.join("cache/shared/media");
+        let external = root.join("cache/external/manual");
+        std::fs::create_dir_all(&media).unwrap();
+        std::fs::create_dir_all(&external).unwrap();
+        std::fs::write(media.join("abc-video.mp4.part"), b"partial").unwrap();
+        std::fs::write(media.join("abc-video.mp4"), b"done").unwrap();
+        std::fs::write(external.join("upload.mp4.part"), b"orphan").unwrap();
+        sweep_part_files(&root);
+        assert!(media.join("abc-video.mp4.part").is_file(), "resume .part kept");
+        assert!(media.join("abc-video.mp4").is_file());
+        assert!(!external.join("upload.mp4.part").exists(), "orphan .part swept");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -847,5 +887,14 @@ mod tests {
         assert_eq!(error_code("Comando de vídeo inválido."), "invalidVideoCommand");
         assert_eq!(error_code("Nenhum vídeo foi selecionado."), "noVideoSelected");
         assert_eq!(error_code("Outra coisa."), "");
+        // Hard-media failures get stable codes so EN shows plain language,
+        // not the generic server error (i18n media* keys).
+        assert_eq!(error_code("A imagem deve ter até 128 MB."), "mediaTooLarge");
+        assert_eq!(error_code("O arquivo deve ter até 2 GB."), "mediaTooLarge");
+        assert_eq!(error_code("A assinatura do arquivo não corresponde a uma imagem."), "mediaCorrupt");
+        assert_eq!(error_code("O arquivo enviado está vazio."), "mediaCorrupt");
+        assert_eq!(error_code("A URL da imagem deve usar HTTPS."), "mediaLinkInvalid");
+        assert_eq!(error_code("Não foi possível baixar uma imagem válida da URL informada."), "mediaDownloadFailed");
+        assert_eq!(error_code("Use vídeo MP4, M4V, WebM, Ogg ou imagem JPG, PNG, WebP."), "mediaTypeUnsupported");
     }
 }

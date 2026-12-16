@@ -52,6 +52,7 @@ function interfaceLocale() {
 }
 
 let stateRevision = -1;
+let timerAnchor = null;
 let currentState = null;
 let pollTimer = null;
 let eventSource = null;
@@ -314,14 +315,26 @@ function overflows(element) {
 
 function getOverlayScale() {
     const scale = Number.parseFloat(getComputedStyle(document.body).getPropertyValue("--type-scale"));
-    return Number.isFinite(scale) ? scale : 1;
+    return Number.isFinite(scale) && scale > 0 ? scale : 1;
+}
+
+// Portrait has height to spare: the width-based type scale leaves part/
+// QR/timer text at landscape-proportional size in a tall frame, so fit
+// functions boost it and their overflow guards shrink back if needed.
+function portraitBoost() {
+    return window.innerHeight > window.innerWidth ? 1.45 : 1;
+}
+
+function getUserScale() {
+    const scale = Number.parseFloat(getComputedStyle(document.body).getPropertyValue("--user-type-scale"));
+    return Number.isFinite(scale) && scale > 0 ? scale : 1;
 }
 
 function fitPartText() {
     if (overlay.classList.contains("is-hidden") || overlay.dataset.mode !== "part") return;
     const hasImage = nodes.partLayout.dataset.hasImage === "true";
     const isStudy = nodes.partLayout.dataset.study === "true";
-    const scale = getOverlayScale();
+    const scale = getOverlayScale() * portraitBoost();
     const sizes = isStudy
         ? [
             [nodes.partTitle, (hasImage ? 64 : 72) * scale, 38 * scale],
@@ -355,14 +368,27 @@ function fitSpeakerText() {
     if (overlay.classList.contains("is-hidden") || overlay.dataset.hasSpeakers !== "true") return;
     for (const card of nodes.speakerCards.filter((item) => item.classList.contains("is-visible"))) {
         const name = card.querySelector(".speaker-name");
+        const description = card.querySelector(".speaker-description");
         name.style.removeProperty("font-size");
-        if (nodes.speakerScene.dataset.longName === "grow") continue;
+        description?.style.removeProperty("font-size");
         const scale = getOverlayScale();
-        let size = 48 * scale;
+        const grow = nodes.speakerScene.dataset.longName === "grow";
+        let size = grow ? Number.parseFloat(getComputedStyle(name).fontSize) || 48 * scale : 48 * scale;
         name.style.fontSize = size + "px";
-        while (name.scrollWidth > name.clientWidth + 1 && size > 27 * scale) {
+        // Width shrink is the "shrink" long-name mode; the height guard always
+        // applies so a long name never pushes the description out of the card.
+        while (size > 20 * scale
+            && ((!grow && name.scrollWidth > name.clientWidth + 1)
+                || card.scrollHeight > card.clientHeight + 1)) {
             size -= scale;
             name.style.fontSize = size + "px";
+        }
+        if (description?.textContent.trim()) {
+            let descSize = Number.parseFloat(getComputedStyle(description).fontSize) || 22 * scale;
+            while (description.scrollHeight > description.clientHeight + 1 && descSize > 13 * scale) {
+                descSize -= scale;
+                description.style.fontSize = descSize + "px";
+            }
         }
         const rule = card.querySelector(".speaker-rule");
         const textNode = name.firstChild;
@@ -380,7 +406,12 @@ function fitSpeakerText() {
 function fitCoverText() {
     if (overlay.classList.contains("is-hidden") || overlay.dataset.mode !== "cover") return;
     const copy = document.querySelector(".cover-copy");
-    const scale = getOverlayScale();
+    // Landscape cover lives on a fixed 1920x1080 canvas scaled by
+    // transform, so only the user scale applies there. Portrait cover
+    // stacks at real viewport size (overlay.css), so type follows the
+    // portrait width against the 1080-wide reference instead.
+    const scale = getUserScale()
+        * (window.innerHeight > window.innerWidth ? Math.min(1, window.innerWidth / 1080) : 1);
     const targets = [
         [nodes.coverDate, 100 * scale, 42 * scale],
         [nodes.coverScripture, 64 * scale, 28 * scale],
@@ -399,7 +430,7 @@ function fitCoverText() {
 function fitQrText() {
     if (overlay.classList.contains("is-hidden") || overlay.dataset.mode !== "qr") return;
     const layout = nodes.qrScene.querySelector(".qr-layout");
-    const scale = getOverlayScale();
+    const scale = getOverlayScale() * portraitBoost();
     const targets = [
         [nodes.qrTitle, 92 * scale, 34 * scale],
         [nodes.qrSubtitle, 36 * scale, 19 * scale]
@@ -420,7 +451,7 @@ function fitTimerText() {
     const display = nodes.timerSceneDisplay;
     const layout = nodes.timerScene.querySelector(".timer-layout");
     if (!display || !layout) return;
-    const scale = getOverlayScale();
+    const scale = getOverlayScale() * portraitBoost();
     let size = 310 * scale;
     display.style.fontSize = `${size}px`;
     let guard = 0;
@@ -450,15 +481,31 @@ function formatTimer(seconds) {
     return `${minutes}:${String(remainder).padStart(2, "0")}`;
 }
 
+// Precise server base when exposed (elapsedMillis, additive); the
+// integer elapsedSeconds floor left overlay/remote up to ~1 s behind.
+function serverElapsedSeconds(timer) {
+    const ms = Number(timer?.elapsedMillis);
+    return Number.isFinite(ms) ? ms / 1000 : Number(timer?.elapsedSeconds) || 0;
+}
+
 function currentTimerValue(timer) {
     if (!timer || timer.displayMode === "clock") {
         return new Intl.DateTimeFormat(interfaceLocale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date());
     }
     if (timer.status === "running" && timer.startedAt) {
-        const started = new Date(timer.startedAt).getTime();
-        const elapsed = Math.max(0, Math.floor((Date.now() - started) / 1000));
+        // Anchor on performance.now() (monotonic): a PC clock step
+        // (NTP/manual) must not jump the on-air timer. Base comes from
+        // the server's own elapsed (ms-precise); re-anchor on disagreement.
+        const serverElapsed = serverElapsedSeconds(timer); // may be negative after +adjust
+        if (!timerAnchor || timerAnchor.key !== timer.startedAt
+            || Math.abs(serverElapsed - (timerAnchor.base + (performance.now() - timerAnchor.at) / 1000)) > 2) {
+            timerAnchor = { key: timer.startedAt, base: serverElapsed, at: performance.now() };
+        }
+        const elapsed = Math.floor(timerAnchor.base + (performance.now() - timerAnchor.at) / 1000);
         if (timer.displayMode === "stopwatch") return formatTimer(elapsed);
-        return formatTimer(Math.max(0, Number(timer.durationSeconds || 0) - elapsed));
+        // Negative elapsed (+adjust early) means remaining > duration,
+        // matching the server's remainingSeconds; formatTimer floors at 0.
+        return formatTimer(Number(timer.durationSeconds || 0) - elapsed);
     }
     return formatTimer(timer.displayMode === "stopwatch" ? timer.elapsedSeconds : timer.remainingSeconds);
 }
@@ -615,12 +662,26 @@ function renderSpeakers(display, settings, animationLevel) {
 }
 
 function applyAutoResolution() {
-    if (document.body.dataset.outputResolution !== "auto") {
-        document.body.style.removeProperty("--resolution-type-scale");
-        return;
-    }
+    // Design canvas is 1920x1080. Scale by the limiting dimension so 720p
+    // shrinks, 4K/ultrawide grow and portrait stays proportional. The
+    // output preset's legibility tweak only applies when the viewport is
+    // not already that resolution: a 1280x720 viewport with the 720p
+    // preset is already scaled by the viewport, and tweaking again
+    // would count the same shrink twice.
     const width = window.innerWidth || 1920;
-    document.body.style.setProperty("--resolution-type-scale", width <= 1366 ? "0.92" : width >= 3000 ? "1.08" : "1");
+    const height = window.innerHeight || 1080;
+    const viewport = Math.min(width / 1920, height / 1080);
+    const preset = { "720p": [1280, 720, 0.92], "4k": [3840, 2160, 1.08] }[document.body.dataset.outputResolution];
+    const matchesPreset = preset
+        && Math.abs(width - preset[0]) <= preset[0] * 0.02
+        && Math.abs(height - preset[1]) <= preset[1] * 0.02;
+    const tweak = preset && !matchesPreset ? preset[2] : 1;
+    const resolution = Math.min(2.25, Math.max(0.45, viewport)) * tweak;
+    const user = document.body.dataset.overlayScale === "small" ? 0.84
+        : document.body.dataset.overlayScale === "large" ? 1.15 : 1;
+    document.body.style.setProperty("--resolution-scale", String(resolution));
+    document.body.style.setProperty("--user-type-scale", String(user));
+    document.body.style.setProperty("--type-scale", String(resolution * user));
 }
 
 function render(nextState) {
@@ -888,10 +949,19 @@ nodes.mediaImage.addEventListener("load", () => {
 nodes.mediaImage.addEventListener("error", () => {
     const video = currentState?.overlay?.video;
     if (video?.mediaType !== "image" || video.sessionId !== activeVideoSession) return;
+    if (mediaFailed(video)) return;
+    markMediaFailed(video);
+    // Corrupt/giant image: never a silent dead screen. Keep the title as
+    // the fallback scene and tell the panel (plain-language error there).
     nodes.mediaImage.hidden = true;
-    nodes.imageScene.hidden = true;
     nodes.mediaImage.removeAttribute("src");
-    nodes.mediaImageTitle.textContent = "";
+    nodes.imageScene.hidden = false;
+    nodes.mediaImageTitle.textContent = video.title || video.description || "";
+    if (nodes.mediaImageTitle.textContent) revealMediaTitleLowerThird(video.sessionId);
+    void fetch("/api/video", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({
+        action:"error", sessionId:video.sessionId,
+        commandRevision:video.commandRevision || 0
+    })}).catch(() => {});
 });
 window.addEventListener("resize", () => { applyAutoResolution(); requestLayoutFit(); });
 clockTimer = window.setInterval(() => {
@@ -918,6 +988,21 @@ let plyrOverlay = null;
 let overlayVideoElement = null;
 let overlayVideoEngine = "";
 let activeVideoSession = "";
+// Session+command whose media already failed here: never re-set its
+// src on SSE re-renders (corrupt image looped error -> POST -> revision
+// -> src). A new operator command (resume/setTitle bumps
+// commandRevision, status leaves "error") earns one retry.
+let failedMediaSession = "";
+let failedMediaRevision = -1;
+function mediaFailed(video) {
+    return Boolean(video) && (video.status === "error"
+        || (failedMediaSession === video.sessionId
+            && failedMediaRevision === (video.commandRevision || 0)));
+}
+function markMediaFailed(video) {
+    failedMediaSession = video.sessionId;
+    failedMediaRevision = video.commandRevision || 0;
+}
 let appliedVideoCommand = -1;
 let appliedSeekRevision = -1;
 let videoSyncTimer = null;
@@ -1133,10 +1218,18 @@ function renderVideoState(video, visible) {
         if (videoScene) videoScene.classList.remove("is-entering", "is-exiting");
         clearOverlayVideoElement();
         const imageUrl = mediaUrl;
+        const failed = mediaFailed(video);
         const sameImage = activeVideoSession === video.sessionId
             && nodes.mediaImage.src === imageUrl;
         activeVideoSession = video.sessionId;
-        if (!sameImage) {
+        if (failed) {
+            // Fallback scene (title) only; re-setting src would re-fire
+            // error and loop against the server revision forever.
+            markMediaFailed(video);
+            nodes.mediaImage.hidden = true;
+            nodes.mediaImage.removeAttribute("src");
+            scene.hidden = false;
+        } else if (!sameImage) {
             scene.hidden = true;
             nodes.mediaImage.hidden = true;
             nodes.mediaImage.removeAttribute("src");
@@ -1153,7 +1246,9 @@ function renderVideoState(video, visible) {
             }
             else hideMediaTitleLowerThird();
         }
-        if (nodes.mediaImage.complete && nodes.mediaImage.naturalWidth > 0) {
+        if (failed) {
+            if (titleVisible) revealMediaTitleLowerThird(video.sessionId);
+        } else if (nodes.mediaImage.complete && nodes.mediaImage.naturalWidth > 0) {
             nodes.mediaImage.hidden = false;
             scene.hidden = false;
             if (titleVisible) revealMediaTitleLowerThird(video.sessionId);
@@ -1165,6 +1260,12 @@ function renderVideoState(video, visible) {
     const scene = document.getElementById("videoScene");
     scene.hidden = false;
     scene.classList.remove("is-entering", "is-exiting");
+    if (mediaFailed(video)) {
+        markMediaFailed(video);
+        activeVideoSession = video.sessionId;
+        clearOverlayVideoElement();
+        return;
+    }
     if (mounted || activeVideoSession !== video.sessionId) {
         activeVideoSession = video.sessionId;
         appliedVideoCommand = -1;
@@ -1182,6 +1283,10 @@ function renderVideoState(video, visible) {
 async function sendVideoTelemetry(action = "sync") {
     const video = currentState?.overlay?.video;
     if (!activeVideoSession || !video || !overlayVideoElement || video.mediaType === "image" || video.sessionId !== activeVideoSession || (videoTelemetryPending && action === "sync")) return;
+    if (action === "error") {
+        if (mediaFailed(video)) return;
+        markMediaFailed(video);
+    }
     videoTelemetryPending = true;
     try {
         await fetch("/api/video", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({

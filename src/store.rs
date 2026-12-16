@@ -141,7 +141,8 @@ pub fn view_projection(state: &Value) -> Value {
             "video": view_video(state),
         },
         "timer": pick(&state["timer"], &["displayMode", "durationSeconds",
-            "remainingSeconds", "elapsedSeconds", "status", "startedAt"]),
+            "remainingSeconds", "elapsedSeconds", "elapsedMillis",
+            "status", "startedAt"]),
     })
 }
 
@@ -234,7 +235,8 @@ pub fn default_state() -> Value {
                 "sectionKey": "neutral", "partId": ""}
         },
         "timer": {"displayMode": "timer", "durationSeconds": 300,
-            "remainingSeconds": 300, "elapsedSeconds": 0, "status": "idle",
+            "remainingSeconds": 300, "elapsedSeconds": 0, "elapsedMillis": 0,
+            "status": "idle",
             "autoCover": true, "startedAt": "", "zeroAt": ""},
         "settings": {
             "sourceLanguage": "pt", "panelScale": "normal",
@@ -732,7 +734,7 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
                 .filter_map(crate::clock::parse_iso)
                 .max();
             let stale = last_activity
-                .is_none_or(|at| crate::clock::now().timestamp().as_second() - at.timestamp().as_second() >= 8 * 3600);
+                .is_none_or(|at| crate::clock::steady_now().timestamp().as_second() - at.timestamp().as_second() >= 8 * 3600);
             if stale {
                 crate::timeline::reset(state);
             }
@@ -821,9 +823,21 @@ impl Store {
 
     /// Apply a mutation, bump revision, persist atomically. Returns snapshot.
     pub async fn update<F: FnOnce(&mut Value)>(&self, mutate: F) -> Value {
-        let snapshot = {
+        self.update_if(|state| { mutate(state); true }).await.0
+    }
+
+    /// Like `update`, but the closure may decline (return false) after
+    /// inspecting the locked state: no revision bump, no publish, no
+    /// persist. For idempotent reports (repeated playback error) where
+    /// a pre-check outside the lock would race a concurrent duplicate.
+    pub async fn update_if<F: FnOnce(&mut Value) -> bool>(
+        &self, mutate: F,
+    ) -> (Value, bool) {
+        let (snapshot, changed) = {
             let mut guard = self.state.write().await;
-            mutate(&mut guard);
+            if !mutate(&mut guard) {
+                return (guard.clone(), false);
+            }
             // Rehearsal gate: nothing reaches the real overlay, whoever
             // wrote visible=true (action, timeline, video, auto-cover).
             if guard["operation"]["rehearsal"] == true {
@@ -832,11 +846,11 @@ impl Store {
             }
             let revision = guard.get("revision").and_then(Value::as_i64).unwrap_or(0) + 1;
             guard["revision"] = Value::from(revision);
-            guard.clone()
+            (guard.clone(), true)
         };
         self.publish(&snapshot, true);
         self.persist(&snapshot).await;
-        snapshot
+        (snapshot, changed)
     }
 
     /// Mutate without revision bump or persistence (video telemetry sync).

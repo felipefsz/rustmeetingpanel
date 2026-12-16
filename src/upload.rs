@@ -25,7 +25,14 @@ use serde_json::json;
 use std::{path::PathBuf, pin::Pin, sync::Arc};
 use tokio::io::AsyncWriteExt;
 
-const MAX_BYTES: u64 = 2_147_483_648; // 2 GiB
+const MAX_BYTES: u64 = 2_147_483_648; // 2 GiB (video)
+/// Images share the remote-image cap (media::MAX_IMAGE_BYTES): a multi-GB
+/// "image" only freezes/OOMs the overlay decoder, it never displays.
+const MAX_IMAGE_BYTES: u64 = 134_217_728; // 128 MiB
+
+fn limit_for(is_image: bool) -> u64 {
+    if is_image { MAX_IMAGE_BYTES } else { MAX_BYTES }
+}
 const VIDEO_EXTS: &[&str] = &[".mp4", ".m4v", ".webm", ".ogv", ".ogg"];
 const IMAGE_EXTS: &[&str] = &[".jpg", ".jpeg", ".png", ".webp", ".gif"];
 /// Bytes needed to decide every signature in `signature_kind`.
@@ -114,18 +121,6 @@ async fn receive(app: Arc<AppState>, request: Request, media: bool) -> Response 
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_string();
-    let too_big = if media { "O arquivo deve ter até 2 GB." } else { "O vídeo deve ter até 2 GB." };
-    // Fail fast on a declared oversize body, before reading anything.
-    if let Some(declared) = request
-        .headers()
-        .get(axum::http::header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<u64>().ok())
-    {
-        if declared > MAX_BYTES {
-            return error(too_big);
-        }
-    }
     let extension = std::path::Path::new(&filename)
         .extension()
         .map(|ext| format!(".{}", ext.to_string_lossy().to_lowercase()))
@@ -144,6 +139,25 @@ async fn receive(app: Arc<AppState>, request: Request, media: bool) -> Response 
         });
     }
     let kind = if is_image { "image" } else { "video" };
+    let limit = limit_for(is_image);
+    let too_big = if is_image {
+        "A imagem deve ter até 128 MB. Escolha uma imagem menor."
+    } else if media {
+        "O arquivo deve ter até 2 GB."
+    } else {
+        "O vídeo deve ter até 2 GB."
+    };
+    // Fail fast on a declared oversize body, before reading anything.
+    if let Some(declared) = request
+        .headers()
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+    {
+        if declared > limit {
+            return error(too_big);
+        }
+    }
     let bad_signature = if media {
         "O arquivo enviado não corresponde ao tipo selecionado."
     } else {
@@ -189,7 +203,7 @@ async fn receive(app: Arc<AppState>, request: Request, media: bool) -> Response 
             },
         };
         size += data.len() as u64;
-        if size > MAX_BYTES {
+        if size > limit {
             drop(output);
             discard(part_path).await;
             return error(too_big);
@@ -219,7 +233,7 @@ async fn receive(app: Arc<AppState>, request: Request, media: bool) -> Response 
     if size == 0 {
         drop(output);
         discard(part_path).await;
-        return error(too_big);
+        return error("O arquivo enviado está vazio. Escolha outro arquivo.");
     }
     if !signature_checked && signature_kind(&head) != kind {
         drop(output);
@@ -252,4 +266,27 @@ pub async fn media_upload(State(app): State<Arc<AppState>>, request: Request) ->
 
 pub async fn video_upload(State(app): State<Arc<AppState>>, request: Request) -> Response {
     receive(app, request, false).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_upload_cap_matches_remote_image_cap() {
+        assert_eq!(limit_for(true), crate::media::MAX_IMAGE_BYTES);
+        assert_eq!(limit_for(false), MAX_BYTES);
+    }
+
+    #[test]
+    fn corrupt_and_truncated_signatures_rejected() {
+        assert_eq!(signature_kind(b""), "unknown");
+        assert_eq!(signature_kind(b"\x89PNG"), "unknown"); // truncated PNG
+        assert_eq!(signature_kind(b"not media at all"), "unknown");
+        assert_eq!(signature_kind(&[0xFF, 0xD8, 0xFF, 0xE0]), "image");
+        assert_eq!(signature_kind(b"\0\0\0\x18ftypmp42"), "video");
+        // A video renamed .jpg (or image renamed .mp4) mismatches kind.
+        assert_ne!(signature_kind(b"\0\0\0\x18ftypmp42"), "image");
+        assert_ne!(signature_kind(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]), "video");
+    }
 }

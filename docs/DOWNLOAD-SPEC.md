@@ -12,10 +12,26 @@ carregar; painel e overlay tocam do disco, fora do caminho ao vivo.
   aborta (`Invoke-MediaFileDownload`, HEAD idem).
 - Teto de 1,5 GiB (`1610612736`) checado no `Content-Length` e durante o
   stream. Timeout 30 s (conexão e leitura), buffer de 256 KiB, `User-Agent`
-  do app. Sem retomada: `.part` é recriado do zero a cada tentativa.
-- Publicação atômica: stream → `<destino>.part` → validação de assinatura
-  (`Test-FilePayload`, kind `video` casando com a extensão) → rename. Inválido
-  apaga o `.part` e falha o item. Sidecar `<arquivo>.json` com
+  do app. Com retomada (melhoria sobre o PS1): queda de rede/corpo
+  truncado mantém o `.part`; a nova tentativa pede `Range: bytes=<tamanho>-`
+  e só anexa em `206` com `Content-Range` começando exatamente nesse
+  tamanho (`200` = servidor ignorou o Range, recomeça truncando; `416` com
+  `.part` completo finaliza sem corpo). O host final é conferido logo
+  após o `send()`, antes de ler o corpo. `Content-Range` precisa caber
+  no total anunciado e o `Content-Length` descrever exatamente o range;
+  corpo maior que o total descarta o `.part`. O validador da resposta
+  (ETag forte ou Last-Modified) fica em `<destino>.part.validator` e
+  volta como `If-Range` na retomada: arquivo trocado no CDN recomeça
+  (`200`) ou, se o servidor ignorar o `If-Range`, o validador divergente
+  no `206`/`416` descarta o `.part` em vez de emendar duas versões.
+  Sem validador do servidor, a retomada confia só nos checks de range
+  (resíduo aceito). O `.part` de
+  `cache/shared/media/` sobrevive ao reinício do app (sweep de boot o
+  preserva) para a retomada valer entre sessões.
+- Publicação atômica: stream → `<destino>.part` → flush → validação de
+  assinatura (`Test-FilePayload`, kind `video` casando com a extensão) →
+  rename. Assinatura inválida, host final fora do padrão ou arquivo acima
+  do teto apagam o `.part` e falham o item; falha transitória o mantém. Sidecar `<arquivo>.json` com
   `id/title/sourceUrl/bytes/downloadedAt` (ISO `o`).
 
 ## Nome local e plano (fila)

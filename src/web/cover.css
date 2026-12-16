@@ -36,7 +36,7 @@
 .cover-output-frame .cover-reading > p,
 .cover-output-frame .cover-publication {
     margin: 0;
-    font-size: calc(31px * var(--type-scale, 1));
+    font-size: calc(31px * var(--user-type-scale, 1));
     font-weight: 700;
     letter-spacing: 0.125em;
     line-height: 1.15;
@@ -46,7 +46,7 @@
 .cover-output-frame .cover-copy h1 {
     max-width: 800px;
     margin: 24px 0 35px;
-    font-size: calc(100px * var(--type-scale, 1));
+    font-size: calc(100px * var(--user-type-scale, 1));
     line-height: 1.04;
 }
 
@@ -56,11 +56,11 @@
 }
 
 .cover-output-frame .cover-reading > p {
-    font-size: calc(26px * var(--type-scale, 1));
+    font-size: calc(26px * var(--user-type-scale, 1));
 }
 
 .cover-output-frame .cover-reading > strong {
-    font-size: calc(64px * var(--type-scale, 1));
+    font-size: calc(64px * var(--user-type-scale, 1));
     line-height: 1.05;
 }
 
@@ -71,7 +71,7 @@
 }
 
 .cover-output-frame .cover-publication {
-    font-size: calc(27px * var(--type-scale, 1));
+    font-size: calc(27px * var(--user-type-scale, 1));
 }
 
 .cover-output-frame .cover-art-wrap {

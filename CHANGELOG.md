@@ -72,6 +72,22 @@
   async e busca de mídias com acento/debounce.
 - Guia rápido PT/EN em `docs/guide.html`, embutido no exe em `/guide`
   (offline) e ligado da página de download e do cabeçalho do painel.
+- Operação real ponta a ponta: cronômetro/timeline por relógio
+  monotônico (salto de relógio do PC no meio da reunião não quebra a
+  contagem; pausa/±1min sem perder fração), virada de semana em data
+  local sem rolar no meio da reunião de domingo e selo do evento mais
+  próximo com prioridade certa na mesma semana.
+- Overlay escala de verdade por resolução (720p a 4K, ultrawide e
+  retrato; 1080p idêntico): nada cortado com nomes/títulos longos.
+- Mídias difíceis: download retoma de onde parou (Range/If-Range,
+  inclusive entre sessões), imagem corrompida mostra erro traduzido
+  sem tela morta nem loop, duração desconhecida vira `--:--` e erros
+  ganham código estável PT/EN.
+- Relatório pós-reunião por parte (planejado × real × estouro, PT/EN,
+  copiar com fallback) e checklist com resumo honesto.
+- Dependências: 6 updates seguros no lock; advisories restantes são
+  só da stack GTK que não compila no binário (decisão futura registrada
+  em `docs/PENDING-FIXES.md`).
 
 ## v2.4.0
 

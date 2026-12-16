@@ -27,8 +27,125 @@ fn timer_reset(timer: &mut Value) {
     timer["status"] = json!("idle");
     timer["remainingSeconds"] = json!(duration);
     timer["elapsedSeconds"] = json!(0);
+    timer["elapsedMillis"] = json!(0);
     timer["startedAt"] = json!("");
     timer["zeroAt"] = json!("");
+}
+
+fn timer_elapsed_ms(timer: &Value, now: &jiff::ZonedDateTime) -> Option<i64> {
+    let started = crate::clock::parse_iso(timer["startedAt"].as_str().unwrap_or(""))?;
+    Some(now.timestamp().duration_since(started.timestamp()).as_millis() as i64)
+}
+
+/// Retroactive startedAt: resume keeps elapsed/remaining.
+fn timer_start(timer: &mut Value, mode: &str, now: &jiff::ZonedDateTime) {
+    // Already running: keep the anchor (re-anchoring from the integer
+    // display value would drop the sub-second fraction).
+    if timer["status"] == "running" && timer_elapsed_ms(timer, now).is_some() {
+        timer["zeroAt"] = json!("");
+        return;
+    }
+    // A countdown that already hit zero (waiting, or paused/idle with
+    // remaining <= 0) restarts from the full duration: the stale
+    // elapsedMillis of the finished run must not win over the reset
+    // (it re-anchored in the past and the timer was born expired).
+    if mode == "timer"
+        && (timer["status"] == "waiting"
+            || timer["remainingSeconds"].as_i64().unwrap_or(0) <= 0)
+    {
+        timer["remainingSeconds"] = timer["durationSeconds"].clone();
+        timer["elapsedSeconds"] = json!(0);
+        timer["elapsedMillis"] = json!(0);
+    }
+    // Resume from the precise paused count when present (elapsedMillis,
+    // additive field); legacy state falls back to the integer seconds.
+    // Countdown elapsed may be negative (+1 min added before 1 min had
+    // elapsed): the anchor sits in the future and remaining exceeds the
+    // duration until it catches up. Clamping it lost part of the adjust.
+    let already_ms = match timer["elapsedMillis"].as_i64() {
+        Some(ms) => ms,
+        None => (if mode == "stopwatch" {
+            timer["elapsedSeconds"].as_i64().unwrap_or(0)
+        } else {
+            timer["durationSeconds"].as_i64().unwrap_or(0)
+                - timer["remainingSeconds"].as_i64().unwrap_or(0)
+        }) * 1000,
+    };
+    let already_ms = if mode == "stopwatch" { already_ms.max(0) } else { already_ms };
+    timer["startedAt"] = json!(crate::clock::iso_frac(
+        &(now - jiff::SignedDuration::from_millis(already_ms))));
+    timer["elapsedMillis"] = json!(already_ms);
+    timer["zeroAt"] = json!("");
+    timer["status"] = json!("running");
+}
+
+fn timer_pause(timer: &mut Value, mode: &str, now: &jiff::ZonedDateTime) {
+    if timer["status"] != "running" {
+        return;
+    }
+    // Consolidate from startedAt keeping the precise millisecond count
+    // for resume; flooring to integer seconds here would hand back up
+    // to 1 s on every pause, accumulating over a long meeting.
+    if let Some(elapsed_ms) = timer_elapsed_ms(timer, now) {
+        let elapsed_ms = if mode == "stopwatch" { elapsed_ms.max(0) } else { elapsed_ms };
+        timer["elapsedMillis"] = json!(elapsed_ms);
+        let elapsed = elapsed_ms.div_euclid(1000);
+        if mode == "stopwatch" {
+            timer["elapsedSeconds"] = json!(elapsed);
+            timer["remainingSeconds"] = json!(elapsed);
+        } else if mode == "timer" {
+            let duration = timer["durationSeconds"].as_i64().unwrap_or(300);
+            timer["elapsedSeconds"] = json!(elapsed);
+            timer["remainingSeconds"] = json!((duration - elapsed).max(0));
+        }
+    }
+    timer["status"] = json!("paused");
+    timer["startedAt"] = json!("");
+}
+
+/// ±adjust. While running, shift the startedAt anchor itself instead of
+/// re-anchoring from the integer elapsedSeconds: the old path dropped
+/// the sub-second fraction on every ±1 min (and used a tick-stale
+/// integer), so repeated adjustments drifted the count.
+fn timer_adjust(timer: &mut Value, mode: &str, v: i64, now: &jiff::ZonedDateTime) {
+    let running = timer["status"] == "running";
+    let duration = timer["durationSeconds"].as_i64().unwrap_or(300);
+    if running {
+        if let Some(elapsed_ms) = timer_elapsed_ms(timer, now) {
+            // Stopwatch: +v means more elapsed. Countdown: +v means more
+            // remaining, i.e. less elapsed.
+            let delta_ms = if mode == "stopwatch" { v * 1000 } else { -v * 1000 };
+            let new_elapsed_ms = if mode == "stopwatch" {
+                (elapsed_ms + delta_ms).max(0)
+            } else {
+                (elapsed_ms + delta_ms).min(duration * 1000)
+            };
+            timer["startedAt"] = json!(crate::clock::iso_frac(
+                &(now - jiff::SignedDuration::from_millis(new_elapsed_ms))));
+            timer["elapsedMillis"] = json!(new_elapsed_ms);
+            timer["elapsedSeconds"] = json!(new_elapsed_ms.div_euclid(1000));
+            timer["remainingSeconds"] = json!(if mode == "stopwatch" {
+                new_elapsed_ms / 1000
+            } else {
+                ((duration * 1000 - new_elapsed_ms).max(0) + 999) / 1000
+            });
+            return;
+        }
+    }
+    // Paused/idle: adjust the precise count too, so resume stays exact.
+    let base_ms = timer["elapsedMillis"].as_i64()
+        .unwrap_or_else(|| timer["elapsedSeconds"].as_i64().unwrap_or(0) * 1000);
+    if mode == "stopwatch" {
+        let elapsed_ms = (base_ms + v * 1000).max(0);
+        timer["elapsedMillis"] = json!(elapsed_ms);
+        timer["elapsedSeconds"] = json!(elapsed_ms / 1000);
+        timer["remainingSeconds"] = json!(elapsed_ms / 1000);
+    } else if mode == "timer" {
+        let remaining_ms = (duration * 1000 - base_ms + v * 1000).max(0);
+        timer["elapsedMillis"] = json!(duration * 1000 - remaining_ms);
+        timer["elapsedSeconds"] = json!(timer["elapsedMillis"].as_i64().unwrap_or(0).div_euclid(1000));
+        timer["remainingSeconds"] = json!((remaining_ms + 999) / 1000);
+    }
 }
 
 pub async fn timer(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoResponse {
@@ -54,11 +171,11 @@ pub async fn timer(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoRes
         _ => return error("Ação de temporizador inválida.").into_response(),
     }
     let state = app.store.update(|state| {
-        let now = crate::clock::now();
+        let now = crate::clock::steady_now();
         // Only the first stopwatch start arms the timeline (and shows the
         // cover). Card-timer pause/reset/duration never touch the timeline.
         if action == "start" {
-            crate::timeline::start_for_timer(state, now, &guid());
+            crate::timeline::start_for_timer(state, now.clone(), &guid());
         }
         // Pausing/resetting before the delayed cover appears cancels it.
         if matches!(action.as_str(), "pause" | "reset" | "displayMode" | "setDuration") {
@@ -71,43 +188,11 @@ pub async fn timer(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoRes
                 if mode == "clock" {
                     timer["status"] = json!("idle");
                 } else {
-                    if mode == "timer" {
-                        let remaining = timer["remainingSeconds"].as_i64().unwrap_or(0);
-                        if timer["status"] == "waiting" || remaining <= 0 {
-                            timer["remainingSeconds"] = timer["durationSeconds"].clone();
-                        }
-                    }
-                    // Retroactive startedAt: resume keeps elapsed/remaining.
-                    let already = if mode == "stopwatch" {
-                        timer["elapsedSeconds"].as_i64().unwrap_or(0)
-                    } else {
-                        timer["durationSeconds"].as_i64().unwrap_or(0)
-                            - timer["remainingSeconds"].as_i64().unwrap_or(0)
-                    }.max(0);
-                    timer["startedAt"] = json!(crate::clock::iso_frac(
-                        &(crate::clock::now() - jiff::SignedDuration::from_secs(already))));
-                    timer["zeroAt"] = json!("");
-                    timer["status"] = json!("running");
+                    timer_start(timer, &mode, &now);
                 }
             }
             "pause" => {
-                if timer["status"] == "running" {
-                    // Consolidate count from startedAt before pausing.
-                    if let Some(started) = crate::clock::parse_iso(timer["startedAt"].as_str().unwrap_or("")) {
-                        let elapsed = crate::clock::now().timestamp()
-                            .duration_since(started.timestamp()).as_secs().max(0);
-                        if mode == "stopwatch" {
-                            timer["elapsedSeconds"] = json!(elapsed);
-                            timer["remainingSeconds"] = json!(elapsed);
-                        } else if mode == "timer" {
-                            let duration = timer["durationSeconds"].as_i64().unwrap_or(300);
-                            timer["elapsedSeconds"] = json!(elapsed);
-                            timer["remainingSeconds"] = json!((duration - elapsed).max(0));
-                        }
-                    }
-                    timer["status"] = json!("paused");
-                    timer["startedAt"] = json!("");
-                }
+                timer_pause(timer, &mode, &now);
             }
             "reset" => timer_reset(timer),
             "displayMode" => {
@@ -120,29 +205,8 @@ pub async fn timer(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoRes
                 timer_reset(timer);
             }
             "adjust" => {
-                // Timer.ps1: while running, startedAt shifts with the
-                // adjustment or the next tick recomputes from the old
-                // anchor and silently undoes it.
                 let v = value.as_ref().and_then(Value::as_i64).unwrap_or(0);
-                let running = timer["status"] == "running";
-                if mode == "stopwatch" {
-                    let elapsed = (timer["elapsedSeconds"].as_i64().unwrap_or(0) + v).max(0);
-                    timer["elapsedSeconds"] = json!(elapsed);
-                    timer["remainingSeconds"] = json!(elapsed);
-                    if running {
-                        timer["startedAt"] = json!(crate::clock::iso_frac(
-                            &(crate::clock::now() - jiff::SignedDuration::from_secs(elapsed))));
-                    }
-                } else if mode == "timer" {
-                    let remaining = (timer["remainingSeconds"].as_i64().unwrap_or(0) + v).max(0);
-                    timer["remainingSeconds"] = json!(remaining);
-                    if running {
-                        let elapsed_base = (timer["durationSeconds"].as_i64().unwrap_or(0)
-                            - remaining).max(0);
-                        timer["startedAt"] = json!(crate::clock::iso_frac(
-                            &(crate::clock::now() - jiff::SignedDuration::from_secs(elapsed_base))));
-                    }
-                }
+                timer_adjust(timer, &mode, v, &now);
             }
             "autoCover" => {
                 if let Some(v) = &value {
@@ -276,15 +340,25 @@ fn tick_once(state: &mut Value, now: jiff::ZonedDateTime, session_id: &str) -> b
         let started = state["timer"]["startedAt"].as_str().unwrap_or("").to_string();
         match crate::clock::parse_iso(&started) {
             Some(started_at) => {
-                let elapsed = now.timestamp().duration_since(started_at.timestamp()).as_secs().max(0);
                 let mode = state["timer"]["displayMode"].as_str().unwrap_or("timer").to_string();
                 let duration = state["timer"]["durationSeconds"].as_i64().unwrap_or(300);
+                // Countdown elapsed can be negative after a +adjust
+                // early on; remaining then exceeds the duration.
+                let elapsed_ms = now.timestamp().duration_since(started_at.timestamp()).as_millis() as i64;
+                let elapsed = if mode == "stopwatch" {
+                    (elapsed_ms / 1000).max(0)
+                } else {
+                    elapsed_ms.div_euclid(1000)
+                };
                 let remaining = if mode == "stopwatch" { elapsed } else { (duration - elapsed).max(0) };
                 if state["timer"]["remainingSeconds"].as_i64() != Some(remaining)
                     || state["timer"]["elapsedSeconds"].as_i64() != Some(elapsed)
                 {
                     state["timer"]["remainingSeconds"] = json!(remaining);
                     state["timer"]["elapsedSeconds"] = json!(elapsed);
+                    // Ms-precise base for overlay/remote anchors; only
+                    // written on the per-second change, no extra bumps.
+                    state["timer"]["elapsedMillis"] = json!(elapsed_ms);
                     changed = true;
                 }
                 if remaining <= 0 && mode == "timer" {
@@ -293,6 +367,7 @@ fn tick_once(state: &mut Value, now: jiff::ZonedDateTime, session_id: &str) -> b
                     state["timer"]["startedAt"] = json!("");
                     state["timer"]["remainingSeconds"] = json!(0);
                     state["timer"]["elapsedSeconds"] = json!(elapsed);
+                    state["timer"]["elapsedMillis"] = json!(elapsed_ms);
                     // Card timer reaching zero does not complete timeline
                     // segments; they complete on the next operational
                     // trigger (song play, next part, hide).
@@ -350,14 +425,14 @@ pub async fn timer_tick(app: Arc<AppState>) {
     let mut interval = tokio::time::interval(std::time::Duration::from_millis(250));
     loop {
         interval.tick().await;
-        let now = crate::clock::now();
+        let now = crate::clock::steady_now();
         let session_id = guid();
         let mut probe = app.store.snapshot().await;
         if !tick_once(&mut probe, now, &session_id) {
             continue;
         }
         app.store.update(|state| {
-            tick_once(state, crate::clock::now(), &session_id);
+            tick_once(state, crate::clock::steady_now(), &session_id);
         }).await;
     }
 }
@@ -407,5 +482,175 @@ mod tests {
         assert_eq!(state["overlay"]["visible"], false);
         assert_eq!(state["timer"]["status"], "waiting");
         assert!(!state["timer"]["zeroAt"].as_str().unwrap_or("").is_empty());
+    }
+    /// Long-meeting simulation on a fake clock: ~2 h of timeline +
+    /// card timer with PC clock steps (+1 h, -30 min), pauses and
+    /// ±1 min adjustments. Counting must follow monotonic time only.
+    #[test]
+    fn long_meeting_survives_pc_clock_steps() {
+        use crate::clock::SteadyClock;
+        use crate::timeline;
+        struct Sim {
+            steady: SteadyClock,
+            base: jiff::ZonedDateTime,
+            base_ms: i64,
+            wall_ms: i64,
+            mono_ms: i64,
+        }
+        impl Sim {
+            fn now(&mut self) -> jiff::ZonedDateTime {
+                let corrected = self.steady.observe(self.wall_ms, self.mono_ms);
+                &self.base + jiff::SignedDuration::from_millis(corrected - self.base_ms)
+            }
+            fn advance(&mut self, secs: i64) {
+                // 1 s samples, like the 250 ms tick but coarser.
+                for _ in 0..secs {
+                    self.wall_ms += 1000;
+                    self.mono_ms += 1000;
+                    self.now();
+                }
+            }
+            fn step_pc_clock(&mut self, secs: i64) {
+                self.wall_ms += secs * 1000;
+                self.now();
+            }
+        }
+        let base = crate::clock::parse_iso("2026-12-14T19:00:00-03:00").unwrap();
+        let base_ms = base.timestamp().as_millisecond();
+        let mut sim = Sim {
+            steady: SteadyClock::new(base_ms, 0),
+            base, base_ms, wall_ms: base_ms, mono_ms: 0,
+        };
+        let mut st = json!({
+            "settings": {"timelineEnabled": true, "timelineAutomatic": true,
+                "timelineAutoPrepare": true, "timelineAutoStartOnHide": true,
+                "timelinePrepareLeadSeconds": 15, "timelineSongCompletePercent": 90,
+                "autoCoverDelaySeconds": 0},
+            "timer": {"status": "idle", "displayMode": "stopwatch", "durationSeconds": 300,
+                "remainingSeconds": 300, "elapsedSeconds": 0, "autoCover": true, "startedAt": ""},
+            "overlay": {"visible": false, "mode": "cover", "selectedPartId": "",
+                "video": {"url": "", "mediaType": "video", "sessionId": "",
+                    "duration": 0, "currentTime": 0, "playing": false, "status": "idle"}},
+            "meeting": {"type": "midweek", "openingCommentsSeconds": 60,
+                "openingSong": {"number": 49, "duration": 200, "sourceId": "song-open"},
+                "songs": [{"number": 153, "occurrence": 1, "duration": 180}],
+                "program": [
+                    {"id": "p1", "title": "1. Tesouros", "duration": 600},
+                    {"id": "p2", "title": "2. Joias", "duration": 600},
+                    {"id": "p3", "title": "Estudo", "duration": 3600}]},
+            "mediaItems": []
+        });
+        timeline::sync_schedule(&mut st, &[], "Comentários iniciais");
+
+        // Start stopwatch: cover shows, nothing counts yet.
+        assert!(timeline::start_for_timer(&mut st, sim.now(), "sess"));
+        let mut timer = st["timer"].clone();
+        timer_start(&mut timer, "stopwatch", &sim.now());
+        st["timer"] = timer;
+        assert_eq!(st["overlay"]["mode"], "cover");
+        sim.advance(120);
+        assert_eq!(timeline::elapsed_seconds(&st, &sim.now()), 0);
+
+        // Remove cover: 1 min opening comments; PC clock steps +1 h.
+        assert!(timeline::start_opening_comments(&mut st, sim.now(), "sess"));
+        sim.advance(30);
+        sim.step_pc_clock(3600);
+        sim.advance(30);
+        assert_eq!(timeline::elapsed_seconds(&st, &sim.now()), 60);
+
+        // Song play completes comments at exactly 60 and counts from play.
+        st["overlay"]["visible"] = json!(true);
+        st["overlay"]["video"] = json!({"url": "/cache/song.mp4", "mediaType": "video",
+            "sessionId": "vid1", "duration": 200, "currentTime": 0,
+            "playing": true, "status": "loading", "sourceId": "song-open"});
+        let media = json!({"role": "song", "number": 49, "occurrence": 0, "sourceId": "song-open"});
+        assert!(timeline::set_automatic_media(&mut st, &media, sim.now(), "sess"));
+        assert_eq!(st["operation"]["timeline"]["actualCompletedSeconds"], 60);
+        sim.advance(200);
+        assert_eq!(timeline::elapsed_seconds(&st, &sim.now()), 200);
+        st["overlay"]["video"]["currentTime"] = json!(200);
+        st["overlay"]["video"]["status"] = json!("playing");
+        assert!(timeline::sync_song_with_video(&mut st, sim.now()));
+        assert_eq!(st["operation"]["timeline"]["activeItemId"], "p1");
+        assert_eq!(st["operation"]["timeline"]["phase"], "ready");
+
+        // Part counts only off-overlay; clock steps -30 min mid-part.
+        st["overlay"]["mode"] = json!("part");
+        st["overlay"]["selectedPartId"] = json!("p1");
+        assert!(timeline::start_part_timer_after_hide(&mut st, sim.now(), "sess"));
+        sim.advance(300);
+        sim.step_pc_clock(-1800);
+        sim.advance(300);
+        assert_eq!(timeline::elapsed_seconds(&st, &sim.now()), 600);
+
+        // Card timer ran through both steps untouched: 120+60+200+600.
+        tick_once(&mut st, sim.now(), "s");
+        assert_eq!(st["timer"]["elapsedSeconds"], 980);
+
+        // Part back on the overlay freezes; off again resumes, and
+        // switching to the next part completes it with real elapsed.
+        assert!(timeline::set_active_event(&mut st, "p1", Some("ready"), true, sim.now(), "sess"));
+        sim.advance(180);
+        assert_eq!(timeline::elapsed_seconds(&st, &sim.now()), 600);
+        assert!(timeline::set_active_event(&mut st, "p1", Some("running"), true, sim.now(), "sess"));
+        sim.advance(60);
+        assert_eq!(timeline::elapsed_seconds(&st, &sim.now()), 660);
+        assert!(timeline::set_active_event(&mut st, "p2", Some("running"), true, sim.now(), "sess"));
+        assert_eq!(st["operation"]["timeline"]["actualCompletedSeconds"], 60 + 200 + 660);
+
+        // Pause/resume at a fractional second, 20 cycles: no drift.
+        let mut t = json!({"status": "idle", "displayMode": "stopwatch",
+            "durationSeconds": 300, "remainingSeconds": 0, "elapsedSeconds": 0, "startedAt": ""});
+        timer_start(&mut t, "stopwatch", &sim.now());
+        for _ in 0..20 {
+            sim.wall_ms += 600; sim.mono_ms += 600; sim.now();
+            timer_pause(&mut t, "stopwatch", &sim.now());
+            sim.advance(5); // paused: must not count
+            timer_start(&mut t, "stopwatch", &sim.now());
+        }
+        sim.wall_ms += 400; sim.mono_ms += 400; sim.now();
+        timer_pause(&mut t, "stopwatch", &sim.now());
+        assert_eq!(t["elapsedMillis"], 20 * 600 + 400);
+        assert_eq!(t["elapsedSeconds"], 12);
+
+        // ±1 min while running preserves the sub-second fraction.
+        let mut t = json!({"status": "idle", "displayMode": "timer",
+            "durationSeconds": 3600, "remainingSeconds": 3600, "elapsedSeconds": 0, "startedAt": ""});
+        timer_start(&mut t, "timer", &sim.now());
+        sim.wall_ms += 30_400; sim.mono_ms += 30_400; sim.now();
+        timer_adjust(&mut t, "timer", 60, &sim.now());
+        assert_eq!(t["remainingSeconds"], 3630); // 3569.6 + 60, ceil
+        sim.wall_ms += 600; sim.mono_ms += 600; sim.now();
+        let mut wrap = json!({"timer": t, "settings": {}, "overlay": {"visible": false, "mode": "timer"}});
+        tick_once(&mut wrap, sim.now(), "s");
+        assert_eq!(wrap["timer"]["remainingSeconds"], 3629);
+        assert_eq!(wrap["timer"]["elapsedSeconds"], -29); // 30.4 - 60 + 0.6 = -29 exactly: fraction kept
+
+        // Restarting a finished countdown (waiting / remaining 0) starts
+        // from the full duration, not from the stale elapsedMillis.
+        for status in ["waiting", "paused", "idle"] {
+            let mut t = json!({"status": status, "displayMode": "timer",
+                "durationSeconds": 300, "remainingSeconds": 0,
+                "elapsedSeconds": 300, "elapsedMillis": 300_400,
+                "startedAt": "", "zeroAt": ""});
+            timer_start(&mut t, "timer", &sim.now());
+            assert_eq!(t["status"], "running", "{status}");
+            assert_eq!(t["remainingSeconds"], 300, "{status}");
+            assert_eq!(t["elapsedMillis"], 0, "{status}");
+            sim.advance(1);
+            let mut wrap = json!({"timer": t, "settings": {},
+                "overlay": {"visible": false, "mode": "timer"}});
+            tick_once(&mut wrap, sim.now(), "s");
+            assert_eq!(wrap["timer"]["remainingSeconds"], 299, "{status}");
+            assert_eq!(wrap["timer"]["status"], "running", "{status}");
+            assert!(wrap["timer"]["elapsedMillis"].as_i64().unwrap() >= 1000,
+                "{status}: tick keeps elapsedMillis fresh");
+        }
+        // Paused mid-countdown still resumes from the precise count.
+        let mut t = json!({"status": "paused", "displayMode": "timer",
+            "durationSeconds": 300, "remainingSeconds": 240,
+            "elapsedSeconds": 59, "elapsedMillis": 59_600, "startedAt": ""});
+        timer_start(&mut t, "timer", &sim.now());
+        assert_eq!(t["elapsedMillis"], 59_600);
     }
 }

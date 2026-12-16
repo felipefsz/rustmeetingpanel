@@ -1289,7 +1289,11 @@ document.getElementById("videoFileInput").addEventListener("change", event => {
         if (!isCurrent()) return;
         try {
             const result = JSON.parse(xhr.responseText);
-            if(xhr.status < 200 || xhr.status >= 300 || !result.ok || !/^\/cache\//.test(result.url || "") || !["image", "video"].includes(result.type)) throw Error(result.error || uiText("uploadFailed", "Falha no envio."));
+            if(xhr.status < 200 || xhr.status >= 300 || !result.ok || !/^\/cache\//.test(result.url || "") || !["image", "video"].includes(result.type)) {
+                const uploadError = Error(result.error || uiText("uploadFailed", "Falha no envio."));
+                uploadError.code = result.errorCode || "";
+                throw uploadError;
+            }
             mediaElements.mediaUrl.value = result.url;
             mediaElements.mediaType.value = result.type || mediaElements.mediaType.value;
             if(!mediaElements.mediaTitle.value) mediaElements.mediaTitle.value = file.name.replace(/\.[^.]+$/,"");
