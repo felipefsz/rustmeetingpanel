@@ -26,7 +26,7 @@ configuração. Versão em desenvolvimento: v2.6.0 (pública: 2.5.0).
   Windows; `profiles.rs` perfis de congregação; `calendar.rs`
   visita/congresso/assembleia/Celebração; `mdns.rs` descoberta opt-in;
   `static_assets.rs` assets embutidos comprimidos; `preflight.rs` checklist
-  pré-reunião; `timeline.rs`, `refresh.rs`, `download.rs`, `playlist.rs`
+  pré-reunião; `history.rs` histórico de reuniões por perfil; `timeline.rs`, `refresh.rs`, `download.rs`, `playlist.rs`
   etc.). `#![forbid(unsafe_code)]`; `Cargo.toml`/`Cargo.lock` na raiz.
 - `src/web/`: HTML, CSS, i18n (PT/EN), assets próprios e bibliotecas
   vendorizadas. `panel.js`/`media-panel.js`/`overlay.js`: interface, mídia e
@@ -92,7 +92,7 @@ local diferente.
   a senha nunca entra no `state.json` nem vai para host público.
 - Self-update só aceita release do GitHub do projeto com digest SHA-256,
   health-check e rollback (`.old.exe`); sem digest, falha fechado.
-- Valide com `cargo test` na raiz (161/161 na última rodada) e clippy `-D warnings`;
+- Valide com `cargo test` na raiz (173/173 na última rodada) e clippy `-D warnings`;
   dependência nova exige justificativa em `docs/DEPENDENCIES.md` e aviso em
   `THIRD-PARTY-NOTICES.md`.
 

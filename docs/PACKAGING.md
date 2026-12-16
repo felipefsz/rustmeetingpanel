@@ -105,10 +105,9 @@
   1. **Pre-release / canal dev**: publicar uma Release marcada como
      *pre-release* (tag ex. `v2.6.0-dev.3`) com `meetingpanel.exe`
      anexado. Atenção: `/releases/latest` ignora pre-releases, então o
-     botão não enxerga dev hoje. O desenho do canal dev está em
-     `docs/DISTRIBUTION.md`: preferência `settings.updateChannel:
-     "stable"|"dev"` (padrão `"stable"`, só o PC muda; o servidor
-     decide, nunca o cliente) — **documentado, ainda não ligado**.
+     botão estável não enxerga dev; quem liga o canal de teste em
+     Configurações → Atualização do programa enxerga. Desenho e
+     regras em `docs/DISTRIBUTION.md` — **ligado na v2.6.0**.
   2. **Manual (hoje)**: baixar o artifact `meetingpanel-windows-latest`
      do CI logado no GitHub e substituir o exe (dados ao lado ficam).
   3. **Automatizar a release**: job no workflow em push de tag `v*`

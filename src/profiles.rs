@@ -255,7 +255,134 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
         .into_response()
 }
 
-/// POST /api/profiles {action: create|update|delete|switch, id?, profile?,
+async fn import_profile(app: &Arc<AppState>, body: &Value, before: &Value) -> Response {
+    let Some(incoming) = parse_profile_file(&body["profileFile"]) else {
+        return error(StatusCode::BAD_REQUEST, "profileFileInvalid",
+            "Este arquivo não é um perfil de congregação válido do Meeting Panel; nada foi alterado.");
+    };
+    let profiles = before["profiles"].as_array().cloned().unwrap_or_default();
+    let collision = import_collision(&profiles, &incoming).cloned();
+    if let Some(existing) = &collision {
+        if body["confirmOverwrite"] != json!(true) {
+            return (StatusCode::CONFLICT, Json(json!({
+                "ok": false, "code": "profileExists", "errorCode": "profileExists",
+                "needsConfirm": true,
+                "existingId": existing["id"].clone(),
+                "existingName": existing["name"].clone(),
+                "error": "Já existe um perfil desta congregação neste computador. Confirme para substituir.",
+            }))).into_response();
+        }
+        let active = before["activeProfileId"].as_str().unwrap_or("");
+        if existing["id"].as_str() == Some(active)
+            && body["confirmLive"] != json!(true)
+            && !live_reasons(before).is_empty()
+        {
+            return (StatusCode::CONFLICT, Json(json!({
+                "ok": false, "code": "liveMeeting", "errorCode": "liveMeeting",
+                "reasons": live_reasons(before),
+                "error": "Há uma reunião em andamento. Confirme para substituir o perfil ativo mesmo assim.",
+            }))).into_response();
+        }
+    } else if profiles.len() >= MAX_PROFILES {
+        return error(StatusCode::BAD_REQUEST, "profileLimit", "Limite de perfis atingido.");
+    }
+    let confirm_live = body["confirmLive"] == json!(true);
+    let rejected: std::sync::Arc<std::sync::Mutex<Option<Response>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(None));
+    let rejected_in = rejected.clone();
+    let state = app.store.update(|state| {
+        normalize_profiles(state);
+        let list = state["profiles"].as_array().cloned().unwrap_or_default();
+        // Revalidate inside the lock: a concurrent create/switch must
+        // not turn this import into a silent overwrite or a 9th profile.
+        let collision_now = import_collision(&list, &incoming).cloned();
+        let active = state["activeProfileId"].as_str().unwrap_or("").to_string();
+        let reject = if collision_now.is_none() && list.len() >= MAX_PROFILES {
+            Some(error(StatusCode::BAD_REQUEST, "profileLimit", "Limite de perfis atingido."))
+        } else if collision_now.as_ref().is_some_and(|e| e["id"].as_str() == Some(active.as_str()))
+            && !confirm_live && !live_reasons(state).is_empty()
+        {
+            Some((StatusCode::CONFLICT, Json(json!({
+                "ok": false, "code": "liveMeeting", "errorCode": "liveMeeting",
+                "reasons": live_reasons(state),
+                "error": "Há uma reunião em andamento. Confirme para substituir o perfil ativo mesmo assim.",
+            }))).into_response())
+        } else {
+            None
+        };
+        if let Some(response) = reject {
+            *rejected_in.lock().unwrap_or_else(|e| e.into_inner()) = Some(response);
+            return;
+        }
+        match collision_now {
+            Some(existing) => {
+                let existing_id = existing["id"].as_str().unwrap_or("").to_string();
+                if let Some(profile) = state["profiles"].as_array_mut()
+                    .and_then(|l| l.iter_mut().find(|p| p["id"].as_str() == Some(existing_id.as_str())))
+                {
+                    *profile = incoming.clone();
+                    profile["id"] = json!(existing_id);
+                }
+            }
+            None => {
+                let index = state["profiles"].as_array().map_or(0, Vec::len);
+                let mut profile = incoming.clone();
+                profile["id"] = json!(format!("p{}-{}",
+                    index + 1,
+                    crate::clock::now().timestamp().as_millisecond() % 100_000));
+                if let Some(list) = state["profiles"].as_array_mut() {
+                    list.push(profile);
+                }
+            }
+        }
+        normalize_profiles(state);
+    }).await;
+    if let Some(response) = rejected.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        return response;
+    }
+    Json(json!({
+        "ok": true,
+        "profiles": state["profiles"].clone(),
+        "activeProfileId": state["activeProfileId"].clone(),
+    })).into_response()
+}
+
+/// Portable profile file: identity + calendar only. No secrets exist in
+/// a profile (OBS password/sessions live elsewhere), and sanitize on the
+/// way out guarantees nothing extra rides along.
+fn profile_file(profile: &Value) -> Value {
+    json!({
+        "app": "meetingpanel",
+        "kind": "congregation-profile",
+        "version": env!("CARGO_PKG_VERSION"),
+        "exportedAt": crate::clock::now_iso_frac(),
+        "profile": sanitize_profile(profile, 0, "p1"),
+    })
+}
+
+/// Validate an imported profile file. Forged/oversized files refuse.
+fn parse_profile_file(value: &Value) -> Option<Value> {
+    if value["app"] != json!("meetingpanel")
+        || value["kind"] != json!("congregation-profile")
+        || !value["profile"].is_object()
+        || serde_json::to_string(&value["profile"]).is_ok_and(|s| s.len() > 65_536)
+    {
+        return None;
+    }
+    Some(sanitize_profile(&value["profile"], 0, "p1"))
+}
+
+/// Existing profile an import would collide with: same congregation guid
+/// (strong identity) or same display name.
+fn import_collision<'a>(profiles: &'a [Value], incoming: &Value) -> Option<&'a Value> {
+    let guid = incoming["congregation"]["guid"].as_str().unwrap_or("");
+    profiles.iter().find(|p| {
+        (!guid.is_empty() && p["congregation"]["guid"].as_str() == Some(guid))
+            || p["name"] == incoming["name"]
+    })
+}
+
+/// POST /api/profiles {action: create|update|delete|switch|export|import, id?, profile?,
 /// confirmLive?} — localhost-only (auth.rs), like /api/settings, plus the
 /// CSRF guard: loopback alone does not stop a cross-site form/fetch in the
 /// operator's browser from switching/deleting profiles (confirmLive is
@@ -275,6 +402,22 @@ pub async fn profiles_post(
     let action = body["action"].as_str().unwrap_or("");
     let id = trunc(&body["id"], 40);
     let before = app.store.snapshot().await;
+    if action == "export" {
+        let target = if id.is_empty() {
+            before["activeProfileId"].as_str().unwrap_or("").to_string()
+        } else {
+            id.clone()
+        };
+        let Some(profile) = before["profiles"].as_array()
+            .and_then(|list| list.iter().find(|p| p["id"].as_str() == Some(target.as_str())))
+        else {
+            return error(StatusCode::NOT_FOUND, "profileNotFound", "Perfil não encontrado.");
+        };
+        return Json(json!({"ok": true, "profileFile": profile_file(profile)})).into_response();
+    }
+    if action == "import" {
+        return import_profile(&app, &body, &before).await;
+    }
     let profiles = before["profiles"].as_array().cloned().unwrap_or_default();
     let active_id = before["activeProfileId"].as_str().unwrap_or("").to_string();
 
@@ -519,5 +662,28 @@ mod tests {
         let profile = sanitize_profile(
             &json!({"id": "a", "weekendOpeningSongs": Value::Object(songs)}), 0, "a");
         assert!(profile["weekendOpeningSongs"].as_object().unwrap().len() <= 64);
+    }
+    #[test]
+    fn profile_file_roundtrip_and_forgery() {
+        let profile = sanitize_profile(&json!({
+            "id": "p1", "name": "Banguê", "color": "#2a6b77",
+            "congregation": {"guid": "g1", "id": 42, "name": "Banguê"},
+            "circuitSection": "CE-015", "circuitGroup": "A",
+            "obsPassword": "segredo", "session": "token"
+        }), 0, "p1");
+        let file = profile_file(&profile);
+        let text = serde_json::to_string(&file).unwrap();
+        assert!(!text.contains("segredo") && !text.contains("token"));
+        let parsed = parse_profile_file(&file).unwrap();
+        assert_eq!(parsed["name"], "Banguê");
+        assert_eq!(parsed["circuitGroup"], "A");
+        assert!(parse_profile_file(&json!({"app": "meetingpanel", "kind": "backup"})).is_none());
+        assert!(parse_profile_file(&json!({"app": "outro", "kind": "congregation-profile",
+            "profile": {}})).is_none());
+        let existing = vec![profile.clone()];
+        assert!(import_collision(&existing, &parsed).is_some());
+        let other = sanitize_profile(&json!({"name": "Outra",
+            "congregation": {"guid": "g2", "name": "Outra"}}), 1, "p2");
+        assert!(import_collision(&existing, &other).is_none());
     }
 }

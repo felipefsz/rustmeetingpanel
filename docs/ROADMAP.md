@@ -67,16 +67,20 @@ sobe versão.
 - [x] Instalador Windows NSIS por usuário (packaging/meetingpanel.nsi).
 - [x] Pacote Linux .deb (scripts/package-deb.sh) e AppImage
       (scripts/package-appimage.sh) além do binário solto.
-- [x] CHANGELOG por versão. [ ] Canal dev (pre-release) para
-      self-update: desenho em docs/DISTRIBUTION.md; ligar só com a
-      comparação de versão entendendo sufixo -dev.
+- [x] CHANGELOG por versão. [x] Canal dev (pre-release) para
+      self-update ligado na v2.6.0 (SemVer com sufixo -dev, backup
+      antes do primeiro apply; automação por tag é texto pronto em
+      docs/DISTRIBUTION.md para colar no workflow).
 - [x] Página de download PT+EN (docs/download.html) com botões
       diretos, requisitos e aviso não-oficial; prints reais via
       scripts/screenshots.cjs (assets da release, fora do repo).
 
 ## Bloco v2.6.0 (em desenvolvimento)
-- [ ] Iniciar com o Windows/Linux (opt-in), SignPath (preparação),
+- [x] Iniciar com o Windows/Linux (opt-in), SignPath (preparação),
       acessibilidade leitor de tela, imprimir relatório/checklist, soak.
+- [x] Canal dev do self-update, histórico de reuniões por perfil,
+      exportar/importar perfil, bump tray-icon/tao/wry (glib advisory
+      fora do lock).
 
 ## Bloco v2.5.0 (publicado em 2026-12-16)
 - [x] Perfis de congregação (2+ no mesmo PC, migração do cadastro

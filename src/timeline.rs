@@ -718,6 +718,12 @@ pub fn complete_segment(state: &mut Value, now: Zoned) -> bool {
     timeline["pendingPartId"] = json!("");
     timeline["pendingPrepareAt"] = json!("");
     timeline["lastTransitionAt"] = json!(iso(&now));
+    // Meeting finished: archive the report into the active profile's
+    // history (idempotent per session; rehearsal never archives).
+    if state["operation"]["rehearsal"] != true {
+        let today = now.date().to_string();
+        crate::history::archive_if_complete(state, &today);
+    }
     true
 }
 

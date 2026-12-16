@@ -4,6 +4,34 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.6.0 (em desenvolvimento; versão pública: 2.5.0)
 
+- Canal de teste (dev) do self-update, desligado por padrão:
+  Configurações → Atualização do programa → Canal de atualização.
+  Ligado, o programa enxerga pre-releases `vX.Y.Z-dev.N` do GitHub e
+  escolhe a maior por SemVer completo (2.5.0 < 2.6.0-dev.1 < 2.6.0);
+  desligado, comportamento estável de sempre. Antes da primeira
+  versão de teste ele guarda um backup
+  (`storage/runtime/pre-dev-backup.json`) e recusa atualizar se não
+  conseguir; digest SHA-256, health-check e rollback valem igual.
+  Voltar ao estável é sempre possível: escolher Estável oferece a
+  versão estável mais recente mesmo sendo número menor.
+- Histórico de reuniões por perfil: ao terminar uma reunião, o
+  relatório (data, planejado × real, parte a parte) é arquivado
+  sozinho no perfil ativo — guardado só neste computador, nunca
+  aparece para aparelho só-ver. Botão "Histórico de reuniões" na
+  linha do tempo (também no Ctrl+K): ver, exportar .txt, excluir um
+  registro ou apagar o histórico do perfil. Retenção: até 104
+  reuniões por perfil. Ensaio não arquiva. O backup leva o histórico.
+- Exportar/importar perfil de congregação: no seletor de perfis,
+  "Exportar perfil" baixa um arquivo com identidade e datas (sem
+  senhas nem sessões) para levar a outro PC; "Importar perfil"
+  valida o arquivo e, se já houver perfil da mesma congregação, só
+  substitui com confirmação (com reunião ao vivo no perfil ativo,
+  confirmação extra).
+- Stack da janela/bandeja atualizada (tray-icon 0.28, tao 0.38,
+  wry 0.58): saíram os avisos antigos de glib/proc-macro-error do
+  lock (409 → 392 pacotes). Só afeta o Windows; conferir menu da
+  bandeja/restaurar no primeiro uso.
+
 - Leitor de tela: o ritmo da reunião anuncia só a mudança de faixa
   (no ritmo/atenção/crítico), sem falar a cada segundo; o cronômetro
   não interrompe; todos os diálogos têm nome (e descrição nas

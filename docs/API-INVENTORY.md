@@ -31,7 +31,8 @@ not-found.html`, `manifest.webmanifest`, `sw.js`.
 | POST | `/api/update/apply` | `selfupdate::apply` | só localhost + CSRF; SHA-256 do asset + health-check do binário novo, troca com `.old.exe` e reinicia |
 | GET | `/api/session` | `pairing::session_info` | papel/nome/expiração do aparelho chamador; sem sessão pareada responde local/operate (allowlist view) |
 | GET | `/api/congregations` | `calendar::congregations` | só localhost; proxy hub.jw.org: `?q=<nome>` busca, `?guid=<uuid>` confere congregação salva |
-| POST | `/api/profiles` | `profiles::profiles_post` | só localhost + CSRF; `{action: create\|update\|delete\|switch, id?, profile?, confirmLive?}`; troca com reunião ao vivo = 409 sem confirmação |
+| POST | `/api/profiles` | `profiles::profiles_post` | só localhost + CSRF; `{action: create\|update\|delete\|switch\|export\|import, id?, profile?, profileFile?, confirmLive?, confirmOverwrite?}`; troca/substituição com reunião ao vivo = 409 sem confirmação; import colidindo = 409 sem `confirmOverwrite` |
+| GET/POST | `/api/history` | `history::history_get/history_post` | só localhost (+ CSRF no POST); histórico de reuniões por perfil; POST `{action: delete\|clear, id?, profileId?}` |
 | GET | `/api/backup` | `backup::export` | só localhost; exporta settings/perfis/mídias/oradores, nunca segredos (senha OBS/sessões fora) |
 | POST | `/api/backup/restore` | `backup::restore` | só localhost + CSRF; sem `confirm` devolve resumo; guarda ponto de desfazer e exige `confirmLive` com reunião ao vivo |
 | POST | `/api/backup/undo` | `backup::undo_restore` | só localhost + CSRF; desfaz a última restauração (consome o ponto) |

@@ -4,7 +4,7 @@
 
 Painel local para anunciar, no OBS Studio, a capa da semana, as partes das reuniões, o relógio, mídia e até quatro pessoas. O conteúdo oficial pode ser carregado em português ou inglês.
 
-> **Estado atual:** v2.5.0 publicada; v2.6.0 em desenvolvimento — backend **Rust oficial** (Cargo na raiz, `meetingpanel.exe` único). PowerShell v1.1.0 arquivado em `legacy/ps1/` e como pacote baixável nas Releases. Testes Rust: 161/161 na última rodada (`cargo test` na raiz).
+> **Estado atual:** v2.5.0 publicada; v2.6.0 em desenvolvimento — backend **Rust oficial** (Cargo na raiz, `meetingpanel.exe` único). PowerShell v1.1.0 arquivado em `legacy/ps1/` e como pacote baixável nas Releases. Testes Rust: 173/173 na última rodada (`cargo test` na raiz).
 
 ## Como iniciar
 
@@ -133,7 +133,14 @@ As versões são publicadas nas Releases do GitHub (Windows e Linux juntos):
 `meetingpanel.exe` + binário Linux; instalador NSIS sem admin, AppImage,
 `.deb` e checksums SHA-256 como pacotes opcionais, quando anexados. Para atualizar, use a atualização automática da janela do app ou
 baixe a release nova e substitua o executável; dados em `cache/`/`storage/`
-são preservados.
+são preservados. Quem quiser testar antes pode ligar o canal de teste
+(dev) em Configurações → Atualização do programa — desligado por
+padrão, com backup antes da primeira versão de teste.
+
+Ao terminar uma reunião, o relatório fica no histórico do perfil da
+congregação (botão "Histórico de reuniões" na linha do tempo), só
+neste computador. Perfis podem ser exportados/importados em arquivo
+pelo seletor de congregações, sem senhas nem sessões.
 
 
 ## Imagem do Estudo Bíblico

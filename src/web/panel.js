@@ -599,6 +599,7 @@ function defaultPanelSettings() {
         cacheMaxGb: 8,
         videoQuality: "720p",
         videoQualityChosen: false,
+        updateChannel: "stable",
         outputResolution: "auto",
         panelVideoEngine: "plyr",
         overlayVideoEngine: "plyr",
@@ -972,6 +973,16 @@ const keyedToasts = new Map();
 const toastState = new WeakMap();
 const recordedToastHistoryKeys = new Set();
 
+function syncToastTopLayer() {
+    const region = elements.toastRegion;
+    if (!region?.showPopover) return;
+    const modalOpen = Boolean(document.querySelector("dialog[open]"));
+    const showing = region.matches(":popover-open");
+    try {
+        if (modalOpen && region.children.length && !showing) region.showPopover();
+        else if ((!modalOpen || !region.children.length) && showing) region.hidePopover();
+    } catch { /* popover unsupported: toasts keep the fixed layer */ }
+}
 function dismissToast(toast, { user = false } = {}) {
     if (!toast || !toast.isConnected || toast.dataset.closing === "true") return;
     const entry = toastState.get(toast);
@@ -993,6 +1004,7 @@ function dismissToast(toast, { user = false } = {}) {
         const key = toast.dataset.toastKey || "";
         if (key && keyedToasts.get(key) === toast) keyedToasts.delete(key);
         toast.remove();
+        syncToastTopLayer();
     }, reduced ? 0 : Math.round((window.PanelMotion?.policy?.quick || 0.15) * 1000));
     if (entry) entry.removeTimer = removeTimer;
 }
@@ -1110,6 +1122,7 @@ function notify(message, tone = "info", options = {}) {
         if (key) keyedToasts.set(key, toast);
         elements.toastRegion.append(toast);
         window.UIKit?.toastIn(toast);
+        syncToastTopLayer();
     }
     if (options.id) toast.id = options.id;
     toast.className = `toast toast-${tone}${options.className ? ` ${options.className}` : ""}`;
@@ -2488,7 +2501,8 @@ function buildCommandPaletteIndex() {
     const commands = [
         ["nextCue", uiText("nextCue", "Próxima deixa"), uiText("nextCueSearchMeta", "Preparar a próxima parte"), "proxima deixa next cue parte part"],
         ["openSettings", uiText("settings", "Configurações"), uiText("settingsSearchMeta", "Personalizar o painel"), "configuracoes settings preferencias preferences"],
-        ["openProfiles", uiText("commandProfiles", "Perfis de congregação"), "", "perfis profiles congregacao congregation trocar switch conta account"],
+        ["openProfiles", uiText("commandProfiles", "Perfis de congregação"), "", "perfis profiles congregacao congregation trocar switch conta account exportar importar perfil"],
+        ["openHistory", uiText("commandHistory", "Histórico de reuniões"), "", "historico history reunioes meetings relatorios reports passados past"],
         ["openGuide", uiText("commandGuide", "Guia rápido"), "", "guia guide ajuda help manual tutorial"],
         ["copyReport", uiText("commandReport", "Copiar relatório da reunião"), "", "relatorio report tempos times copiar copy"],
         ["printReport", uiText("commandPrintReport", "Imprimir relatório e checklist"), "", "imprimir print relatorio report checklist papel paper pdf"],
@@ -2659,6 +2673,7 @@ function activateCommandPaletteResult(entry) {
             case "timelineReset": focusOperationControl("timelineReset"); break;
             case "openSettings": window.setTimeout(() => openSettingsDialog(), 60); break;
             case "openProfiles": window.setTimeout(() => openProfilesDialog(), 60); break;
+            case "openHistory": window.setTimeout(() => openHistoryDialog(), 60); break;
             case "openGuide": window.open("/guide", "_blank", "noopener"); break;
             case "copyReport": document.getElementById("copyReport")?.click(); break;
             case "printReport": void printMeetingReport(); break;
@@ -3827,6 +3842,8 @@ function syncSettingsDraftForm() {
     syncProfileDateFields(settings);
     document.getElementById("congregationCurrent").textContent = settings.congregation?.name || "";
     elements.videoQuality.value = settings.videoQuality || "720p";
+    document.getElementById("updateChannel").value = settings.updateChannel === "dev" ? "dev" : "stable";
+    document.getElementById("updateChannelWarning").hidden = settings.updateChannel !== "dev";
     elements.outputResolution.value = settings.outputResolution || "auto";
     elements.panelVideoEngine.value = settings.panelVideoEngine || "plyr";
     elements.overlayVideoEngine.value = settings.overlayVideoEngine || "plyr";
@@ -4816,6 +4833,7 @@ async function request(url, options = {}) {
             const error = new Error(payload.error || uiText("unableAction", "Não foi possível concluir a ação."));
             error.code = payload.errorCode || payload.code || "";
             error.params = payload.params || {};
+            error.payload = payload;
             throw error;
         }
         return payload;
@@ -5736,7 +5754,7 @@ function openSettingsResetDialog(target) {
 
 const PAGE_DEFAULT_KEYS = {
     general: ["panelTheme", "panelScale", "overlayScale", "coverSourceMidweek",
-        "coverSourceWeekend", "autoCoverDelaySeconds", "videoQuality",
+        "coverSourceWeekend", "autoCoverDelaySeconds", "videoQuality", "updateChannel",
         "cacheWeeks", "cacheMaxGb", "performanceOptions"],
     panels: ["sectionVisibility"],
     layout: ["sectionOrder", "sectionLayout", "sectionHeight", "gridColumns",
@@ -6465,6 +6483,10 @@ async function refreshCacheMeter() {
     } catch { elements.cacheStorageMeter.textContent = "—"; }
 }
 elements.videoQuality.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.videoQuality = elements.videoQuality.value; markSettingsDraft(); } });
+document.getElementById("updateChannel")?.addEventListener("change", (event) => {
+    document.getElementById("updateChannelWarning").hidden = event.target.value !== "dev";
+    if (settingsDraft) { settingsDraft.settings.updateChannel = event.target.value; markSettingsDraft(); }
+});
 elements.coverSourceMidweek.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.coverSourceMidweek = elements.coverSourceMidweek.value === "banner" ? "banner" : "publication"; markSettingsDraft(); } });
 elements.coverSourceWeekend.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.coverSourceWeekend = elements.coverSourceWeekend.value === "banner" ? "banner" : "publication"; markSettingsDraft(); } });
 elements.outputResolution.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.outputResolution = elements.outputResolution.value; markSettingsDraft(); } });
@@ -7790,15 +7812,17 @@ async function showCalendarNotice() {
 document.getElementById("updateCheck")?.addEventListener("click", async () => {
     const status = document.getElementById("updateStatus");
     const apply = document.getElementById("updateApply");
-    status.textContent = "Verificando…";
+    status.textContent = uiText("updateChecking", "Verificando…");
     try {
         const result = await request("/api/update/check", { cache: "no-store" });
         document.getElementById("updateCurrentVersion").textContent = `v${result.currentVersion}`;
         if (result.updateAvailable) {
-            status.textContent = `Nova versão disponível: v${result.latestVersion}`;
+            status.textContent = uiTextFormat(result.prerelease ? "updateDevAvailableVersion" : "updateAvailableVersion",
+                result.prerelease ? `Nova versão de teste disponível: v${result.latestVersion}` : `Nova versão disponível: v${result.latestVersion}`,
+                { version: result.latestVersion });
             apply.hidden = false;
         } else {
-            status.textContent = "Você já está na versão mais recente.";
+            status.textContent = uiText("updateLatest", "Você já está na versão mais recente.");
             apply.hidden = true;
         }
     } catch (error) {
@@ -7913,7 +7937,7 @@ function closeProfileEditor() {
 }
 async function profilesAction(payload) {
     const result = await request("/api/profiles", { method: "POST", body: JSON.stringify(payload) });
-    if (state) { state.profiles = result.profiles; state.activeProfileId = result.activeProfileId; }
+    if (state && Array.isArray(result.profiles)) { state.profiles = result.profiles; state.activeProfileId = result.activeProfileId; }
     renderProfileTrigger(state);
     renderProfilesGrid();
     return result;
@@ -8029,6 +8053,151 @@ document.getElementById("profileEditor").addEventListener("submit", async event 
         // Saved: back to pick mode so tapping a card switches to it.
         setProfilesManageMode(false);
         closeProfileEditor();
+    } catch (error) { notify(error, "error"); }
+});
+
+
+// Export/import one congregation profile (file, no secrets) and the
+// per-profile meeting history. Both localhost-only on the server.
+function downloadJson(filename, value) {
+    const blob = new Blob([JSON.stringify(value, null, 2)], { type: "application/json" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(link.href);
+}
+document.getElementById("profileExport")?.addEventListener("click", async () => {
+    try {
+        const result = await profilesAction({ action: "export", id: profileEditingId || state?.activeProfileId || "" });
+        const name = (result.profileFile?.profile?.name || "perfil").replace(/[^\p{L}\p{N}-]+/gu, "-");
+        downloadJson(`meetingpanel-perfil-${name}.json`, result.profileFile);
+        notifyKey("profileExported", "Perfil exportado. Leve o arquivo para o outro computador.");
+    } catch (error) { notify(error, "error"); }
+});
+document.getElementById("profileImport")?.addEventListener("click", () =>
+    document.getElementById("profileImportFile")?.click());
+document.getElementById("profileImportFile")?.addEventListener("change", async event => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+        const profileFile = JSON.parse(await file.text());
+        let payload = { action: "import", profileFile };
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+            try {
+                await profilesAction(payload);
+                notifyKey("profileImported", "Perfil importado.", "success");
+                return;
+            } catch (error) {
+                if (error?.code === "profileExists" || error?.errorCode === "profileExists") {
+                    if (!window.confirm(uiTextFormat("profileOverwriteConfirm",
+                        "Já existe o perfil {name} neste computador. Substituir pelos dados do arquivo?",
+                        { name: error.payload?.existingName || profileFile?.profile?.name || "" }))) return;
+                    payload = { ...payload, confirmOverwrite: true };
+                } else if (error?.code === "liveMeeting" || error?.errorCode === "liveMeeting") {
+                    if (!window.confirm(uiText("profileImportLiveConfirm",
+                        "Há uma reunião em andamento e este é o perfil ativo. Substituir mesmo assim?"))) return;
+                    payload = { ...payload, confirmOverwrite: true, confirmLive: true };
+                } else {
+                    throw error;
+                }
+            }
+        }
+    } catch (error) { notify(error, "error"); }
+});
+
+let historyEntries = [];
+function historyEntryText(entry) {
+    const fmt = (value) => formatTimer(value);
+    const delta = (entry.actualSeconds || 0) - (entry.plannedSeconds || 0);
+    const signed = `${delta > 0 ? "+" : delta < 0 ? "-" : ""}${fmt(Math.abs(delta))}`;
+    const lines = [
+        `${entry.profileName || ""} — ${entry.dateRange || entry.date || ""}`,
+        uiTextFormat("historyPlannedActual", "Planejado {planned} · real {actual} · {delta}",
+            { planned: fmt(entry.plannedSeconds), actual: fmt(entry.actualSeconds), delta: signed })
+    ];
+    for (const item of entry.items || []) {
+        lines.push(`- ${item.title}: ${fmt(item.plannedSeconds)} · ${fmt(item.actualSeconds)}${item.completed ? " ✓" : ""}`);
+    }
+    return lines.join("\n");
+}
+function renderHistory() {
+    const list = document.getElementById("historyList");
+    list.replaceChildren();
+    if (!historyEntries.length) {
+        const empty = document.createElement("p");
+        empty.className = "control-help";
+        empty.textContent = uiText("historyEmpty",
+            "Nenhuma reunião arquivada ainda. Ao terminar uma reunião, o relatório entra aqui sozinho.");
+        list.append(empty);
+        return;
+    }
+    for (const entry of historyEntries) {
+        const card = document.createElement("article");
+        card.className = "history-entry";
+        const title = document.createElement("strong");
+        title.textContent = `${entry.profileName || ""} — ${entry.dateRange || entry.date || ""}`;
+        const summary = document.createElement("p");
+        summary.className = "control-help";
+        summary.textContent = historyEntryText(entry).split("\n")[1] || "";
+        const details = document.createElement("details");
+        const detailsTitle = document.createElement("summary");
+        detailsTitle.textContent = uiText("meetingHistory", "Histórico de reuniões");
+        const body = document.createElement("pre");
+        body.textContent = historyEntryText(entry);
+        details.append(detailsTitle, body);
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "button button-secondary";
+        remove.textContent = uiText("historyDelete", "Excluir");
+        remove.addEventListener("click", async () => {
+            try {
+                const result = await request("/api/history", {
+                    method: "POST", body: JSON.stringify({ action: "delete", id: entry.id })
+                });
+                historyEntries = result.history || [];
+                renderHistory();
+            } catch (error) { notify(error, "error"); }
+        });
+        card.append(title, summary, details, remove);
+        list.append(card);
+    }
+}
+async function openHistoryDialog() {
+    try {
+        const result = await request("/api/history", { cache: "no-store" });
+        historyEntries = result.history || [];
+        renderHistory();
+        showDialog(document.getElementById("historyDialog"));
+    } catch (error) { notify(error, "error"); }
+}
+document.getElementById("openHistory")?.addEventListener("click", openHistoryDialog);
+document.getElementById("historyClose")?.addEventListener("click", () =>
+    closeDialog(document.getElementById("historyDialog")));
+document.getElementById("historyCancel")?.addEventListener("click", () =>
+    closeDialog(document.getElementById("historyDialog")));
+document.getElementById("historyExport")?.addEventListener("click", () => {
+    const text = historyEntries.map(historyEntryText).join("\n\n");
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `meetingpanel-historico-${new Date().toISOString().slice(0, 10)}.txt`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+});
+document.getElementById("historyClear")?.addEventListener("click", async () => {
+    const profile = activeProfileOf(state);
+    if (!window.confirm(uiTextFormat("historyClearConfirm",
+        "Apagar todo o histórico de {name}? Não dá para desfazer.",
+        { name: profile?.name || "" }))) return;
+    try {
+        const result = await request("/api/history", {
+            method: "POST",
+            body: JSON.stringify({ action: "clear", profileId: state?.activeProfileId || "" })
+        });
+        historyEntries = result.history || [];
+        renderHistory();
     } catch (error) { notify(error, "error"); }
 });
 

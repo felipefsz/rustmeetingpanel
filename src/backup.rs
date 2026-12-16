@@ -24,7 +24,7 @@ fn error(message: &str) -> Response {
         .into_response()
 }
 
-fn backup_of(state: &Value) -> Value {
+pub(crate) fn backup_of(state: &Value) -> Value {
     json!({
         "app": "meetingpanel",
         "kind": "backup",
@@ -35,7 +35,19 @@ fn backup_of(state: &Value) -> Value {
         "activeProfileId": state["activeProfileId"].clone(),
         "mediaItems": state["mediaItems"].clone(),
         "speakers": state["overlay"]["speakers"].clone(),
+        "meetingHistory": state["meetingHistory"].clone(),
     })
+}
+
+/// Backup written before the first dev-channel apply, so returning to
+/// stable never depends on the dev build behaving. Atomic temp+rename;
+/// the caller fails closed when this cannot be written.
+pub(crate) fn write_pre_dev_backup(root: &std::path::Path, state: &Value) -> std::io::Result<()> {
+    let runtime = root.join("storage/runtime");
+    std::fs::create_dir_all(&runtime)?;
+    let tmp = runtime.join("pre-dev-backup.json.tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(&backup_of(state)).unwrap_or_default())?;
+    std::fs::rename(&tmp, runtime.join("pre-dev-backup.json"))
 }
 
 /// POST /api/cache/prune — free space now (never the active week).
@@ -84,6 +96,7 @@ fn valid_backup(value: &Value) -> bool {
         && value["mediaItems"].is_array()
         && bounded_array(&value["speakers"], 128)
         && bounded_array(&value["profiles"], 64)
+        && bounded_array(&value["meetingHistory"], 416)
 }
 
 /// Settings a backup may carry: `reset` is a settings-screen command,
@@ -168,6 +181,7 @@ pub async fn restore(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
     let speakers = backup["speakers"].clone();
     let profiles = backup["profiles"].clone();
     let active_profile = backup["activeProfileId"].clone();
+    let backup_history = backup["meetingHistory"].clone();
     app.store
         .update(|state| {
             state["mediaItems"] = media_items;
@@ -178,6 +192,10 @@ pub async fn restore(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                 state["profiles"] = profiles;
                 state["activeProfileId"] = active_profile;
                 crate::profiles::normalize_profiles(state);
+            }
+            if backup_history.is_array() {
+                state["meetingHistory"] = backup_history;
+                crate::history::normalize_history(state);
             }
             // Profiles absent (old backup): keep the current ones, the
             // same merge rule speakers/settings already followed.

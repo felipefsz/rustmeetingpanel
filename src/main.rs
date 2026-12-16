@@ -30,6 +30,7 @@ mod preflight;
 mod upload;
 mod program;
 mod profiles;
+mod history;
 mod update;
 mod appstatus;
 mod autostart;
@@ -184,6 +185,7 @@ const API_ROUTES: &[(&str, &[&str])] = &[
     ("/api/notification", &["POST"]),
     ("/api/settings", &["POST"]),
     ("/api/profiles", &["POST"]),
+    ("/api/history", &["GET", "POST"]),
     ("/api/backup", &["GET"]),
     ("/api/backup/restore", &["POST"]),
     ("/api/backup/undo", &["POST"]),
@@ -278,7 +280,7 @@ async fn state(
              (axum::http::header::CONTENT_TYPE, "application/json; charset=utf-8".to_string())],
             "").into_response();
     }
-    let body = if reduced { store::view_projection(&snapshot) } else { snapshot };
+    let body = if reduced { store::view_projection(&snapshot) } else { store::without_history(&snapshot) };
     ([(axum::http::header::ETAG, etag)], Json(body)).into_response()
 }
 
@@ -534,6 +536,7 @@ async fn serve(port: u16, autostart_launch: bool) {
         .route("/api/video", post(video::video))
         .route("/api/settings", post(update::settings_post))
         .route("/api/profiles", post(profiles::profiles_post))
+        .route("/api/history", get(history::history_get).post(history::history_post))
         .route("/api/backup", get(backup::export))
         .route("/api/backup/restore", post(backup::restore))
         .route("/api/backup/undo", post(backup::undo_restore))

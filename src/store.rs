@@ -156,11 +156,23 @@ fn view_video(state: &Value) -> Value {
         &["url", "title", "playing", "sourceId", "sessionId"])
 }
 
+/// Snapshot without the meeting history: past reports are local-only
+/// data served by /api/history (localhost), never streamed to paired
+/// devices — not even "operate", whose snapshot is otherwise full.
+pub fn without_history(state: &Value) -> Value {
+    let mut snapshot = state.clone();
+    if let Some(object) = snapshot.as_object_mut() {
+        object.remove("meetingHistory");
+    }
+    snapshot
+}
+
 fn publish_snapshot(state: &Value) -> Published {
     let revision = state["revision"].as_i64().unwrap_or(0);
     Published {
         revision,
-        state_json: serde_json::to_string(state).unwrap_or_else(|_| "{}".into()).into(),
+        state_json: serde_json::to_string(&without_history(state))
+            .unwrap_or_else(|_| "{}".into()).into(),
         video_json: serde_json::to_string(&json!({
             "revision": revision,
             "video": state["overlay"]["video"],
@@ -707,6 +719,7 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
     }
 
     crate::profiles::normalize_profiles(state);
+    crate::history::normalize_history(state);
 
     // A saved week is usable offline, honestly labeled as local cache.
     if state["meeting"].is_object() && state["activity"]["onlineStatus"] == "unknown" {

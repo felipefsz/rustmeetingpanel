@@ -88,7 +88,7 @@ fn default_settings() -> Value {
         "qrPanelEnabled": true, "qrSelectionMode": "all", "qrDisplayMode": "detailed",
         "qrCustomItems": [], "qrPartIds": [], "qrInPartEnabled": true,
         "studyMaterialRotationMode": "manual", "studyMaterialRotationSeconds": 5, "lanEnabled": false, "mdnsEnabled": false, "autostartEnabled": false,
-        "obsEnabled": false, "obsHost": "127.0.0.1", "obsPort": 4455,
+        "updateChannel": "stable", "obsEnabled": false, "obsHost": "127.0.0.1", "obsPort": 4455,
         "obsSceneCover": "", "obsScenePart": "", "obsSceneHidden": "",
         "partQrIds": [], "partImageHiddenIds": [], "partStudyDetailsIds": [],
         "sectionVisibility": {"presentation": true, "timer": true, "program": true, "media": true,
@@ -197,6 +197,7 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
         enum_field(&settings, state, "panelScale", &["small", "normal", "large"]);
         enum_field(&settings, state, "overlayScale", &["small", "normal", "large"]);
         enum_field(&settings, state, "panelTheme", &["light", "dark"]);
+        enum_field(&settings, state, "updateChannel", &["stable", "dev"]);
         if has(&settings, "sourceLanguage") {
             state["settings"]["sourceLanguage"] = json!(s(&settings["sourceLanguage"]).to_lowercase());
         }

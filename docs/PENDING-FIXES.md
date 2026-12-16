@@ -61,14 +61,12 @@ foram verificados no código/testes; o restante é o que falta de verdade.
 - [x] Compressão no primeiro load: prewarm em background no boot,
       gzip nível 6 e 304 frio sem comprimir. View abrindo `/panel`
       direto é redirecionado (302) ao `/remote` com explicação.
-- [ ] Dependências: `glib 0.18.5` (RUSTSEC-2024-0429) e
-      `proc-macro-error 1.0.4` (RUSTSEC-2024-0370) só entram no lock via
-      stack GTK de tray-icon/tao/wry (cfg Windows; GTK não compila no
-      binário). Corrigir exige bump grande (tray-icon 0.21→0.28,
-      tao 0.34→0.38, wry 0.54→0.58) com teste no Windows — decisão
-      futura, fora da v2.5.0. Idem reqwest 0.13/rusqlite 0.44/
-      tower-http 0.7 (fora do req atual). Confirmar com `cargo deny
-      check` no CI no próximo push.
+- [x] Dependências: bump tray-icon 0.21→0.28, tao 0.34→0.38,
+      wry 0.54→0.58 feito na v2.6.0 — glib 0.22 e proc-macro-error
+      fora do lock (409 → 392 pacotes), advisories RUSTSEC-2024-0429/
+      0370 resolvidos. Falta smoke manual no Windows real (menu da
+      bandeja, restaurar, fechar destrói webview). reqwest 0.13/
+      rusqlite 0.44/tower-http 0.7 seguem fora do req atual.
 - [ ] Assembleia A/B sem grupo configurado no perfil: hub casa por
       prefixo e traz A e B; selo mostra a mais próxima. Operador deve
       setar o grupo; avaliar aviso na tela quando o grupo estiver vazio.

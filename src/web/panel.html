@@ -189,6 +189,7 @@
                                 <button class="button button-secondary" id="timelineReset" type="button" data-i18n="timelineReset">Reiniciar</button>
                                 <button class="button button-secondary" id="printReport" type="button" data-i18n="printReport">Imprimir relatório e checklist</button>
                                 <button class="button button-secondary" id="exportReport" type="button" data-i18n="exportReport">Exportar .txt</button>
+                                <button class="button button-secondary" id="openHistory" type="button" data-i18n="meetingHistory">Histórico de reuniões</button>
                             </div>
                         </div>
                         <div class="waveform-markers" id="waveformMarkers" hidden aria-label="Marcadores de áudio"></div>
@@ -591,7 +592,7 @@
             <span class="live-indicator-dot" aria-hidden="true"></span>
             <strong id="priorityLiveLabel">VIVO</strong>
         </div>
-        <div class="toast-region" id="toastRegion"></div>
+        <div class="toast-region" id="toastRegion" popover="manual"></div>
         <div class="video-mini-player" id="videoMiniPlayer" hidden>
             <div class="mini-player-info">
                 <span class="mini-player-status" id="miniPlayerStatus">Em exibição</span>
@@ -763,6 +764,8 @@
                             <p class="settings-group-heading" data-i18n="programUpdate">Atualização do programa</p>
                             <label><span data-i18n="currentVersion">Versão atual</span><span id="updateCurrentVersion">—</span></label>
                             <label><span data-i18n="updateSituation">Situação</span><span id="updateStatus">Não verificado</span></label>
+                            <label><span data-i18n="updateChannel">Canal de atualização</span><select id="updateChannel"><option value="stable" data-i18n="updateChannelStable">Estável (recomendado)</option><option value="dev" data-i18n="updateChannelDev">Teste (dev)</option></select></label>
+                            <p class="settings-note" id="updateChannelWarning" data-i18n="updateChannelDevWarning" hidden>Versões de teste podem ter erros. Antes da primeira, o programa guarda um backup; para voltar, escolha Estável e instale a versão estável oferecida.</p>
                             <div class="settings-update-actions">
                                 <button id="updateCheck" type="button" data-i18n="checkForUpdate">Verificar atualização</button>
                                 <button id="updateApply" type="button" hidden>Atualizar agora</button>
@@ -1170,6 +1173,22 @@
         <footer class="modal-actions">
             <button type="button" class="button button-secondary" id="profileCreate" data-i18n="profileCreate">Nova congregação</button>
             <button type="button" class="button button-secondary" id="profilesManage" aria-pressed="false" data-i18n="profilesManage">Gerenciar</button>
+            <button type="button" class="button button-secondary" id="profileExport" data-i18n="profileExport">Exportar perfil</button>
+            <button type="button" class="button button-secondary" id="profileImport" data-i18n="profileImport">Importar perfil</button>
+            <input type="file" id="profileImportFile" accept="application/json,.json" hidden>
+        </footer>
+    </dialog>
+    <dialog id="historyDialog" class="modal history-dialog" aria-labelledby="historyTitle">
+        <header class="modal-heading">
+            <div><p class="eyebrow" data-i18n="historyEyebrow">Relatórios passados neste computador</p><h2 id="historyTitle" data-i18n="meetingHistory">Histórico de reuniões</h2></div>
+            <button type="button" class="icon-button modal-close" id="historyClose" data-i18n-attr="aria-label:closeHistory" aria-label="Fechar histórico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+        </header>
+        <p class="control-help" data-i18n="historyPrivacy">Guardado só neste computador, por perfil. Nada sai daqui.</p>
+        <div class="history-list" id="historyList" data-ui-scrollable></div>
+        <footer class="modal-actions">
+            <button type="button" class="button button-secondary" id="historyExport" data-i18n="historyExport">Exportar histórico (.txt)</button>
+            <button type="button" class="button button-danger" id="historyClear" data-i18n="historyClear">Apagar histórico deste perfil</button>
+            <button type="button" class="button button-modal-cancel" id="historyCancel" data-i18n="back">Voltar</button>
         </footer>
     </dialog>
     <section id="printSheet"></section>

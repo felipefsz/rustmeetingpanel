@@ -236,9 +236,10 @@ pub fn run(port: u16, autostart_launch: bool) {
     // so the process sleeps in ControlFlow::Wait instead of polling.
     let event_loop = EventLoopBuilder::<TrayMsg>::with_user_event().build();
     let proxy = event_loop.create_proxy();
-    MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+    // muda 0.22: the menu handler is an Arc<dyn Fn>, not a closure.
+    MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event: MenuEvent| {
         let _ = proxy.send_event(TrayMsg::Menu(event.id.as_ref().to_string()));
-    }));
+    })));
     let proxy = event_loop.create_proxy();
     TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
         // Single left click restores (menu is on right click); double

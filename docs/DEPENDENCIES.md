@@ -3,7 +3,7 @@
 Data: 2026-12-14 (revisado em 2026-12-16; pública 2.5.0, 2.6.0 em
 desenvolvimento). Escopo: `Cargo.toml` (15 deps diretas + 3 Windows +
 `winresource` como build-dependency só Windows). `Cargo.lock` tem
-**409 pacotes** (eram 431 antes do enxugamento; inclui
+**392 pacotes** (eram 431 antes do enxugamento; inclui
 build/proc-macro e alvos Windows);
 a árvore normal única é bem menor, mas ainda grande para um app local —
 o peso vem de features default, não do número de deps diretas.
@@ -32,14 +32,14 @@ RustSec, licenças e superfície de código.
 | `rusqlite` 0.41 (bundled) | `userData.db` da playlist | **Manter**: é o binding consolidado; bundled evita depender de DLL do Windows. Custo: SQLite em C compilado no exe (parte do tamanho). Alternativa pura (`sqlite` crate) é menos consolidada — não vale o risco. |
 | `image` 0.25 (jpeg/png) | tema da capa | **Manter enxuto** (já `default-features=false`): decodificar JPEG/PNG na mão é risco de segurança; crate é o padrão. |
 | `reqwest` 0.12 (rustls, stream) | downloads JW/GitHub | **Manter**: ~12k★, async combina com tokio/axum, rustls puro (sem OpenSSL); feature `json` já removida (parse manual). `ureq` é mais leve mas bloqueante — com muitos call sites async e streaming, a troca piora o código. |
-| `tray-icon`/`tao`/`wry` (Windows) | bandeja + janela do app | **Manter**: são as peças do Tauri (~114k★ o projeto; wry ~5k★, tao ~2,2k★, tray-icon ~0,4k★). Pouca estrela no tray-icon, mas é a implementação oficial do ecossistema Tauri — melhor que crate solta desconhecida. Se um dia for Tauri completo, essas três viram uma dep só. |
+| `tray-icon` 0.28/`tao` 0.38/`wry` 0.58 (Windows) | bandeja + janela do app | **Manter** (bump na v2.6.0): são as peças do Tauri (~114k★ o projeto; wry ~5k★, tao ~2,2k★, tray-icon ~0,4k★). Pouca estrela no tray-icon, mas é a implementação oficial do ecossistema Tauri — melhor que crate solta desconhecida. Se um dia for Tauri completo, essas três viram uma dep só. |
 
 ## Remoções feitas (2026-12-14)
 
 Feature `multipart` do axum, `state.rs` morto + `serde` direto,
 features do `zip` (só `deflate`), features do `tokio` (sem `full`),
 feature `json` do reqwest e `chrono` → `jiff`: árvore 431 → 405
-pacotes na época (hoje 409, com o que entrou depois). `tower` direto
+pacotes na época (hoje 392, após o bump tray-icon 0.28/tao 0.38/wry 0.58 na v2.6.0, que tirou glib/proc-macro-error antigos do lock). `tower` direto
 saiu — segue **só transitivo** via axum. Resta como limpeza opcional
 o `futures-util` direto (já transitivo; remoção é cosmética).
 

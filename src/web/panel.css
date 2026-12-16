@@ -1736,6 +1736,9 @@ button:disabled {
 
 .toast-region {
     position: fixed;
+    /* Popover reset: top layer only while a modal dialog is open, so
+       toasts never hide behind showModal() dialogs. */
+    inset: auto; margin: 0; border: 0; padding: 0; background: transparent; overflow: visible;
     z-index: 10;
     right: 17px;
     bottom: 17px;
@@ -5275,6 +5278,22 @@ body[data-panel-theme="dark"] .button-secondary.date-picker-trigger { color: var
 }
 body[data-motion="reduced"] .profile-card, body[data-motion="off"] .profile-card { animation: none; }
 .profiles-hint { padding: 0 22px 10px; color: var(--ink-soft); font-size: .82rem; }
+.history-dialog { width: min(640px, calc(100vw - 24px)); }
+.history-dialog .modal-heading { padding: 18px 22px 12px; }
+.history-dialog > .control-help { padding: 0 22px 10px; }
+.history-dialog > footer.modal-actions { padding: 0 22px 18px; flex-wrap: wrap; }
+.history-list { display: grid; gap: 10px; padding: 0 22px 18px; max-height: 55vh; overflow: auto; }
+.history-entry {
+    display: grid; gap: 6px; padding: 12px 14px;
+    border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft);
+    animation: profile-in var(--motion-duration-standard) var(--motion-ease) backwards;
+}
+.history-entry p { margin: 0; }
+.history-entry pre { white-space: pre-wrap; font: inherit; font-size: .82rem; margin: 8px 0 0; }
+.history-entry summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+.history-entry .button { justify-self: start; min-height: 44px; }
+body[data-motion="reduced"] .history-entry, body[data-motion="off"] .history-entry { animation: none; }
+@media (prefers-reduced-motion: reduce) { .history-entry { animation: none; } }
 
 /* A11y critic round (v2.5.0): filled month surfaces invert in dark, so
    their text token flips too; gold text darkens one step in light. */

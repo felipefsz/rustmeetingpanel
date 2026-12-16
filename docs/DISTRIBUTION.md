@@ -68,30 +68,60 @@ gratuitas — e o que não dá para resolver grátis, dito sem rodeio.
 existir, ver acima) e, se um antivírus bloquear, enviar o arquivo para análise no portal gratuito
   do fabricante.
 
-## Canal dev (pre-release) do self-update — desenho, ainda não ligado
+## Canal dev (pre-release) do self-update — ligado na v2.6.0
 
-Hoje o update lê só `releases/latest`, que o GitHub já filtra para a
-release estável mais recente (pre-release nunca entra). Canal dev
-seguro, quando for feito:
+Hoje o canal estável lê só `releases/latest`, que o GitHub já filtra
+para a release estável mais recente (pre-release nunca entra). O canal
+dev, opt-in e desligado por padrão, funciona assim:
 
 1. Preferência `settings.updateChannel: "stable"|"dev"`, padrão
-   `"stable"`, só o PC muda; o cliente nunca escolhe tag/canal no
-   pedido de aplicar — quem decide é o servidor, pela preferência.
+   `"stable"`, só o PC muda (Configurações → Atualização do programa);
+   o cliente nunca escolhe tag/canal no pedido — quem decide é o
+   servidor, pela preferência salva.
 2. Ligado, o check lê a lista de releases, ignora rascunhos e tags fora
-   de `vX.Y.Z(-dev.N)?` (a legada `v1.1.0-ps1` fica fora) e escolhe a
-   maior por SemVer completo, nunca por data; desligado, comportamento
-   atual intacto.
-3. Comparação precisa entender sufixo (`2.6.0-dev.3` < `2.6.0` e >
-   `2.5.0`, e dev.4 > dev.3): hoje `version_tuple` descarta o sufixo e
-   o health-check exige a versão da tag, então o binário de teste
-   precisa nascer com `Cargo.toml` em `X.Y.Z-dev.N`. Sem isso o canal
-   não funciona — por isso ficou documentado antes de ligado. Também
-   só faz sentido junto da automação de release por tag no workflow.
+   de `vX.Y.Z(-dev.N)?` (a legada `v1.1.0-ps1` fica fora), exige o
+   `meetingpanel.exe` anexado e escolhe a maior por SemVer completo,
+   nunca por data; desligado, comportamento estável intacto.
+3. Comparação entende sufixo (`2.6.0-dev.3` < `2.6.0` e > `2.5.0`,
+   dev.4 > dev.3) e o health-check exige a versão da tag — o binário
+   de teste precisa nascer com `Cargo.toml` em `X.Y.Z-dev.N`.
 4. Digest SHA-256, health-check, rollback e limpeza do `.old.exe`
-   valem igual nos dois canais. Risco do canal dev é qualidade, não
-   segurança: avisar na tela ao ligar e fazer backup antes do primeiro
-   apply. Voltar ao estável é desligar a opção e esperar release
-   estável maior que o dev instalado (sem downgrade automático).
+   valem igual nos dois canais. Antes do primeiro apply dev (estável
+   → dev) o programa grava `storage/runtime/pre-dev-backup.json` e
+   recusa atualizar se não conseguir. Risco do canal dev é qualidade,
+   não segurança: a tela avisa ao ligar. Voltar ao estável é sempre
+   possível: desligar a opção faz o check oferecer a estável mais
+   recente mesmo sendo número menor que o dev instalado.
+
+Publicar uma versão de teste: criar Release marcada como pre-release
+com tag `vX.Y.Z-dev.N` (Cargo.toml na mesma versão) e o
+`meetingpanel.exe` do CI anexado. Automatizar isso por tag exige um
+job novo no workflow — texto pronto para colar em
+`.github/workflows/rust.yml` (a integração não edita workflow):
+
+```yaml
+  release:
+    name: release from tag
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: artifacts
+      - uses: softprops/action-gh-release@v2
+        with:
+          prerelease: ${{ contains(github.ref_name, '-dev.') }}
+          files: |
+            artifacts/meetingpanel-windows-latest/meetingpanel.exe
+            artifacts/meetingpanel-ubuntu-latest/meetingpanel
+```
+
+E o gatilho no topo do workflow: `push: tags: ["v*"]` ao lado de
+`branches: [main]`. Sem esse job, publicar a pre-release na mão
+funciona igual — o canal não depende dele.
 
 ## Checklist de release (grátis, manual)
 

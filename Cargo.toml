@@ -48,7 +48,7 @@ strip = true
 winresource = "0.1"
 
 [target.'cfg(windows)'.dependencies]
-tray-icon = "0.21"
-tao = "0.34"
-wry = "0.54"
+tray-icon = "0.28"
+tao = "0.38"
+wry = "0.58"
 

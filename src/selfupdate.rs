@@ -17,6 +17,8 @@ use std::sync::Arc;
 
 const RELEASES_URL: &str =
     "https://api.github.com/repos/felipefsz/rustmeetingpanel/releases/latest";
+const RELEASES_LIST_URL: &str =
+    "https://api.github.com/repos/felipefsz/rustmeetingpanel/releases?per_page=30";
 const ASSET_NAME: &str = "meetingpanel.exe";
 const MAX_EXE_BYTES: u64 = 200 * 1024 * 1024;
 
@@ -78,17 +80,75 @@ fn client() -> reqwest::Client {
         .unwrap_or_default()
 }
 
-/// "v1.2.3" / "1.2" -> comparable tuple; unparsable parts count as 0.
-fn version_tuple(raw: &str) -> (u64, u64, u64) {
-    let mut parts = raw.trim().trim_start_matches('v').split('.').map(|part| {
-        part.chars().take_while(|c| c.is_ascii_digit()).collect::<String>()
-            .parse::<u64>().unwrap_or(0)
-    });
-    (parts.next().unwrap_or(0), parts.next().unwrap_or(0), parts.next().unwrap_or(0))
+/// Full SemVer for the two channels: "v2.6.0" and "2.6.0-dev.3".
+/// Ordering: 2.5.0 < 2.6.0-dev.1 < 2.6.0-dev.2 < 2.6.0. Anything else
+/// (legacy "v1.1.0-ps1", partial "1.2", junk) does not parse, so it can
+/// never be selected or offered as an update.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct SemVer {
+    core: (u64, u64, u64),
+    dev: Option<u64>,
+}
+
+fn parse_semver(raw: &str) -> Option<SemVer> {
+    let raw = raw.trim().trim_start_matches('v');
+    let (core, dev) = match raw.split_once("-dev.") {
+        Some((core, n)) => {
+            let n: u64 = n.parse().ok()?;
+            if n == 0 || n.to_string() != raw.split("-dev.").nth(1)? {
+                return None;
+            }
+            (core, Some(n))
+        }
+        None => {
+            if raw.contains('-') {
+                return None;
+            }
+            (raw, None)
+        }
+    };
+    let mut parts = core.split('.');
+    let mut next = || {
+        let part = parts.next()?;
+        if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        part.parse::<u64>().ok()
+    };
+    let core = (next()?, next()?, next()?);
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(SemVer { core, dev })
+}
+
+impl Ord for SemVer {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.core.cmp(&other.core).then(match (self.dev, other.dev) {
+            (None, None) => std::cmp::Ordering::Equal,
+            // A dev build precedes its own stable release.
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (Some(a), Some(b)) => a.cmp(&b),
+        })
+    }
+}
+impl PartialOrd for SemVer {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
 }
 
 fn is_newer(latest: &str, current: &str) -> bool {
-    version_tuple(latest) > version_tuple(current)
+    match (parse_semver(latest), parse_semver(current)) {
+        (Some(latest), Some(current)) => latest > current,
+        _ => false,
+    }
+}
+
+/// Release tags the updater may ever select: vX.Y.Z or vX.Y.Z-dev.N.
+fn valid_release_tag(tag: &str) -> bool {
+    tag.starts_with('v') && parse_semver(tag).is_some()
 }
 
 /// Only GitHub's own hosts may serve the binary (initial URL + redirects).
@@ -110,46 +170,105 @@ fn parse_digest(raw: Option<&str>) -> Option<String> {
 
 struct Release {
     version: String,
+    prerelease: bool,
     asset_url: String,
     asset_size: u64,
     asset_digest: Option<String>,
 }
 
-async fn fetch_latest() -> Result<Release, String> {
-    let text = client().get(RELEASES_URL)
-        .header("Accept", "application/vnd.github+json")
-        .send().await.map_err(|e| format!("Sem conexão com o GitHub: {e}"))?
-        .error_for_status().map_err(|e| format!("GitHub respondeu erro: {e}"))?
-        .text().await.map_err(|e| format!("Resposta inválida do GitHub: {e}"))?;
-    let value: Value = serde_json::from_str(&text)
-        .map_err(|e| format!("Resposta inválida do GitHub: {e}"))?;
+fn release_from_value(value: &Value) -> Option<Release> {
     let version = value["tag_name"].as_str().unwrap_or("").trim().to_string();
     if version.is_empty() {
-        return Err("Nenhuma versão publicada no GitHub ainda.".into());
+        return None;
     }
     let asset = value["assets"].as_array().and_then(|assets| {
         assets.iter().find(|a| a["name"].as_str() == Some(ASSET_NAME))
-    }).ok_or_else(|| format!("A versão {version} não tem {ASSET_NAME} anexado."))?;
-    Ok(Release {
+    })?;
+    Some(Release {
         version,
+        prerelease: value["prerelease"] == json!(true),
         asset_url: asset["browser_download_url"].as_str().unwrap_or("").to_string(),
         asset_size: asset["size"].as_u64().unwrap_or(0),
         asset_digest: parse_digest(asset["digest"].as_str()),
     })
 }
 
+async fn fetch_json(url: &str) -> Result<Value, String> {
+    let text = client().get(url)
+        .header("Accept", "application/vnd.github+json")
+        .send().await.map_err(|e| format!("Sem conexão com o GitHub: {e}"))?
+        .error_for_status().map_err(|e| format!("GitHub respondeu erro: {e}"))?
+        .text().await.map_err(|e| format!("Resposta inválida do GitHub: {e}"))?;
+    serde_json::from_str(&text)
+        .map_err(|e| format!("Resposta inválida do GitHub: {e}"))
+}
+
+async fn fetch_latest() -> Result<Release, String> {
+    let value = fetch_json(RELEASES_URL).await?;
+    let version = value["tag_name"].as_str().unwrap_or("").trim().to_string();
+    if version.is_empty() {
+        return Err("Nenhuma versão publicada no GitHub ainda.".into());
+    }
+    release_from_value(&value)
+        .ok_or_else(|| format!("A versão {version} não tem {ASSET_NAME} anexado."))
+}
+
+/// Dev channel selection, pure for tests: ignore drafts and tags outside
+/// vX.Y.Z(-dev.N)?, require the exe asset, pick the greatest SemVer —
+/// never by publish date. Stable releases compete too, so a dev install
+/// is offered the stable release as soon as it passes the dev build.
+fn select_dev_release(list: &Value) -> Option<Release> {
+    list.as_array()?.iter()
+        .filter(|value| value["draft"] != json!(true))
+        .filter(|value| valid_release_tag(value["tag_name"].as_str().unwrap_or("")))
+        .filter_map(release_from_value)
+        .max_by_key(|release| parse_semver(&release.version))
+}
+
+/// The server decides the channel from the saved preference; the client
+/// never picks a tag or channel in the check/apply request.
+async fn fetch_for_channel(channel: &str) -> Result<Release, String> {
+    if channel != "dev" {
+        return fetch_latest().await;
+    }
+    let list = fetch_json(RELEASES_LIST_URL).await?;
+    select_dev_release(&list)
+        .ok_or_else(|| "Nenhuma versão de teste publicada no GitHub ainda.".into())
+}
+
+/// Offered = newer in the chosen channel, or the way back: on the
+/// stable channel, a dev install is offered the latest stable even
+/// though it is a lower number (returning is always possible; the
+/// pre-dev backup already exists from the first dev apply).
+fn update_offered(release: &Release, current: &str, channel: &str) -> bool {
+    if is_newer(&release.version, current) {
+        return true;
+    }
+    channel != "dev"
+        && parse_semver(current).is_some_and(|v| v.dev.is_some())
+        && parse_semver(&release.version).is_some_and(|v| v.dev.is_none())
+}
+
+fn channel_of(state: &Value) -> &'static str {
+    if state["settings"]["updateChannel"] == json!("dev") { "dev" } else { "stable" }
+}
+
 fn error(status: StatusCode, message: String) -> axum::response::Response {
     (status, Json(json!({ "ok": false, "error": message, "errorCode": crate::error_code(&message) }))).into_response()
 }
 
-pub async fn check() -> axum::response::Response {
+pub async fn check(State(app): State<Arc<crate::AppState>>) -> axum::response::Response {
     let current = env!("CARGO_PKG_VERSION");
-    match fetch_latest().await {
+    let snapshot = app.store.snapshot().await;
+    let channel = channel_of(&snapshot);
+    match fetch_for_channel(channel).await {
         Ok(release) => Json(json!({
             "ok": true,
+            "channel": channel,
+            "prerelease": release.prerelease || parse_semver(&release.version).is_some_and(|v| v.dev.is_some()),
             "currentVersion": current,
             "latestVersion": release.version.trim_start_matches('v'),
-            "updateAvailable": is_newer(&release.version, current),
+            "updateAvailable": update_offered(&release, current, channel),
             "assetSize": release.asset_size,
         })).into_response(),
         Err(message) => error(StatusCode::BAD_GATEWAY, message),
@@ -404,8 +523,10 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
         return Err("Atualização automática é só no Windows; no Linux baixe a versão nova na página de download.".into());
     }
     let current = env!("CARGO_PKG_VERSION");
-    let release = fetch_latest().await?;
-    if !is_newer(&release.version, current) {
+    let snapshot = state.store.snapshot().await;
+    let channel = channel_of(&snapshot);
+    let release = fetch_for_channel(channel).await?;
+    if !update_offered(&release, current, channel) {
         return Err(format!("Já está na versão mais recente ({current})."));
     }
     // Fail closed: without the digest published by the GitHub API there is
@@ -413,6 +534,17 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
     let expected_digest = release.asset_digest.clone().ok_or_else(|| {
         "O GitHub não publicou o resumo SHA-256 desta versão; atualização recusada.".to_string()
     })?;
+    // First step onto the dev channel (stable -> dev): keep a backup of
+    // settings/profiles/media metadata before anything changes, and fail
+    // closed if it cannot be written. Dev -> dev and dev -> stable keep
+    // the original pre-dev backup untouched.
+    let going_dev = parse_semver(&release.version).is_some_and(|v| v.dev.is_some())
+        && parse_semver(current).is_some_and(|v| v.dev.is_none());
+    if going_dev {
+        crate::backup::write_pre_dev_backup(&state.root, &snapshot).map_err(|e| {
+            format!("Não consegui guardar o backup antes da versão de teste; atualização recusada: {e}")
+        })?;
+    }
     let url = reqwest::Url::parse(&release.asset_url)
         .map_err(|_| "Endereço de download inválido.".to_string())?;
     if !allowed_download_host(&url) {
@@ -521,6 +653,56 @@ mod tests {
         assert!(is_newer("1.1.1", "1.1.0"));
         assert!(!is_newer("v1.1.0", "1.1.0"));
         assert!(!is_newer("v1.0.9", "1.1.0"));
+        // Dev channel ordering: stable < dev of next < that stable.
+        assert!(is_newer("v2.6.0-dev.1", "2.5.0"));
+        assert!(is_newer("v2.6.0-dev.4", "2.6.0-dev.3"));
+        assert!(is_newer("v2.6.0", "2.6.0-dev.9"));
+        assert!(!is_newer("v2.6.0-dev.9", "2.6.0"));
+        assert!(!is_newer("v2.5.0", "2.6.0-dev.1"));
+        // Legacy/junk tags never parse, never offered.
+        assert!(!is_newer("v1.1.0-ps1", "1.0.0"));
+        assert!(!is_newer("v2.6", "2.5.0"));
+        assert!(!is_newer("v2.6.0-dev.0", "2.5.0"));
+        assert!(valid_release_tag("v2.6.0-dev.3"));
+        assert!(valid_release_tag("v2.6.0"));
+        assert!(!valid_release_tag("2.6.0"));
+        assert!(!valid_release_tag("v1.1.0-ps1"));
+    }
+
+    #[test]
+    fn dev_channel_selection() {
+        let asset = json!([{"name": "meetingpanel.exe",
+            "browser_download_url": "https://github.com/x/meetingpanel.exe",
+            "size": 10, "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]);
+        let list = json!([
+            {"tag_name": "v2.6.0-dev.2", "draft": false, "prerelease": true, "assets": asset},
+            {"tag_name": "v2.7.0-dev.1", "draft": true, "prerelease": true, "assets": asset},
+            {"tag_name": "v1.1.0-ps1", "draft": false, "prerelease": false, "assets": asset},
+            {"tag_name": "v2.6.0", "draft": false, "prerelease": false, "assets": asset},
+            {"tag_name": "v2.6.0-dev.9", "draft": false, "prerelease": true, "assets": []}
+        ]);
+        // Stable 2.6.0 beats dev.2; draft dev 2.7 and asset-less dev.9 out.
+        let picked = select_dev_release(&list).unwrap();
+        assert_eq!(picked.version, "v2.6.0");
+        assert!(!picked.prerelease);
+        // Without the stable, the greatest dev wins.
+        let list = json!([
+            {"tag_name": "v2.6.0-dev.2", "draft": false, "prerelease": true, "assets": asset},
+            {"tag_name": "v2.5.0", "draft": false, "prerelease": false, "assets": asset}
+        ]);
+        let picked = select_dev_release(&list).unwrap();
+        assert_eq!(picked.version, "v2.6.0-dev.2");
+        assert!(picked.prerelease);
+        assert_eq!(channel_of(&json!({"settings": {"updateChannel": "dev"}})), "dev");
+        assert_eq!(channel_of(&json!({"settings": {}})), "stable");
+        assert_eq!(channel_of(&json!({"settings": {"updateChannel": "beta"}})), "stable");
+        // Returning to stable is always offered to a dev install.
+        let stable = Release { version: "v2.5.0".into(), prerelease: false,
+            asset_url: String::new(), asset_size: 0, asset_digest: None };
+        assert!(update_offered(&stable, "2.6.0-dev.3", "stable"));
+        assert!(!update_offered(&stable, "2.6.0-dev.3", "dev"));
+        assert!(!update_offered(&stable, "2.5.0", "stable"));
+        assert!(!update_offered(&stable, "2.6.0", "stable"));
     }
 
     #[test]
