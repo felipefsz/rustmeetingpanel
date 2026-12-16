@@ -6,11 +6,13 @@ on:
     paths:
       - "src/**"
       - "Cargo.*"
+      - "build.rs"
       - ".github/workflows/rust.yml"
   pull_request:
     paths:
       - "src/**"
       - "Cargo.*"
+      - "build.rs"
       - ".github/workflows/rust.yml"
   workflow_dispatch:
 
