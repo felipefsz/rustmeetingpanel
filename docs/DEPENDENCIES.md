@@ -20,7 +20,7 @@ RustSec, licenças e superfície de código.
 | `tokio` 1 | runtime, fs, time, sync, net | **Manter** — features já enxutas: `rt-multi-thread, macros, net, fs, time, sync, io-util` (sem `full`). ~34k★, base do ecossistema. |
 | `axum` 0.8 | servidor, rotas, SSE nativo | **Manter** — feature `multipart` já removida (upload é corpo cru + `X-Filename`). ~28k★, mesmo time do tokio; SSE já vem nele, sem crate extra. |
 | `flate2` 1 | gzip dos assets estáticos (`static_assets.rs`) | **Manter**: já estava no lockfile via `zip`/`png`; virou dep direta sem pacote novo. Brotli não entrou (fora do lockfile). `tower` direto saiu junto: o fallback de assets não usa mais `ServiceExt` (segue transitivo via axum). |
-| `tower-http` 0.6 (fs) | `ServeDir` em `/cache` | **Manter por ora** (range/206 corretos são chatos de refazer); candidato a substituir por handler próprio pequeno se quiser cortar árvore. |
+| `tower-http` 0.7 (fs; 0.6 duplicado via reqwest, warn no deny) | `ServeDir` em `/cache` | **Manter por ora** (range/206 corretos são chatos de refazer); candidato a substituir por handler próprio pequeno se quiser cortar árvore. |
 | `serde_json` | estado JSON inteiro | **Manter**: padrão do ecossistema. `serde` direto já saiu junto com o `state.rs` morto. |
 | `jiff` 1 | datas/semana ISO (`clock.rs`) | **Feito**: substituiu o `chrono` (unmaintained, RUSTSEC-2026-0543) preservando os formatos de string, com teste de formato; migrado 0.2 → 1.x na v2.3.0. |
 | `regex` 1 | parsers WOL (46 `Regex::new`) | **Manter**: crate oficial do time Rust, sem backtracking catastrófico (segurança em HTML externo). Std não tem regex. |
@@ -29,7 +29,7 @@ RustSec, licenças e superfície de código.
 | `getrandom` 0.4 | token de pareamento | **Manter**: CSPRNG do SO, crate do ecossistema RustCrypto; std não expõe aleatoriedade segura. |
 | `sha2` | digest do self-update, cache | **Manter**: RustCrypto, já transitivo (zip/rust-embed). Não implementar SHA-256 na mão. |
 | `rust-embed` 8 | frontend embutido no exe | **Manter ou trocar por `include_dir`/`include_str!`**: rust-embed traz proc-macro + utils; `include_dir` é mais simples. Ganho pequeno; só trocar se a árvore incomodar. |
-| `rusqlite` 0.41 (bundled) | `userData.db` da playlist | **Manter**: é o binding consolidado; bundled evita depender de DLL do Windows. Custo: SQLite em C compilado no exe (parte do tamanho). Alternativa pura (`sqlite` crate) é menos consolidada — não vale o risco. |
+| `rusqlite` 0.44 (bundled, SQLite 3.55) | `userData.db` da playlist | **Manter**: é o binding consolidado; bundled evita depender de DLL do Windows. Custo: SQLite em C compilado no exe (parte do tamanho). Alternativa pura (`sqlite` crate) é menos consolidada — não vale o risco. |
 | `image` 0.25 (jpeg/png) | tema da capa | **Manter enxuto** (já `default-features=false`): decodificar JPEG/PNG na mão é risco de segurança; crate é o padrão. |
 | `reqwest` 0.12 (rustls, stream) | downloads JW/GitHub | **Manter**: ~12k★, async combina com tokio/axum, rustls puro (sem OpenSSL); feature `json` já removida (parse manual). `ureq` é mais leve mas bloqueante — com muitos call sites async e streaming, a troca piora o código. |
 | `tray-icon` 0.28/`tao` 0.38/`wry` 0.58 (Windows) | bandeja + janela do app | **Manter** (bump na v2.6.0): são as peças do Tauri (~114k★ o projeto; wry ~5k★, tao ~2,2k★, tray-icon ~0,4k★). Pouca estrela no tray-icon, mas é a implementação oficial do ecossistema Tauri — melhor que crate solta desconhecida. Se um dia for Tauri completo, essas três viram uma dep só. |

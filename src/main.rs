@@ -844,6 +844,9 @@ fn open_browser(port: u16) {
     let _ = std::process::Command::new("open").arg(&url).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]
     let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+    // Neither Windows nor Unix: no opener, and `url` would be unused.
+    #[cfg(not(any(windows, unix)))]
+    let _ = &url;
 }
 
 /// Cache-Control for /cache/* responses: cacheable only on 200.

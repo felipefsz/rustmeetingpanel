@@ -6,7 +6,15 @@ para `tests/scratch/` e não é commitado). Scripts em `package.json`.
 ## Estáticos (sem servidor)
 - `check-encoding.cjs`, `check-i18n.cjs`, `check-motion.cjs`,
   `repository-layout.cjs`, `ui-kit-static.cjs`, `media-order.cjs`,
-  `profiles-static.cjs`, `versioninfo-static.cjs`, `report-checklist.cjs`
+  `profiles-static.cjs`, `versioninfo-static.cjs`, `report-checklist.cjs`,
+  `v260-flows.cjs` (simulação ponta a ponta da 2.6.0: autostart,
+  canal dev, histórico, import de perfil; precisa do binário
+  compilado, `cargo build && npm run test:v260-flows`; o caso de
+  import concorrente prova o comportamento 1 ok + 1×409, não isola
+  a revalidação dentro do lock)
+  `cfg-static.cjs` (auditoria cfg Windows/Linux sem MSVC: item morto ou
+  pendurado por SO e literal de caminho absoluto em teste; `--self-test`
+  prova que rejeita os padrões que quebraram o CI Windows)
 - PowerShell: `check-docs.ps1`, `check-licenses.ps1`, `check-powershell.ps1`
 
 ## Servidor/fontes (PowerShell)

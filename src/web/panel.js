@@ -1194,6 +1194,8 @@ function inferErrorCode(message, tone) {
     if (/perfil não encontrado/i.test(message)) return "profileNotFound";
     if (/não é um backup válido/i.test(message)) return "backupInvalid";
     if (/não há restauração para desfazer/i.test(message)) return "backupUndoEmpty";
+    if (/não é um perfil de congregação válido/i.test(message)) return "profileFileInvalid";
+    if (/canal estável não a oferece/i.test(message)) return "stableChannelDevLatest";
     return interfaceLocale() === "en-US" && /[À-ÿ]|não|erro|fonte|semana|servidor/i.test(message) ? "serverRequestFailed" : "";
 }
 
@@ -8036,7 +8038,7 @@ document.getElementById("profileCreate").addEventListener("click", async () => {
 document.getElementById("profileEditorCancel").addEventListener("click", closeProfileEditor);
 document.getElementById("profileEditorDelete").addEventListener("click", async () => {
     if (!profileEditingId) return;
-    if (!window.confirm(uiText("profileDeleteConfirm", "Excluir este perfil? A congregação e as datas dele serão removidas deste computador."))) return;
+    if (!window.confirm(uiText("profileDeleteConfirm", "Excluir este perfil? A congregação, as datas e o histórico de reuniões dele serão removidos deste computador."))) return;
     try {
         await profilesAction({ action: "delete", id: profileEditingId });
         closeProfileEditor();

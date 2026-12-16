@@ -64,6 +64,22 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
   `docs/SIGNPATH.md` — nenhuma conta criada, nada enviado, o programa
   ainda não é assinado.
 
+- Dependências: tower-http 0.7 e rusqlite 0.44 (SQLite 3.55);
+  reqwest 0.13 fica para depois (exige helper único de cliente HTTP
+  por causa do provider TLS; nota em docs/PENDING-FIXES.md).
+- Guarda local de cfg (`npm run test:cfg`, no `npm run check`):
+  avalia os `#[cfg]` nos ambientes Windows/Linux/macOS/outro e
+  reprova item morto/pendurado e literal de caminho de um SO usado
+  no outro — os dois padrões que quebraram o CI do Windows.
+- Correções da simulação ponta a ponta: importar perfil vazio é
+  recusado, colisão surgida durante a importação não sobrescreve
+  em silêncio, apagar perfil apaga o histórico dele, backup
+  pré-teste não religa o canal de teste ao restaurar, canal
+  estável recusa tag de teste publicada como latest por engano.
+- Soak: `npm run test:soak:long` roda 2h em release (comando e
+  critérios em docs/SOAK-AND-VISUAL-CI.md); baselines visuais têm
+  manifest de integridade e workflow próprio pronto para colar.
+
 ## v2.5.0 (publicada em 2026-12-16)
 
 - Perfis de congregação: 2 ou mais no mesmo PC, tela de escolha estilo
@@ -208,7 +224,6 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 - Log de arranque estruturado; Dependabot semanal.
 - Regressão visual do painel e auditoria de acessibilidade nos testes.
 - Desfazer restauração de backup pelo aviso; cenas do OBS listadas na configuração.
-
 
 ## v2.2.0 — Camadas 2–4: domínio, interface, integrações
 - Congregação do hub nas configurações, horários oficiais e aviso de mudança.

@@ -287,17 +287,28 @@ async fn import_profile(app: &Arc<AppState>, body: &Value, before: &Value) -> Re
         return error(StatusCode::BAD_REQUEST, "profileLimit", "Limite de perfis atingido.");
     }
     let confirm_live = body["confirmLive"] == json!(true);
+    let confirm_overwrite = body["confirmOverwrite"] == json!(true);
     let rejected: std::sync::Arc<std::sync::Mutex<Option<Response>>> =
         std::sync::Arc::new(std::sync::Mutex::new(None));
     let rejected_in = rejected.clone();
     let state = app.store.update(|state| {
         normalize_profiles(state);
         let list = state["profiles"].as_array().cloned().unwrap_or_default();
-        // Revalidate inside the lock: a concurrent create/switch must
-        // not turn this import into a silent overwrite or a 9th profile.
+        // Revalidate inside the lock: a concurrent create/import/switch
+        // must not turn this import into a silent overwrite (collision
+        // that appeared after the snapshot, still unconfirmed), a live
+        // replacement, or a 9th profile.
         let collision_now = import_collision(&list, &incoming).cloned();
         let active = state["activeProfileId"].as_str().unwrap_or("").to_string();
-        let reject = if collision_now.is_none() && list.len() >= MAX_PROFILES {
+        let reject = if let (Some(existing), false) = (&collision_now, confirm_overwrite) {
+            Some((StatusCode::CONFLICT, Json(json!({
+                "ok": false, "code": "profileExists", "errorCode": "profileExists",
+                "needsConfirm": true,
+                "existingId": existing["id"].clone(),
+                "existingName": existing["name"].clone(),
+                "error": "Já existe um perfil desta congregação neste computador. Confirme para substituir.",
+            }))).into_response())
+        } else if collision_now.is_none() && list.len() >= MAX_PROFILES {
             Some(error(StatusCode::BAD_REQUEST, "profileLimit", "Limite de perfis atingido."))
         } else if collision_now.as_ref().is_some_and(|e| e["id"].as_str() == Some(active.as_str()))
             && !confirm_live && !live_reasons(state).is_empty()
@@ -366,6 +377,15 @@ fn parse_profile_file(value: &Value) -> Option<Value> {
         || value["kind"] != json!("congregation-profile")
         || !value["profile"].is_object()
         || serde_json::to_string(&value["profile"]).is_ok_and(|s| s.len() > 65_536)
+    {
+        return None;
+    }
+    // No identity at all (empty/forged profile): sanitize would invent
+    // a generic "Congregação 1" — refuse instead of importing a ghost.
+    let profile = &value["profile"];
+    if trunc(&profile["name"], 60).is_empty()
+        && trunc(&profile["congregation"]["guid"], 64).is_empty()
+        && trunc(&profile["congregation"]["name"], 120).is_empty()
     {
         return None;
     }
@@ -537,6 +557,12 @@ pub async fn profiles_post(
                     if let Some(list) = state["profiles"].as_array_mut() {
                         list.retain(|p| p["id"].as_str() != Some(id.as_str()));
                     }
+                    // The profile's history goes with it: orphan entries
+                    // would linger in the list and eat the retention cap,
+                    // clearable only one by one.
+                    if let Some(list) = state["meetingHistory"].as_array_mut() {
+                        list.retain(|e| e["profileId"].as_str() != Some(id.as_str()));
+                    }
                 }
                 "switch" => {
                     state["activeProfileId"] = json!(id);
@@ -680,6 +706,12 @@ mod tests {
         assert!(parse_profile_file(&json!({"app": "meetingpanel", "kind": "backup"})).is_none());
         assert!(parse_profile_file(&json!({"app": "outro", "kind": "congregation-profile",
             "profile": {}})).is_none());
+        // Right envelope, no identity: refuse, never invent a profile.
+        assert!(parse_profile_file(&json!({"app": "meetingpanel",
+            "kind": "congregation-profile", "profile": {}})).is_none());
+        assert!(parse_profile_file(&json!({"app": "meetingpanel",
+            "kind": "congregation-profile",
+            "profile": {"name": "  ", "congregation": {"guid": "", "name": ""}}})).is_none());
         let existing = vec![profile.clone()];
         assert!(import_collision(&existing, &parsed).is_some());
         let other = sanitize_profile(&json!({"name": "Outra",

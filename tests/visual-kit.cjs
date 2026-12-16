@@ -5,17 +5,22 @@
  * baselines in tests/visual-baselines/ — not PNG file size.
  *   npm run test:visual            compare
  *   UPDATE_BASELINE=1 npm run test:visual   regenerate baselines
- * Needs target/debug/meetingpanel built (cargo build). */
+ * Needs target/debug/meetingpanel built (cargo build), or point
+ * MEETINGPANEL_BIN at another build. In CI the Playwright-bundled
+ * Chromium is forced (system Chrome on the runner would drift with
+ * runner updates); baselines for CI should be generated in CI once —
+ * see docs/SOAK-AND-VISUAL-CI.md. */
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const { chromeExecutable } = require("./browser-path.cjs");
+const { writeManifest, checkManifest } = require("./visual-manifest.cjs");
 
 const baselineDir = path.join(__dirname, "visual-baselines");
 const port = 19489;
-const bin = path.join(__dirname, "..", "target", "debug",
+const bin = process.env.MEETINGPANEL_BIN || path.join(__dirname, "..", "target", "debug",
   process.platform === "win32" ? "meetingpanel.exe" : "meetingpanel");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -99,7 +104,19 @@ async function pixelDiff(page, actual, baseline) {
   }
   fs.mkdirSync(baselineDir, { recursive: true });
   const update = process.env.UPDATE_BASELINE === "1";
-  const browser = await chromium.launch({ executablePath: chromeExecutable(), args: ["--no-sandbox"] });
+  if (!update) {
+    // Committed PNGs must match the text manifest before pixels are
+    // compared; drift here means a partial/corrupted baseline upload.
+    const problems = checkManifest();
+    if (problems.length) {
+      for (const problem of problems) console.log(`VISUAL MANIFEST FAIL ${problem}`);
+      process.exit(1);
+    }
+  }
+  const browser = await chromium.launch({
+    executablePath: process.env.CI ? undefined : chromeExecutable(),
+    args: ["--no-sandbox"],
+  });
   let failures = 0;
   try {
     for (const testCase of CASES) {
@@ -121,7 +138,9 @@ async function pixelDiff(page, actual, baseline) {
           }, { theme: testCase.deviceTheme || "", lang: testCase.lang || "" });
         }
         const page = await context.newPage();
-        await page.goto(`http://127.0.0.1:${port}${testCase.url}`, { waitUntil: "networkidle" }).catch(() => {});
+        const nav = await page.goto(`http://127.0.0.1:${port}${testCase.url}`, { waitUntil: "networkidle" }).catch(() => null);
+        if (!nav || !nav.ok()) throw new Error(`visual ${testCase.name}: navigation failed (${nav ? nav.status() : "no response"})`);
+        await page.waitForSelector("body > *", { timeout: 5000 });
         await page.addStyleTag({ content:
           "*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}" })
           .catch(() => {});
@@ -180,6 +199,10 @@ async function pixelDiff(page, actual, baseline) {
   if (failures) {
     console.log(`VISUAL FAIL: ${failures} case(s) over ${(BUDGET * 100)}% pixel budget`);
     process.exit(1);
+  }
+  if (update) {
+    writeManifest();
+    console.log("manifest.json regenerated with the new baselines");
   }
   console.log("VISUAL OK");
 })().catch((error) => { console.error(error); process.exit(1); });

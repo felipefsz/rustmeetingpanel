@@ -209,6 +209,13 @@ async fn fetch_latest() -> Result<Release, String> {
     if version.is_empty() {
         return Err("Nenhuma versão publicada no GitHub ainda.".into());
     }
+    // Stable channel fails closed if a dev build was ever published as
+    // the "latest" release by mistake: it must never reach stable
+    // installs (GitHub's /latest normally excludes prereleases).
+    if parse_semver(&version).is_some_and(|v| v.dev.is_some()) {
+        return Err(format!(
+            "A versão mais recente publicada ({version}) é de teste; o canal estável não a oferece."));
+    }
     release_from_value(&value)
         .ok_or_else(|| format!("A versão {version} não tem {ASSET_NAME} anexado."))
 }
@@ -656,6 +663,9 @@ mod tests {
         // Dev channel ordering: stable < dev of next < that stable.
         assert!(is_newer("v2.6.0-dev.1", "2.5.0"));
         assert!(is_newer("v2.6.0-dev.4", "2.6.0-dev.3"));
+        // Numeric, not lexical: dev.10 passes dev.9.
+        assert!(is_newer("v2.6.0-dev.10", "2.6.0-dev.9"));
+        assert!(!is_newer("v2.6.0-dev.9", "2.6.0-dev.10"));
         assert!(is_newer("v2.6.0", "2.6.0-dev.9"));
         assert!(!is_newer("v2.6.0-dev.9", "2.6.0"));
         assert!(!is_newer("v2.5.0", "2.6.0-dev.1"));
@@ -703,6 +713,19 @@ mod tests {
         assert!(!update_offered(&stable, "2.6.0-dev.3", "dev"));
         assert!(!update_offered(&stable, "2.5.0", "stable"));
         assert!(!update_offered(&stable, "2.6.0", "stable"));
+        // Channel round-trip matrix: stable->dev offered when dev is
+        // newer; dev->its own stable offered; dev channel never
+        // downgrades a stable install to that version's dev build.
+        let dev = Release { version: "v2.7.0-dev.1".into(), prerelease: true,
+            asset_url: String::new(), asset_size: 0, asset_digest: None };
+        assert!(update_offered(&dev, "2.6.0", "dev"));
+        let own_stable = Release { version: "v2.7.0".into(), prerelease: false,
+            asset_url: String::new(), asset_size: 0, asset_digest: None };
+        assert!(update_offered(&own_stable, "2.7.0-dev.4", "dev"));
+        assert!(update_offered(&own_stable, "2.7.0-dev.4", "stable"));
+        let own_dev = Release { version: "v2.7.0-dev.9".into(), prerelease: true,
+            asset_url: String::new(), asset_size: 0, asset_digest: None };
+        assert!(!update_offered(&own_dev, "2.7.0", "dev"));
     }
 
     #[test]

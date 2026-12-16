@@ -37,13 +37,36 @@ foram verificados no código/testes; o restante é o que falta de verdade.
       POSTs de operação (timer/action/video/speaker/notification) seguem
       isentos como superfície Stream Deck documentada. Helpers de POST
       dos testes Node diretos mandam o header.
-- [ ] Workflow (colagem manual do Andrey na main; a integração não edita
-      `.github/workflows/rust.yml`): incluir `"build.rs"` nos `paths` de
-      push e de pull_request — hoje mudar só o `build.rs` não dispara CI.
-      `src/web/**` já está coberto por `"src/**"` (o job frontend local
-      roda nesses pushes); na mesma colagem, vale incluir `"tests/**"` e
-      `"package.json"` para o job frontend disparar quando só o teste ou
-      o script de check mudar.
+- [ ] Workflow rust.yml (colagem manual do Andrey; integração não
+      edita workflow): o texto local já tem paths completos
+      (build.rs/tests/package.json/config/seed/guide/deny.toml) e
+      `npm run test:cfg` no job frontend — colar por cima do atual
+      e conferir a run; até lá, mudança só nesses arquivos pode
+      não disparar CI e a guarda cfg só roda local.
+- [ ] Workflow visual (colagem manual do Andrey): criar
+      `.github/workflows/visual.yml` com o texto de
+      docs/SOAK-AND-VISUAL-CI.md e disparar `update_baselines`
+      uma vez; PNG de baseline não viaja no push da integração
+      (só texto/UTF-8), baseline nasce no CI como artefato.
+- [ ] Soak de 2h em release antes de publicar a 2.6.0:
+      `cargo build --release --locked && npm run test:soak:long`
+      (rodar no Linux; RSS/FD via /proc). Rodada de 20 min limpa
+      em 2026-12-16: 30.204 ciclos, 0 falhas, sem vazamento.
+- [ ] reqwest 0.13.5 (de 0.12.28): `rustls-tls` removida. Não usar
+      feature `rustls` (provider aws-lc-rs: dep C pesada, cmake no
+      build). Caminho: features ["rustls-no-provider","stream"] +
+      dep direta rustls = { version="0.23", default-features=false,
+      features=["ring","std","tls12"] } e helper único
+      crate::http_client() que instala
+      rustls::crypto::ring::default_provider().install_default()
+      (Once) antes de reqwest::Client::builder(); substituir os 18
+      sites Client::builder()/new() (calendar/download/media/
+      playlist/refresh/selfupdate/sources/video). Sem isso: panic
+      "No rustls crypto provider is configured" ao construir Client
+      (2 testes quebram). Efeito colateral: webpki-roots →
+      rustls-platform-verifier (certificados do SO; Windows via
+      schannel). MSRV sobe 1.64→1.85. tower-http duplicado 0.6/0.7
+      permanece (reqwest pinna 0.6).
 - [x] Assets estáticos sem compressão nem cache de navegador: abrir
       painel/remote/app pela LAN baixa ~1 MB de JS/CSS/HTML a cada vez
       (respostas `no-store`). Avaliar gzip/br pré-comprimido no build e
@@ -65,8 +88,9 @@ foram verificados no código/testes; o restante é o que falta de verdade.
       wry 0.54→0.58 feito na v2.6.0 — glib 0.22 e proc-macro-error
       fora do lock (409 → 392 pacotes), advisories RUSTSEC-2024-0429/
       0370 resolvidos. Falta smoke manual no Windows real (menu da
-      bandeja, restaurar, fechar destrói webview). reqwest 0.13/
-      rusqlite 0.44/tower-http 0.7 seguem fora do req atual.
+      bandeja, restaurar, fechar destrói webview). rusqlite 0.44 e
+      tower-http 0.7 entraram depois (ver item do reqwest acima);
+      reqwest 0.13 segue fora.
 - [ ] Assembleia A/B sem grupo configurado no perfil: hub casa por
       prefixo e traz A e B; selo mostra a mais próxima. Operador deve
       setar o grupo; avaliar aviso na tela quando o grupo estiver vazio.

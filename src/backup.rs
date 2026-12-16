@@ -45,8 +45,15 @@ pub(crate) fn backup_of(state: &Value) -> Value {
 pub(crate) fn write_pre_dev_backup(root: &std::path::Path, state: &Value) -> std::io::Result<()> {
     let runtime = root.join("storage/runtime");
     std::fs::create_dir_all(&runtime)?;
+    // The snapshot is taken after the operator switched the channel to
+    // dev; restoring this backup after returning to stable must not
+    // silently flip the channel back to dev.
+    let mut state = state.clone();
+    if let Some(settings) = state["settings"].as_object_mut() {
+        settings.insert("updateChannel".into(), json!("stable"));
+    }
     let tmp = runtime.join("pre-dev-backup.json.tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(&backup_of(state)).unwrap_or_default())?;
+    std::fs::write(&tmp, serde_json::to_string_pretty(&backup_of(&state)).unwrap_or_default())?;
     std::fs::rename(&tmp, runtime.join("pre-dev-backup.json"))
 }
 
@@ -269,6 +276,25 @@ mod tests {
         assert!(valid_backup(&backup));
         assert!(backup.get("obsPassword").is_none());
         assert!(!valid_backup(&json!({"app": "other"})));
+    }
+
+    #[test]
+    fn pre_dev_backup_is_atomic_and_restores_to_stable_channel() {
+        let root = std::env::temp_dir()
+            .join(format!("meetingpanel-pre-dev-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let state = json!({"settings": {"updateChannel": "dev", "lanEnabled": true},
+            "profiles": [], "activeProfileId": "p1", "mediaItems": [],
+            "overlay": {"speakers": []}, "meetingHistory": []});
+        write_pre_dev_backup(&root, &state).unwrap();
+        let runtime = root.join("storage/runtime");
+        assert!(!runtime.join("pre-dev-backup.json.tmp").exists(), "sem tmp residual");
+        let saved: Value = serde_json::from_str(
+            &std::fs::read_to_string(runtime.join("pre-dev-backup.json")).unwrap()).unwrap();
+        assert!(valid_backup(&saved));
+        assert_eq!(saved["settings"]["updateChannel"], "stable");
+        assert_eq!(saved["settings"]["lanEnabled"], true, "resto das settings intacto");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

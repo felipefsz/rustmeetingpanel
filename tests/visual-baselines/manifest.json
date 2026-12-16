@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "baselines": [
+    {
+      "name": "app-en.png",
+      "width": 390,
+      "height": 844,
+      "bytes": 39317,
+      "sha256": "f98967870e88ec6664420fee8fed492ae093e3757cd3d16bc7cf840ec2206815"
+    },
+    {
+      "name": "app.png",
+      "width": 390,
+      "height": 844,
+      "bytes": 41798,
+      "sha256": "eb81d693e69ac6e49e200497a06e0d34775b42307cd999154b94352d8d510ae4"
+    },
+    {
+      "name": "guide.png",
+      "width": 1280,
+      "height": 900,
+      "bytes": 132374,
+      "sha256": "ee43106c69658c7b36bdf6556f5f9f0eb27c7660236449960e1458d280d84303"
+    },
+    {
+      "name": "pair.png",
+      "width": 390,
+      "height": 844,
+      "bytes": 35422,
+      "sha256": "b6fb955db5c2ca6ee1eaa9362d83729ef1e3ab8d2873723c0a95ea4b6f3f2576"
+    },
+    {
+      "name": "panel-dark.png",
+      "width": 1280,
+      "height": 900,
+      "bytes": 102642,
+      "sha256": "b1b380e3c9a60e264ae7c7188b650887b4eaf1aef7652ca37b5639e22a1106d1"
+    },
+    {
+      "name": "panel-light.png",
+      "width": 1280,
+      "height": 900,
+      "bytes": 104601,
+      "sha256": "f2f1ae8cc290e42aceabcbd6805e9784358ab2288334688aa9a9d122e786145b"
+    },
+    {
+      "name": "remote-dark.png",
+      "width": 390,
+      "height": 844,
+      "bytes": 45415,
+      "sha256": "9a8604835ac0a717408d11a6cae7f887b5b1b93574210a647f9b60a7bbb9d644"
+    },
+    {
+      "name": "remote-en.png",
+      "width": 390,
+      "height": 844,
+      "bytes": 41081,
+      "sha256": "dd2491f5c91c12cb6fc5bea4d819179b6c0f23b4d0dc1aed2a7a5bc16a712c21"
+    },
+    {
+      "name": "remote.png",
+      "width": 390,
+      "height": 844,
+      "bytes": 44091,
+      "sha256": "8204d368d33a7802d3cf81978a39b97f47b3d6ed1aee2ba045bc8c68447c2ea5"
+    }
+  ]
+}
