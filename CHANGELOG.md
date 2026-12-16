@@ -4,17 +4,27 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.6.0 (em desenvolvimento; versão pública: 2.5.0)
 
-- Barra superior enxuta (padrão TopNav/TopNavMenu do Astryx,
-  adaptado): no painel só fica visível o crítico — perfil, busca,
-  conexão, VIVO e configurações; histórico (com o contador no
-  botão), tema e guia moram no menu **Mais**, com rótulo e
-  descrição. Em janela estreita/dock/zoom o cabeçalho fica em uma
-  linha (antes, em 390px, ele passava de 300px e cortava o perfil):
-  perfil só avatar, conexão só ponto com o estado no nome
-  acessível, alvos de 44px no toque e nada ao vivo escondido. No
-  remote, os selos do topo cabem numa linha no celular; no app, o
-  botão de menu não sai mais da tela em 320px e os selos de perfil
-  e ENSAIO/no ar aparecem de verdade.
+- Barra superior no modelo TopNav/TopNavMenu do Astryx (adaptado):
+  altura única, marca + nome do produto sempre visíveis em tamanho
+  de barra (antes o nome era título gigante no desktop e sumia no
+  celular), grupos com divisor (perfil | conexão+VIVO |
+  busca/configurações/Mais), controles ghost da mesma altura e
+  histórico (com o contador no botão), tema e guia no menu **Mais**.
+  Em janela estreita/dock/zoom (≤599px) perfil, busca e
+  configurações entram no Mais e ficam nome, conexão só ponto com
+  o estado no nome acessível, VIVO e Mais em uma linha; alvos de
+  44px no toque e nada ao vivo escondido. No remote, os selos do
+  topo cabem numa linha no celular com reticências de verdade; no
+  app, o botão de menu não sai mais da tela em 320px e os selos de
+  perfil e ENSAIO/no ar aparecem de verdade.
+- Tamanho da fonte configurável e escala de celular de verdade:
+  Pequena/Padrão/Grande no painel (Configurações › Geral, aplicada
+  na hora, vale também para os diálogos — substitui a antiga
+  "escala do painel" em zoom) e por aparelho no remote/app (menu
+  superior e aba Mais, independente do PC). No celular, letras e
+  cards encolhem proporcionalmente (corpo 15px, padding e gaps
+  menores, cabeçalho compacto) em vez de desktop espremido; alvos
+  de toque continuam ≥44px em qualquer tamanho de fonte.
 
 - Remote praticamente 1:1 com o painel: cenas Capa/Parte/Ocultar
   (+ Cronômetro/QR) com estado ativo preenchido e mini-prévia do que

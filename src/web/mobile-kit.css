@@ -39,6 +39,12 @@
   --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35);
 }
 :root[data-theme="light"]{color-scheme:light}
+/* Fonte por aparelho: escala o rem raiz (font-size em rem nas 2 telas);
+   min-height de toque continua em px ≥44 mesmo em "small". */
+:root{--mp-font-scale:1}
+:root[data-font-scale="small"]{--mp-font-scale:.9}
+:root[data-font-scale="large"]{--mp-font-scale:1.125}
+html{font-size:calc(100%*var(--mp-font-scale,1))}
 /* Troca de tema animada sem flash: só durante a troca (classe do mobile-kit.js). */
 html.theme-animating body,html.theme-animating section,html.theme-animating header,
 html.theme-animating .tabbar,html.theme-animating .thumbbar,html.theme-animating button,
@@ -59,7 +65,7 @@ html.theme-animating .item,html.theme-animating input,html.theme-animating .seal
 
 /* ---- Top app bar + menu (Astryx TopBar/Menu) ---- */
 .top-actions{display:flex;align-items:center;gap:8px;flex:none}
-.icon-btn{width:48px;height:48px;min-height:48px;padding:0;border-radius:999px;position:relative}
+.icon-btn{width:44px;height:44px;min-height:44px;padding:0;border-radius:999px;position:relative}
 .icon-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .top-menu-wrap{position:relative}
 .top-menu{position:absolute;top:calc(100% + 8px);right:0;z-index:30;min-width:min(280px,calc(100vw - 28px));
@@ -67,8 +73,8 @@ html.theme-animating .item,html.theme-animating input,html.theme-animating .seal
   border-radius:var(--ui-radius-element);box-shadow:var(--ui-shadow-popover);padding:12px;
   transform-origin:top right;animation:mp-menu-in var(--motion-duration-quick) var(--motion-ease) both}
 .top-menu[hidden]{display:none}
-.top-menu h3{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--ink-soft)}
-.top-menu .menu-note{margin:10px 0 0;color:var(--ink-soft);font-size:13px}
+.top-menu h3{margin:0 0 8px;font-size:.75rem;text-transform:uppercase;letter-spacing:.1em;color:var(--ink-soft)}
+.top-menu .menu-note{margin:10px 0 0;color:var(--ink-soft);font-size:.8125rem}
 .top-menu .menu-row{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 4px;font-weight:650}
 .top-menu .menu-row svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--accent-text)}
 
@@ -76,7 +82,8 @@ html.theme-animating .item,html.theme-animating input,html.theme-animating .seal
 .seal{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .seal>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-/* Seletor de tema segmentado com indicador deslizante (Astryx SegmentedControl) */
+/* Segmentado com indicador deslizante (Astryx SegmentedControl): tema,
+   idioma e fonte compartilham a anatomia; só muda o data-choice. */
 .theme-seg{position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:0;padding:4px;
   background:var(--surface-soft);border:1px solid var(--line);border-radius:var(--ui-radius-element)}
 .theme-seg .seg-thumb{position:absolute;top:4px;bottom:4px;left:4px;width:calc((100% - 8px)/3);
@@ -84,12 +91,14 @@ html.theme-animating .item,html.theme-animating input,html.theme-animating .seal
   box-shadow:var(--shadow);transition:transform var(--motion-duration-standard) var(--motion-ease)}
 .theme-seg[data-choice="light"] .seg-thumb{transform:translateX(100%)}
 .theme-seg[data-choice="dark"] .seg-thumb{transform:translateX(200%)}
-.theme-seg button{position:relative;z-index:1;min-height:44px;padding:6px 2px;border:0;background:transparent;
-  font-size:13px;color:var(--ink-soft);transition:color var(--motion-duration-quick) var(--motion-ease)}
+.theme-seg button{position:relative;z-index:1;min-height:44px;padding:6px 2px;gap:5px;border:0;background:transparent;
+  font-size:.8125rem;color:var(--ink-soft);transition:color var(--motion-duration-quick) var(--motion-ease)}
 .theme-seg button[aria-pressed="true"]{color:var(--ink)}
 .lang-seg{grid-template-columns:repeat(2,1fr)}
 .lang-seg .seg-thumb{width:calc((100% - 8px)/2)}
 .lang-seg[data-choice="en"] .seg-thumb{transform:translateX(100%)}
+.font-seg[data-choice="normal"] .seg-thumb{transform:translateX(100%)}
+.font-seg[data-choice="large"] .seg-thumb{transform:translateX(200%)}
 .theme-seg button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
 /* ---- Tab Bar com indicador deslizante + badge (Astryx Tab Bar/Badge) ---- */
@@ -105,7 +114,7 @@ html.theme-animating .item,html.theme-animating input,html.theme-animating .seal
 .tabbar button[aria-current="page"] svg{transform:translateY(-1px) scale(1.12)}
 .tabbar button:active svg{transform:scale(.92)}
 .tab-badge{position:absolute;top:4px;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 5px;
-  border-radius:999px;background:var(--wine);color:#fff;font-size:11px;font-weight:800;
+  border-radius:999px;background:var(--wine);color:#fff;font-size:.6875rem;font-weight:800;
   display:grid;place-items:center;line-height:1;animation:mp-rise var(--motion-duration-quick) var(--motion-ease) both}
 .tab-badge[hidden]{display:none}
 
@@ -123,8 +132,8 @@ body[data-motion="off"] *,body[data-motion="off"] *::before,body[data-motion="of
   display:grid;grid-template-columns:repeat(var(--tab-count,4),1fr);max-width:616px;margin:0 auto;padding:4px 8px;
   background:color-mix(in oklch,var(--surface) 94%,transparent);backdrop-filter:blur(12px);
   border:1px solid var(--line);border-radius:var(--ui-radius-container);box-shadow:var(--ui-shadow-popover)}
-.tabbar button{flex-direction:column;gap:2px;min-height:56px;padding:6px 2px;border:0;
-  border-radius:var(--ui-radius-element);color:var(--ink-soft);font-size:12px;font-weight:700}
+.tabbar button{flex-direction:column;gap:2px;min-height:52px;padding:6px 2px;border:0;
+  border-radius:var(--ui-radius-element);color:var(--ink-soft);font-size:.75rem;font-weight:700}
 .tabbar button[aria-current="page"]{color:var(--accent-text)}
 @media(min-width:600px){.tabbar{max-width:520px}}
 @media(min-width:768px){
@@ -140,7 +149,7 @@ body[data-motion="off"] *,body[data-motion="off"] *::before,body[data-motion="of
   .tabbar .tab-thumb{top:10px;left:10px;width:calc(100% - 20px);
     height:calc((100% - 20px)/var(--tab-count))}
   .tabbar button{flex-direction:row;justify-content:flex-start;gap:12px;min-height:52px;
-    padding:8px 14px;font-size:14px}
+    padding:8px 14px;font-size:.875rem}
   .tab-badge{left:auto;right:12px;top:50%;transform:translateY(-50%)}
 }
 @media(orientation:landscape) and (max-height:500px) and (min-width:560px){
@@ -149,7 +158,7 @@ body[data-motion="off"] *,body[data-motion="off"] *::before,body[data-motion="of
   .tabbar .tab-thumb{top:6px;bottom:auto;left:6px;width:calc(100% - 12px);
     height:calc((100% - 12px)/var(--tab-count));
     transform:translateY(calc(var(--tab-index)*100%));box-shadow:inset 2px 0 0 var(--teal)}
-  .tabbar button{min-height:54px;font-size:11px}
+  .tabbar button{min-height:54px;font-size:.6875rem}
 }
 
 html,body{overflow-x:clip}

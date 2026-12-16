@@ -1,6 +1,6 @@
 "use strict";
 /*
- * Mobile kit compartilhado (/remote e /app): tema por aparelho, menu superior
+ * Mobile kit compartilhado (/remote e /app): tema e fonte por aparelho, menu
  * e navegação com indicador deslizante. Carregado no <head> (sem defer) para
  * aplicar o tema salvo antes da primeira pintura — sem flash e sem depender
  * do tema do PC. Escolha persiste neste aparelho (localStorage).
@@ -42,7 +42,45 @@
     paint(c, true);
   }
   paint(choice(), false);
-  window.addEventListener("storage", (e) => { if (e.key === KEY) paint(choice(), true); });
+
+  /* Fonte por aparelho: mesma anatomia do tema (localStorage + storage
+     sync + segmented). Escala o rem raiz via --mp-font-scale (mobile-kit.css);
+     alvos de toque seguem em px, nunca abaixo de 44. */
+  const FONT_KEY = "mp-device-font-scale";
+  const FONT_CHOICES = ["small", "normal", "large"];
+  function fontChoice() {
+    try {
+      const saved = localStorage.getItem(FONT_KEY);
+      return FONT_CHOICES.includes(saved) ? saved : "normal";
+    } catch (_) { return "normal"; }
+  }
+  function paintFont(c) {
+    document.documentElement.dataset.fontScale = c;
+    document.querySelectorAll("[data-font-seg]").forEach((seg) => {
+      seg.dataset.choice = c;
+      seg.querySelectorAll("button[data-font-choice]").forEach((b) => {
+        b.setAttribute("aria-pressed", String(b.dataset.fontChoice === c));
+      });
+    });
+  }
+  function setFontChoice(c) {
+    if (!FONT_CHOICES.includes(c)) return;
+    try { localStorage.setItem(FONT_KEY, c); } catch (_) { /* vale na sessão */ }
+    paintFont(c);
+  }
+  paintFont(fontChoice()); // antes da pintura: o script roda no <head>
+  function bindFontSegs(scope) {
+    (scope || document).querySelectorAll("[data-font-seg] button[data-font-choice]").forEach((b) => {
+      if (b.dataset.boundFont) return;
+      b.dataset.boundFont = "1";
+      b.addEventListener("click", () => setFontChoice(b.dataset.fontChoice));
+    });
+    paintFont(fontChoice());
+  }
+  window.addEventListener("storage", (e) => {
+    if (e.key === KEY || e.key === null) paint(choice(), true);
+    if (e.key === FONT_KEY || e.key === null) paintFont(fontChoice());
+  });
   matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => {
     if (choice() === "system") paint("system", true);
   });
@@ -249,6 +287,6 @@
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
   }
 
-  window.MobileKit = { choice, setChoice, bindThemeSegs, bindTopMenu, bindTabs, i18n, errorText, isEn, followServerLanguage, setLanguage, bindLangSegs };
-  document.addEventListener("DOMContentLoaded", () => { bindThemeSegs(document); bindLangSegs(document); });
+  window.MobileKit = { choice, setChoice, bindThemeSegs, fontChoice, setFontChoice, bindFontSegs, bindTopMenu, bindTabs, i18n, errorText, isEn, followServerLanguage, setLanguage, bindLangSegs };
+  document.addEventListener("DOMContentLoaded", () => { bindThemeSegs(document); bindLangSegs(document); bindFontSegs(document); });
 })();

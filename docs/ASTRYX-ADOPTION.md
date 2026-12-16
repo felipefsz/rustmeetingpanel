@@ -63,10 +63,17 @@ Reprodução, seek, volume, polling e sincronização de vídeo nunca são anima
 - **TopNav de links/MegaMenu** não entraram: cabeçalho fixo (utilidades globais) + trilho lateral
   (seções) já cobrem os papéis; barra superior de destinos duplicaria o trilho num dock estreito
   (ver `../DESIGN.md`). O que entrou do padrão `TopNav`/`TopNavMenu` (adaptado, sem React) é a
-  **barra superior agrupada**: só o crítico visível (perfil, busca, conexão, VIVO, configurações)
-  e o secundário (histórico, tema, guia) num menu rico "Mais" (ícone+rótulo+descrição, um nível,
-  abre por clique/tecla); em largura reduzida o cabeçalho fica em uma linha (perfil só avatar,
-  conexão só ponto com estado no nome acessível) em vez de esconder texto/alvo.
+  **barra superior agrupada** no modelo TopNav/TopNavHeading: altura única
+  (56px/52px), marca + nome do produto sempre visíveis em tamanho de barra
+  (1rem/650, cor principal), grupos com divisor (perfil | conexão+VIVO |
+  busca/configurações/Mais), controles ghost da mesma altura (40px; 44px em
+  toque) e o secundário (histórico, tema, guia) num menu rico "Mais"
+  (ícone+rótulo+descrição, um nível, abre por clique/tecla); em largura
+  reduzida (≤599px) perfil/busca/configurações entram no Mais e ficam
+  marca+nome, conexão só ponto com estado no nome acessível, VIVO e Mais.
+  Tamanho da fonte configurável (Pequena/Padrão/Grande) como escala
+  tipográfica na raiz — painel nas configurações do programa, remote/app por
+  aparelho — com densidade mobile própria, sem `zoom`.
 - **Hover-to-open** não vale para menu de ação/seletor operacional (abre por clique/tecla);
   `ContextMenu`/`HoverCard`/`Carousel` ficam fora da operação ao vivo — no máximo complemento.
 - A biblioteca pronta para outra IA usar está em `docs/UI-KIT.md` (catálogo, exemplos, estados,

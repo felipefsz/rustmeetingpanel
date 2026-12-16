@@ -2075,13 +2075,8 @@ button:disabled {
 .button-modal-save { background: var(--teal-strong); }
 .button-modal-danger { background: var(--wine-strong); }
 
-body[data-panel-scale="small"] .app-shell {
-    zoom: 0.9;
-}
-
-body[data-panel-scale="large"] .app-shell {
-    zoom: 1.08;
-}
+/* Panel font size (settings.panelScale) is a real root font-size scale
+   now, not zoom: see --mp-font-scale in the final TopNav block. */
 
 @media (max-width: 760px) {
     .dock-sections {
@@ -5519,18 +5514,9 @@ body[data-media-fullscreen="true"] #priorityHud .priority-live-indicator { displ
     .profile-trigger .ui-collapsible-chevron { display: none; }
 }
 @media (max-width: 599px) {
-    /* One-line bar, at most 56px tall; title stays for screen readers. */
+    /* One-line bar; the title stays visible (final TopNav block). */
     .app-header { min-height: 0; padding: 5px 0; gap: 8px; }
-    .app-header-title {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip: rect(0, 0, 0, 0);
-        white-space: nowrap;
-    }
     .header-tools { flex: 1 1 auto; gap: 4px; }
-    .header-tools .profile-trigger { margin-right: auto; }
     .on-air-ribbon { top: 56px; }
     .header-tools .notification-history {
         position: fixed;
@@ -5617,5 +5603,294 @@ body[data-media-fullscreen="true"] #priorityHud .priority-live-indicator { displ
         justify-content: center;
         overflow: hidden;
         white-space: nowrap;
+    }
+}
+
+/* ---- Astryx TopNav + configurable panel font + mobile density (v2.6.0) ----
+   Final block on purpose: wins over every legacy .app-header layer above.
+   Font size is a real typographic scale: the root font-size multiplies the
+   operator's choice (--mp-font-scale, set by panel.js / the anti-flash head
+   script) by the mobile density, so every rem in the panel AND in dialogs
+   scales. Palette untouched; hover veil/focus ring come from the kit. */
+:root {
+    --mp-font-scale: 1;
+    --mp-density: 1;
+    font-size: calc(100% * var(--mp-font-scale) * var(--mp-density));
+}
+@media (max-width: 760px) {
+    :root { --mp-density: 0.9375; }
+}
+
+/* Shell: no dead space above the bar; the bar bleeds to the shell padding
+   edges and carries the inline padding itself. */
+.app-shell {
+    --shell-pad-inline: clamp(18px, 3vw, 42px);
+    padding: 0 var(--shell-pad-inline) 38px;
+}
+.app-header {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--ui-space-2);
+    height: 56px;
+    min-height: 56px;
+    margin-inline: calc(-1 * var(--shell-pad-inline));
+    padding: 0 var(--shell-pad-inline);
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+}
+.app-header-title {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: var(--ui-space-1-5);
+    min-width: 0;
+}
+.app-brand {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--ui-radius-element);
+    color: #fff;
+    background: var(--teal-strong);
+    font-size: 0.9375rem;
+    font-weight: 800;
+    line-height: 1;
+}
+/* The title never disappears and never truncates first: profile and
+   connection shrink (ellipsis) before it does. */
+.app-header h1 {
+    margin: 0;
+    color: var(--ink);
+    font-size: 1rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+.header-tools {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--ui-space-1);
+    min-width: 0;
+    margin-left: auto;
+}
+.header-divider {
+    flex: none;
+    width: 1px;
+    height: 24px;
+    margin-inline: var(--ui-space-0-5);
+    background: var(--line);
+}
+/* One ghost control style for the whole bar: same height, same radius,
+   no border/shadow at rest, kit hover veil, press scale .96. */
+.app-header :is(.profile-trigger, .connection, .header-icon-button, .header-more-trigger) {
+    height: 40px;
+    min-height: 40px;
+    border: 1px solid transparent;
+    border-radius: var(--ui-radius-element);
+    color: var(--ink-soft);
+    background: transparent;
+    box-shadow: none;
+    transition: background-color var(--ui-duration-fast) ease,
+        color var(--ui-duration-fast) ease,
+        scale var(--ui-duration-press) var(--ui-ease-press);
+}
+.app-header :is(.header-icon-button, .header-more-trigger) {
+    width: 40px;
+    min-width: 40px;
+}
+.app-header .profile-trigger {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 240px;
+    gap: var(--ui-space-1);
+    padding: 0 10px 0 6px;
+    color: var(--ink);
+    font-size: 0.875rem;
+}
+.app-header .profile-avatar {
+    width: 28px;
+    height: 28px;
+    flex-basis: 28px;
+    border-radius: var(--ui-radius-element);
+    font-size: 0.875rem;
+}
+.header-tools .connection-menu { flex: 0 1 auto; min-width: 0; }
+.app-header .connection {
+    display: flex;
+    max-width: min(224px, 100%);
+    gap: var(--ui-space-1);
+    padding: 0 10px;
+    font-size: 0.875rem;
+}
+.app-header :is(.profile-trigger, .connection, .header-icon-button, .header-more-trigger):hover {
+    color: var(--ink);
+    background: var(--ui-hover);
+    box-shadow: none;
+    transform: none;
+}
+.app-header :is(.profile-trigger, .connection, .header-icon-button, .header-more-trigger):active {
+    background: var(--ui-pressed);
+    transform: none;
+    scale: 0.96;
+}
+/* Focus ring comes from ui-kit.css (token ring list + .ui-more-menu-trigger);
+   only the offset is local so the ring clears the ghost surface. */
+.app-header .profile-trigger:focus-visible,
+.app-header .connection:focus-visible,
+.app-header .header-icon-button:focus-visible,
+.app-header .header-more-trigger:focus-visible {
+    outline-offset: 2px;
+}
+/* Legacy dark rule paints header buttons as bordered cards; ghost wins. */
+body[data-panel-theme="dark"] .app-header :is(.profile-trigger, .connection, .header-icon-button, .header-more-trigger) {
+    border-color: transparent;
+    background: transparent;
+}
+body[data-panel-theme="dark"] .app-header :is(.profile-trigger, .connection, .header-icon-button, .header-more-trigger):hover {
+    background: var(--ui-hover);
+}
+body .header-tools .live-indicator {
+    order: 0;
+    flex: none;
+    height: 40px;
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: var(--ui-radius-element);
+}
+.header-more-panel .header-more-item[hidden],
+.header-more-panel .header-more-narrow[hidden] { display: none; }
+.header-more-copy strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.on-air-ribbon { top: 64px; }
+@media (prefers-reduced-motion: reduce) {
+    .app-header :is(.profile-trigger, .connection, .header-icon-button, .header-more-trigger) { transition: none; }
+}
+body[data-motion="off"] .app-header :is(.profile-trigger, .connection, .header-icon-button, .header-more-trigger),
+body[data-motion="reduced"] .app-header :is(.profile-trigger, .connection, .header-icon-button, .header-more-trigger) { transition: none; }
+
+/* Mobile density: typography already shrinks via --mp-density; cards and
+   gaps follow, touch targets stay >=44px in px (never scale down). */
+@media (max-width: 760px) {
+    .app-shell { --shell-pad-inline: 14px; padding-bottom: 28px; }
+    .app-header { height: 52px; min-height: 52px; }
+    .on-air-ribbon { top: 60px; }
+    .meeting-summary {
+        gap: 12px;
+        min-height: 0;
+        margin: 14px 0 12px;
+        padding: 16px;
+    }
+    .summary-copy h2 { font-size: 1.35rem; line-height: 1.2; }
+    .scripture { font-size: 0.95rem; }
+    .control-block { padding: 16px; }
+    .dock-sections { gap: 12px; }
+    .button { font-size: 0.875rem; }
+    .app-header .connection { max-width: 132px; }
+}
+@media (max-width: 600px) {
+    /* Avatar-only profile is a fixed-size target; connection truncates. */
+    .app-header .profile-trigger { flex: none; }
+}
+@media (max-width: 470px) {
+    .app-shell { --shell-pad-inline: 12px; }
+}
+
+/* Narrow bar: brand + title stay; profile/search/settings move into the
+   More menu as rich items (proxies of the hidden originals). Connection
+   (dot only), VIVO and More stay in the bar: nothing live behind a menu. */
+@media (max-width: 599px) {
+    .app-header { gap: var(--ui-space-1); }
+    .app-header-title { flex: 1 1 auto; gap: 8px; }
+    body .header-tools .live-indicator { padding-inline: 10px; }
+    .app-header h1 {
+        flex: 1 1 auto;
+        min-width: 0;
+        max-width: none;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-size: 0.9375rem;
+    }
+    /* Shrinkable: an abspos popover inflates the tools' max-content at
+       very narrow widths; the visible controls are flex:none inside. */
+    .header-tools { flex: 0 1 auto; min-width: 0; }
+    .app-header .profile-trigger,
+    .app-header .search-trigger,
+    .app-header .settings-trigger,
+    .header-divider { display: none; }
+    .header-tools .connection-menu { flex: none; }
+    .app-header .connection {
+        width: 40px;
+        min-width: 40px;
+        max-width: 40px;
+        padding: 0;
+        justify-content: center;
+    }
+    .app-header .connection #connectionLabel,
+    .app-header .connection .connection-chevron { display: none; }
+    .header-tools .notification-history { top: 60px; }
+}
+
+@media (pointer: coarse) {
+    .app-header :is(.profile-trigger, .connection, .header-icon-button, .header-more-trigger) {
+        height: 44px;
+        min-height: 44px;
+    }
+    .app-header :is(.header-icon-button, .header-more-trigger) {
+        width: 44px;
+        min-width: 44px;
+    }
+    body .header-tools .live-indicator { height: 44px; min-height: 44px; }
+}
+@media (max-width: 760px) and (pointer: coarse) {
+    .button,
+    .summary-actions > .button,
+    .week-picker > :is(summary, [data-ui-trigger]) { min-height: 44px; }
+}
+@media (max-width: 599px) and (pointer: coarse) {
+    .app-header .connection { width: 44px; min-width: 44px; max-width: 44px; }
+}
+
+/* Rehearsal is not live: amber ENSAIO pill, never the red VIVO. */
+.live-indicator.is-rehearsal {
+    color: var(--on-gold);
+    background: var(--gold-strong);
+    border-color: rgba(23, 17, 11, 0.35);
+    box-shadow: 0 9px 24px rgba(120, 84, 0, 0.22);
+}
+.live-indicator.is-rehearsal .live-indicator-dot {
+    background: var(--on-gold);
+    box-shadow: 0 0 0 4px rgba(23, 17, 11, 0.16);
+    animation: none;
+}
+body[data-live-indicator-style="dot"] .live-indicator.is-rehearsal {
+    width: auto;
+    padding: 6px 11px;
+}
+
+/* Dot-only status style: square ghost chip, dot never squeezed. */
+body[data-live-indicator-style="dot"] .header-tools .live-indicator:not(.is-rehearsal) {
+    width: 40px;
+    min-width: 40px;
+    padding: 0;
+    justify-content: center;
+}
+@media (pointer: coarse) {
+    body[data-live-indicator-style="dot"] .header-tools .live-indicator:not(.is-rehearsal) {
+        width: 44px;
+        min-width: 44px;
     }
 }

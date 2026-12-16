@@ -309,12 +309,16 @@ ser cortados para acomodar uma forma.
 ### Navigation
 
 No **painel** não há uma top nav bar de links separada, de propósito: o cabeçalho fixo já é a
-barra global, no padrão `TopNav`/`TopNavMenu` do Astryx adaptado — só o crítico
-visível (título/contexto à esquerda; perfil, busca, conexão, indicador ao vivo e
-configurações à direita) e o secundário (histórico, tema, guia) agrupado no menu
-rico **Mais**, um nível, sem MegaMenu. Em largura reduzida o cabeçalho colapsa para
-uma linha (perfil só avatar, conexão só ponto com estado acessível, título fora do
-visual) em vez de espremer texto e alvo; nada ao vivo fica atrás de menu. A faixa de
+barra global, no padrão `TopNav`/`TopNavMenu` do Astryx adaptado: altura única
+(56px; 52px em largura reduzida), marca + nome do produto à esquerda em tamanho
+de barra (1rem/650, cor de texto principal — nunca headline de página nem cor do
+mês, e o nome **nunca some**: quem trunca é perfil/conexão), grupos separados por
+divisor (perfil | conexão + indicador ao vivo | busca, configurações, Mais),
+controles ghost da mesma altura (40px; 44px no toque) e o secundário (histórico,
+tema, guia) no menu rico **Mais**, um nível, sem MegaMenu. Em largura reduzida
+(≤599px) perfil, busca e configurações entram no **Mais** e ficam marca + nome,
+conexão só ponto com estado acessível, VIVO e Mais, em uma linha; nada ao vivo
+fica atrás de menu. A faixa de
 reunião logo abaixo é contextual (tipo, atualizar, cântico inicial, escolher
 semana) e o trilho lateral é a navegação de seções, com rótulo em hover/foco e
 marcador do item atual. Uma barra superior de seções duplicaria o trilho, criaria
@@ -326,8 +330,14 @@ overlay não possui navegação visível.
 
 **Remote e app** seguem o padrão mobile do kit compartilhado
 (`mobile-kit.css`/`mobile-kit.js`): bottom nav animada com indicador
-deslizante, top menu animado e tema claro/escuro por aparelho, independente
-do PC; o app adapta o layout por tamanho (celular pequeno/grande, tablet
+deslizante, top menu animado, tema claro/escuro e **tamanho da fonte
+(Pequena/Padrão/Grande) por aparelho**, independentes do PC. A escala mobile é
+de celular de verdade (corpo 15px, cards com padding 14px e gaps de 12px,
+alvos de toque ≥44px que nunca encolhem com a fonte pequena); no painel, o
+tamanho da fonte é configuração do programa (Configurações › Geral, aplicada
+na hora com prévia e reversão ao descartar) e a densidade ≤760px reduz
+tipografia e cards proporcionalmente. Fonte configurável é escala tipográfica
+(raiz em `rem`), nunca `zoom`. o app adapta o layout por tamanho (celular pequeno/grande, tablet
 com rail, paisagem). O picker de perfis de congregação (escolha estilo
 Netflix) e os calendários do kit (visita do viajante, congresso de 3 dias,
 assembleia — mesmo seletor da semana) reusam os mesmos tokens, foco e

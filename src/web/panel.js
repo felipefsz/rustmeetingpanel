@@ -28,6 +28,10 @@ const elements = {
     historyCount: document.querySelector("#historyCount"),
     headerMoreTrigger: document.querySelector("#headerMoreTrigger"),
     headerMoreCount: document.querySelector("#headerMoreCount"),
+    headerMoreProfile: document.querySelector("#headerMoreProfile"),
+    headerMoreProfileName: document.querySelector("#headerMoreProfileName"),
+    headerMoreSearch: document.querySelector("#headerMoreSearch"),
+    headerMoreSettings: document.querySelector("#headerMoreSettings"),
     headerMoreHistory: document.querySelector("#headerMoreHistory"),
     headerMoreHistoryCount: document.querySelector("#headerMoreHistoryCount"),
     headerMoreTheme: document.querySelector("#headerMoreTheme"),
@@ -340,6 +344,18 @@ const dialogTransitionTokens = new WeakMap();
 let priorityResizeObserver = null;
 
 let onAirAnnounced = null; // null = baseline not established yet
+// The bar pill never says VIVO/LIVE in rehearsal: nothing is on air, so it
+// reads ENSAIO/REHEARSAL in amber (class drives the color in panel.css).
+function syncLiveIndicatorLabel() {
+    const rehearsal = Boolean(state?.operation?.rehearsal);
+    const style = document.body?.dataset.liveIndicatorStyle || "vivo";
+    elements.liveIndicator?.classList.toggle("is-rehearsal", rehearsal);
+    if (!elements.liveIndicatorLabel) return;
+    elements.liveIndicatorLabel.textContent = rehearsal
+        ? uiText("rehearsalShort", "ENSAIO")
+        : style === "live" ? "LIVE" : uiText("live", "VIVO");
+    elements.liveIndicatorLabel.hidden = style === "dot" && !rehearsal;
+}
 function syncPriorityHud() {
     // Visual VIVO pill + its priority-HUD mirror (above modal dialogs)
     // are aria-hidden; screen readers get the state change once, from
@@ -350,6 +366,7 @@ function syncPriorityHud() {
     if (mirror) {
         mirror.hidden = !live;
         mirror.classList.toggle("is-visible", live);
+        mirror.classList.toggle("is-rehearsal", Boolean(elements.liveIndicator?.classList.contains("is-rehearsal")));
         const label = document.getElementById("priorityLiveLabel");
         if (label) {
             label.textContent = elements.liveIndicatorLabel?.textContent || uiText("live", "VIVO");
@@ -819,7 +836,13 @@ function closeDialog(dialog) {
         const returnScroll = dialogReturnScroll.get(dialog);
         dialogReturnScroll.delete(dialog);
         if (!document.querySelector("dialog[open]")) {
-            if (returnTo?.isConnected) returnTo.focus?.({ preventScroll: true });
+            // A narrow-bar proxy's original is display:none; focus
+            // would vanish, so land on the visible More trigger.
+            const narrowOriginals = [document.getElementById("profileTrigger"), elements.openSearch, elements.openSettings];
+            const target = returnTo?.isConnected && returnTo.checkVisibility?.() !== false
+                ? returnTo
+                : narrowOriginals.includes(returnTo) ? elements.headerMoreTrigger : null;
+            target?.focus?.({ preventScroll: true });
             if (returnScroll && (Math.abs(window.scrollY - returnScroll.y) > 1 || Math.abs(window.scrollX - returnScroll.x) > 1)) {
                 window.scrollTo(returnScroll.x, returnScroll.y);
                 window.requestAnimationFrame(() => window.scrollTo(returnScroll.x, returnScroll.y));
@@ -832,6 +855,7 @@ function closeDialog(dialog) {
 function closeDialogsForFullscreen() {
     settingsDraft = null;
     settingsDraftDirty = false;
+    applyPanelFontScale(state?.settings?.panelScale, { persist: true });
     for (const dialog of document.querySelectorAll("dialog[open]")) {
         const pendingClose = dialogCloseTimers.get(dialog);
         if (pendingClose) window.clearTimeout(pendingClose);
@@ -969,6 +993,10 @@ function syncHeaderMore() {
         elements.headerMoreTrigger.setAttribute("aria-label", show
             ? uiTextFormat("headerMoreNotifications", "Mais ações — {count} no histórico de notificações", { count })
             : uiText("headerMore", "Mais ações"));
+    }
+    if (elements.headerMoreProfileName) {
+        elements.headerMoreProfileName.textContent =
+            document.getElementById("profileTriggerName")?.textContent || "";
     }
     const dark = document.body.dataset.panelTheme !== "light";
     if (elements.headerThemeLabel) {
@@ -2220,6 +2248,7 @@ function renderActionState() {
     elements.resourceVisibilityToggle.checked = resourceVisible;
     elements.resourceVisibilityLabel.textContent = resourceVisible ? uiText("onAir", "No ar") : uiText("hidden", "Oculto");
     elements.liveIndicator.classList.toggle("is-visible", anythingOnAir);
+    syncLiveIndicatorLabel();
     syncPriorityHud();
     [elements.showCover, elements.showSelectedPart, elements.showTimer, elements.showProgramPart, elements.showResource].forEach((button) => {
         if (!button) return;
@@ -3898,6 +3927,7 @@ function syncSettingsDraftForm() {
     const settings = settingsDraft.settings;
     elements.quickPerformanceMode.value = settingsDraft.performanceMode;
     elements.quickPanelScale.value = settings.panelScale;
+    applyPanelFontScale(settings.panelScale);
     elements.quickOverlayScale.value = settings.overlayScale;
     elements.quickPanelTheme.value = settings.panelTheme;
     elements.quickCacheWeeks.value = String(settings.cacheWeeks);
@@ -4115,6 +4145,8 @@ function resyncSettingsDraft(nextState) {
 function discardSettingsDialog() {
     settingsDraft = null;
     settingsDraftDirty = false;
+    // Font-size preview ends with the draft: back to the saved value.
+    applyPanelFontScale(state?.settings?.panelScale, { persist: true });
     closeDialog(elements.settingsDialog);
 }
 
@@ -4560,12 +4592,34 @@ function setupSectionNavigation() {
     syncSectionNavigation();
 }
 
+// Panel font size: a real root font-size scale (rem everywhere, dialogs
+// included), replacing the old zoom. The head script mirrors the saved
+// choice from localStorage before first paint, like the theme.
+const PANEL_FONT_SCALES = { small: 0.9, normal: 1, large: 1.125 };
+function normalizePanelScale(value) {
+    return Object.hasOwn(PANEL_FONT_SCALES, value) ? value : "normal";
+}
+function applyPanelFontScale(value, { persist = false } = {}) {
+    const scale = normalizePanelScale(value);
+    document.documentElement.style.setProperty("--mp-font-scale", String(PANEL_FONT_SCALES[scale]));
+    document.body.dataset.panelScale = scale;
+    if (persist) {
+        try { localStorage.setItem("mp-panel-font-scale", scale); } catch (_) {}
+    }
+    return scale;
+}
+
 function applySettings(settings = {}) {
     const resourceSection = elements.dockSections.querySelector('[data-section-id="resource"]');
     if (resourceSection) resourceSection.hidden = !qrCardVisible(settings);
-    const panelScale = ["small", "normal", "large"].includes(settings.panelScale) ? settings.panelScale : "normal";
+    const panelScale = normalizePanelScale(settings.panelScale);
     const overlayScale = ["small", "normal", "large"].includes(settings.overlayScale) ? settings.overlayScale : "normal";
-    document.body.dataset.panelScale = panelScale;
+    // While the settings draft is open the font size previews live; a
+    // state tick must not stomp the preview back to the saved value.
+    const previewingFont = Boolean(settingsDraft && elements.settingsDialog.open);
+    const effectivePanelScale = previewingFont
+        ? applyPanelFontScale(settingsDraft.settings.panelScale)
+        : applyPanelFontScale(panelScale, { persist: true });
     const panelTheme = settings.panelTheme === "light" ? "light" : "dark";
     document.body.dataset.panelTheme = panelTheme;
     try { localStorage.setItem("mp-panel-theme", panelTheme); } catch (_) {}
@@ -4578,12 +4632,11 @@ function applySettings(settings = {}) {
     const indicatorPosition = ["top-right", "top-left", "bottom-right", "bottom-left"].includes(settings.liveIndicatorPosition) ? settings.liveIndicatorPosition : "top-right";
     document.body.dataset.liveIndicatorStyle = indicatorStyle;
     document.body.dataset.liveIndicatorPosition = indicatorPosition;
-    elements.liveIndicatorLabel.textContent = indicatorStyle === "live" ? "LIVE" : uiText("live", "VIVO");
-    elements.liveIndicatorLabel.hidden = indicatorStyle === "dot";
+    syncLiveIndicatorLabel();
 
     const requestedColumns = Math.max(2, Math.min(6, Number(settings.gridColumns) || 3));
     const gridWidth = Math.max(320, elements.dockSections.clientWidth || window.innerWidth);
-    const scaleFactor = panelScale === "large" ? 1.12 : panelScale === "small" ? 0.9 : 1;
+    const scaleFactor = PANEL_FONT_SCALES[effectivePanelScale];
     const minimumCardWidth = 165 * scaleFactor;
     const columnsThatFit = Math.max(1, Math.floor((gridWidth + 18) / (minimumCardWidth + 18)));
     const viewportWidth = window.innerWidth;
@@ -6534,6 +6587,21 @@ elements.themeToggle.addEventListener("click", () => saveSettings({ panelTheme: 
 // returns focus to the More trigger; for the history popover (whose own
 // trigger is display:none) focus must land back on More when it closes.
 let headerMoreReturnFocus = false;
+// Narrow bar (<=599px): profile/search/settings live in the More menu as
+// rich items; the originals stay in the bar, hidden by CSS, ids and
+// listeners intact. The hidden attribute (not just CSS) keeps the kit's
+// keyboard navigation off them at wider widths.
+const narrowBarQuery = window.matchMedia("(max-width: 599px)");
+function syncNarrowHeaderItems() {
+    for (const item of document.querySelectorAll(".header-more-narrow")) {
+        item.hidden = !narrowBarQuery.matches;
+    }
+}
+narrowBarQuery.addEventListener?.("change", syncNarrowHeaderItems);
+syncNarrowHeaderItems();
+elements.headerMoreProfile?.addEventListener("click", () => document.getElementById("profileTrigger")?.click());
+elements.headerMoreSearch?.addEventListener("click", () => elements.openSearch?.click());
+elements.headerMoreSettings?.addEventListener("click", () => elements.openSettings?.click());
 elements.headerMoreHistory?.addEventListener("click", () => {
     headerMoreReturnFocus = true;
     elements.historyTrigger?.click();
@@ -6608,7 +6676,7 @@ elements.touchGestures?.addEventListener("change", () => { if (settingsDraft) { 
 elements.touchLongPressMs?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.touchLongPressMs = Math.max(500, Math.min(3000, Number(elements.touchLongPressMs.value) || 1000)); elements.touchLongPressMs.value = String(settingsDraft.settings.touchLongPressMs); markSettingsDraft(); } });
 elements.touchSwipeThreshold?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.touchSwipeThreshold = Math.max(48, Math.min(180, Number(elements.touchSwipeThreshold.value) || 72)); elements.touchSwipeThreshold.value = String(settingsDraft.settings.touchSwipeThreshold); markSettingsDraft(); } });
 elements.waveformMarkersSetting?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.waveformMarkers = elements.waveformMarkersSetting.value === "off" ? "off" : "auto"; markSettingsDraft(); } });
-elements.quickPanelScale.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.panelScale = elements.quickPanelScale.value; markSettingsDraft(); } });
+elements.quickPanelScale.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.panelScale = elements.quickPanelScale.value; applyPanelFontScale(elements.quickPanelScale.value); markSettingsDraft(); } });
 elements.quickOverlayScale.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.overlayScale = elements.quickOverlayScale.value; markSettingsDraft(); } });
 elements.quickPanelTheme.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.panelTheme = elements.quickPanelTheme.value; markSettingsDraft(); } });
 elements.quickCacheWeeks.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.cacheWeeks = Number(elements.quickCacheWeeks.value); markSettingsDraft(); } });

@@ -1,6 +1,8 @@
 "use strict";
-/* Lean top bar regression: critical controls stay visible, history/theme/
-   guide move into the More menu (proxies of the hidden originals), and the
+/* Astryx TopNav regression: brand + title always visible, one ghost
+   control height, profile/search/settings move into the More menu at
+   <=599px (proxies of the hidden originals), configurable panel font
+   size scales the root (dialogs included), mobile density, and the
    header + meeting toolbar never overflow at narrow widths.
    Serves src/web statically and mocks /api/**:
      npm run test:panel-narrow */
@@ -22,11 +24,11 @@ const server = http.createServer((req, res) => {
 });
 
 const PROFILE_NAME = "Congregação Central de Pacajus — nome bem longo para testar";
-function makeState(theme, language) {
+function makeState(theme, language, panelScale = "normal") {
   return {
     revision: 1,
     overlay: { visible: true, mode: "cover", performanceMode: "full", selectedPartId: "p1", speakers: [], activeSpeakerIndices: [] },
-    settings: { sourceLanguage: language, outputResolution: "auto", panelTheme: theme, liveIndicatorStyle: "vivo" },
+    settings: { sourceLanguage: language, outputResolution: "auto", panelTheme: theme, liveIndicatorStyle: "vivo", panelScale },
     meeting: {
       year: 2026, week: 36, type: "midweek", dateRange: "31 de agosto–6 de setembro",
       bibleReading: "Isaías 40–42",
@@ -66,8 +68,8 @@ async function mockApi(page) {
   });
 }
 
-async function openPanel(browser, base, { width, theme = "dark", language = "pt" }) {
-  currentState = makeState(theme, language);
+async function openPanel(browser, base, { width, theme = "dark", language = "pt", panelScale = "normal" }) {
+  currentState = makeState(theme, language, panelScale);
   const context = await browser.newContext({ viewport: { width, height: 760 }, hasTouch: true });
   const page = await context.newPage();
   const errors = [];
@@ -82,7 +84,11 @@ async function openPanel(browser, base, { width, theme = "dark", language = "pt"
     document.querySelector("#profileTrigger")?.getAttribute("aria-label")?.includes(name)
     && document.querySelector("#liveIndicator")?.classList.contains("is-visible")
     && !document.querySelector("#headerMoreCount")?.hidden, PROFILE_NAME, { timeout: 8000 });
-  await page.waitForTimeout(350);
+  // Entrance animation settled (opacity), not a fixed sleep: flaky otherwise.
+  await page.waitForFunction(() =>
+    Number(getComputedStyle(document.querySelector("#liveIndicator")).opacity) > 0.99,
+    null, { timeout: 8000 });
+  await page.waitForTimeout(120);
   return { context, page, errors };
 }
 
@@ -130,6 +136,16 @@ const measure = (page) => page.evaluate(() => {
     ribbon: box("#onAirRibbon"),
     ribbonHidden: document.querySelector("#onAirRibbon")?.hidden,
     priorityLive: box("#priorityLiveIndicator"),
+    brand: box(".app-brand"),
+    headerAriaLabel: document.querySelector(".app-header")?.getAttribute("aria-label") || "",
+    titleScrollWidth: document.querySelector(".app-header h1")?.scrollWidth || 0,
+    titleClientWidth: document.querySelector(".app-header h1")?.clientWidth || 0,
+    titleFontSize: parseFloat(getComputedStyle(document.querySelector(".app-header h1")).fontSize),
+    rootFontSize: parseFloat(getComputedStyle(document.documentElement).fontSize),
+    shellPaddingInline: parseFloat(getComputedStyle(document.querySelector(".app-shell")).paddingLeft),
+    summaryPadding: parseFloat(getComputedStyle(document.querySelector(".meeting-summary")).paddingLeft),
+    weekTitleFontSize: parseFloat(getComputedStyle(document.querySelector("#meetingTitle")).fontSize),
+    narrowItemsHidden: [...document.querySelectorAll(".header-more-narrow")].map((el) => el.hidden),
     headerText: document.querySelector(".app-header")?.textContent || ""
   };
 });
@@ -146,20 +162,48 @@ const measure = (page) => page.evaluate(() => {
         const tag = `${theme}/${width}`;
         assert.equal(m.coarse, true, `${tag}: coarse pointer emulated`);
         assert.ok(m.scrollWidth <= m.innerWidth, `${tag}: no horizontal overflow (${m.scrollWidth} > ${m.innerWidth})`);
-        // Critical controls visible; proxied originals hidden.
-        for (const key of ["profile", "search", "connection", "settings", "more"]) {
+        // Bar: declared height, brand + title always visible (never
+        // sr-only), title at TopNav size, not a headline.
+        assert.equal(Math.round(m.header.height), width <= 760 ? 52 : 56,
+          `${tag}: bar height ${m.header.height}`);
+        assert.ok(m.brand.width >= 27 && m.brand.height >= 27, `${tag}: brand mark visible`);
+        assert.notEqual(m.title.display, "none", `${tag}: title visible`);
+        assert.ok(m.title.width > 40 && m.title.height > 10,
+          `${tag}: title has real size (${Math.round(m.title.width)}x${Math.round(m.title.height)})`);
+        assert.ok(m.titleFontSize <= 16.5, `${tag}: title is 1rem, not headline (${m.titleFontSize})`);
+        assert.ok(m.headerAriaLabel.length > 0, `${tag}: bar has aria-label`);
+        // Connection + More always in the bar; profile/search/settings
+        // join them above 599px and move into the More menu below it.
+        const inBar = width <= 599 ? ["connection", "more"] : ["profile", "search", "connection", "settings", "more"];
+        for (const key of inBar) {
           assert.notEqual(m[key].display, "none", `${tag}: ${key} visible`);
           assert.ok(m[key].width >= 44 && m[key].height >= 44,
             `${tag}: ${key} is a 44px coarse target (${Math.round(m[key].width)}x${Math.round(m[key].height)})`);
           assert.ok(m[key].left >= 0 && m[key].right <= width + 1, `${tag}: ${key} inside viewport`);
         }
+        if (width <= 599) {
+          for (const key of ["profile", "search", "settings"]) {
+            assert.equal(m[key].display, "none", `${tag}: ${key} moved into More`);
+          }
+          assert.deepEqual(m.narrowItemsHidden, [false, false, false, false],
+            `${tag}: narrow More items enabled`);
+        } else {
+          assert.deepEqual(m.narrowItemsHidden, [true, true, true, true],
+            `${tag}: narrow More items disabled`);
+          const heights = ["profile", "search", "connection", "live", "settings", "more"].map((k) => m[k].height);
+          assert.ok(Math.max(...heights) - Math.min(...heights) <= 1,
+            `${tag}: all bar controls same height (${heights.map(Math.round).join("/")})`);
+        }
         for (const key of ["historyOriginal", "themeOriginal", "guideOriginal"]) {
           assert.equal(m[key].display, "none", `${tag}: ${key} hidden behind More`);
         }
-        assert.ok(m.searchIcon.width >= 19 && m.searchIcon.height >= 19,
-          `${tag}: header icon does not shrink (${m.searchIcon.width}x${m.searchIcon.height})`);
+        if (width > 599) {
+          assert.ok(m.searchIcon.width >= 19 && m.searchIcon.height >= 19,
+            `${tag}: header icon does not shrink (${m.searchIcon.width}x${m.searchIcon.height})`);
+        }
         // LIVE + rehearsal + ribbon never hide.
-        assert.equal(m.live.opacity, "1", `${tag}: VIVO visible`);
+        assert.ok(Number(m.live.opacity) > 0.99, `${tag}: status pill visible (${m.live.opacity})`);
+        assert.equal(m.live.text, "ENSAIO", `${tag}: rehearsal pill never says VIVO`);
         assert.ok(m.live.width > 0 && m.live.right <= width + 1, `${tag}: VIVO inside viewport`);
         assert.notEqual(m.rehearsal.display, "none", `${tag}: ENSAIO badge visible`);
         assert.notEqual(m.ribbon.display, "none", `${tag}: ribbon not display:none`);
@@ -172,14 +216,18 @@ const measure = (page) => page.evaluate(() => {
         assert.ok(m.profile.ariaLabel.includes(PROFILE_NAME), `${tag}: profile name in aria-label`);
         assert.match(m.connection.ariaLabel, /fonte online/, `${tag}: connection state in aria-label (${m.connection.ariaLabel})`);
         if (width <= 599) {
-          assert.ok(m.header.height <= 56, `${tag}: header one line <=56px (${m.header.height})`);
-          const centers = ["profile", "search", "connection", "live", "settings", "more"].map((k) => m[k].centerY);
+          const centers = ["connection", "live", "more"].map((k) => m[k].centerY);
           assert.ok(Math.max(...centers) - Math.min(...centers) <= 4,
             `${tag}: header controls share one row (spread ${Math.max(...centers) - Math.min(...centers)})`);
-          assert.ok(m.titleWrap.width <= 1, `${tag}: title visually hidden, kept for screen readers`);
-          assert.ok(m.title.text.length > 0, `${tag}: title text still in the DOM`);
-        } else {
-          assert.ok(m.title.width > 40, `${tag}: title visible`);
+          if (width === 390) {
+            assert.ok(m.titleScrollWidth <= m.titleClientWidth + 1,
+              `${tag}: title whole, no truncation (${m.titleScrollWidth} > ${m.titleClientWidth})`);
+          }
+          // Mobile density: 0.9375 root, compact shell/summary.
+          assert.ok(Math.abs(m.rootFontSize - 15) < 0.1, `${tag}: density root 15px (${m.rootFontSize})`);
+          assert.equal(m.summaryPadding, 16, `${tag}: summary padding 16`);
+          assert.ok(m.weekTitleFontSize <= 1.35 * m.rootFontSize + 0.5,
+            `${tag}: week title <=1.35rem (${m.weekTitleFontSize})`);
         }
         if (width <= 600) {
           assert.equal(m.profileName.display, "none", `${tag}: profile is avatar-only`);
@@ -194,7 +242,7 @@ const measure = (page) => page.evaluate(() => {
         } else {
           assert.notEqual(m.profileName.display, "none", `${tag}: profile name visible`);
         }
-        if (width <= 470) {
+        if (width <= 599) {
           assert.equal(m.connectionLabel.display, "none", `${tag}: connection is dot-only`);
         } else {
           assert.notEqual(m.connectionLabel.display, "none", `${tag}: connection label visible`);
@@ -216,11 +264,11 @@ const measure = (page) => page.evaluate(() => {
       await page.keyboard.press("ArrowDown");
       await page.waitForTimeout(350);
       assert.equal(await panel.isVisible(), true, "ArrowDown opens the More menu");
-      assert.equal(await page.evaluate(() => document.activeElement?.id), "headerMoreHistory", "first item focused");
-      await page.keyboard.press("ArrowDown");
-      assert.equal(await page.evaluate(() => document.activeElement?.id), "headerMoreTheme", "ArrowDown moves to theme");
-      await page.keyboard.press("ArrowDown");
-      assert.equal(await page.evaluate(() => document.activeElement?.id), "headerMoreGuide", "ArrowDown moves to guide");
+      assert.equal(await page.evaluate(() => document.activeElement?.id), "headerMoreProfile", "first item is the narrow profile proxy");
+      for (const id of ["headerMoreSearch", "headerMoreSettings", "headerMoreHistory", "headerMoreTheme", "headerMoreGuide"]) {
+        await page.keyboard.press("ArrowDown");
+        assert.equal(await page.evaluate(() => document.activeElement?.id), id, `ArrowDown moves to ${id}`);
+      }
       await page.keyboard.press("ArrowUp");
       assert.equal(await page.evaluate(() => document.activeElement?.id), "headerMoreTheme", "ArrowUp moves back");
       await page.keyboard.press("Escape");
@@ -270,18 +318,112 @@ const measure = (page) => page.evaluate(() => {
       assert.match(m.connection.ariaLabel, /^Connection: /, `EN connection name (${m.connection.ariaLabel})`);
       assert.match(m.more.ariaLabel, /^More actions/, `EN More name (${m.more.ariaLabel})`);
       assert.match(m.profile.ariaLabel, /^Current congregation: /, `EN profile name (${m.profile.ariaLabel})`);
-      assert.equal(m.live.text, "LIVE", "EN live label");
+      assert.equal(m.live.text, "REHEARSAL", "EN rehearsal pill never says LIVE");
       await page.locator("#headerMoreTrigger").click();
       await page.waitForTimeout(350);
       const menuText = await page.locator(".header-more-panel").textContent();
-      for (const expected of ["History", "Notifications since the server started", "Enable light theme", "Currently dark", "Quick guide", "Opens the quick guide in a new tab"]) {
+      assert.equal(m.headerAriaLabel, "Panel top bar", `EN bar label (${m.headerAriaLabel})`);
+      for (const expected of ["Switch congregation", "Search parts, media and commands", "Settings", "Customize the panel", "History", "Notifications since the server started", "Enable light theme", "Currently dark", "Quick guide", "Opens the quick guide in a new tab"]) {
         assert.ok(menuText.includes(expected), `EN menu contains "${expected}"`);
       }
       assert.deepEqual(errors, [], `EN: no page errors (${errors.join("; ")})`);
       await context.close();
     }
 
-    console.log("Panel narrow checks passed (320/390/600/768/1024 x light/dark, More menu keyboard/proxies, badge, EN).");
+    // --- Narrow proxies: profile/search/settings open from the More menu.
+    {
+      const { context, page, errors } = await openPanel(browser, base, { width: 390, theme: "dark" });
+      const more = page.locator("#headerMoreTrigger");
+      await more.click();
+      await page.waitForTimeout(350);
+      assert.match(await page.locator("#headerMoreProfileName").textContent(), /Congregação Central/,
+        "narrow profile item carries the congregation name");
+      await page.locator("#headerMoreProfile").click();
+      await page.waitForFunction(() => document.querySelector("#profilesDialog").open);
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !document.querySelector("#profilesDialog").open);
+      await page.waitForFunction(() => document.activeElement?.id === "headerMoreTrigger");
+      await more.click();
+      await page.waitForTimeout(350);
+      await page.locator("#headerMoreSearch").click();
+      await page.waitForFunction(() => document.querySelector("#commandPaletteDialog").open);
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !document.querySelector("#commandPaletteDialog").open);
+      await more.click();
+      await page.waitForTimeout(350);
+      await page.locator("#headerMoreSettings").click();
+      await page.waitForFunction(() => document.querySelector("#settingsDialog").open);
+      await page.locator("#cancelSettings").click();
+      await page.waitForFunction(() => !document.querySelector("#settingsDialog").open);
+      assert.deepEqual(errors, [], `narrow proxies: no page errors (${errors.join("; ")})`);
+      await context.close();
+    }
+
+    // --- Configurable font: preview on change, revert on discard,
+    //     apply persists (localStorage mirror + root scale, dialogs too).
+    {
+      const { context, page, errors } = await openPanel(browser, base, { width: 1024, theme: "dark" });
+      const rootFont = () => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+      const dialogFont = () => page.evaluate(() =>
+        parseFloat(getComputedStyle(document.querySelector(".settings-dialog-grid label")).fontSize));
+      assert.ok(Math.abs(await rootFont() - 16) < 0.1, "root starts at 16px");
+      await page.locator("#openSettings").click();
+      await page.waitForFunction(() => document.querySelector("#settingsDialog").open);
+      const labelBefore = await dialogFont();
+      await page.evaluate(() => {
+        const select = document.querySelector("#quickPanelScale");
+        select.value = "large";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await page.waitForFunction(() => Math.abs(parseFloat(getComputedStyle(document.documentElement).fontSize) - 18) < 0.1);
+      assert.ok(await dialogFont() > labelBefore, "dialog text scales with the preview");
+      // Discard: cancel asks, confirming reverts to the saved size.
+      await page.locator("#cancelSettings").click();
+      await page.waitForFunction(() => document.querySelector("#confirmDialog").open);
+      await page.locator("#confirmAction").click();
+      await page.waitForFunction(() => !document.querySelector("#settingsDialog").open);
+      assert.ok(Math.abs(await rootFont() - 16) < 0.1, `discard reverts font (${await rootFont()})`);
+      // Apply small: root 14.4 and the mirror survives a reload.
+      await page.locator("#openSettings").click();
+      await page.waitForFunction(() => document.querySelector("#settingsDialog").open);
+      await page.evaluate(() => {
+        const select = document.querySelector("#quickPanelScale");
+        select.value = "small";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await page.locator("#finishSettings").click();
+      await page.waitForFunction(() => !document.querySelector("#settingsDialog").open);
+      assert.ok(Math.abs(await rootFont() - 14.4) < 0.1, `applied small root (${await rootFont()})`);
+      assert.equal(await page.evaluate(() => localStorage.getItem("mp-panel-font-scale")), "small",
+        "localStorage mirror written");
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.waitForFunction(() => Math.abs(parseFloat(getComputedStyle(document.documentElement).fontSize) - 14.4) < 0.1);
+      assert.deepEqual(errors, [], `font scale: no page errors (${errors.join("; ")})`);
+      await context.close();
+    }
+
+    // --- Large font at 320 + the 471-760 density band: no overflow.
+    {
+      const { context, page, errors } = await openPanel(browser, base, { width: 320, theme: "light", panelScale: "large" });
+      const m = await measure(page);
+      assert.ok(Math.abs(m.rootFontSize - 16.875) < 0.1, `large+density root (${m.rootFontSize})`);
+      assert.ok(m.scrollWidth <= m.innerWidth, `large/320 no overflow (${m.scrollWidth} > ${m.innerWidth})`);
+      assert.ok(m.title.width > 40, "large/320 title still visible");
+      assert.deepEqual(errors, [], `large/320: no page errors (${errors.join("; ")})`);
+      await context.close();
+    }
+    {
+      const { context, page, errors } = await openPanel(browser, base, { width: 700, theme: "dark" });
+      const m = await measure(page);
+      assert.equal(Math.round(m.header.height), 52, `700 bar 52 (${m.header.height})`);
+      assert.equal(m.shellPaddingInline, 14, `700 shell padding 14 (${m.shellPaddingInline})`);
+      assert.equal(m.summaryPadding, 16, `700 summary padding 16 (${m.summaryPadding})`);
+      assert.ok(m.scrollWidth <= m.innerWidth, `700 no overflow (${m.scrollWidth} > ${m.innerWidth})`);
+      assert.deepEqual(errors, [], `700: no page errors (${errors.join("; ")})`);
+      await context.close();
+    }
+
+    console.log("Panel narrow checks passed (320/390/600/768/1024 x light/dark, TopNav, narrow proxies, font scale, density, EN).");
   } finally {
     await browser.close();
     server.close();

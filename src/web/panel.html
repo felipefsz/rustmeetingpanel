@@ -7,6 +7,7 @@
     <meta name="application-name" content="Meeting Panel">
     <link rel="manifest" href="manifest.webmanifest">
     <title data-i18n="panelTitle">Painel da Reunião</title>
+    <script>try{var mpFontScale=localStorage.getItem("mp-panel-font-scale");if(mpFontScale==="small"||mpFontScale==="large")document.documentElement.style.setProperty("--mp-font-scale",mpFontScale==="small"?"0.9":"1.125")}catch(e){}</script>
     <link rel="stylesheet" href="/panel.css">
     <link rel="stylesheet" href="/cover.css">
     <link rel="stylesheet" href="/vendor/plyr/plyr.css">
@@ -19,8 +20,9 @@
     <p class="visually-hidden" id="sectionHandleHint" data-i18n="sectionHandleHint">Use as setas do teclado para mover ou redimensionar; Home e End vão aos extremos.</p>
     <script>try{document.body.dataset.panelTheme=localStorage.getItem("mp-panel-theme")==="light"?"light":"dark"}catch(e){}</script>
     <main class="app-shell">
-        <header class="app-header">
+        <header class="app-header" role="navigation" data-i18n-attr="aria-label:panelTopBar" aria-label="Barra superior do painel">
             <div class="app-header-title">
+                <span class="app-brand" aria-hidden="true">M</span>
                 <h1 data-i18n="panelTitle">Painel da Reunião</h1>
             </div>
             <div class="header-tools">
@@ -29,9 +31,7 @@
                     <span class="profile-trigger-name" id="profileTriggerName">Congregação</span>
                     <svg class="ui-collapsible-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
                 </button>
-                <button class="header-icon-button search-trigger" id="openSearch" type="button" aria-label="Abrir busca" title="Buscar no painel (Ctrl+K)">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4.6 4.6"/></svg>
-                </button>
+                <span class="header-divider" aria-hidden="true"></span>
                 <div class="connection-menu" data-ui-popover data-ui-info>
                     <button class="connection" id="connectionStatus" type="button" data-ui-trigger aria-label="Conexão: conectando. Ver estado das atualizações">
                         <span class="connection-dot" aria-hidden="true"></span>
@@ -47,8 +47,12 @@
                 </div>
                 <div class="live-indicator" id="liveIndicator" aria-hidden="true">
                     <span class="live-indicator-dot" aria-hidden="true"></span>
-                    <strong id="liveIndicatorLabel" data-i18n="live">VIVO</strong>
+                    <strong id="liveIndicatorLabel">VIVO</strong>
                 </div>
+                <span class="header-divider" aria-hidden="true"></span>
+                <button class="header-icon-button search-trigger" id="openSearch" type="button" aria-label="Abrir busca" title="Buscar no painel (Ctrl+K)">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4.6 4.6"/></svg>
+                </button>
                 <button class="header-icon-button settings-trigger" id="openSettings" type="button" aria-label="Abrir configurações e atalhos" title="Configurações e atalhos">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.7 3.2h4.6l.6 2.2c.5.2 1 .5 1.4.8l2.2-.6 2.3 4-1.6 1.6a8 8 0 0 1 0 1.6l1.6 1.6-2.3 4-2.2-.6c-.4.3-.9.6-1.4.8l-.6 2.2H9.7l-.6-2.2c-.5-.2-1-.5-1.4-.8l-2.2.6-2.3-4 1.6-1.6a8 8 0 0 1 0-1.6L3.2 9.6l2.3-4 2.2.6c.4-.3.9-.6 1.4-.8l.6-2.2Z"/><circle cx="12" cy="12" r="3"/></svg>
                 </button>
@@ -58,6 +62,22 @@
                         <span class="history-count header-more-count" id="headerMoreCount" hidden>0</span>
                     </button>
                     <div class="header-more-panel" data-ui-panel data-ui-align="end" hidden>
+                        <button class="ui-menu-item header-more-item header-more-narrow" id="headerMoreProfile" type="button" role="menuitem" hidden>
+                            <span class="ui-menu-item-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3.5 19.5c.8-3 2.8-4.5 5.5-4.5s4.7 1.5 5.5 4.5M16 5.2a3.5 3.5 0 0 1 0 5.6M17.8 15.3c1.5.7 2.4 2.1 2.8 4.2"/></svg></span>
+                            <span class="header-more-copy"><strong id="headerMoreProfileName">Congregação</strong><small data-i18n="switchCongregation">Trocar de congregação</small></span>
+                            <span aria-hidden="true"></span>
+                        </button>
+                        <button class="ui-menu-item header-more-item header-more-narrow" id="headerMoreSearch" type="button" role="menuitem" hidden>
+                            <span class="ui-menu-item-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4.6 4.6"/></svg></span>
+                            <span class="header-more-copy"><strong data-i18n="search">Buscar</strong><small data-i18n="searchLabel">Pesquisar partes, mídias e comandos</small></span>
+                            <span aria-hidden="true"></span>
+                        </button>
+                        <button class="ui-menu-item header-more-item header-more-narrow" id="headerMoreSettings" type="button" role="menuitem" hidden>
+                            <span class="ui-menu-item-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9.7 3.2h4.6l.6 2.2c.5.2 1 .5 1.4.8l2.2-.6 2.3 4-1.6 1.6a8 8 0 0 1 0 1.6l1.6 1.6-2.3 4-2.2-.6c-.4.3-.9.6-1.4.8l-.6 2.2H9.7l-.6-2.2c-.5-.2-1-.5-1.4-.8l-2.2.6-2.3-4 1.6-1.6a8 8 0 0 1 0-1.6L3.2 9.6l2.3-4 2.2.6c.4-.3.9-.6 1.4-.8l.6-2.2Z"/><circle cx="12" cy="12" r="3"/></svg></span>
+                            <span class="header-more-copy"><strong data-i18n="settings">Configurações</strong><small data-i18n="searchSettingsMeta">Personalizar o painel</small></span>
+                            <span aria-hidden="true"></span>
+                        </button>
+                        <div class="ui-menu-separator header-more-narrow" aria-hidden="true" hidden></div>
                         <button class="ui-menu-item header-more-item" id="headerMoreHistory" type="button" role="menuitem">
                             <span class="ui-menu-item-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.6M4 4v4.6h4.6M12 7.5V12l3 2"/></svg></span>
                             <span class="header-more-copy"><strong data-i18n="headerHistory">Histórico</strong><small data-i18n="headerHistoryDesc">Notificações desde que o servidor iniciou</small></span>
@@ -766,7 +786,7 @@
                             <p class="settings-group-heading" data-i18n="settingsGroupAppearance">Aparência e desempenho</p>
                             <label><span data-i18n="performanceProfile">Perfil de desempenho</span><select id="quickPerformanceMode"><option value="low">Leve</option><option value="normal">Normal</option><option value="full">Completo</option><option value="custom">Personalizado</option></select></label>
                             <label>Tema do painel<select id="quickPanelTheme"><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
-                            <label><span data-i18n="panelScale">Escala do painel</span><select id="quickPanelScale"><option value="small">Pequena</option><option value="normal">Normal</option><option value="large">Grande</option></select></label>
+                            <label><span data-i18n="panelScale">Tamanho da fonte do painel</span><select id="quickPanelScale"><option value="small" data-i18n="fontSizeSmall">Pequena</option><option value="normal" data-i18n="fontSizeDefault">Padrão</option><option value="large" data-i18n="fontSizeLarge">Grande</option></select></label>
                             <label><span data-i18n="overlayScale">Escala da saída OBS</span><select id="quickOverlayScale"><option value="small">Pequena</option><option value="normal">Normal</option><option value="large">Grande</option></select></label>
                             <p class="settings-group-heading" data-i18n="settingsGroupCover">Capa da reunião</p>
                             <label><span data-i18n="coverSourceMidweek">Capa — meio de semana</span><select id="coverSourceMidweek"><option value="publication" data-i18n="coverSourcePublication">Capa da apostila</option><option value="banner" data-i18n="coverSourceBanner">Banner da semana</option></select></label>

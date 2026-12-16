@@ -229,16 +229,21 @@ sequência editorial oficial.
 ### Navegação: cabeçalho agrupado + trilho (sem top nav de links)
 
 Não existe uma segunda barra superior de links: o **cabeçalho fixo** é a barra global
-no padrão `TopNav`/`TopNavMenu` do Astryx adaptado — só o crítico visível (título/
-contexto à esquerda; perfil, busca, conexão, VIVO e configurações à direita) e o
-secundário (histórico com badge no gatilho, tema, guia) agrupado no menu rico
-**Mais** (`data-ui-menu`, item com rótulo+descrição, abre por clique/tecla, nunca
-hover; itens-proxy clicam nos botões originais, IDs/listeners intactos). A faixa de
-reunião abaixo é contextual (tipo, atualizar, cântico, semana) e o **trilho lateral**
-é a navegação de seções. Em largura reduzida (≤599px, dock/zoom) o cabeçalho fica em
-uma linha ≤56px: título some do visual (fica p/ leitor de tela), perfil só avatar,
-conexão só ponto com o estado no `aria-label`, alvos de 44px em toque — nada ao vivo
-(VIVO/ENSAIO/ribbon) entra no menu. Regressão: `npm run test:panel-narrow`
+no padrão `TopNav`/`TopNavMenu` do Astryx adaptado: altura única 56px (52px
+reduzida), marca + nome do produto à esquerda (1rem/650, cor principal, nunca
+some nem vira headline; quem trunca é perfil/conexão), grupos com divisor
+(perfil | conexão+VIVO | busca/configurações/Mais), controles ghost da mesma
+altura (40px; 44px em toque), secundário (histórico com badge no gatilho, tema,
+guia) no menu rico **Mais** (`data-ui-menu`, item com rótulo+descrição, abre por
+clique/tecla, nunca hover; itens-proxy clicam nos botões originais, IDs/listeners
+intactos). A faixa de reunião abaixo é contextual (tipo, atualizar, cântico,
+semana) e o **trilho lateral** é a navegação de seções. Em largura reduzida
+(≤599px, dock/zoom) perfil, busca e configurações entram no **Mais** e ficam
+marca+nome, conexão só ponto com o estado no `aria-label`, VIVO e Mais em uma
+linha — nada ao vivo (VIVO/ENSAIO/ribbon) entra no menu. Tamanho da fonte
+(Pequena/Padrão/Grande) é escala tipográfica na raiz (`--mp-font-scale`
+0,9/1/1,125 × densidade 0,9375 ≤760px no painel; por aparelho no remote/app via
+`mp-device-font-scale`), nunca `zoom`; alvo de toque nunca abaixo de 44px. Regressão: `npm run test:panel-narrow`
 (320/390/600/768/1024 × claro/escuro). Detalhe em `DESIGN.md` (Navigation).
 
 ### Overlay (OBS)

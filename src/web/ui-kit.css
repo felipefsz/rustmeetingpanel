@@ -834,7 +834,11 @@ input[type="radio"]:focus-visible, input[type="range"]:focus-visible,
 .media-overview-group:focus-visible, .meeting-type-option:focus-visible,
 .fs-ctrl:focus-visible, .button-operation-primary:focus-visible,
 .timeline-toggle:focus-visible, .command-palette-result:focus-visible,
-.profile-trigger:focus-visible, .profile-card:focus-visible,
+.profile-trigger:focus-visible, .header-icon-button:focus-visible,
+.connection:focus-visible, .app-header .profile-trigger:focus-visible,
+.app-header .connection:focus-visible,
+.app-header .header-icon-button:focus-visible,
+.app-header .header-more-trigger:focus-visible, .profile-card:focus-visible,
 .profile-color-swatch:focus-visible, .circuit-group-options button:focus-visible {
     outline: 2px solid var(--ui-focus-ring);
     outline-offset: 1px;

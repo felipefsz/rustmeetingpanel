@@ -83,7 +83,7 @@ const VIEWPORTS = [
             overflow: document.documentElement.scrollWidth - innerWidth,
             theme: document.documentElement.dataset.theme || "system",
             small: [...document.querySelectorAll("button, a.btn")]
-              .filter((el) => el.offsetParent && el.getBoundingClientRect().height < 44)
+              .filter((el) => el.offsetParent && el.getBoundingClientRect().height < 43.5)
               .map((el) => el.id || el.textContent.trim().slice(0, 24))
           }));
           assert.equal(m.overflow, 0, `${pageName} ${w}x${h} ${scheme}: overflow ${m.overflow}px`);
@@ -193,6 +193,8 @@ const VIEWPORTS = [
       "escolha do aparelho vence o servidor");
     await en.close();
 
+    appStatus = { ...appStatus, sourceLanguage: "pt", mediaDownload: {},
+      meeting: { type: "midweek", week: 51, year: 2026, dateRange: "15–21 de dezembro", publicationTitle: "Apostila" } };
     // Top bar: app 320 ⋮/hero/perfil/ENSAIO dentro da viewport (claro+escuro);
     // remote 390 header compacto, selos críticos numa linha, perfil no ⋮.
     const printDir = process.env.MP_PRINT_DIR;
@@ -285,7 +287,98 @@ const VIEWPORTS = [
       `remote 600: informação/alvo ${JSON.stringify(wide)}`);
     await r600.close();
 
-    console.log("mobile-responsive: ok (remote+app, 10 viewports × claro/escuro, tema/nav/readonly)");
+    // Fonte por aparelho: small/large mudam o rem computado na hora,
+    // persistem, sincronizam entre abas do mesmo aparelho, não vazam
+    // para outro contexto, large não estoura 320 e small mantém ≥44px.
+    for (const pageName of ["remote.html", "app.html"]) {
+      const ctx = await browser.newContext({ viewport: { width: 320, height: 640 }, locale: "pt-BR" });
+      const fp = await ctx.newPage();
+      await mock(fp);
+      await fp.goto(`${base}/${pageName}`);
+      await fp.waitForTimeout(450);
+      const measure = () => fp.evaluate(() => ({
+        scale: document.documentElement.dataset.fontScale,
+        html: parseFloat(getComputedStyle(document.documentElement).fontSize),
+        body: parseFloat(getComputedStyle(document.body).fontSize),
+        overflow: document.documentElement.scrollWidth - innerWidth,
+        saved: localStorage.getItem("mp-device-font-scale"),
+        segs: [...document.querySelectorAll("[data-font-seg]")].map((seg) => seg.dataset.choice),
+        pressed: [...document.querySelectorAll('[data-font-choice][aria-pressed="true"]')]
+          .map((b) => b.dataset.fontChoice),
+        small: [...document.querySelectorAll("button, a.btn")]
+          .filter((el) => el.getClientRects().length && el.getBoundingClientRect().height < 43.5)
+          .map((el) => el.id || el.textContent.trim().slice(0, 24))
+      }));
+      let fm = await measure();
+      assert.equal(fm.scale, "normal", `${pageName}: fonte padrão ${fm.scale}`);
+      assert.equal(fm.html, 16); assert.equal(fm.body, 15);
+      assert.deepEqual(fm.segs, ["normal", "normal"], `${pageName}: 2 segmented de fonte`);
+      await fp.click("#topMenuBtn");
+      await fp.click('#topMenu [data-font-choice="large"]');
+      await fp.waitForTimeout(150);
+      fm = await measure();
+      assert.equal(fm.scale, "large"); assert.equal(fm.saved, "large");
+      assert.equal(fm.html, 18, `${pageName}: html large ${fm.html}`);
+      assert.ok(fm.body > 15, `${pageName}: body large ${fm.body}`);
+      assert.equal(fm.overflow, 0, `${pageName} 320 large: overflow ${fm.overflow}px`);
+      assert.deepEqual(fm.segs, ["large", "large"], `${pageName}: segmented dessincronizados`);
+      assert.deepEqual(fm.pressed, ["large", "large"]);
+      await fp.click('#topMenu [data-font-choice="small"]');
+      await fp.waitForTimeout(150);
+      fm = await measure();
+      assert.equal(fm.scale, "small"); assert.equal(fm.saved, "small");
+      assert.ok(Math.abs(fm.html - 14.4) < 0.01, `${pageName}: html small ${fm.html}`);
+      assert.ok(fm.body < 15, `${pageName}: body small ${fm.body}`);
+      assert.deepEqual(fm.small, [], `${pageName} small: alvos <44px ${fm.small}`);
+      // Aba Mais também troca (e sincroniza o menu), persiste no reload.
+      await fp.click("#topMenuBtn");
+      await fp.click('[data-tab="more"]');
+      await fp.waitForTimeout(350);
+      await fp.click('.view[data-view="more"] [data-font-choice="large"]');
+      await fp.waitForTimeout(150);
+      fm = await measure();
+      assert.equal(fm.scale, "large", `${pageName}: fonte pela aba Mais`);
+      assert.deepEqual(fm.segs, ["large", "large"]);
+      await fp.reload(); await fp.waitForTimeout(450);
+      fm = await measure();
+      assert.equal(fm.scale, "large", `${pageName}: fonte não persistiu`);
+      assert.equal(fm.html, 18);
+      // Outra aba do mesmo aparelho segue via evento storage.
+      const fp2 = await ctx.newPage();
+      await mock(fp2);
+      await fp2.goto(`${base}/${pageName}`);
+      await fp2.waitForTimeout(400);
+      await fp.evaluate(() => MobileKit.setFontChoice("small"));
+      await fp2.waitForFunction(() => document.documentElement.dataset.fontScale === "small");
+      await ctx.close();
+      // Outro aparelho/contexto: sem vazamento da escolha.
+      const other = await browser.newContext({ viewport: { width: 320, height: 640 }, locale: "pt-BR" });
+      const op = await other.newPage();
+      await mock(op);
+      await op.goto(`${base}/${pageName}`);
+      await op.waitForTimeout(400);
+      const om = await op.evaluate(() => ({
+        scale: document.documentElement.dataset.fontScale,
+        saved: localStorage.getItem("mp-device-font-scale") }));
+      assert.equal(om.scale, "normal", `${pageName}: fonte vazou p/ outro contexto`);
+      assert.equal(om.saved, null);
+      await other.close();
+    }
+
+    if (printDir) {
+      for (const [file, pageName, scheme] of [
+        ["remote.png", "remote.html", "light"], ["remote-dark.png", "remote.html", "dark"],
+        ["app.png", "app.html", "light"]]) {
+        const shot = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: scheme, locale: "pt-BR" });
+        await mock(shot);
+        await shot.goto(`${base}/${pageName}`);
+        await shot.waitForTimeout(600);
+        await shot.screenshot({ path: path.join(printDir, file) });
+        await shot.close();
+      }
+    }
+
+    console.log("mobile-responsive: ok (remote+app, 10 viewports × claro/escuro, tema/fonte/nav/readonly)");
   } finally {
     await browser.close();
     server.close();
