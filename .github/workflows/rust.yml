@@ -5,14 +5,28 @@ on:
     branches: [main]
     paths:
       - "src/**"
-      - "Cargo.*"
+      - "tests/**"
+      - "config/**"
+      - "seed/**"
+      - "docs/guide.html"
       - "build.rs"
+      - "Cargo.*"
+      - "deny.toml"
+      - "package.json"
+      - "package-lock.json"
       - ".github/workflows/rust.yml"
   pull_request:
     paths:
       - "src/**"
-      - "Cargo.*"
+      - "tests/**"
+      - "config/**"
+      - "seed/**"
+      - "docs/guide.html"
       - "build.rs"
+      - "Cargo.*"
+      - "deny.toml"
+      - "package.json"
+      - "package-lock.json"
       - ".github/workflows/rust.yml"
   workflow_dispatch:
 
