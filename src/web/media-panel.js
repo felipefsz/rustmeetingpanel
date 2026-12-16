@@ -444,13 +444,15 @@ function toggleMediaPreviewDetails() {
     if (!window.PanelMotion?.expandCard(details, true)) details.classList.add("is-expanded");
 }
 
+const foldSearch = (value) => String(value || "").normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
 function mediaOverviewFilteredItems() {
-    const query = mediaOverviewQuery.trim().toLocaleLowerCase();
+    const query = foldSearch(mediaOverviewQuery.trim());
     return availableMedia().filter(item => {
         if (mediaOverviewTypeFilter !== "all" && item.type !== mediaOverviewTypeFilter) return false;
         if (!query) return true;
         const context = mediaContext(item);
-        return [item.title, item.description, context.label, context.reference].join(" ").toLocaleLowerCase().includes(query);
+        return foldSearch([item.title, item.description, context.label, context.reference].join(" ")).includes(query);
     });
 }
 
@@ -1091,11 +1093,14 @@ mediaElements.mediaDelete.addEventListener("click", event => openMediaOverview(t
 mediaElements.mediaOverviewSearch?.addEventListener("keydown", event => {
     if (event.key === "Enter") event.preventDefault();
 });
+let mediaOverviewSearchTimer = 0;
 mediaElements.mediaOverviewSearch?.addEventListener("input", event => {
     mediaOverviewQuery = event.currentTarget.value;
     mediaOverviewPage = 0;
     mediaOverviewSelectedIds.clear();
-    renderMediaOverview();
+    // Big libraries: render once typing pauses, not per keystroke.
+    clearTimeout(mediaOverviewSearchTimer);
+    mediaOverviewSearchTimer = setTimeout(renderMediaOverview, 120);
 });
 document.querySelectorAll("[data-media-filter]").forEach(button => {
     button.addEventListener("click", () => {

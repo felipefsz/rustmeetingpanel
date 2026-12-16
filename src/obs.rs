@@ -147,6 +147,11 @@ fn read_password(root: &Path) -> String {
 pub async fn scenes(State(app): State<Arc<crate::AppState>>) -> axum::response::Response {
     let state = app.store.snapshot().await;
     let config = config_from(&state, &app.root);
+    if !config.enabled {
+        // Off means no network: the app page polls this, and probing a
+        // disabled OBS every few seconds is noise the operator opted out of.
+        return Json(json!({"ok": true, "scenes": [], "enabled": false})).into_response();
+    }
     let result = async {
         let mut ws = WsClient::connect(&config).await?;
         ws.scene_list().await
@@ -252,6 +257,7 @@ pub fn spawn(root: PathBuf, store: &crate::store::Store) -> Arc<ObsHandle> {
         let mut client: Option<WsClient> = None;
         let mut active: Option<Config> = None;
         let mut sent_scene = String::new();
+        let mut refused_retry_at: Option<tokio::time::Instant> = None;
         let mut retry_at = tokio::time::Instant::now();
         let mut backoff_secs = 5u64;
         let mut next_ping = tokio::time::Instant::now() + Duration::from_secs(20);
@@ -288,6 +294,7 @@ pub fn spawn(root: PathBuf, store: &crate::store::Store) -> Arc<ObsHandle> {
                 s.port = config.port;
                 if !config.enabled {
                     s.connected = false;
+                    s.scene.clear();
                     s.error.clear();
                 }
             }
@@ -347,26 +354,50 @@ pub fn spawn(root: PathBuf, store: &crate::store::Store) -> Arc<ObsHandle> {
                         sent_scene.clear();
                         let mut s = status.lock().unwrap();
                         s.connected = false;
+                        s.scene.clear();
                         s.error = e;
                         retry_at = tokio::time::Instant::now() + Duration::from_secs(backoff_secs);
                         backoff_secs = (backoff_secs * 2).min(60);
                     }
                 }
             }
+            // A refused scene may appear later (operator creates it in
+            // OBS): retry it after a pause instead of never.
+            if refused_retry_at.is_some_and(|at| tokio::time::Instant::now() >= at) {
+                refused_retry_at = None;
+                sent_scene.clear();
+            }
             if let (Some(ws), Some(scene)) = (&mut client, scene) {
                 if scene != sent_scene {
                     match ws.set_scene(&scene).await {
                         Ok(()) => {
                             sent_scene = scene.clone();
-                            status.lock().unwrap().scene = scene;
+                            refused_retry_at = None;
+                            let mut s = status.lock().unwrap();
+                            s.scene = scene;
+                            s.error.clear();
                         }
-                        Err(e) => {
+                        Err(SceneError::Refused(e)) => {
+                            // Scene renamed/deleted in OBS: stay
+                            // connected, surface the error, and do not
+                            // resend the same scene every loop.
+                            sent_scene = scene.clone();
+                            refused_retry_at = Some(
+                                tokio::time::Instant::now() + Duration::from_secs(30));
+                            let mut s = status.lock().unwrap();
+                            s.connected = true;
+                            s.scene.clear();
+                            s.error = e;
+                        }
+                        Err(SceneError::Transport(e)) => {
                             client = None;
+                            sent_scene.clear();
                             let mut s = status.lock().unwrap();
                             s.connected = false;
+                            s.scene.clear();
                             s.error = e;
                             retry_at = tokio::time::Instant::now() + Duration::from_secs(backoff_secs);
-                        backoff_secs = (backoff_secs * 2).min(60);
+                            backoff_secs = (backoff_secs * 2).min(60);
                         }
                     }
                 }
@@ -377,6 +408,11 @@ pub fn spawn(root: PathBuf, store: &crate::store::Store) -> Arc<ObsHandle> {
 }
 
 // --- Minimal WebSocket client (RFC 6455, text frames) ---------------
+
+enum SceneError {
+    Refused(String),
+    Transport(String),
+}
 
 struct WsClient {
     stream: TcpStream,
@@ -400,6 +436,19 @@ fn base64(data: &[u8]) -> String {
 
 fn sha256_b64(text: &str) -> String {
     base64(&Sha256::digest(text.as_bytes()))
+}
+
+/// Close-frame diagnosis: obs-websocket closes with 4009 on bad auth,
+/// which used to surface as a generic "OBS encerrou a conexão".
+fn close_error(payload: &[u8]) -> String {
+    let code = if payload.len() >= 2 {
+        u16::from_be_bytes([payload[0], payload[1]])
+    } else { 0 };
+    match code {
+        4009 => "senha do OBS recusada (confira a senha do obs-websocket)".into(),
+        4006 | 4007 => "OBS recusou a identificação (senha errada?)".into(),
+        _ => "OBS encerrou a conexão".into(),
+    }
 }
 
 /// obs-websocket v5 auth: base64(sha256(base64(sha256(pw+salt))+challenge))
@@ -462,7 +511,7 @@ impl WsClient {
                 a["challenge"].as_str().unwrap_or(""),
             )
         });
-        let mut identify = json!({"op": 1, "d": {"rpcVersion": 1}});
+        let mut identify = json!({"op": 1, "d": {"rpcVersion": 1, "eventSubscriptions": 0}});
         if let Some(auth) = auth {
             identify["d"]["authentication"] = json!(auth);
         }
@@ -491,7 +540,7 @@ impl WsClient {
             match opcode {
                 0xA => return Ok(()), // pong
                 0x9 => self.send_frame(0xA, &payload).await?,
-                0x8 => return Err("OBS encerrou a conexão".into()),
+                0x8 => return Err(close_error(&payload)),
                 _ => {
                     let _ = fin; // events/binary: drain
                 }
@@ -500,7 +549,7 @@ impl WsClient {
         Err("OBS não respondeu ao ping".into())
     }
 
-    async fn set_scene(&mut self, scene: &str) -> Result<(), String> {
+    async fn set_scene(&mut self, scene: &str) -> Result<(), SceneError> {
         let id = self.next_id;
         self.next_id += 1;
         let request = json!({"op": 6, "d": {
@@ -508,10 +557,10 @@ impl WsClient {
             "requestId": id.to_string(),
             "requestData": {"sceneName": scene},
         }});
-        self.send_text(&request.to_string()).await?;
+        self.send_text(&request.to_string()).await.map_err(SceneError::Transport)?;
         // Drain until our response (events may interleave); bounded.
         for _ in 0..16 {
-            let message = self.read_message().await?;
+            let message = self.read_message().await.map_err(SceneError::Transport)?;
             if message["op"].as_u64() == Some(7)
                 && message["d"]["requestId"].as_str() == Some(&id.to_string())
             {
@@ -519,13 +568,16 @@ impl WsClient {
                 if status["result"].as_bool() == Some(true) {
                     return Ok(());
                 }
-                return Err(format!(
-                    "OBS recusou a cena \"{scene}\": {}",
+                // Refused scene (renamed/deleted in OBS): the socket is
+                // healthy — caller keeps the connection and does not
+                // resend until the desired scene/config changes.
+                return Err(SceneError::Refused(format!(
+                    "Cena \"{scene}\" não existe no OBS (renomeada ou apagada?): {}",
                     status["comment"].as_str().unwrap_or("erro desconhecido")
-                ));
+                )));
             }
         }
-        Err("OBS não confirmou a troca de cena".into())
+        Err(SceneError::Transport("OBS não confirmou a troca de cena".into()))
     }
 
     async fn scene_list(&mut self) -> Result<Vec<String>, String> {
@@ -541,6 +593,13 @@ impl WsClient {
             if message["op"].as_u64() == Some(7)
                 && message["d"]["requestId"].as_str() == Some(&id.to_string())
             {
+                if message["d"]["requestStatus"]["result"].as_bool() != Some(true) {
+                    return Err(format!(
+                        "OBS recusou a lista de cenas: {}",
+                        message["d"]["requestStatus"]["comment"]
+                            .as_str().unwrap_or("erro desconhecido")
+                    ));
+                }
                 let scenes = message["d"]["responseData"]["scenes"]
                     .as_array()
                     .map(|list| {
@@ -586,7 +645,7 @@ impl WsClient {
             let (fin, opcode, payload) = self.read_frame().await?;
             match opcode {
                 0x9 => self.send_frame(0xA, &payload).await?, // ping -> pong
-                0x8 => return Err("OBS encerrou a conexão".into()),
+                0x8 => return Err(close_error(&payload)),
                 0x1 | 0x0 => {
                     assembled.extend_from_slice(&payload);
                     if fin {
@@ -671,6 +730,16 @@ mod tests {
         assert_eq!(desired_scene(&cover, &config).as_deref(), Some("Capa"));
         assert_eq!(desired_scene(&part, &config).as_deref(), Some("Reunião"));
         assert_eq!(desired_scene(&hidden, &config), None);
+        let rehearsal = json!({"overlay": {"visible": true, "mode": "cover"},
+            "operation": {"rehearsal": true}});
+        assert_eq!(desired_scene(&rehearsal, &config), None, "ensaio nao troca cena");
+    }
+
+    #[test]
+    fn close_codes_diagnose_auth() {
+        assert!(close_error(&4009u16.to_be_bytes()).contains("senha"));
+        assert!(close_error(&1000u16.to_be_bytes()).contains("encerrou"));
+        assert!(close_error(&[]).contains("encerrou"));
     }
 
     #[test]
@@ -696,5 +765,104 @@ mod tests {
         std::fs::write(password_path(&dir), "segredo\n").unwrap();
         assert_eq!(config_from(&json!({"settings": {}}), &dir).password, "segredo");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Minimal obs-websocket mock: handshake, Hello/Identify/Identified,
+    // then scripted request responses. No new dependency.
+    fn server_frame(opcode: u8, payload: &[u8]) -> Vec<u8> {
+        let mut frame = vec![0x80 | opcode];
+        match payload.len() {
+            n if n < 126 => frame.push(n as u8),
+            n if n <= 0xffff => {
+                frame.push(126);
+                frame.extend_from_slice(&(n as u16).to_be_bytes());
+            }
+            n => {
+                frame.push(127);
+                frame.extend_from_slice(&(n as u64).to_be_bytes());
+            }
+        }
+        frame.extend_from_slice(payload);
+        frame
+    }
+
+    async fn read_client_frame(stream: &mut TcpStream) -> (u8, Vec<u8>) {
+        let mut head = [0u8; 2];
+        stream.read_exact(&mut head).await.unwrap();
+        let opcode = head[0] & 0x0f;
+        let masked = head[1] & 0x80 != 0;
+        let mut len = (head[1] & 0x7f) as usize;
+        if len == 126 {
+            let mut b = [0u8; 2];
+            stream.read_exact(&mut b).await.unwrap();
+            len = u16::from_be_bytes(b) as usize;
+        }
+        let mut mask = [0u8; 4];
+        if masked {
+            stream.read_exact(&mut mask).await.unwrap();
+        }
+        let mut payload = vec![0u8; len];
+        stream.read_exact(&mut payload).await.unwrap();
+        if masked {
+            for (i, byte) in payload.iter_mut().enumerate() {
+                *byte ^= mask[i % 4];
+            }
+        }
+        (opcode, payload)
+    }
+
+    #[tokio::test]
+    async fn mock_obs_refused_scene_keeps_connection_and_bad_auth_diagnosed() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            // Connection 1: identify ok, scene refused, ping answered.
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf).await.unwrap();
+            stream.write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n").await.unwrap();
+            let hello = json!({"op": 0, "d": {"obsWebSocketVersion": "5.x", "rpcVersion": 1}});
+            stream.write_all(&server_frame(0x1, hello.to_string().as_bytes())).await.unwrap();
+            let (_, identify) = read_client_frame(&mut stream).await;
+            let identify: Value = serde_json::from_slice(&identify).unwrap();
+            assert_eq!(identify["d"]["eventSubscriptions"], json!(0));
+            let identified = json!({"op": 2, "d": {"negotiatedRpcVersion": 1}});
+            stream.write_all(&server_frame(0x1, identified.to_string().as_bytes())).await.unwrap();
+            let (_, request) = read_client_frame(&mut stream).await;
+            let request: Value = serde_json::from_slice(&request).unwrap();
+            assert_eq!(request["d"]["requestType"], json!("SetCurrentProgramScene"));
+            let refused = json!({"op": 7, "d": {
+                "requestType": "SetCurrentProgramScene",
+                "requestId": request["d"]["requestId"].clone(),
+                "requestStatus": {"result": false, "code": 600, "comment": "No scene found"}}});
+            stream.write_all(&server_frame(0x1, refused.to_string().as_bytes())).await.unwrap();
+            let (opcode, payload) = read_client_frame(&mut stream).await;
+            assert_eq!(opcode, 0x9, "client ping after refusal");
+            stream.write_all(&server_frame(0xA, &payload)).await.unwrap();
+            // Connection 2: auth close 4009 right after Identify.
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = stream.read(&mut buf).await.unwrap();
+            stream.write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n").await.unwrap();
+            let hello = json!({"op": 0, "d": {"rpcVersion": 1,
+                "authentication": {"challenge": "c", "salt": "s"}}});
+            stream.write_all(&server_frame(0x1, hello.to_string().as_bytes())).await.unwrap();
+            let _ = read_client_frame(&mut stream).await;
+            stream.write_all(&server_frame(0x8, &4009u16.to_be_bytes())).await.unwrap();
+        });
+        let config = Config {
+            enabled: true, host: "127.0.0.1".into(), port,
+            scene_cover: "Capa".into(), scene_part: String::new(),
+            scene_hidden: String::new(), password: String::new(),
+        };
+        let mut ws = WsClient::connect(&config).await.unwrap();
+        match ws.set_scene("Capa").await {
+            Err(SceneError::Refused(e)) => assert!(e.contains("não existe"), "{e}"),
+            _ => panic!("cena recusada deve ser Refused, nao transporte"),
+        }
+        ws.ping().await.unwrap(); // connection survived the refusal
+        drop(ws);
+        let err = WsClient::connect(&config).await.err().unwrap();
+        assert!(err.contains("senha"), "{err}");
+        server.await.unwrap();
     }
 }

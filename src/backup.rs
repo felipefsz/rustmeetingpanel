@@ -41,9 +41,13 @@ fn backup_of(state: &Value) -> Value {
 /// POST /api/cache/prune — free space now (never the active week).
 pub async fn cache_prune(State(app): State<Arc<AppState>>) -> Response {
     let state = app.store.snapshot().await;
-    let before = crate::weekcache::cache_bytes(&app.root);
-    let removed = crate::weekcache::prune_for_state(&app.root, &state);
-    let after = crate::weekcache::cache_bytes(&app.root);
+    let root = app.root.clone();
+    let (before, removed, after) = tokio::task::spawn_blocking(move || {
+        let before = crate::weekcache::cache_bytes(&root);
+        let removed = crate::weekcache::prune_for_state(&root, &state);
+        let after = crate::weekcache::cache_bytes(&root);
+        (before, removed, after)
+    }).await.unwrap_or_default();
     Json(json!({
         "ok": true,
         "removed": removed.len(),
@@ -58,21 +62,59 @@ pub async fn export(State(app): State<Arc<AppState>>) -> Response {
     Json(json!({"ok": true, "backup": backup_of(&state)})).into_response()
 }
 
+/// Shape + size caps: a forged backup must not inflate state.json or
+/// OOM the restore. Legit backups are settings + metadata (media files
+/// themselves are not carried), far below these ceilings.
 fn valid_backup(value: &Value) -> bool {
+    let bounded_array = |v: &Value, max: usize| {
+        v.is_null()
+            || v.as_array().is_some_and(|items| {
+                items.len() <= max
+                    && items.iter().all(|item| {
+                        item.is_object()
+                            && serde_json::to_string(item).is_ok_and(|s| s.len() <= 65_536)
+                    })
+            })
+    };
     value["app"] == json!("meetingpanel")
         && value["kind"] == json!("backup")
         && value["settings"].is_object()
-        && value["mediaItems"].as_array().is_some_and(|items| items.len() <= 5000)
+        && serde_json::to_string(&value["settings"]).is_ok_and(|s| s.len() <= 262_144)
+        && bounded_array(&value["mediaItems"], 5000)
+        && value["mediaItems"].is_array()
+        && bounded_array(&value["speakers"], 128)
+        && bounded_array(&value["profiles"], 64)
+}
+
+/// Settings a backup may carry: `reset` is a settings-screen command,
+/// never data — a forged `reset:"all"` would wipe the just-restored
+/// profiles. Strip it and pre-validate the only hard-error field, so
+/// restore cannot fail halfway after mutating media/profiles.
+fn sanitized_settings(backup: &Value) -> Option<Value> {
+    let mut settings = backup["settings"].clone();
+    if let Some(object) = settings.as_object_mut() {
+        object.remove("reset");
+    }
+    if let Some(lang) = settings.get("sourceLanguage") {
+        let lang = lang.as_str().unwrap_or("").to_lowercase();
+        if !["pt", "en"].contains(&lang.as_str()) {
+            return None;
+        }
+    }
+    Some(settings)
 }
 
 pub async fn restore(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
+    if raw.len() > 32 * 1024 * 1024 {
+        return error("Este arquivo não é um backup válido do Meeting Panel; nada foi alterado. Confira se é o arquivo exportado em Configurações → Restaurar.");
+    }
     let body: Value = match serde_json::from_slice(&raw) {
         Ok(value) => value,
-        Err(_) => return error("Este arquivo não é um backup válido do Meeting Panel."),
+        Err(_) => return error("Este arquivo não é um backup válido do Meeting Panel; nada foi alterado. Confira se é o arquivo exportado em Configurações → Restaurar."),
     };
     let backup = if body["backup"].is_object() { &body["backup"] } else { &body };
-    if !valid_backup(backup) {
-        return error("Este arquivo não é um backup válido do Meeting Panel.");
+    if !valid_backup(backup) || sanitized_settings(backup).is_none() {
+        return error("Este arquivo não é um backup válido do Meeting Panel; nada foi alterado. Confira se é o arquivo exportado em Configurações → Restaurar.");
     }
     if body["confirm"] != json!(true) {
         let current = app.store.snapshot().await;
@@ -84,6 +126,9 @@ pub async fn restore(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                 "version": backup["version"].clone(),
                 "mediaCount": backup["mediaItems"].as_array().map_or(0, Vec::len),
                 "speakerCount": backup["speakers"].as_array().map_or(0, Vec::len),
+                // Honest summary: metadata only, media files stay on
+                // the PC that made the backup.
+                "mediaFilesIncluded": false,
             }
         }))
         .into_response();
@@ -104,18 +149,20 @@ pub async fn restore(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
     // Undo point: current state as a backup, before touching anything.
     // Undo itself must not overwrite it (that made undo a toggle).
     let runtime = app.root.join("storage/runtime");
-    if !is_undo && (std::fs::create_dir_all(&runtime).is_err()
-        || std::fs::write(
-            runtime.join("pre-restore.json"),
-            serde_json::to_string_pretty(&backup_of(&current)).unwrap_or_default(),
-        )
-        .is_err())
-    {
-        return error("Não foi possível guardar o estado atual antes de restaurar.");
-    }
-    if is_undo {
-        // Consume the undo point so a second undo cannot re-apply.
-        let _ = std::fs::remove_file(runtime.join("pre-restore.json"));
+    if !is_undo {
+        // Atomic undo point (temp + rename): a crash mid-write must not
+        // corrupt the only way back.
+        let tmp = runtime.join("pre-restore.json.tmp");
+        let written = std::fs::create_dir_all(&runtime).is_ok()
+            && std::fs::write(
+                &tmp,
+                serde_json::to_string_pretty(&backup_of(&current)).unwrap_or_default(),
+            )
+            .is_ok()
+            && std::fs::rename(&tmp, runtime.join("pre-restore.json")).is_ok();
+        if !written {
+            return error("Não foi possível guardar o estado atual antes de restaurar.");
+        }
     }
     let media_items = backup["mediaItems"].clone();
     let speakers = backup["speakers"].clone();
@@ -131,19 +178,25 @@ pub async fn restore(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                 state["profiles"] = profiles;
                 state["activeProfileId"] = active_profile;
                 crate::profiles::normalize_profiles(state);
-            } else {
-                state["profiles"] = json!([]);
-                state["activeProfileId"] = json!("");
             }
+            // Profiles absent (old backup): keep the current ones, the
+            // same merge rule speakers/settings already followed.
         })
         .await;
-    // Settings through the validated settings path.
-    let payload = json!({"settings": backup["settings"].clone()});
-    crate::update::settings_post(
-        State(app),
+    // Settings through the validated settings path (reset stripped and
+    // language pre-validated above, so this cannot fail halfway).
+    let payload = json!({"settings": sanitized_settings(backup).unwrap_or_default()});
+    let response = crate::update::settings_post(
+        State(app.clone()),
         Bytes::from(serde_json::to_vec(&payload).unwrap_or_default()),
     )
-    .await
+    .await;
+    if is_undo && response.status().is_success() {
+        // Consume the undo point only after it applied: a failed undo
+        // must not lose the way back, a successful one must not toggle.
+        let _ = std::fs::remove_file(runtime.join("pre-restore.json"));
+    }
+    response
 }
 
 pub async fn undo_restore(State(app): State<Arc<AppState>>) -> Response {
@@ -166,7 +219,10 @@ pub async fn undo_restore(State(app): State<Arc<AppState>>) -> Response {
 /// Redacted diagnostics text the user can read before copying.
 pub async fn diagnostics(State(app): State<Arc<AppState>>) -> Response {
     let state = app.store.snapshot().await;
-    let cache = crate::weekcache::cache_bytes(&app.root);
+    let root = app.root.clone();
+    let cache = tokio::task::spawn_blocking(move || {
+        crate::weekcache::cache_bytes(&root)
+    }).await.unwrap_or(0);
     let quota = state["settings"]["cacheMaxGb"].as_i64().unwrap_or(8).clamp(2, 64) as u64
         * 1024 * 1024 * 1024;
     let text = format!(
@@ -195,5 +251,27 @@ mod tests {
         assert!(valid_backup(&backup));
         assert!(backup.get("obsPassword").is_none());
         assert!(!valid_backup(&json!({"app": "other"})));
+    }
+
+    #[test]
+    fn forged_backup_is_refused_and_reset_is_stripped() {
+        let mut backup = backup_of(&json!({"settings": {"reset": "all"},
+            "mediaItems": [], "overlay": {"speakers": []}}));
+        assert!(valid_backup(&backup));
+        let settings = sanitized_settings(&backup).unwrap();
+        assert!(settings.get("reset").is_none(), "reset nunca viaja no backup");
+        backup["settings"] = json!({"sourceLanguage": "xx"});
+        assert!(sanitized_settings(&backup).is_none());
+        backup["settings"] = json!({"sourceLanguage": "en"});
+        assert!(sanitized_settings(&backup).is_some());
+        // Oversized/forged shapes fail closed.
+        backup["mediaItems"] = json!(vec![json!({"x": "y".repeat(70_000)})]);
+        assert!(!valid_backup(&backup));
+        backup["mediaItems"] = json!([]);
+        backup["profiles"] = json!(vec![json!({}); 65]);
+        assert!(!valid_backup(&backup));
+        backup["profiles"] = json!([]);
+        backup["speakers"] = json!("nao-e-lista");
+        assert!(!valid_backup(&backup));
     }
 }

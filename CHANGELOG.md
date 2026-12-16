@@ -52,6 +52,26 @@
 - Varredura de qualidade: calendário navegável por teclado de verdade,
   picker de perfis sempre abre em modo escolha, 41 textos PT/EN que
   faltavam nas telas novas e calendário trocando de idioma junto.
+- Primeiro load sem compressão síncrona: assets pré-comprimidos em
+  segundo plano no boot, nível gzip mais barato e 304 frio sem
+  comprimir; aparelho só-ver abrindo o painel é levado ao controle
+  com explicação (302, nunca permanente).
+- Backup/restore à prova de arquivo forjado: `reset` nunca viaja no
+  backup, idioma inválido recusa sem mutar nada, tetos de tamanho,
+  ponto de desfazer atômico e consumido só após aplicar; resumo avisa
+  que arquivos de mídia não vão no backup. Drill completo em
+  `tests/backup-drill.cjs`.
+- Atualização: rollback não sobe processo duplicado, download sem
+  timeout total em conexão lenta e tamanho conferido.
+- OBS: ensaio segura a troca de cena de verdade, cena renomeada/apagada
+  não derruba a conexão nem entra em loop, senha errada diagnosticada
+  pelo código de fechamento, status não mente cena velha e página do
+  app não sonda OBS desligado. Mock obs-websocket nos testes.
+- Biblioteca grande: quota alcança `cache/shared/media` (órfãos mais
+  antigos, referenciados nunca), varreduras de cache fora das workers
+  async e busca de mídias com acento/debounce.
+- Guia rápido PT/EN em `docs/guide.html`, embutido no exe em `/guide`
+  (offline) e ligado da página de download e do cabeçalho do painel.
 
 ## v2.4.0
 

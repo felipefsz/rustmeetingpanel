@@ -420,6 +420,16 @@ async fn serve(port: u16) {
     {
         mdns::spawn(port);
     }
+    // Pre-compress embedded assets off the request path: the first LAN
+    // load used to pay ~125 ms of gzip on tokio workers. Dev checkouts
+    // serve the disk copy instead; those misses stay lazy (cached).
+    tokio::task::spawn_blocking(|| {
+        for name in WebAssets::iter() {
+            if let Some(asset) = WebAssets::get(&name) {
+                static_assets::warm(&asset.data, static_assets::mime_for(&name));
+            }
+        }
+    });
     let app_state = Arc::new(AppState::new(root.clone(), port, lan_bound, store));
     let app = Router::new()
         .route("/", get(|| async { Redirect::permanent("/panel") }))
@@ -428,6 +438,13 @@ async fn serve(port: u16) {
         }))
         .route("/panel", get(|headers: axum::http::HeaderMap| async move {
             page_asset("panel.html", &headers)
+        }))
+        // Quick guide: single source in docs/guide.html, embedded so it
+        // works offline in the exe and on the download site alike.
+        .route("/guide", get(|headers: axum::http::HeaderMap| async move {
+            static_assets::respond(
+                std::borrow::Cow::Borrowed(include_bytes!("../docs/guide.html").as_slice()),
+                "text/html; charset=utf-8", StatusCode::OK, &headers)
         }))
         .route("/overlay", get(|headers: axum::http::HeaderMap| async move {
             page_asset("overlay.html", &headers)
@@ -665,6 +682,11 @@ async fn auth_middleware(
             }
             next.run(request).await
         }
+        auth::Access::Redirect(location) => (
+            StatusCode::FOUND,
+            [(axum::http::header::LOCATION, location),
+             (axum::http::header::CACHE_CONTROL, "no-store")],
+        ).into_response(),
         auth::Access::Deny(status, code, message) => (
             StatusCode::from_u16(status).unwrap_or(StatusCode::FORBIDDEN),
             Json(json!({"ok": false, "error": message, "errorCode": code})),

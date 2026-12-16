@@ -423,6 +423,11 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 5000);
 }
 $("toastClose").addEventListener("click", () => { clearTimeout(toastTimer); $("toast").hidden = true; });
+// View-only devices redirected from /panel land here with an explanation.
+if (new URLSearchParams(location.search).get("notice") === "view-only") {
+  history.replaceState(null, "", location.pathname);
+  toast("Este aparelho está pareado só para ver. Para operar: no PC, revogue este aparelho e pareie de novo escolhendo Operar.");
+}
 
 // Navegação inferior (Tab Bar) + menu superior + tema: mobile-kit.js.
 const VIEW_TITLES = { home: "Meeting Panel", parts: "Partes", media: "Mídias", more: "Mais" };

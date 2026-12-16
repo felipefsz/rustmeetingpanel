@@ -181,7 +181,7 @@ fn obs_fingerprint(state: &Value) -> String {
     let s = &state["settings"];
     let overlay = &state["overlay"];
     format!(
-        "{}|{}|{}|{}|{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}",
         s["obsEnabled"].as_bool().unwrap_or(false),
         s["obsHost"].as_str().unwrap_or(""),
         s["obsPort"].as_u64().unwrap_or(0),
@@ -190,6 +190,9 @@ fn obs_fingerprint(state: &Value) -> String {
         s["obsSceneHidden"].as_str().unwrap_or(""),
         overlay["visible"].as_bool().unwrap_or(false),
         overlay["mode"].as_str().unwrap_or(""),
+        // Rehearsal gates scene switching (obs::desired_scene): toggling
+        // it alone must recalculate, or scenes switch during rehearsal.
+        state["operation"]["rehearsal"].as_bool().unwrap_or(false),
     )
 }
 

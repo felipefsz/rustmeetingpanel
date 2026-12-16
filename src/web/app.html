@@ -380,7 +380,7 @@ async function refresh() {
       $("obsHost").value = oc.host || "";
       $("obsPort").value = oc.port || 4455;
       $("obsSceneCover").value = oc.sceneCover || "";
-      fetch("/api/obs/scenes").then(r => r.json()).then(data => {
+      if (oc.enabled) fetch("/api/obs/scenes").then(r => r.json()).then(data => {
         const list = $("obsScenes");
         list.replaceChildren(...(data.scenes || []).map(name => {
           const option = document.createElement("option");

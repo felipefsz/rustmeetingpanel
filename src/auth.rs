@@ -31,6 +31,9 @@ use std::net::IpAddr;
 pub enum Access {
     Allow,
     Deny(u16, &'static str, &'static str),
+    /// 302 to a path (never permanent: a device promoted to "operate"
+    /// must not stay pinned by a cached redirect).
+    Redirect(&'static str),
 }
 
 /// How much of the state snapshot a client may receive on `/api/state`
@@ -206,6 +209,16 @@ pub fn authorize(info: &RequestInfo) -> Access {
     let Some(role) = info.role else {
         return UNAUTHORIZED;
     };
+    // The panel is the operator surface; a view-only device landing on
+    // it got a broken half-panel (reduced snapshot, 403s). Send it to
+    // its real surface with an explanation. Operate keeps today's
+    // behavior; loopback returned above and never reaches this.
+    if role != "operate"
+        && matches!(info.method, "GET" | "HEAD")
+        && matches!(info.path, "/" | "/panel" | "/panel.html")
+    {
+        return Access::Redirect("/remote?notice=view-only");
+    }
     if is_localhost_only(info.method, info.path) {
         return LOCAL_ONLY;
     }
@@ -310,7 +323,22 @@ mod tests {
     fn view_is_read_only_allowlist() {
         assert_eq!(authorize(&remote("GET", "/api/state", Some("view"))), Access::Allow);
         assert_eq!(authorize(&remote("GET", "/api/events", Some("view"))), Access::Allow);
-        assert_eq!(authorize(&remote("GET", "/panel.html", Some("view"))), Access::Allow);
+        assert_eq!(
+            authorize(&remote("GET", "/panel.html", Some("view"))),
+            Access::Redirect("/remote?notice=view-only")
+        );
+        for path in ["/", "/panel"] {
+            assert_eq!(
+                authorize(&remote("GET", path, Some("view"))),
+                Access::Redirect("/remote?notice=view-only"),
+                "{path}"
+            );
+            assert_eq!(authorize(&remote("GET", path, Some("operate"))), Access::Allow, "{path}");
+        }
+        assert_eq!(authorize(&remote("HEAD", "/panel", Some("view"))),
+            Access::Redirect("/remote?notice=view-only"));
+        assert_eq!(authorize(&remote("GET", "/remote", Some("view"))), Access::Allow);
+        assert_eq!(authorize(&remote("POST", "/panel", Some("view"))), VIEW_ONLY);
         assert_eq!(authorize(&remote("GET", "/api/sources/status", Some("view"))), FORBIDDEN);
         assert_eq!(authorize(&remote("POST", "/api/timer", Some("view"))), VIEW_ONLY);
     }

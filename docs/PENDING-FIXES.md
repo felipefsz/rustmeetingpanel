@@ -58,7 +58,6 @@ foram verificados no código/testes; o restante é o que falta de verdade.
 - [x] SSE reautentica a cada ping/emissão: revogar aparelho ou expirar
       sessão encerra o stream; troca de papel reflete sem reconectar.
 - [x] `/api/calendar` não serve mais `profileKey`/`fetchedOn` (guid).
-- [ ] Depois da publicação: compressão no primeiro load é síncrona
-      (gzip best por asset, cacheado); avaliar pré-comprimir no build
-      se o boot em PC fraco reclamar. View abrindo `/panel` direto
-      recebe snapshot reduzido (superfície do view é o remote).
+- [x] Compressão no primeiro load: prewarm em background no boot,
+      gzip nível 6 e 304 frio sem comprimir. View abrindo `/panel`
+      direto é redirecionado (302) ao `/remote` com explicação.

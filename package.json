@@ -48,7 +48,8 @@
     "test:kit-browser": "node ./tests/kit-browser.cjs",
     "test:soak": "node ./tests/soak.cjs",
     "test:mobile": "node ./tests/mobile-responsive.cjs",
-    "test:versioninfo": "node ./tests/versioninfo-static.cjs"
+    "test:versioninfo": "node ./tests/versioninfo-static.cjs",
+    "test:backup-drill": "node ./tests/backup-drill.cjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

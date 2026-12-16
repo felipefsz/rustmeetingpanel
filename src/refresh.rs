@@ -1839,7 +1839,10 @@ async fn run(app: Arc<AppState>, year: i64, week: i64, weekend: bool, generation
             let _ = weekcache::save(&app.root, &meeting);
             let mut prune_state = app.store.snapshot().await;
             prune_state["meeting"] = meeting.clone();
-            let expired = weekcache::prune_for_state(&app.root, &prune_state);
+            let prune_root = app.root.clone();
+            let expired = tokio::task::spawn_blocking(move || {
+                weekcache::prune_for_state(&prune_root, &prune_state)
+            }).await.unwrap_or_default();
             app.store.update(|state| {
                 weekcache::drop_media_items(state, &expired);
                 weekcache::activate(&app.root, state, meeting, "online");

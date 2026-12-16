@@ -67,6 +67,12 @@ fn meeting_summary(snapshot: &Value) -> Value {
 pub async fn status(State(state): State<Arc<crate::AppState>>) -> Json<Value> {
     let snapshot = state.store.snapshot().await;
     let log = read_log_tail(&state.root.join("storage/meetingpanel.log"));
+    // Full cache walk off the async worker (big libraries made the
+    // app page poll stall every other request).
+    let cache_root = state.root.clone();
+    let cache_bytes = tokio::task::spawn_blocking(move || {
+        crate::weekcache::cache_bytes(&cache_root)
+    }).await.unwrap_or(0);
     Json(json!({
         "ok": true,
         "appName": "Meeting Panel",
@@ -96,7 +102,7 @@ pub async fn status(State(state): State<Arc<crate::AppState>>) -> Json<Value> {
             "sceneHidden": text(&snapshot["settings"], "obsSceneHidden"),
             "passwordSet": crate::obs::password_set(&state.root),
         },
-        "cacheBytes": crate::weekcache::cache_bytes(&state.root),
+        "cacheBytes": cache_bytes,
         "cacheMaxBytes": snapshot["settings"]["cacheMaxGb"].as_i64().unwrap_or(8).clamp(2, 64) as u64 * 1024 * 1024 * 1024,
         "logLines": log_tail(&log, 50),
     }))

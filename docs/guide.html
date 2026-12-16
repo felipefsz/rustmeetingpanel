@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meeting Panel — Guia rápido / Quick guide</title>
+<meta name="description" content="Guia rápido do Meeting Panel: primeira execução, perfis, OBS, celular, atualização e problemas comuns.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='102' fill='%23171512'/%3E%3Crect x='113' y='113' width='67' height='286' rx='33' fill='%232a6b77'/%3E%3Crect x='223' y='113' width='67' height='286' rx='33' fill='%23ab7800'/%3E%3Crect x='333' y='113' width='67' height='286' rx='33' fill='%23942924'/%3E%3C/svg%3E">
+<style>
+  :root { color-scheme:light dark; --paper:#f6f5f2; --ink:#292929; --muted:#5c5850; --line:#d9d5cf;
+    --teal:#2a6b77; --teal-fill:#2a6b77; --gold:#ab7800; --card:#fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --paper:#171512; --ink:#f0ede6; --muted:#b8b2a4; --line:#3a362e;
+      --teal:#4d97a3; --card:#211e19; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI",sans-serif; line-height:1.55; }
+  main { max-width:52rem; margin:0 auto; padding:1.5rem 1.25rem 3rem; }
+  header { display:flex; align-items:center; gap:.75rem; }
+  header .mark { width:2.25rem; height:2.25rem; border-radius:4px; }
+  .lang { margin-left:auto; display:flex; border:1px solid var(--line);
+    border-radius:4px; overflow:hidden; }
+  .lang button { border:0; background:transparent; color:var(--muted);
+    padding:.45rem .8rem; font:inherit; cursor:pointer; min-height:44px; }
+  .lang button[aria-pressed="true"] { background:var(--teal-fill); color:#fff; }
+  h1 { font-size:clamp(1.7rem,5vw,2.5rem); line-height:1.15; margin:2rem 0 .5rem; }
+  .lede { color:var(--muted); margin:0 0 1.4rem; }
+  nav.toc { display:flex; flex-wrap:wrap; gap:.5rem; margin:0 0 1rem; }
+  nav.toc a { display:inline-flex; align-items:center; min-height:44px; padding:.4rem .8rem;
+    border:1px solid var(--line); border-radius:4px; color:var(--teal); text-decoration:none; }
+  section { margin-top:2rem; border-top:1px solid var(--line); padding-top:1.2rem; }
+  h2 { font-size:1.25rem; margin:0 0 .6rem; }
+  ol, ul { padding-left:1.3rem; margin:.4rem 0; }
+  li { margin:.35rem 0; }
+  code { background:var(--card); border:1px solid var(--line); border-radius:4px; padding:.05rem .35rem; }
+  .note { border:1px solid var(--line); border-left:4px solid var(--gold);
+    border-radius:4px; background:var(--card); padding:.9rem 1.1rem; }
+  a:focus-visible, button:focus-visible { outline:3px solid var(--gold); outline-offset:2px; }
+  footer { margin-top:3rem; border-top:1px solid var(--line); padding-top:1rem;
+    color:var(--muted); font-size:.92rem; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <svg class="mark" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="102" fill="#171512"/><rect x="113" y="113" width="67" height="286" rx="33" fill="#2a6b77"/><rect x="223" y="113" width="67" height="286" rx="33" fill="#ab7800"/><rect x="333" y="113" width="67" height="286" rx="33" fill="#942924"/></svg>
+    <strong>Meeting Panel</strong>
+    <div class="lang" role="group" aria-label="Idioma / Language">
+      <button type="button" id="langPt" aria-pressed="true">PT</button>
+      <button type="button" id="langEn" aria-pressed="false">EN</button>
+    </div>
+  </header>
+
+  <h1 data-pt="Guia rápido" data-en="Quick guide">Guia rápido</h1>
+  <p class="lede" data-pt="O essencial para operar a reunião: primeira vez, OBS, perfis de congregação, celular, atualização e o que fazer quando algo não vai."
+     data-en="The essentials to run the meeting: first run, OBS, congregation profiles, phone, updates and what to do when something misbehaves.">O essencial para operar a reunião: primeira vez, OBS, perfis de congregação, celular, atualização e o que fazer quando algo não vai.</p>
+
+  <nav class="toc">
+    <a href="download.html" id="guideBack" data-pt="← Voltar" data-en="← Back">← Voltar</a>
+    <a href="#start" data-pt="Começar" data-en="Start">Começar</a>
+    <a href="#obs" data-pt="OBS" data-en="OBS">OBS</a>
+    <a href="#profiles" data-pt="Perfis" data-en="Profiles">Perfis</a>
+    <a href="#run" data-pt="Operar" data-en="Run">Operar</a>
+    <a href="#phone" data-pt="Celular" data-en="Phone">Celular</a>
+    <a href="#update" data-pt="Atualizar" data-en="Update">Atualizar</a>
+    <a href="#trouble" data-pt="Problemas" data-en="Trouble">Problemas</a>
+  </nav>
+
+  <section id="start">
+    <h2 data-pt="1. Baixar e abrir" data-en="1. Download and open">1. Baixar e abrir</h2>
+    <ol>
+      <li data-pt="Baixe o arquivo da sua plataforma na página de download e abra. No Windows o painel abre numa janela própria; no Linux, depois de baixar, rode chmod +x meetingpanel uma vez."
+          data-en="Download the file for your platform from the download page and open it. On Windows the panel opens in its own window; on Linux, run chmod +x meetingpanel once after downloading.">Baixe o arquivo da sua plataforma na página de download e abra. No Windows o painel abre numa janela própria; no Linux, depois de baixar, rode chmod +x meetingpanel uma vez.</li>
+      <li data-pt="Se o Windows mostrar o aviso do SmartScreen, é porque o programa é gratuito e não tem certificado pago de assinatura. Baixando do GitHub do projeto, clique em “Mais informações” → “Executar assim mesmo”."
+          data-en="If Windows shows the SmartScreen warning, it is because the program is free and has no paid signing certificate. When downloaded from the project's GitHub, click “More info” → “Run anyway”.">Se o Windows mostrar o aviso do SmartScreen, é porque o programa é gratuito e não tem certificado pago de assinatura. Baixando do GitHub do projeto, clique em “Mais informações” → “Executar assim mesmo”.</li>
+      <li data-pt="Na primeira vez, escolha a congregação nas configurações (busca pelo nome) e confira o circuito e o grupo A/B. A semana atual carrega sozinha; o conteúdo fica em cache para funcionar offline depois."
+          data-en="On first run, pick the congregation in settings (search by name) and check the circuit and A/B group. The current week loads by itself; content is cached to work offline afterwards.">Na primeira vez, escolha a congregação nas configurações (busca pelo nome) e confira o circuito e o grupo A/B. A semana atual carrega sozinha; o conteúdo fica em cache para funcionar offline depois.</li>
+    </ol>
+  </section>
+
+  <section id="obs">
+    <h2 data-pt="2. Ligar no OBS" data-en="2. Connect OBS">2. Ligar no OBS</h2>
+    <ol>
+      <li data-pt="No OBS, adicione uma fonte Navegador de 1920×1080 apontando para o endereço de saída que o painel mostra (termina em /overlay). É essa fonte que vai para a transmissão."
+          data-en="In OBS, add a 1920×1080 Browser source pointing to the output address the panel shows (it ends in /overlay). That source is what goes on air.">No OBS, adicione uma fonte Navegador de 1920×1080 apontando para o endereço de saída que o painel mostra (termina em /overlay). É essa fonte que vai para a transmissão.</li>
+      <li data-pt="Opcional: ative o obs-websocket no OBS e nas configurações do painel para trocar de cena sozinho (capa, parte, oculto). A senha fica guardada só no seu PC, nunca no estado compartilhado."
+          data-en="Optional: enable obs-websocket in OBS and in the panel settings to switch scenes automatically (cover, part, hidden). The password stays only on your PC, never in shared state.">Opcional: ative o obs-websocket no OBS e nas configurações do painel para trocar de cena sozinho (capa, parte, oculto). A senha fica guardada só no seu PC, nunca no estado compartilhado.</li>
+      <li data-pt="Antes da reunião, use o modo ensaio e o checklist: no ensaio nada vai para o OBS, então dá para treinar sem medo."
+          data-en="Before the meeting, use rehearsal mode and the checklist: in rehearsal nothing reaches OBS, so you can practice safely.">Antes da reunião, use o modo ensaio e o checklist: no ensaio nada vai para o OBS, então dá para treinar sem medo.</li>
+    </ol>
+  </section>
+
+  <section id="profiles">
+    <h2 data-pt="3. Perfis de congregação" data-en="3. Congregation profiles">3. Perfis de congregação</h2>
+    <ul>
+      <li data-pt="Um mesmo PC pode atender duas ou mais congregações: cada perfil guarda congregação, circuito A/B, horários e datas (visita do viajante, assembleia, congresso, Celebração)."
+          data-en="One PC can serve two or more congregations: each profile keeps its congregation, A/B circuit, times and dates (circuit overseer visit, assembly, convention, Memorial).">Um mesmo PC pode atender duas ou mais congregações: cada perfil guarda congregação, circuito A/B, horários e datas (visita do viajante, assembleia, congresso, Celebração).</li>
+      <li data-pt="Com mais de um perfil, o painel pergunta quem vai usar ao abrir, como uma tela de perfis. Trocar no meio de uma reunião ao vivo pede confirmação."
+          data-en="With more than one profile, the panel asks who is using it on open, like a profile picker. Switching during a live meeting asks for confirmation.">Com mais de um perfil, o painel pergunta quem vai usar ao abrir, como uma tela de perfis. Trocar no meio de uma reunião ao vivo pede confirmação.</li>
+      <li data-pt="As datas do calendário aparecem como selo na semana: assembleia do seu grupo, congresso de três dias, semana da visita e o dia da Celebração (sem reunião)."
+          data-en="Calendar dates show as a badge on the week: your group's assembly, the three-day convention, the visit week and Memorial day (no meeting).">As datas do calendário aparecem como selo na semana: assembleia do seu grupo, congresso de três dias, semana da visita e o dia da Celebração (sem reunião).</li>
+    </ul>
+  </section>
+
+  <section id="run">
+    <h2 data-pt="4. Operar a reunião" data-en="4. Run the meeting">4. Operar a reunião</h2>
+    <ul>
+      <li data-pt="Iniciar o cronômetro mostra a capa; tirar a capa começa os comentários iniciais de 1 minuto. O cântico conta a partir do play; as outras partes contam fora da tela de capa, na ordem do programa."
+          data-en="Starting the timer shows the cover; removing it starts the 1-minute opening comments. The song counts from play; other parts count while off the cover screen, in program order.">Iniciar o cronômetro mostra a capa; tirar a capa começa os comentários iniciais de 1 minuto. O cântico conta a partir do play; as outras partes contam fora da tela de capa, na ordem do programa.</li>
+      <li data-pt="Ctrl+K busca partes, mídias, cânticos, pessoas e comandos. A linha do tempo mostra o ritmo: planejado contra o tempo real."
+          data-en="Ctrl+K searches parts, media, songs, people and commands. The timeline shows pacing: planned versus actual time.">Ctrl+K busca partes, mídias, cânticos, pessoas e comandos. A linha do tempo mostra o ritmo: planejado contra o tempo real.</li>
+      <li data-pt="Mídias da semana, playlists e arquivos seus ficam na visão de mídias, com busca (acentos não importam) e seleção múltipla."
+          data-en="Weekly media, playlists and your own files live in the media view, with search (accents do not matter) and multi-select.">Mídias da semana, playlists e arquivos seus ficam na visão de mídias, com busca (acentos não importam) e seleção múltipla.</li>
+    </ul>
+  </section>
+
+  <section id="phone">
+    <h2 data-pt="5. Celular como controle" data-en="5. Phone as remote">5. Celular como controle</h2>
+    <ol>
+      <li data-pt="O controle pelo celular é opcional e desligado por padrão. Ligue a rede local nas configurações do PC e reinicie o painel."
+          data-en="Phone control is optional and off by default. Turn on the local network in the PC settings and restart the panel.">O controle pelo celular é opcional e desligado por padrão. Ligue a rede local nas configurações do PC e reinicie o painel.</li>
+      <li data-pt="Leia o QR code com o celular, na mesma rede Wi-Fi. Papel “só ver” acompanha; papel “operar” controla. Configurações, uploads e atualização continuam só no PC."
+          data-en="Scan the QR code with the phone, on the same Wi-Fi. The “view” role follows along; the “operate” role controls. Settings, uploads and updates stay on the PC only.">Leia o QR code com o celular, na mesma rede Wi-Fi. Papel “só ver” acompanha; papel “operar” controla. Configurações, uploads e atualização continuam só no PC.</li>
+      <li data-pt="O tema do celular é do aparelho: claro, escuro ou do sistema, independente do PC."
+          data-en="The phone theme belongs to the device: light, dark or system, independent from the PC.">O tema do celular é do aparelho: claro, escuro ou do sistema, independente do PC.</li>
+      <li data-pt="Para mudar o papel de um aparelho já pareado: no PC, revogue o aparelho na página do app e pareie de novo escolhendo “Operar”."
+          data-en="To change an already paired device's role: on the PC, revoke the device on the app page and pair again choosing “Operate”.">Para mudar o papel de um aparelho já pareado: no PC, revogue o aparelho na página do app e pareie de novo escolhendo “Operar”.</li>
+    </ol>
+  </section>
+
+  <section id="update">
+    <h2 data-pt="6. Atualizar e fazer backup" data-en="6. Update and back up">6. Atualizar e fazer backup</h2>
+    <ul>
+      <li data-pt="No Windows, a atualização é pelo próprio painel: ele confere o SHA-256 publicado, testa a versão nova antes de trocar e volta sozinho se ela não abrir. A cópia antiga some depois que a nova prova que abre."
+          data-en="On Windows, updates happen inside the panel: it verifies the published SHA-256, tests the new version before swapping and rolls back by itself if it fails to open. The old copy disappears once the new one proves it opens.">No Windows, a atualização é pelo próprio painel: ele confere o SHA-256 publicado, testa a versão nova antes de trocar e volta sozinho se ela não abrir. A cópia antiga some depois que a nova prova que abre.</li>
+      <li data-pt="No Linux, baixe o binário/AppImage novo e substitua o arquivo; seus dados ficam onde estão."
+          data-en="On Linux, download the new binary/AppImage and replace the file; your data stays put.">No Linux, baixe o binário/AppImage novo e substitua o arquivo; seus dados ficam onde estão.</li>
+      <li data-pt="Backup nas configurações guarda perfis, ajustes e a lista de mídias (os arquivos de mídia em si ficam no PC). Restaurar pede confirmação e guarda um ponto de desfazer."
+          data-en="Backup in settings saves profiles, preferences and the media list (the media files themselves stay on the PC). Restoring asks for confirmation and keeps an undo point.">Backup nas configurações guarda perfis, ajustes e a lista de mídias (os arquivos de mídia em si ficam no PC). Restaurar pede confirmação e guarda um ponto de desfazer.</li>
+    </ul>
+  </section>
+
+  <section id="trouble">
+    <h2 data-pt="7. Problemas comuns" data-en="7. Common problems">7. Problemas comuns</h2>
+    <ul>
+      <li data-pt="Sem internet: a semana e as mídias já baixadas continuam no cache. Baixe com antecedência e confira a prontidão no checklist."
+          data-en="No internet: the week and media already downloaded stay in cache. Download ahead of time and check readiness in the checklist.">Sem internet: a semana e as mídias já baixadas continuam no cache. Baixe com antecedência e confira a prontidão no checklist.</li>
+      <li data-pt="OBS não conecta: confira se o obs-websocket está ligado, a porta e a senha; cena renomeada no OBS aparece como erro no painel sem derrubar a conexão."
+          data-en="OBS will not connect: check obs-websocket is on, the port and the password; a scene renamed in OBS shows as an error in the panel without dropping the connection.">OBS não conecta: confira se o obs-websocket está ligado, a porta e a senha; cena renomeada no OBS aparece como erro no painel sem derrubar a conexão.</li>
+      <li data-pt="Celular não entra: mesmo Wi-Fi, rede local ligada e painel reiniciado depois de ligar. Aparelho só-ver que abrir o painel é levado ao controle com explicação."
+          data-en="Phone will not join: same Wi-Fi, local network on, and the panel restarted after turning it on. A view-only device opening the panel is taken to the remote with an explanation.">Celular não entra: mesmo Wi-Fi, rede local ligada e painel reiniciado depois de ligar. Aparelho só-ver que abrir o painel é levado ao controle com explicação.</li>
+      <li data-pt="Cache cheio: configurações mostram o uso e o botão de liberar espaço; a quota apaga semanas velhas e vídeos órfãos, nunca a semana ativa."
+          data-en="Cache full: settings show usage and a free-space button; the quota drops old weeks and orphan videos, never the active week.">Cache cheio: configurações mostram o uso e o botão de liberar espaço; a quota apaga semanas velhas e vídeos órfãos, nunca a semana ativa.</li>
+      <li data-pt="Para pedir ajuda, copie o diagnóstico em Configurações → Restaurar: ele é resumido e sem segredos."
+          data-en="To ask for help, copy the diagnostics in Settings → Restore: it is summarized and secret-free.">Para pedir ajuda, copie o diagnóstico em Configurações → Restaurar: ele é resumido e sem segredos.</li>
+    </ul>
+    <p class="note" data-pt="Privacidade: sem conta, sem nuvem, sem telemetria. Tudo fica no seu PC e, se você ligar, na sua rede local."
+       data-en="Privacy: no account, no cloud, no telemetry. Everything stays on your PC and, if you turn it on, your local network.">Privacidade: sem conta, sem nuvem, sem telemetria. Tudo fica no seu PC e, se você ligar, na sua rede local.</p>
+  </section>
+
+  <footer>
+    <p data-pt="Projeto independente, sem vínculo com JW.ORG, com as Testemunhas de Jeová ou com a Watch Tower Bible and Tract Society."
+       data-en="Independent project, not affiliated with JW.ORG, Jehovah's Witnesses or Watch Tower Bible and Tract Society.">Projeto independente, sem vínculo com JW.ORG, com as Testemunhas de Jeová ou com a Watch Tower Bible and Tract Society.</p>
+    <p><a href="https://github.com/felipefsz/rustmeetingpanel">github.com/felipefsz/rustmeetingpanel</a></p>
+  </footer>
+</main>
+<script>
+  (function () {
+    var nodes = document.querySelectorAll("[data-pt]");
+    function setLang(lang) {
+      document.documentElement.lang = lang === "en" ? "en" : "pt-BR";
+      nodes.forEach(function (el) { el.textContent = el.dataset[lang]; });
+      document.getElementById("langPt").setAttribute("aria-pressed", String(lang === "pt"));
+      document.getElementById("langEn").setAttribute("aria-pressed", String(lang === "en"));
+      try { localStorage.setItem("mp-download-lang", lang); } catch (e) {}
+    }
+    document.getElementById("langPt").addEventListener("click", function () { setLang("pt"); });
+    document.getElementById("langEn").addEventListener("click", function () { setLang("en"); });
+    var saved = null;
+    try { saved = localStorage.getItem("mp-download-lang"); } catch (e) {}
+    var fromUrl = new URLSearchParams(location.search).get("lang");
+    var initial = fromUrl || saved || ((navigator.language || "pt").toLowerCase().indexOf("pt") === 0 ? "pt" : "en");
+    setLang(initial === "en" ? "en" : "pt");
+    document.getElementById("guideBack").addEventListener("click", function (event) {
+      if (history.length > 1) { event.preventDefault(); history.back(); }
+    });
+  })();
+</script>
+</body>
+</html>

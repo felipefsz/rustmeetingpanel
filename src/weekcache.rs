@@ -449,15 +449,7 @@ pub fn prune(
     let mut referenced: HashSet<String> = HashSet::new();
     for meeting in meetings.iter().chain(active_meeting) {
         if let Some(items) = meeting["mediaLibrary"].as_array() {
-            for item in items {
-                if let Some(name) = item["url"]
-                    .as_str()
-                    .and_then(|url| url.split('?').next()?.rsplit('/').next())
-                    .filter(|name| !name.is_empty())
-                {
-                    referenced.insert(name.to_string());
-                }
-            }
+            collect_referenced(items, &mut referenced);
         }
     }
     let cutoff = SystemTime::now() - Duration::from_secs(14 * 24 * 3600);
@@ -480,8 +472,29 @@ pub fn prune(
     expired_ids
 }
 
-/// Total bytes under root/cache, without following symlinks.
-pub fn cache_bytes(root: &Path) -> u64 {
+/// Names in cache/shared/media that items still point at. Official
+/// library URLs are remote (https://…jw-cdn.org/…/file.mp4) and the
+/// file on disk carries a hash prefix (download::local_name), so the
+/// basename alone never matches — collecting only it deleted videos
+/// of the active meeting under quota pressure.
+fn collect_referenced(items: &[Value], referenced: &mut HashSet<String>) {
+    for item in items {
+        for key in ["url", "canonicalUrl"] {
+            let Some(url) = item[key].as_str() else { continue };
+            if let Some(name) = crate::download::local_name(url) {
+                referenced.insert(name);
+            } else if let Some(name) = url.split('?').next()
+                .and_then(|u| u.rsplit('/').next())
+                .filter(|name| !name.is_empty())
+            {
+                referenced.insert(name.to_string());
+            }
+        }
+    }
+}
+
+/// Bytes under one directory, without following symlinks.
+fn dir_bytes(dir: &Path) -> u64 {
     fn walk(dir: &Path) -> u64 {
         let mut total = 0u64;
         if let Ok(entries) = std::fs::read_dir(dir) {
@@ -499,7 +512,12 @@ pub fn cache_bytes(root: &Path) -> u64 {
         }
         total
     }
-    walk(&root.join("cache"))
+    walk(dir)
+}
+
+/// Total bytes under root/cache, without following symlinks.
+pub fn cache_bytes(root: &Path) -> u64 {
+    dir_bytes(&root.join("cache"))
 }
 
 /// Byte quota: drop oldest non-active weeks until the cache fits.
@@ -511,7 +529,10 @@ fn enforce_quota(root: &Path, state: &Value, items: &[Value]) -> Vec<String> {
 }
 
 fn enforce_quota_bytes(root: &Path, quota: u64, state: &Value, items: &[Value]) -> Vec<String> {
-    if cache_bytes(root) <= quota {
+    // One full walk, then subtract what each deletion frees: re-walking
+    // the whole cache per folder was O(weeks x files).
+    let mut total = cache_bytes(root);
+    if total <= quota {
         return Vec::new();
     }
     let active_name = if state["meeting"].is_object() {
@@ -526,20 +547,62 @@ fn enforce_quota_bytes(root: &Path, quota: u64, state: &Value, items: &[Value]) 
     folders.reverse(); // oldest first
     let mut expired = Vec::new();
     for (name, path, _) in folders {
-        if cache_bytes(root) <= quota {
+        if total <= quota {
             break;
         }
         if Some(&name) == active_name.as_ref() {
             continue;
         }
+        let external = root.join("cache/external").join(&name);
+        let freed = dir_bytes(&path) + dir_bytes(&external);
         let _ = std::fs::remove_dir_all(&path);
-        let _ = std::fs::remove_dir_all(root.join("cache/external").join(&name));
+        let _ = std::fs::remove_dir_all(&external);
+        total = total.saturating_sub(freed);
         let scope = name.strip_prefix("week-").unwrap_or(&name);
         for item in items {
             if item["scope"].as_str() == Some(scope) {
                 if let Some(id) = item["id"].as_str() {
                     expired.push(id.to_string());
                 }
+            }
+        }
+    }
+    // Still over: the big files live in cache/shared/media (downloaded
+    // videos), which the week pass never touched — the meter stayed
+    // above quota forever. Drop oldest unreferenced shared files;
+    // anything the active meeting or a media item points at is kept.
+    if total > quota {
+        let mut referenced: HashSet<String> = HashSet::new();
+        if let Some(library) = state["meeting"]["mediaLibrary"].as_array() {
+            collect_referenced(library, &mut referenced);
+        }
+        collect_referenced(items, &mut referenced);
+        let mut shared: Vec<(SystemTime, PathBuf, u64)> = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(root.join("cache/shared/media")) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.ends_with(".part") {
+                    continue; // download in flight: never quota fodder
+                }
+                let base = name.strip_suffix(".json").unwrap_or(&name);
+                if referenced.contains(base) {
+                    continue;
+                }
+                if let Ok(meta) = entry.metadata() {
+                    if meta.is_file() {
+                        shared.push((meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                                     entry.path(), meta.len()));
+                    }
+                }
+            }
+        }
+        shared.sort_by_key(|(modified, _, _)| *modified);
+        for (_, path, len) in shared {
+            if total <= quota {
+                break;
+            }
+            if std::fs::remove_file(&path).is_ok() {
+                total = total.saturating_sub(len);
             }
         }
     }
@@ -713,6 +776,28 @@ mod tests {
         assert!(root.join("cache/weeks/week-2026-48").is_dir());
         assert!(!root.join("cache/weeks/week-2026-49").exists());
         assert!(cache_bytes(&root) <= 1500);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn quota_reaches_shared_media_but_keeps_referenced() {
+        let root = temp_root("quota-shared");
+        let shared = root.join("cache/shared/media");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::write(shared.join("orphan.mp4"), vec![0u8; 2000]).unwrap();
+        std::fs::write(shared.join("downloading.mp4.part"), vec![0u8; 2000]).unwrap();
+        std::thread::sleep(Duration::from_millis(15));
+        // Real shape: remote CDN URL, hash-prefixed file on disk.
+        let url = "https://b.jw-cdn.org/path/kept.mp4?x=1";
+        let kept_name = crate::download::local_name(url).unwrap();
+        std::fs::write(shared.join(&kept_name), vec![0u8; 1000]).unwrap();
+        let state = json!({"meeting": {"year": 2026, "week": 48,
+            "mediaLibrary": [{"url": url}]},
+            "settings": {"cacheMaxGb": 8}});
+        enforce_quota_bytes(&root, 1500, &state, &[]);
+        assert!(!shared.join("orphan.mp4").exists(), "orfao sai p/ caber na quota");
+        assert!(shared.join(&kept_name).exists(), "referenciado nunca sai");
+        assert!(shared.join("downloading.mp4.part").exists(), ".part em andamento fica");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -57,6 +57,18 @@ pub(crate) fn csrf_rejected() -> axum::response::Response {
     }))).into_response()
 }
 
+/// Download client: no total timeout (a slow link needs >30 s for the
+/// exe), only connect + per-read stalls.
+fn download_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .read_timeout(std::time::Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .user_agent(concat!("MeetingPanel/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .unwrap_or_default()
+}
+
 fn client() -> reqwest::Client {
     reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
@@ -356,12 +368,23 @@ pub(crate) fn cleanup_after_update() {
     });
 }
 
-/// Undo the swap: drop the new exe, put `.old.exe` back, relaunch it.
-fn rollback(exe: &Path, backup: &Path, state: &crate::AppState) {
-    let _ = std::fs::remove_file(exe);
-    if std::fs::rename(backup, exe).is_ok() {
-        let _ = spawn_panel(exe, state);
+/// Undo the swap: drop the new exe and put `.old.exe` back under the
+/// real name. Do NOT relaunch: this process IS the old binary (renamed
+/// during the swap) and is still serving — spawning another copy only
+/// created a duplicate that died on the busy port.
+fn rollback(exe: &Path, backup: &Path) -> bool {
+    // Antivirus may hold the just-spawned exe for a moment; retry
+    // briefly and report honestly instead of claiming success.
+    for attempt in 0..10 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        let _ = std::fs::remove_file(exe);
+        if std::fs::rename(backup, exe).is_ok() {
+            return true;
+        }
     }
+    false
 }
 
 fn spawn_panel(exe: &Path, state: &crate::AppState) -> std::io::Result<std::process::Child> {
@@ -403,7 +426,7 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
 
     // Download streamed to the staged file, capped, host re-checked after
     // redirects, SHA-256 computed while streaming.
-    let mut response = client().get(url).send().await
+    let mut response = download_client().get(url).send().await
         .map_err(|e| format!("Falha ao baixar a atualização: {e}"))?
         .error_for_status().map_err(|e| format!("Download recusado: {e}"))?;
     if !allowed_download_host(response.url()) {
@@ -413,10 +436,13 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
         .map_err(|e| format!("Sem permissão para gravar ao lado do exe: {e}"))?;
     let mut written: u64 = 0;
     let mut head = [0u8; 2];
+    let mut head_len = 0usize;
     let mut hasher = Sha256::new();
     while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
-        if written == 0 && chunk.len() >= 2 {
-            head.copy_from_slice(&chunk[..2]);
+        if head_len < 2 {
+            let take = (2 - head_len).min(chunk.len());
+            head[head_len..head_len + take].copy_from_slice(&chunk[..take]);
+            head_len += take;
         }
         written += chunk.len() as u64;
         if written > MAX_EXE_BYTES {
@@ -433,6 +459,10 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
     if digest != expected_digest {
         let _ = std::fs::remove_file(&staged);
         return Err("O arquivo baixado não confere com o SHA-256 publicado; recusado.".into());
+    }
+    if release.asset_size > 0 && written != release.asset_size {
+        let _ = std::fs::remove_file(&staged);
+        return Err("Download incompleto; atualização recusada.".into());
     }
     if written < 1024 * 1024 || &head != b"MZ" {
         let _ = std::fs::remove_file(&staged);
@@ -457,15 +487,22 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
     let mut child = match spawn_panel(&exe, state) {
         Ok(child) => child,
         Err(e) => {
-            rollback(&exe, &backup, state);
-            return Err(format!("Não consegui reiniciar a nova versão; voltei à anterior: {e}"));
+            let back = rollback(&exe, &backup);
+            return Err(if back {
+                format!("Não consegui reiniciar a nova versão; voltei à anterior: {e}")
+            } else {
+                format!("Não consegui reiniciar a nova versão nem restaurar a anterior automaticamente ({e}); feche o programa e renomeie meetingpanel.old.exe para meetingpanel.exe.")
+            });
         }
     };
     tokio::time::sleep(std::time::Duration::from_millis(800)).await;
     if let Ok(Some(status)) = child.try_wait() {
-        rollback(&exe, &backup, state);
-        return Err(format!(
-            "A nova versão fechou ao abrir ({status}); voltei à anterior."));
+        let back = rollback(&exe, &backup);
+        return Err(if back {
+            format!("A nova versão fechou ao abrir ({status}); voltei à anterior.")
+        } else {
+            format!("A nova versão fechou ao abrir ({status}) e não consegui restaurar a anterior automaticamente; feche o programa e renomeie meetingpanel.old.exe para meetingpanel.exe.")
+        });
     }
     tokio::spawn(async {
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;

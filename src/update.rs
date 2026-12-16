@@ -390,8 +390,13 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
         }
         crate::profiles::fold_settings_into_active(state);
     }).await;
-    // Remove-OldWeekCache after every settings save (cacheWeeks retention).
-    let expired = crate::weekcache::prune_for_state(&app.root, &state);
+    // Remove-OldWeekCache after every settings save (cacheWeeks
+    // retention) — disk walk off the async worker.
+    let prune_root = app.root.clone();
+    let prune_state = state.clone();
+    let expired = tokio::task::spawn_blocking(move || {
+        crate::weekcache::prune_for_state(&prune_root, &prune_state)
+    }).await.unwrap_or_default();
     let state = if expired.is_empty() {
         state
     } else {
