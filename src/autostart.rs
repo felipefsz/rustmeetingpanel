@@ -575,14 +575,31 @@ mod tests {
 
     #[test]
     fn linux_entry_path_xdg_then_home() {
+        // Absolute on the host running the test: "/xdg" is rooted but
+        // not absolute on Windows, so the XDG branch would be skipped
+        // there and this test would fail in the Windows CI job.
+        let (xdg, home) = if cfg!(windows) {
+            (r"C:\xdg", r"C:\home\a")
+        } else {
+            ("/xdg", "/home/a")
+        };
         assert_eq!(
-            linux_entry_path(Some(PathBuf::from("/xdg")), Some(PathBuf::from("/home/a"))),
-            Some(PathBuf::from("/xdg/autostart/meetingpanel.desktop"))
+            linux_entry_path(Some(PathBuf::from(xdg)), Some(PathBuf::from(home))),
+            Some(
+                PathBuf::from(xdg)
+                    .join("autostart")
+                    .join("meetingpanel.desktop")
+            )
         );
         // Relative XDG_CONFIG_HOME is invalid per spec: fall back.
         assert_eq!(
-            linux_entry_path(Some(PathBuf::from("rel")), Some(PathBuf::from("/home/a"))),
-            Some(PathBuf::from("/home/a/.config/autostart/meetingpanel.desktop"))
+            linux_entry_path(Some(PathBuf::from("rel")), Some(PathBuf::from(home))),
+            Some(
+                PathBuf::from(home)
+                    .join(".config")
+                    .join("autostart")
+                    .join("meetingpanel.desktop")
+            )
         );
         assert_eq!(linux_entry_path(None, None), None);
     }
