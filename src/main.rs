@@ -80,6 +80,8 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
         "appName": "Meeting Panel",
         "port": state.port,
         "releaseVersion": env!("CARGO_PKG_VERSION"),
+        "buildSha": selfupdate::build_sha(),
+        "buildRunId": selfupdate::build_run_id(),
         "apiVersion": 3,
         "schemaVersion": 9,
         "capabilities": {

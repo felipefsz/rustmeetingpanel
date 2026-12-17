@@ -81,18 +81,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         });
         await page.keyboard.press("Control+k");
         await page.waitForTimeout(300);
-        await page.fill("#commandPaletteInput", "fontes");
+        await page.fill("#commandPaletteInput", "circuito");
         await page.waitForTimeout(250);
         await page.keyboard.press("Enter");
         await page.waitForTimeout(600);
         const draft = await page.evaluate(() => ({
             settingsOpen: document.querySelector("#settingsDialog").open,
-            sourcesActive: document.querySelector('[data-settings-panel="sources"]').hidden === false,
+            sourcesActive: document.querySelector('[data-settings-panel="congregation"]').hidden === false,
             cacheWeeks: document.querySelector("#quickCacheWeeks").value,
             dirty: document.querySelector("#settingsDraftStatus").classList.contains("is-dirty")
         }));
         assert.equal(draft.settingsOpen, true, "settings still open");
-        assert.equal(draft.sourcesActive, true, "switched to Fontes");
+        assert.equal(draft.sourcesActive, true, "switched to Congregação");
         assert.equal(draft.cacheWeeks, "8", "dirty draft value preserved");
         assert.equal(draft.dirty, true, "draft still dirty");
 
@@ -153,8 +153,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         // Reset-per-page exists on every applicable settings page.
         const restorePages = await page.evaluate(() =>
             [...document.querySelectorAll("[data-restore-page]")].map((b) => b.dataset.restorePage));
-        for (const pageName of ["general", "panels", "layout", "lower-thirds", "qr-codes",
-                                "graphs", "sources", "operation", "shortcuts"]) {
+        for (const pageName of ["general", "operation", "home", "obs", "media", "shortcuts"]) {
             assert(restorePages.includes(pageName), `restore defaults on ${pageName}: ${restorePages}`);
         }
 
@@ -182,7 +181,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         await page.evaluate(() => document.querySelector("#openSettings")?.click()
             || document.querySelector("#openSettingsPanel")?.click());
         await page.waitForTimeout(500);
-        await page.evaluate(() => document.querySelector('[data-settings-page="reset"]').click());
+        await page.evaluate(() => document.querySelector('[data-settings-page="backup"]').click());
         await page.waitForTimeout(200);
         await page.evaluate(() => document.querySelector("#resetAllSettings").click());
         await page.waitForTimeout(300);

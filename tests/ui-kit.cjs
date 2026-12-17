@@ -344,12 +344,12 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
     await page.waitForFunction(() => document.querySelector("#settingsDialog")?.open);
     assert.equal(await page.locator(".settings-nav").getAttribute("role"), "tablist");
     assert.equal(await page.locator('[data-settings-page="general"]').getAttribute("role"), "tab");
-    assert.equal(await page.locator('[data-settings-page="general"]').getAttribute("aria-selected"), "true");
-    assert.equal(await page.locator('[data-settings-panel="general"]').getAttribute("role"), "tabpanel");
-    await page.locator('[data-settings-page="general"]').focus();
+    assert.equal(await page.locator('[data-settings-page="congregation"]').getAttribute("aria-selected"), "true");
+    assert.equal(await page.locator('[data-settings-panel="congregation"]').getAttribute("role"), "tabpanel");
+    await page.locator('[data-settings-page="congregation"]').focus();
     await page.keyboard.press("ArrowDown");
-    assert.equal(await page.locator('[data-settings-page="operation"]').getAttribute("aria-selected"), "true");
-    assert.equal(await page.locator('[data-settings-panel="operation"]').isVisible(), true);
+    assert.equal(await page.locator('[data-settings-page="general"]').getAttribute("aria-selected"), "true");
+    assert.equal(await page.locator('[data-settings-panel="general"]').isVisible(), true);
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => !document.querySelector("#settingsDialog")?.open);
 

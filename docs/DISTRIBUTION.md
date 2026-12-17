@@ -68,41 +68,92 @@ gratuitas — e o que não dá para resolver grátis, dito sem rodeio.
 existir, ver acima) e, se um antivírus bloquear, enviar o arquivo para análise no portal gratuito
   do fabricante.
 
-## Canal dev (pre-release) do self-update — ligado na v2.6.0
+## Três canais de atualização (self-update)
 
-Hoje o canal estável lê só `releases/latest`, que o GitHub já filtra
-para a release estável mais recente (pre-release nunca entra). O canal
-dev, opt-in e desligado por padrão, funciona assim:
+Configurações → Geral → Atualização do programa, preferência
+`settings.updateChannel: "stable"|"dev"|"alpha"` (padrão `"stable"`;
+valor desconhecido volta para estável; só o PC muda; o cliente nunca
+escolhe tag/canal no pedido — quem decide é o servidor). O check mostra
+fonte, versão, data, tamanho (e run/commit no Alpha) antes de instalar,
+e cada canal tem sua mensagem de "nada aqui ainda". Saída manual sempre
+existe: baixar o exe das Releases e substituir o arquivo.
 
-1. Preferência `settings.updateChannel: "stable"|"dev"`, padrão
-   `"stable"`, só o PC muda (Configurações → Atualização do programa);
-   o cliente nunca escolhe tag/canal no pedido — quem decide é o
-   servidor, pela preferência salva.
-2. Ligado, o check lê a lista de releases, ignora rascunhos e tags fora
-   de `vX.Y.Z(-dev.N)?` (a legada `v1.1.0-ps1` fica fora), exige o
-   `meetingpanel.exe` anexado e escolhe a maior por SemVer completo,
-   nunca por data; desligado, comportamento estável intacto.
-3. Comparação entende sufixo (`2.6.0-dev.3` < `2.6.0` e > `2.5.0`,
-   dev.4 > dev.3) e o health-check exige a versão da tag — o binário
-   de teste precisa nascer com `Cargo.toml` em `X.Y.Z-dev.N`.
-4. Digest SHA-256, health-check, rollback e limpeza do `.old.exe`
-   valem igual nos dois canais. Antes do primeiro apply dev (estável
-   → dev) o programa grava `storage/runtime/pre-dev-backup.json` e
-   recusa atualizar se não conseguir. Risco do canal dev é qualidade,
-   não segurança: a tela avisa ao ligar. Voltar ao estável é sempre
-   possível: desligar a opção faz o check oferecer a estável mais
-   recente mesmo sendo número menor que o dev instalado.
+1. **Estável (recomendado)** — lê só `releases/latest`, que o GitHub já
+   filtra para a release estável mais recente (pre-release nunca entra).
+2. **Teste (dev)** — lê a lista de releases, ignora rascunhos e tags
+   fora de `vX.Y.Z(-dev.N)?` (a legada `v1.1.0-ps1` fica fora), exige o
+   `meetingpanel.exe` anexado e escolhe a maior por SemVer completo
+   (`2.6.0-dev.3` < `2.6.0` e > `2.5.0`), nunca por data. Sem nenhuma
+   pre-release publicada, a tela diz isso, nomeia a estável mais
+   recente e aponta os builds do código para o Alpha (se a estável for
+   mais nova que a instalação, ela é oferecida mesmo assim). O binário
+   de teste precisa nascer com `Cargo.toml` em `X.Y.Z-dev.N` (o
+   health-check exige a versão da tag). Publicar: Release marcada como
+   pre-release, tag `vX.Y.Z-dev.N`, exe do CI anexado.
+3. **Alpha (Actions/main)** — o artefato `meetingpanel-windows-latest`
+   da execução verde mais nova do workflow `rust.yml` na `main`
+   (evento `push`, conclusão `success`, artefato não expirado; se o
+   mais novo expirou, tenta os anteriores). É o código mais novo, sem
+   revisão de versão: a tela avisa mais forte. Metadados vêm da API
+   pública do GitHub (`api.github.com`, repositório público, **sem
+   token** — nenhum token é embutido no exe, nunca). O download do ZIP
+   vai pelo proxy público **nightly.link** (baixar artefato direto da
+   API exige autenticação), mas a confiança não vem dele: o SHA-256 do
+   ZIP é conferido contra o `digest` que a API do GitHub publica para
+   o artefato — sem digest, ou com digest diferente, a instalação é
+   recusada (fail-closed), e os hosts de redirecionamento têm allowlist
+   (github.com, nightly.link, `*.githubusercontent.com`, blob do Azure
+   para onde o GitHub redireciona). Do ZIP sai **só**
+   `meetingpanel.exe` (o nome da entrada nunca vira caminho: zip-slip
+   impossível), com teto de tamanho e conferência `MZ`. A oferta é
+   "run mais nova que a instalada": o binário carrega a identidade do
+   build (`GITHUB_SHA`/`GITHUB_RUN_ID` via `option_env!`, exposta em
+   `/api/health` como `buildSha`/`buildRunId`) e, antes da troca do
+   exe, o programa grava `storage/runtime/installed-build.json`
+   (`installedSource`/`runId`/`sha`/`version`) — falha nessa gravação
+   recusa a atualização antes de qualquer mudança. Na leitura, o
+   marcador só vale se versão (e sha/run, quando os dois lados sabem)
+   conferem com o binário em execução: marcador divergente (troca
+   manual do exe, rollback) é ignorado. Artefatos expiram (~90 dias):
+   sem run verde com artefato vivo, o canal mostra o vazio dele.
 
-Publicar uma versão de teste: criar Release marcada como pre-release
-com tag `vX.Y.Z-dev.N` (Cargo.toml na mesma versão) e o
-`meetingpanel.exe` do CI anexado. Automatizar isso por tag exige um
-job novo no workflow — texto pronto para colar em
-`.github/workflows/rust.yml` (a integração não edita workflow):
+Regras comuns aos três: digest SHA-256 obrigatório, health-check do
+binário novo numa porta descartável (no Alpha, versão do `Cargo.toml`
+daquele commit quando legível + sha do build quando o binário o
+reporta), rollback `.old.exe` e limpeza depois que a versão nova abre.
+Antes do **primeiro** apply não-estável (Teste ou Alpha) vindo de uma
+instalação estável, o programa grava
+`storage/runtime/pre-dev-backup.json` e recusa atualizar se não
+conseguir; applies seguintes nunca sobrescrevem um backup válido
+(conteúdo corrompido é rotacionado para `pre-dev-backup.invalid.json`
+e substituído por snapshot novo). Ao concluir a volta ao estável, o
+backup é arquivado (`pre-dev-backup.returned.json`) para a próxima
+viagem a Teste/Alpha fotografar o estado da época. Voltar
+ao estável é sempre possível: quem está em Teste/Alpha e escolhe
+Estável recebe a estável mais recente mesmo sendo número igual ou
+menor. Risco dos canais de teste é qualidade, não segurança.
+
+**Passo opcional do Andrey (rate limit do Alpha):** o nightly.link
+funciona sem conta, mas com limite de uso compartilhado. Para folga,
+instalar o GitHub App do nightly.link no repositório (grátis,
+somente leitura): abrir nightly.link, seguir o link de instalação do
+app, escolher só `felipefsz/rustmeetingpanel` e confirmar as permissões
+de leitura. Nada no programa muda — é só o proxy ganhando cota própria.
+Sem o app, o Alpha continua funcionando; se o limite apertar, o check
+mostra o erro e a saída manual (Releases) continua lá.
+
+**Alternativa futura (release rolante, sem nightly.link):** um job no
+workflow que, a cada push verde na `main`, atualiza uma pre-release
+fixa `alpha` com o exe — aí o canal Alpha leria
+`releases/tags/alpha` direto do GitHub (digest do asset, sem proxy).
+Exige editar `.github/workflows/rust.yml`, que a integração não faz:
+texto pronto para o Andrey colar (job novo + `permissions:
+contents: write` no job; o gatilho `push: branches: [main]` já existe):
 
 ```yaml
-  release:
-    name: release from tag
-    if: startsWith(github.ref, 'refs/tags/v')
+  alpha-release:
+    name: rolling alpha release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [build-test]
     runs-on: ubuntu-latest
     permissions:
@@ -110,18 +161,19 @@ job novo no workflow — texto pronto para colar em
     steps:
       - uses: actions/download-artifact@v5
         with:
+          name: meetingpanel-windows-latest
           path: artifacts
       - uses: softprops/action-gh-release@v2
         with:
-          prerelease: ${{ contains(github.ref_name, '-dev.') }}
-          files: |
-            artifacts/meetingpanel-windows-latest/meetingpanel.exe
-            artifacts/meetingpanel-ubuntu-latest/meetingpanel
+          tag_name: alpha
+          name: Alpha (main)
+          prerelease: true
+          files: artifacts/meetingpanel.exe
 ```
 
-E o gatilho no topo do workflow: `push: tags: ["v*"]` ao lado de
-`branches: [main]`. Sem esse job, publicar a pre-release na mão
-funciona igual — o canal não depende dele.
+Enquanto esse job não existir, o Alpha usa o nightly.link como acima.
+Automatizar a release por tag `v*` (estável/teste) é o mesmo desenho:
+job em `push: tags: ["v*"]` com `prerelease: ${{ contains(github.ref_name, '-dev.') }}`.
 
 ## Checklist de release (grátis, manual)
 

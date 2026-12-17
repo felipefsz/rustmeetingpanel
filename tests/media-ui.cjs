@@ -87,7 +87,7 @@ fs.mkdirSync(output,{recursive:true});
  // Official items are intentionally listed first. Playback tests must select
  // their deterministic local fixture instead of relying on option order.
  await chooseSelector("#mediaSource",videoA);
- await panel.locator("#mediaPlayBtn").click();
+ await panel.locator("#mediaShowBtn").click();
  await overlay.waitForFunction(()=>document.querySelector("#videoPlayer")?.currentTime>0.5,{timeout:15000});
  assert.equal(await overlay.locator("#videoPlayer").getAttribute("poster"),null,"O overlay exibiu a thumb do vídeo.");
  assert.equal(await overlay.locator("#videoPlayer").getAttribute("data-media-type"),"video");
@@ -172,7 +172,7 @@ fs.mkdirSync(output,{recursive:true});
  createdMediaIds.push(imageId);
  await panel.waitForFunction(()=>!document.querySelector("#mediaDialog").open);
  await chooseSelector("#mediaSource",imageId);
- await panel.locator("#mediaPlayBtn").click();
+ await panel.locator("#mediaShowBtn").click();
  await overlay.waitForFunction(()=>!document.querySelector("#imageScene").hidden&&document.querySelector("#mediaImage").naturalWidth>0);
  assert.equal(await overlay.locator("#videoScene").isHidden(),true);
  assert.equal(await panel.locator("#mediaVisibilityToggle").isChecked(),true);
@@ -181,24 +181,24 @@ fs.mkdirSync(output,{recursive:true});
  await overlay.waitForFunction(()=>!document.querySelector("#videoScene").hidden&&document.querySelector("#imageScene").hidden);
  await chooseSelector("#mediaSource",imageId);
  await overlay.waitForFunction(()=>!document.querySelector("#imageScene").hidden&&document.querySelector("#videoScene").hidden&&document.querySelector("#mediaImage").naturalWidth>0);
- await panel.locator("#mediaPlayBtn").click();
+ await panel.locator("#mediaShowBtn").click();
  await overlay.waitForFunction(()=>document.querySelector("#imageScene").hidden);
  await panel.waitForFunction(()=>!document.querySelector("#mediaVisibilityToggle").checked);
  // Image title is a session-scoped lower third and is off by default.
  await chooseSelector("#mediaSource",imageId);
- await panel.locator("#mediaPlayBtn").click();
+ await panel.locator("#mediaShowBtn").click();
  await overlay.waitForFunction(()=>!document.querySelector("#imageScene").hidden);
- assert.equal(await panel.locator("#mediaTitleToggle").isDisabled(),false);
+ assert.equal(await panel.locator("#mediaTitleToggle").isDisabled(),true);
  assert.equal(await panel.locator("#mediaTitleToggle").isChecked(),false);
- await panel.locator("#mediaTitleToggle").locator("..").click();
+ await panel.locator("#mediaShowTitleBtn").click();
  await overlay.waitForFunction(()=>!document.querySelector("#mediaTitleLowerThird").hidden);
  assert.equal(await overlay.locator("#mediaTitleLowerThird").getAttribute("data-section"),"neutral");
  assert.equal(await panel.evaluate(()=>state.overlay.video.showTitle),true);
- await panel.locator("#mediaTitleToggle").locator("..").click();
+ await panel.locator("#mediaShowTitleBtn").click();
  await panel.waitForFunction(()=>state.overlay.video.showTitle===false);
  await overlay.waitForFunction(()=>document.querySelector("#mediaTitleLowerThird").hidden);
  assert.equal(await panel.evaluate(()=>state.overlay.video.showTitle),false);
- await panel.locator("#mediaPlayBtn").click();
+ await panel.locator("#mediaShowBtn").click();
  await panel.waitForFunction(()=>!document.querySelector("#mediaVisibilityToggle").checked);
  // Overview starts in read/announce mode. Deletion is explicit and official
  // media must remain protected from batch removal.

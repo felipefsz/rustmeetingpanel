@@ -717,11 +717,21 @@ $("checkUpdate").addEventListener("click", async () => {
     const r = await fetch("/api/update/check");
     const d = await r.json();
     if (!d.ok) throw new Error(MobileKit.errorText(d, MobileKit.isEn() ? "Update check failed. Check the internet and try again." : "Falha na consulta."));
-    if (d.updateAvailable) {
-      set("updateMsg", "Versão " + d.latestVersion + " disponível (atual: " + d.currentVersion + ").");
+    if (d.empty) {
+      set("updateMsg", d.message || "Nada disponível neste canal ainda.");
+      $("applyUpdate").hidden = true;
+    } else if (d.updateAvailable) {
+      const size = d.assetSize ? " · " + (d.assetSize / (1024 * 1024)).toFixed(1) + " MB" : "";
+      const date = d.publishedAt ? " · " + new Date(d.publishedAt).toLocaleDateString() : "";
+      const alpha = d.source === "alpha"
+        ? " Alpha run " + d.runId + " · commit " + String(d.sha || "").slice(0, 7) + " ·"
+        : "";
+      set("updateMsg", "Versão " + (d.latestVersion || d.currentVersion) + " disponível (" + d.channel + ")." + alpha + date + size + " Atual: " + d.currentVersion + ".");
       $("applyUpdate").hidden = false;
     } else {
-      set("updateMsg", "Já está na versão mais recente (" + d.currentVersion + ").");
+      set("updateMsg", d.channel === "alpha"
+        ? "Já está no build Alpha mais recente da main (" + d.currentVersion + ")."
+        : "Já está na versão mais recente (" + d.currentVersion + ").");
       $("applyUpdate").hidden = true;
     }
   } catch (e) { set("updateMsg", e.message); }

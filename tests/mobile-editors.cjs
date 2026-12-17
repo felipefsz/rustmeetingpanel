@@ -50,7 +50,7 @@ const memorialDate = iso(addDays(monday, 23));
 
 function makeState() {
   return {
-    revision: 1, language: "pt",
+    revision: 1, language: "pt", startup: { status: "ready" },
     profiles: [{ id: "p1", name: "Congregação 1", color: "#2a6b77" }],
     activeProfileId: "p1",
     operation: { rehearsal: false },
@@ -241,15 +241,39 @@ const findPost = (url, pred) => posts.find((p) => p.url === url && (!pred || pre
     assert.equal(await page.evaluate(() =>
       document.getElementById("specialWeekDialogRemote").open), true,
       "semana atípica sem confirmação no remote");
+    assert.equal(await page.evaluate(() =>
+      document.getElementById("weekDialog").open), true,
+      "remote fechou o seletor atrás da confirmação");
     assert.ok((await page.textContent("#specialWeekMessageRemote")).includes("Assembleia"),
       "confirmação não nomeou a assembleia");
     assert.equal(findPost("/api/refresh"), undefined, "carregou sem confirmar");
+    // Cancelar volta ao seletor com a seleção intacta + toast, sem postar.
     await page.click("#specialWeekCancelRemote");
     await page.waitForTimeout(300);
     assert.equal(findPost("/api/refresh"), undefined, "cancelar carregou a semana");
-    // Confirmar carrega com force:true, igual ao painel.
-    await page.click("#chooseWeekBtn");
+    assert.equal(await page.evaluate(() =>
+      document.getElementById("weekDialog").open), true,
+      "cancelar não voltou ao seletor no remote");
+    assert.equal(await page.inputValue("#weekDateRemote"), assemblyDate,
+      "cancelar perdeu a seleção no remote");
+    assert.ok((await page.textContent("#toastMsg")).includes("Assembleia"),
+      "cancelar não deixou o aviso no remote");
+    assert.equal(await page.evaluate(() =>
+      document.getElementById("toast").parentElement.id), "weekDialog",
+      "toast do cancelar ficou atrás do diálogo no remote");
+    // Escape na confirmação também só cancela ela, seletor continua.
+    await page.click("#weekLoadBtn");
+    await page.waitForTimeout(400);
+    await page.keyboard.press("Escape");
     await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() =>
+      document.getElementById("specialWeekDialogRemote").open), false,
+      "Escape não fechou a confirmação no remote");
+    assert.equal(await page.evaluate(() =>
+      document.getElementById("weekDialog").open), true,
+      "Escape fechou o seletor atrás da confirmação no remote");
+    assert.equal(findPost("/api/refresh"), undefined, "Escape carregou a semana");
+    // Confirmar fecha os dois, carrega com force:true e reavisa o rótulo.
     await page.click("#weekLoadBtn");
     await page.waitForTimeout(400);
     await page.click("#specialWeekConfirmRemote");
@@ -257,6 +281,14 @@ const findPost = (url, pred) => posts.find((p) => p.url === url && (!pred || pre
     assert.ok(findPost("/api/refresh", (b) => b.year === thursday.getFullYear()
       && b.week === isoWeek && b.force === true),
       "carregar semana não postou /api/refresh com force " + JSON.stringify(posts));
+    assert.equal(await page.evaluate(() =>
+      document.getElementById("weekDialog").open
+      || document.getElementById("specialWeekDialogRemote").open), false,
+      "confirmar não fechou os dois diálogos no remote");
+    const remoteToast = await page.textContent("#toastMsg");
+    assert.ok(remoteToast.includes("Programa atualizado")
+      && remoteToast.includes("Assembleia"),
+      `carregar atípica não reavisou no remote: ${remoteToast}`);
     // "Atualizar agora" atualiza a semana carregada, não a de hoje.
     posts = posts.filter((p) => p.url !== "/api/refresh");
     await page.click("#refreshWeekBtn");
@@ -279,7 +311,7 @@ const findPost = (url, pred) => posts.find((p) => p.url === url && (!pred || pre
       assert.ok(!mediaList.includes(title), `lista mesclada com ${title}: ${mediaList}`);
     }
     assert.equal(await page.textContent("#mediaPreviewTitle"), "Imagem da parte");
-    await page.click("#mediaTitleBtn");
+    await page.click("#mediaShowTitleBtn");
     await page.waitForTimeout(500);
     assert.ok(findPost("/api/video", (b) => b.action === "play" && b.id === "official-image-p1-0"),
       "título não exibiu a imagem antes");
@@ -385,7 +417,7 @@ const findPost = (url, pred) => posts.find((p) => p.url === url && (!pred || pre
     for (const id of ["#mediaAddBtn", "#mediaEditBtn", "#mediaDeleteBtn", "#openingSongBtn"]) {
       assert.equal(await view.isVisible(id), false, `só-ver viu ${id}`);
     }
-    assert.equal(await view.isDisabled("#mediaTitleBtn"), true, "só-ver mexeu no título");
+    assert.equal(await view.isDisabled("#mediaShowTitleBtn"), true, "só-ver mexeu no título");
     await view.click('.tabbar [data-tab="home"]');
     await view.click("#chooseWeekBtn");
     await view.waitForTimeout(300);
@@ -451,18 +483,106 @@ const findPost = (url, pred) => posts.find((p) => p.url === url && (!pred || pre
     const panelNote = await panel.textContent("#weekCalendar .ui-calendar-note");
     assert.ok(panelNote.includes("Assembleia"), `painel: toque não nomeou: ${panelNote}`);
     await shot(panel, "painel-semana-marcas.png");
-    // Painel: assembleia confirma antes de carregar; cancelar fica.
+    // SSE entre escolher e carregar não reseta a seleção (data nem número).
+    await panel.evaluate(() => {
+      document.getElementById("weekNumber").value = "7";
+      document.getElementById("weekNumber")
+        .dispatchEvent(new Event("input", { bubbles: true }));
+      renderState({ ...state, revision: state.revision + 1 });
+    });
+    await panel.waitForTimeout(200);
+    assert.equal(await panel.inputValue("#weekDate"), assemblyDate,
+      "painel: SSE resetou a data escolhida");
+    assert.equal(await panel.inputValue("#weekNumber"), "7",
+      "painel: SSE resetou o número editado");
+    // Confirmação sobre o seletor aberto; Escape cancela só ela.
     await panel.click("#loadWeek");
     await panel.waitForTimeout(400);
     assert.equal(await panel.evaluate(() =>
       document.getElementById("specialWeekDialog").open), true,
       "painel: semana de assembleia sem confirmação");
-    await panel.click("#specialWeekCancel");
-    await panel.waitForTimeout(300);
+    assert.equal(await panel.evaluate(() =>
+      document.querySelector(".week-picker").hasAttribute("open")), true,
+      "painel: fechou o seletor atrás da confirmação");
+    await panel.keyboard.press("Escape");
+    await panel.waitForTimeout(600);
+    assert.equal(await panel.evaluate(() =>
+      document.getElementById("specialWeekDialog").open), false,
+      "painel: Escape não fechou a confirmação");
+    assert.equal(await panel.evaluate(() =>
+      document.querySelector(".week-picker").hasAttribute("open")), true,
+      "painel: Escape fechou o seletor atrás da confirmação");
+    assert.equal(await panel.inputValue("#weekDate"), assemblyDate,
+      "painel: cancelar perdeu a seleção");
     assert.equal(findPost("/api/refresh"), undefined,
       "painel: cancelar a confirmação carregou a semana");
+    assert.ok(await panel.evaluate(() =>
+      [...document.querySelectorAll(".toast")].some((t) =>
+        t.dataset.toastKey?.startsWith("special-week-cancel-")
+        && t.textContent.includes("Assembleia"))),
+      "painel: cancelar não deixou o toast da assembleia");
+    // Dispensa os avisos que cobrem o botão no estreito e carrega de novo.
+    await panel.evaluate(() => [...document.querySelectorAll(".toast")]
+      .filter((t) => t.textContent.includes("Assembleia"))
+      .forEach((t) => t.querySelector(".toast-close")?.click()));
+    await panel.waitForTimeout(400);
+    // Confirmar fecha os dois, posta a semana escolhida e reavisa
+    // (key própria fura o dedupe de 10s do aviso da seleção).
+    await panel.click("#loadWeek");
+    await panel.waitForTimeout(400);
+    await panel.click("#specialWeekConfirm");
+    await panel.waitForTimeout(800);
+    assert.ok(findPost("/api/refresh", (b) => b.year === thursday.getFullYear()
+      && b.week === isoWeek && b.force === true),
+      "painel: confirmar não postou a semana escolhida " + JSON.stringify(posts));
+    assert.equal(await panel.evaluate(() =>
+      document.getElementById("specialWeekDialog").open
+      || document.querySelector(".week-picker").hasAttribute("open")), false,
+      "painel: confirmar não fechou seletor+confirmação");
+    assert.ok(await panel.evaluate(() =>
+      [...document.querySelectorAll(".toast")].some((t) =>
+        t.dataset.toastKey?.startsWith("special-week-loaded-")
+        && t.textContent.includes("Assembleia"))),
+      "painel: carregar atípica não reavisou o rótulo");
     await panel.close();
-    console.log("mobile-editors: ok (lista mesclada oficial+mediaItems, editar oficial/adicionar/excluir manual, LT/cântico, semana com force+confirmação atípica, visita sem gate, manuais passadas fora, só-ver não edita)");
+
+    // ---------- Calendar vazio no boot, assembleia ao abrir o seletor ----------
+    const late = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: "pt-BR" });
+    await mock(late, "operate", null,
+      { memorialDate: "", memorialDays: null, events: [] });
+    await late.goto(`${base}/panel.html`);
+    await late.waitForTimeout(900);
+    calendarOverride = calendar; // assembleia só chega depois do boot
+    await late.click(".week-picker > [data-ui-trigger]");
+    await late.waitForTimeout(300);
+    await late.click('[data-week-mode="date"]');
+    await late.waitForTimeout(600);
+    const lateLegend = await late.textContent("#weekCalendar .ui-calendar-legend");
+    assert.ok(lateLegend.includes("Assembleia"),
+      `painel: assembleia tardia sem marca ao abrir: ${lateLegend}`);
+    assert.ok((await late.textContent("#weekDateResult")).includes("Assembleia"),
+      "painel: resultado da data sem a assembleia tardia");
+    assert.ok(!(await late.evaluate(() =>
+      [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" ")))
+      .includes("Celebração da morte"),
+      "painel: abrir o seletor repetiu o toast de boot");
+    await late.close();
+
+    // Remote idem: calendar vazio no boot, marca ao abrir o diálogo.
+    const lateRemote = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: "pt-BR" });
+    await mock(lateRemote, "operate", null,
+      { memorialDate: "", memorialDays: null, events: [] });
+    await lateRemote.goto(`${base}/remote.html`);
+    await lateRemote.waitForTimeout(600);
+    calendarOverride = calendar;
+    await lateRemote.click("#chooseWeekBtn");
+    await lateRemote.waitForTimeout(300);
+    await lateRemote.click('[data-week-mode="date"]');
+    await lateRemote.waitForTimeout(600);
+    assert.ok((await lateRemote.textContent("#weekCalendarRemote .ui-calendar-legend"))
+      .includes("Assembleia"), "remote: assembleia tardia sem marca ao abrir");
+    await lateRemote.close();
+    console.log("mobile-editors: ok (lista mesclada oficial+mediaItems, editar oficial/adicionar/excluir manual, LT/cântico, semana com force+confirmação sobre o seletor, SSE não reseta seleção, cancelar/Escape voltam, confirmar reavisa, calendar tardio marca painel+remote, visita sem gate, manuais passadas fora, só-ver não edita)");
   } finally {
     await browser.close();
     server.close();

@@ -67,7 +67,10 @@
     "test:autostart": "node ./tests/autostart-static.cjs",
     "test:a11y-static": "node ./tests/a11y-static.cjs",
     "test:remote-presentation": "node ./tests/remote-presentation.cjs",
-    "test:panel-presentation": "node ./tests/panel-presentation-static.cjs"
+    "test:panel-presentation": "node ./tests/panel-presentation-static.cjs",
+    "test:settings-org": "node ./tests/settings-organization.cjs",
+    "test:media-show-sync": "node ./tests/media-show-sync.cjs",
+    "test:sync-measure": "node ./tests/sync-measure.cjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

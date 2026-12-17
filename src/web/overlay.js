@@ -75,6 +75,7 @@ const speakerExitTimers = new WeakMap();
 let mediaTitleExitTimer = null;
 let mediaTitleTransitionToken = 0;
 let pollFailures = 0;
+let lastAppliedLocale = "";
 
 window.PanelI18n?.onChange(() => {
     if (currentState) render(currentState);
@@ -496,9 +497,19 @@ function currentTimerValue(timer) {
         // Anchor on performance.now() (monotonic): a PC clock step
         // (NTP/manual) must not jump the on-air timer. Base comes from
         // the server's own elapsed (ms-precise); re-anchor on disagreement.
-        const serverElapsed = serverElapsedSeconds(timer); // may be negative after +adjust
-        if (!timerAnchor || timerAnchor.key !== timer.startedAt
-            || Math.abs(serverElapsed - (timerAnchor.base + (performance.now() - timerAnchor.at) / 1000)) > 2) {
+        // Overlay and server share this PC: startedAt gives the exact
+        // elapsed without receipt latency; trust it only near the
+        // server sample (clock-step guard). May be negative (+adjust).
+        const sampled = serverElapsedSeconds(timer);
+        const wall = (Date.now() - Date.parse(timer.startedAt)) / 1000;
+        const serverElapsed = Number.isFinite(wall) && Math.abs(wall - sampled) <= 2 ? wall : sampled;
+        // elapsedMillis is only rewritten on the server per-second tick,
+        // so the first sample can be up to ~1 s stale: snap forward when
+        // a fresher sample proves the anchor behind, never backward.
+        const predicted = timerAnchor && timerAnchor.key === timer.startedAt
+            ? timerAnchor.base + (performance.now() - timerAnchor.at) / 1000 : null;
+        if (predicted === null || serverElapsed - predicted > 0.04
+            || predicted - serverElapsed > 2) {
             timerAnchor = { key: timer.startedAt, base: serverElapsed, at: performance.now() };
         }
         const elapsed = Math.floor(timerAnchor.base + (performance.now() - timerAnchor.at) / 1000);
@@ -510,16 +521,43 @@ function currentTimerValue(timer) {
     return formatTimer(timer.displayMode === "stopwatch" ? timer.elapsedSeconds : timer.remainingSeconds);
 }
 
-function renderTimerScene(timer, meetingType = currentState?.meeting?.type) {
-    const mode = timer?.displayMode || "timer";
-    nodes.timerSceneLabel.textContent = mode === "stopwatch" ? uiText("stopwatch", "STOPWATCH") : mode === "clock" ? uiText("currentTime", "CURRENT TIME") : uiText("timer", "TIMER");
-    nodes.timerSceneDisplay.textContent = currentTimerValue(timer);
-    nodes.timerSceneCaption.textContent = mode === "clock"
-        ? uiText("localTime", "Local time")
-        : meetingType === "weekend" ? uiText("weekendMeeting", "Weekend Meeting") : uiText("midweekMeeting", "Midweek Meeting");
+function setTextIfChanged(node, text) {
+    if (node && node.textContent !== text) node.textContent = text;
 }
 
+function renderTimerScene(timer, meetingType = currentState?.meeting?.type) {
+    const mode = timer?.displayMode || "timer";
+    setTextIfChanged(nodes.timerSceneLabel, mode === "stopwatch" ? uiText("stopwatch", "STOPWATCH") : mode === "clock" ? uiText("currentTime", "CURRENT TIME") : uiText("timer", "TIMER"));
+    setTextIfChanged(nodes.timerSceneDisplay, currentTimerValue(timer));
+    setTextIfChanged(nodes.timerSceneCaption, mode === "clock"
+        ? uiText("localTime", "Local time")
+        : meetingType === "weekend" ? uiText("weekendMeeting", "Weekend Meeting") : uiText("midweekMeeting", "Midweek Meeting"));
+}
+
+// Delay to just after the next displayed-second flip (elapsed boundary
+// while running, wall boundary in clock mode): panel and overlay flip
+// together instead of each on its own 1 s interval phase.
+function nextTimerTickDelay(timer, nowMs = Date.now()) {
+    if (!timer || timer.displayMode === "clock") return 1005 - (nowMs % 1000);
+    if (timer.status === "running" && timer.startedAt) {
+        const elapsed = timerAnchor && timerAnchor.key === timer.startedAt
+            ? timerAnchor.base + (performance.now() - timerAnchor.at) / 1000
+            : serverElapsedSeconds(timer);
+        const frac = elapsed % 1;
+        return Math.max(30, Math.min(1050, (1 - (frac < 0 ? frac + 1 : frac)) * 1000 + 5));
+    }
+    return 250;
+}
+
+let qrSceneSignature = "";
 function renderQrScene(resource = {}) {
+    // Rebuilding the QR SVG on every state revision (the timer bumps it
+    // each second) is wasted work when nothing QR-shaped changed.
+    const signature = JSON.stringify([resource.label || "", resource.title || "",
+        resource.subtitle || "", resource.url || "", resource.caption || "",
+        interfaceLocale()]);
+    if (signature === qrSceneSignature) return;
+    qrSceneSignature = signature;
     nodes.qrLabel.textContent = resource.label || uiText("materialForReading", "Material for reading");
     nodes.qrTitle.textContent = resource.title || uiText("materialForReading", "Material for reading");
     nodes.qrSubtitle.textContent = resource.subtitle || "";
@@ -784,7 +822,14 @@ function render(nextState) {
     const hasSpeakers = renderSpeakers(display, nextState.settings || {}, features.animations);
     setPresentationVisibility(Boolean(display.visible), mode, modeSignature({ ...display, mode, timer: nextState.timer, inlineQr: showPartQr, visualKey: `${showPartImage}:${showStudyDetails}` }, meeting, part), features.animations, hasSpeakers);
     renderVideoState(display.video, Boolean(display.visible && ["video", "image"].includes(mode)));
-    window.PanelI18n?.apply(document);
+    // apply() walks every text node; static strings only change with the
+    // locale (load/notifyChange already applies), dynamic ones go
+    // through uiText. Skip it while the locale signature is unchanged.
+    const locale = interfaceLocale();
+    if (locale !== lastAppliedLocale) {
+        lastAppliedLocale = locale;
+        window.PanelI18n?.apply(document);
+    }
     requestLayoutFit();
 }
 
@@ -964,16 +1009,18 @@ nodes.mediaImage.addEventListener("error", () => {
     })}).catch(() => {});
 });
 window.addEventListener("resize", () => { applyAutoResolution(); requestLayoutFit(); });
-clockTimer = window.setInterval(() => {
+const tickTimerScene = () => {
     if (currentState?.overlay?.visible && currentState.overlay.mode === "timer") renderTimerScene(currentState.timer || {});
-}, 1000);
+    clockTimer = window.setTimeout(tickTimerScene, nextTimerTickDelay(currentState?.timer || {}));
+};
+tickTimerScene();
 window.addEventListener("beforeunload", () => {
     window.clearTimeout(pollTimer);
     window.clearTimeout(sseRetryTimer);
     window.clearTimeout(sseFallbackTimer);
     window.clearTimeout(sseWatchdogTimer);
     eventSource?.close();
-    window.clearInterval(clockTimer);
+    window.clearTimeout(clockTimer);
     window.clearTimeout(hideTimer);
     window.cancelAnimationFrame(layoutFrame);
     nodes.speakerCards.forEach((card) => {
@@ -1064,7 +1111,7 @@ function mountOverlayPlayer(engine, sessionId) {
         document.addEventListener("pointerdown", () => requestVideoPlayback(currentState?.overlay?.video), {passive:true});
         videoGestureBound = true;
     }
-    if (!videoSyncTimer) videoSyncTimer = setInterval(() => sendVideoTelemetry(), 700);
+    if (!videoSyncTimer) videoSyncTimer = setInterval(() => sendVideoTelemetry(), 250);
     return true;
 }
 

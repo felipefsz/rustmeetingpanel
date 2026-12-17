@@ -20,6 +20,9 @@
     font:.9375rem/1.45 "Segoe UI","Helvetica Neue",Arial,system-ui,sans-serif;
     padding:0 12px calc(80px + env(safe-area-inset-bottom))}
   body.dock-on{padding-bottom:calc(148px + env(safe-area-inset-bottom))}
+  /* Aba Mídias: a barra flutuante Exibir substitui o dock — nunca
+     tabbar + dock + flutuante empilhados cobrindo o preview. */
+  body[data-view="media"]{padding-bottom:calc(148px + env(safe-area-inset-bottom))}
   svg.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
   button{font:inherit;font-weight:650;color:var(--ink);background:var(--surface);border:1px solid var(--line);
     border-radius:var(--ui-radius-inner);padding:8px 12px;min-height:44px;font-size:.9375rem;cursor:pointer;
@@ -219,7 +222,7 @@
   #thumbPart.active{background:var(--gold);border-color:var(--gold);color:#292929;box-shadow:none}
   #thumbHide.active{background:#6f6b66;border-color:#6f6b66;color:#fff;box-shadow:none}
 
-  .toast{position:fixed;left:12px;right:12px;bottom:calc(148px + env(safe-area-inset-bottom));z-index:9;
+  .toast{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:9;
     max-width:612px;margin:0 auto;display:flex;align-items:center;gap:10px;
     background:var(--surface);color:var(--ink);border:1px solid var(--line);border-left:3px solid var(--wine);
     border-radius:var(--ui-radius-element);padding:8px 6px 8px 14px;font-weight:600;box-shadow:var(--ui-shadow-popover);
@@ -227,7 +230,11 @@
   .toast svg{width:18px;height:18px;flex:none;fill:none;stroke:var(--danger-text);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
   .toast span{flex:1;min-width:0}
   .toast button{width:44px;height:44px;min-height:44px;padding:0;border:0;background:transparent;color:var(--ink-soft)}
+  body.dock-on .toast{bottom:calc(148px + env(safe-area-inset-bottom))}
+  body[data-view="media"] .toast{bottom:calc(160px + env(safe-area-inset-bottom))}
   .toast.ok{border-left-color:var(--ok)}
+  .toast.info{border-left-color:var(--teal)}
+  .toast.info svg{stroke:var(--accent-text)}
   .toast.ok svg{stroke:var(--ok)}
   .toast #toastUndo{width:auto;padding:0 12px;font-weight:800;color:var(--accent-text)}
   .toast::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--wine);opacity:.55;
@@ -309,6 +316,10 @@
   .media-tools .icon-only{flex:0 0 44px;padding:8px 0}
   .media-tools button[aria-pressed="true"]{background:var(--teal-soft);border-color:var(--accent-text);
     box-shadow:inset 0 0 0 1px var(--accent-text)}
+  .media-state-indicator{flex:1 1 auto;min-width:0;display:inline-flex;align-items:center;
+    justify-content:center;min-height:44px;padding:8px 10px;font-size:.84375rem;font-weight:700;
+    color:var(--ink-soft);background:var(--surface-soft);border:1px dashed var(--line);
+    border-radius:var(--ui-radius-inner)}
   .media-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 10px}
   .media-actions .primary{grid-column:1/-1}
   .media-actions button.danger{color:var(--danger-text);border-color:color-mix(in oklch,var(--wine) 45%,var(--line))}
@@ -318,6 +329,27 @@
     text-transform:uppercase;color:var(--ink-soft)}
   .media-preview strong{display:block;font-size:.9375rem;line-height:1.3;margin:2px 0;overflow-wrap:anywhere}
   .media-preview p{margin:0;color:var(--ink-soft);font-size:.8125rem;line-height:1.4}
+  .media-preview-visual{margin:0 0 10px;aspect-ratio:16/9;max-height:220px;background:var(--ink);
+    border:1px solid var(--line);border-radius:var(--ui-radius-inner);overflow:hidden;cursor:pointer}
+  .media-preview-visual img,.media-preview-visual video{width:100%;height:100%;display:block;object-fit:contain}
+  /* Barra flutuante Mostrar mídias: sticky acima da bottom nav (e da
+     thumbbar quando o dock está ligado), padrão scene-btn capa/parte. */
+  .media-show-bar{position:sticky;bottom:calc(76px + env(safe-area-inset-bottom));z-index:6;
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:12px;
+    padding:8px;background:color-mix(in oklch,var(--surface) 94%,transparent);backdrop-filter:blur(12px);
+    border:1px solid var(--line);border-radius:var(--ui-radius-container);box-shadow:var(--ui-shadow-popover)}
+  /* Sem dock na aba Mídias: a flutuante fica só acima da tabbar. */
+  .media-show-bar .scene-btn{min-height:58px}
+  .scene-btn[data-scene="media"]{border-top-color:var(--teal)}
+  .scene-btn[data-scene="media-title"]{border-top-color:var(--gold)}
+  .scene-btn[data-scene="media"].active{background:var(--teal);border-color:var(--teal);color:#fff}
+  .scene-btn[data-scene="media-title"].active{background:var(--gold);border-color:var(--gold);color:#292929}
+  .scene-btn .scene-label{display:flex;align-items:center;gap:7px}
+  .scene-btn .scene-label svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;
+    stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  @media(min-width:768px){.media-show-bar{bottom:calc(96px + env(safe-area-inset-bottom))}}
+  @media(orientation:landscape) and (max-height:500px) and (min-width:560px){
+    .media-show-bar{bottom:calc(84px + env(safe-area-inset-bottom))}}
   .opening-song{width:100%;justify-content:flex-start;text-align:left;margin:0 0 10px}
   .opening-song .os-copy{flex:1;min-width:0}
   .opening-song small{display:block;font-size:.68rem;font-weight:800;letter-spacing:.1em;
@@ -455,18 +487,18 @@
     </button>
     <div class="scene-row" role="group" aria-label="Cenas da apresentação">
       <button class="scene-btn" id="coverBtn" data-scene="cover" type="button" aria-pressed="false">
-        <span class="scene-label">Capa</span><span class="scene-hint">Data e leitura</span>
+        <span class="scene-label">Capa</span><span class="scene-hint" id="coverHint">Data e leitura</span>
       </button>
       <button class="scene-btn" id="partBtn" data-scene="part" type="button" aria-pressed="false">
         <span class="scene-label">Parte</span><span class="scene-hint" id="partHint">Programa selecionado</span>
       </button>
       <button class="scene-btn" id="hideBtn" data-scene="hide" type="button" aria-pressed="true">
-        <span class="scene-label">Ocultar</span><span class="scene-hint">Tela transparente</span>
+        <span class="scene-label">Ocultar</span><span class="scene-hint" id="hideHint">Tela transparente</span>
       </button>
     </div>
     <div class="scene-row secondary" role="group" aria-label="O que mostrar na tela">
       <button class="scene-btn" id="timerBtn" data-scene="timer" type="button" aria-pressed="false">
-        <span class="scene-label">Cronômetro</span><span class="scene-hint">Relógio da reunião</span>
+        <span class="scene-label">Cronômetro</span><span class="scene-hint" id="timerHint">Relógio da reunião</span>
       </button>
       <button class="scene-btn" id="qrBtn" data-scene="qr" type="button" aria-pressed="false">
         <span class="scene-label">QR</span><span class="scene-hint" id="qrHint">Material para leitura</span>
@@ -526,18 +558,21 @@
   <section aria-label="Mostrar mídias" style="--i:1">
     <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg></span><h2>Mostrar mídias</h2><span class="sec-meta" id="mediaMeta"></span></div>
     <div class="media-tools">
-      <button id="mediaVisibilityBtn" type="button" aria-pressed="false" title="Mostrar ou ocultar a mídia no OBS">Oculto</button>
-      <button id="mediaTitleBtn" type="button" aria-pressed="false" title="Mostrar o título da imagem no OBS">Título oculto</button>
+      <span class="media-state-indicator" id="mediaVisibilityBtn" role="status" title="Mostrar ou ocultar a mídia no OBS">Oculto</span>
+      <span class="media-state-indicator" id="mediaTitleBtn" role="status" title="Mostrar o título da imagem no OBS">Título oculto</span>
       <button class="icon-only" id="mediaPrevBtn" type="button" aria-label="Mídia anterior"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5m6-6-6 6 6 6"/></svg></button>
       <button class="icon-only" id="mediaNextBtn" type="button" aria-label="Próxima mídia"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
     </div>
     <div class="media-preview" id="mediaPreview">
+      <figure class="media-preview-visual" id="mediaPreviewVisual" hidden title="Toque duas vezes para exibir no OBS">
+        <img id="mediaPreviewImage" alt="" hidden>
+        <video id="mediaPreviewVideo" muted playsinline preload="metadata" hidden></video>
+      </figure>
       <p class="eyebrow">Mídia selecionada</p>
       <strong id="mediaPreviewTitle">Nenhuma mídia selecionada</strong>
-      <p id="mediaPreviewMeta">Toque numa mídia para selecionar; Exibir no OBS coloca no ar.</p>
+      <p id="mediaPreviewMeta">Toque numa mídia para selecionar; Exibir coloca no ar.</p>
     </div>
     <div class="media-actions">
-      <button class="primary" id="mediaPlayBtn" type="button">Exibir no OBS</button>
       <button id="mediaAddBtn" class="edit-only" type="button" data-edit-only>Adicionar</button>
       <button id="mediaEditBtn" class="edit-only" type="button" data-edit-only>Editar</button>
       <button id="mediaDeleteBtn" class="edit-only danger" type="button" data-edit-only>Excluir</button>
@@ -545,6 +580,16 @@
     </div>
     <div id="media"><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div></div>
     <p class="empty" id="mediaNoMatch" hidden>Nada encontrado para essa busca.</p>
+    <div class="media-show-bar" role="group" aria-label="Exibir mídia selecionada">
+      <button class="scene-btn" id="mediaShowBtn" data-scene="media" type="button" aria-pressed="false">
+        <span class="scene-label"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg><span id="mediaShowLabel">Exibir</span></span>
+        <span class="scene-hint" id="mediaShowHint">Mídia selecionada no OBS</span>
+      </button>
+      <button class="scene-btn" id="mediaShowTitleBtn" data-scene="media-title" type="button" aria-pressed="false" disabled>
+        <span class="scene-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg><span id="mediaShowTitleLabel">Exibir título</span></span>
+        <span class="scene-hint" id="mediaShowTitleHint">Só para imagens</span>
+      </button>
+    </div>
   </section>
 </div>
 
@@ -817,9 +862,9 @@ function applyConnButtons() {
     if (b.closest("[data-theme-seg], [data-lang-seg], [data-font-seg]") || b.id === "moreReconnect" || b.id === "miniStage") return;
     let off = connState === "down" || readonly;
     if (b.id === "songPause" || b.id === "songStop") off = off || !state?.overlay?.video?.url;
-    if (b.id === "mediaTitleBtn") off = off || !mediaTitleTarget();
+    if (b.id === "mediaShowTitleBtn") off = off || !mediaTitleTarget();
     if (b.id === "mediaPrevBtn" || b.id === "mediaNextBtn") off = off || mediaItems().length < 2;
-    if (b.id === "mediaPlayBtn" || b.id === "mediaEditBtn" || b.id === "mediaDeleteBtn") {
+    if (b.id === "mediaShowBtn" || b.id === "mediaEditBtn" || b.id === "mediaDeleteBtn") {
       off = off || !selectedMediaItem();
     }
     if (b.id === "mediaDeleteBtn") off = off || Boolean(selectedMediaItem()?.official);
@@ -842,7 +887,11 @@ function applyConnButtons() {
   updateDock();
 }
 function updateDock() {
-  document.body.classList.toggle("dock-on", currentView !== "home"); // no Início duplicaria os controles
+  // No Início duplicaria os controles; em Mídias a barra flutuante
+  // Exibir é a ação primária e substitui o dock (2 barras, não 3).
+  document.body.dataset.view = currentView;
+  document.body.classList.toggle("dock-on",
+    currentView !== "home" && currentView !== "media");
 }
 function logHistory(text) {
   historyLog.unshift({ text, at: new Date() });
@@ -858,8 +907,14 @@ function logHistory(text) {
 let currentUndo = null;
 function toast(msg, opts = {}) {
   const el = $("toast");
+  // A fixed toast under a modal sheet is covered by its backdrop (cancel
+  // of the atypical-week confirmation returns to the week dialog and
+  // still warns): host it in the top open dialog when there is one.
+  const host = [...document.querySelectorAll("dialog[open]")].at(-1) || document.body;
+  if (el.parentElement !== host) host.append(el);
   $("toastMsg").textContent = msg;
   el.classList.toggle("ok", Boolean(opts.ok));
+  el.classList.toggle("info", Boolean(opts.info));
   el.querySelector("svg").innerHTML = opts.ok
     ? '<path d="m5 12.5 4.5 4.5L19 7.5"/>'
     : '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5h.01"/>';
@@ -1118,8 +1173,13 @@ function timerSeconds() {
     // Monotonic anchor: phone/PC clock steps must not jump the count.
     // Base from the server elapsed (ms-precise), re-anchored on disagreement.
     const serverElapsed = serverElapsedSeconds(t); // may be negative after +adjust
-    if (!timerAnchor || timerAnchor.key !== t.startedAt
-        || Math.abs(serverElapsed - (timerAnchor.base + (performance.now() - timerAnchor.at) / 1000)) > 2) {
+    // elapsedMillis only moves on the server per-second tick, so the
+    // first sample can be ~1 s stale: snap forward on a fresher sample,
+    // never backward on a stale one.
+    const predicted = timerAnchor && timerAnchor.key === t.startedAt
+      ? timerAnchor.base + (performance.now() - timerAnchor.at) / 1000 : null;
+    if (predicted === null || serverElapsed - predicted > 0.04
+        || predicted - serverElapsed > 2) {
       timerAnchor = { key: t.startedAt, base: serverElapsed, at: performance.now() };
     }
     const elapsed = timerAnchor.base + (performance.now() - timerAnchor.at) / 1000;
@@ -1131,9 +1191,15 @@ function renderClock() {
   const el = $("clock");
   const clockMode = state?.timer?.displayMode === "clock";
   const s = timerSeconds();
+  // Same flip instant as panel/overlay: stopwatch floors, countdown
+  // ceils the remaining (duration - floor(elapsed)); fmt() rounding
+  // flipped the remote up to 0.5 s early.
+  const shown = s < 0 ? Math.floor(-s)
+    : state?.timer?.displayMode === "stopwatch" ? Math.floor(s)
+    : Math.ceil(s - 1e-9);
   el.textContent = clockMode
     ? new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    : (s < 0 ? "-" : "") + fmt(Math.abs(s));
+    : (s < 0 ? "-" : "") + fmt(shown);
   el.classList.toggle("over", !clockMode && s < 0);
   const running = state?.timer?.status === "running" && !clockMode;
   const label = running ? "Pausar" : "Iniciar";
@@ -1143,7 +1209,7 @@ function renderClock() {
   thumb.classList.toggle("running", running);
   thumb.setAttribute("aria-pressed", String(running));
   $("clockState").textContent = clockMode ? "Hora atual" : running ? "Rodando" : s !== 0 ? "Pausado" : "Parado";
-  if ($("miniStage").dataset.kind === "timer") $("stageTitle").textContent = fmt(Math.abs(s));
+  if ($("miniStage").dataset.kind === "timer") $("stageTitle").textContent = fmt(shown);
   // −1 min perde o sentido ao cruzar o zero, mesmo sem novo estado.
   const minus = $("timerMinus");
   const minusOff = connState === "down" || readonly || timerButtonOff("timerMinus");
@@ -1390,8 +1456,15 @@ function render() {
     $(id).classList.toggle("active", sceneOn[kind]);
     $(id).setAttribute("aria-pressed", String(sceneOn[kind]));
   });
-  $("partHint").textContent = selected?.title || "Programa selecionado";
-  $("qrHint").textContent = ov.resource?.title || "Material para leitura";
+  $("coverHint").textContent = sceneOn.cover ? "No ar · toque para ocultar" : "Data e leitura";
+  $("hideHint").textContent = sceneOn.hide ? "Oculto · nada no ar" : "Tela transparente";
+  $("timerHint").textContent = sceneOn.timer ? "No ar · toque para ocultar" : "Relógio da reunião";
+  $("partHint").textContent = sceneOn.part
+    ? "No ar · " + (selected?.title || "Programa selecionado")
+    : selected?.title || "Programa selecionado";
+  $("qrHint").textContent = sceneOn.qr
+    ? "No ar · " + (ov.resource?.title || "Material para leitura")
+    : ov.resource?.title || "Material para leitura";
   $("thumbPart").setAttribute("aria-label", selected ? "Parte: " + selected.title : "Parte");
   renderClock();
 
@@ -1747,6 +1820,74 @@ function playMedia(item, button) {
     type: item.type || "", sectionKey: "media"
   }, { button, log: "Mídia: " + (item.title || item.name || "Mídia") });
 }
+// Finder (lank) links resolve on selection, not on play: warm the
+// server cache and keep the direct URL/poster for the visual preview.
+// Warm cache: TTL 30 min, chave idioma+qualidade, cooldown de falha
+// (sem POST a cada render) — mesmo modelo do painel.
+const LANK_WARM_TTL_MS = 30 * 60 * 1000;
+const LANK_WARM_COOLDOWN_MS = 60 * 1000;
+const resolvedLankMedia = new Map();
+const pendingLankMedia = new Set();
+const failedLankMedia = new Map();
+const isFinderLink = (url) => /[?&]lank=/.test(String(url || ""));
+function lankWarmKey(url) {
+  const language = state?.settings?.sourceLanguage || state?.meeting?.language || "pt";
+  const quality = state?.settings?.videoQuality || "720p";
+  return language + "|" + quality + "|" + url;
+}
+function freshLankResolved(url) {
+  const key = lankWarmKey(url);
+  const entry = resolvedLankMedia.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.at > LANK_WARM_TTL_MS) { resolvedLankMedia.delete(key); return null; }
+  return entry.resolved;
+}
+function warmSelectedLank(item) {
+  const url = String(item?.url || item?.videoUrl || "");
+  if (readonly || !isFinderLink(url)) return;
+  const key = lankWarmKey(url);
+  if (freshLankResolved(url) || pendingLankMedia.has(key)) return;
+  if (Date.now() - (failedLankMedia.get(key) || 0) < LANK_WARM_COOLDOWN_MS) return;
+  pendingLankMedia.add(key);
+  fetch("/api/video", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "resolve", url }) })
+    .then((r) => r.ok ? r.json() : null)
+    .then((result) => {
+      if (result?.resolved?.url) {
+        resolvedLankMedia.set(key, { resolved: result.resolved, at: Date.now() });
+        failedLankMedia.delete(key);
+        render();
+      } else failedLankMedia.set(key, Date.now());
+    })
+    .catch(() => { failedLankMedia.set(key, Date.now()); })
+    .finally(() => pendingLankMedia.delete(key));
+}
+function renderMediaPreviewVisual(item) {
+  const visual = $("mediaPreviewVisual"), image = $("mediaPreviewImage"), video = $("mediaPreviewVideo");
+  if (!visual || !image || !video) return;
+  const resolved = item ? freshLankResolved(String(item.url || item.videoUrl || "")) : null;
+  const url = resolved?.url || item?.url || item?.videoUrl || "";
+  const poster = resolved?.poster || item?.poster || item?.videoPoster || "";
+  const usable = Boolean(item && item.available !== false && url && !isFinderLink(url));
+  visual.hidden = !usable;
+  if (!usable) {
+    image.hidden = true; image.removeAttribute("src");
+    video.hidden = true; video.removeAttribute("src"); video.removeAttribute("poster");
+    return;
+  }
+  if (item.type === "image") {
+    video.hidden = true; video.removeAttribute("src"); video.removeAttribute("poster");
+    image.hidden = false;
+    if (image.getAttribute("src") !== url) image.src = url;
+    image.alt = item.title || item.name || "";
+  } else {
+    image.hidden = true; image.removeAttribute("src");
+    video.hidden = false;
+    if (poster && video.getAttribute("poster") !== poster) video.poster = poster;
+    else if (!poster) video.removeAttribute("poster");
+    if (video.getAttribute("src") !== url) { video.src = url; video.load(); }
+  }
+}
 function renderMedia(m, video) {
   const items = mediaItems();
   if (!items.some((i) => mediaKey(i) === selectedMediaId)) {
@@ -1758,28 +1899,33 @@ function renderMedia(m, video) {
   const anyMediaOn = Boolean(video.url) && items.some(isMediaActive);
   const vis = $("mediaVisibilityBtn");
   vis.textContent = anyMediaOn ? "Exibindo" : "Oculto";
-  vis.setAttribute("aria-pressed", String(anyMediaOn));
   const titleOn = Boolean(active && selected?.type === "image" && video.showTitle === true);
   const titleBtn = $("mediaTitleBtn");
   titleBtn.textContent = titleOn ? "Título visível" : "Título oculto";
-  titleBtn.setAttribute("aria-pressed", String(titleOn));
-  titleBtn.title = mediaTitleTarget()
-    ? "Mostrar ou ocultar o título da imagem"
-    : "Selecione uma imagem para ativar o título";
   $("mediaPreviewTitle").textContent = selected?.title || selected?.name || "Nenhuma mídia selecionada";
   $("mediaPreviewMeta").textContent = selected
     ? [mediaTypeLabel(selected), selected.partTitle,
        selected.duration ? fmt(selected.duration) : "",
        selected.available === false ? "indisponível no PC" : "",
        active ? "no ar" : ""].filter(Boolean).join(" · ")
-    : "Toque numa mídia para selecionar; Exibir no OBS coloca no ar.";
+    : "Toque numa mídia para selecionar; Exibir coloca no ar.";
   $("mediaDeleteBtn").title = selected?.official
     ? "Mídia oficial não pode ser excluída; edite para criar uma cópia sua"
     : "Excluir a mídia selecionada";
-  const playBtn = $("mediaPlayBtn");
-  playBtn.textContent = active ? "No ar · toque para ocultar" : "Exibir no OBS";
-  playBtn.classList.toggle("active", active);
-  playBtn.setAttribute("aria-pressed", String(active));
+  renderMediaPreviewVisual(selected);
+  warmSelectedLank(selected);
+  const showBtn = $("mediaShowBtn");
+  showBtn.classList.toggle("active", active);
+  showBtn.setAttribute("aria-pressed", String(active));
+  $("mediaShowLabel").textContent = active ? "No ar" : "Exibir";
+  $("mediaShowHint").textContent = active ? "Toque para tirar do ar"
+    : selected?.title || selected?.name || "Mídia selecionada no OBS";
+  const showTitleBtn = $("mediaShowTitleBtn");
+  showTitleBtn.classList.toggle("active", titleOn);
+  showTitleBtn.setAttribute("aria-pressed", String(titleOn));
+  $("mediaShowTitleLabel").textContent = titleOn ? "Título visível" : "Exibir título";
+  $("mediaShowTitleHint").textContent = selected?.type !== "image" ? "Só para imagens"
+    : titleOn ? "Toque para ocultar o título" : "Título oculto";
   renderList("media",
     JSON.stringify([items.map((i) => [i.id, i.sourceId, i.title, i.name, i.url || i.videoUrl,
       i.partTitle, i.duration, i.type, i.available]), video.url, video.sourceId, selectedMediaId]),
@@ -1803,15 +1949,15 @@ function mediaTitleTarget() {
   const item = selectedMediaItem();
   return item && item.type === "image" && item.available !== false ? item : null;
 }
-$("mediaVisibilityBtn").addEventListener("click", (e) => {
-  const items = mediaItems();
-  if (items.some(isMediaActive)) post("/api/video", { action: "stop" }, { button: e.currentTarget, log: "Mídia ocultada" });
-  else playMedia(selectedMediaItem(), e.currentTarget);
-});
-$("mediaPlayBtn").addEventListener("click", (e) => {
+function toggleMediaShowRemote(e) {
   const item = selectedMediaItem();
   if (isMediaActive(item)) post("/api/video", { action: "stop" }, { button: e.currentTarget, log: "Mídia ocultada" });
   else playMedia(item, e.currentTarget);
+}
+$("mediaShowBtn").addEventListener("click", toggleMediaShowRemote);
+$("mediaPreviewVisual").addEventListener("dblclick", (e) => {
+  const item = selectedMediaItem();
+  if (item && item.available !== false) playMedia(item, $("mediaShowBtn"));
 });
 async function changeMediaRemote(offset, button) {
   const items = mediaItems();
@@ -1825,7 +1971,7 @@ async function changeMediaRemote(offset, button) {
 }
 $("mediaPrevBtn").addEventListener("click", (e) => changeMediaRemote(-1, e.currentTarget));
 $("mediaNextBtn").addEventListener("click", (e) => changeMediaRemote(1, e.currentTarget));
-$("mediaTitleBtn").addEventListener("click", async (e) => {
+async function toggleMediaTitleRemote(e) {
   const item = mediaTitleTarget();
   if (!item) return;
   const visible = !(isMediaActive(item) && state?.overlay?.video?.showTitle === true);
@@ -1836,7 +1982,8 @@ $("mediaTitleBtn").addEventListener("click", async (e) => {
   await post("/api/video", { action: "setTitle", visible,
     sessionId: state?.overlay?.video?.sessionId || "" },
     { button: e.currentTarget, log: visible ? "Título da imagem visível" : "Título da imagem oculto" });
-});
+}
+$("mediaShowTitleBtn").addEventListener("click", toggleMediaTitleRemote);
 $("mediaOverviewBtn").addEventListener("click", () => {
   $("mediaSearch").value = ""; applyMediaFilter();
   $("media").scrollIntoView({ block: "start", behavior: "smooth" });
@@ -1849,6 +1996,14 @@ function openDialog(id) {
   return dialog;
 }
 document.querySelectorAll("dialog.sheet").forEach((dialog) => {
+  dialog.addEventListener("close", () => {
+    // Toast hosted in this dialog moves to the next open one (or body)
+    // instead of vanishing with it while still on screen.
+    const el = $("toast");
+    if (el.parentElement === dialog && !el.hidden) {
+      ([...document.querySelectorAll("dialog[open]")].at(-1) || document.body).append(el);
+    }
+  });
   dialog.querySelectorAll("[data-close]").forEach((btn) =>
     btn.addEventListener("click", () => dialog.close()));
   dialog.addEventListener("click", (event) => {
@@ -2304,12 +2459,21 @@ function specialMarksInWeekRemote(identity) {
 let pendingSpecialWeekRemote = null;
 async function loadWeekRemote(identity, button) {
   // Carregar semana revalida a fonte oficial (force), igual ao painel.
+  const special = specialMarksInWeekRemote(identity);
+  const labels = special.map((m) => m.label);
   const result = await post("/api/refresh",
     { year: identity.year, week: identity.week, force: true },
     { button, timeoutMs: 90000, log: "Semana carregada" });
   if (result) {
     if ($("weekDialog").open) $("weekDialog").close();
-    toast("Programa atualizado.", { ok: true, duration: 3000 });
+    // Re-warn after loading an atypical week, like the panel (one toast
+    // slot here, so the labels ride with the success message).
+    toast(labels.length
+      ? "Programa atualizado. " + [...new Set(labels)].join(" · ")
+      : "Programa atualizado.",
+      { ok: !labels.length, info: labels.length > 0
+          && !special.some((m) => m.kind === "memorial"),
+        duration: labels.length ? 6000 : 3000 });
   }
 }
 $("weekForm").addEventListener("submit", async (event) => {
@@ -2320,10 +2484,11 @@ $("weekForm").addEventListener("submit", async (event) => {
   if (!identity.year || !identity.week) return;
   const special = specialMarksInWeekRemote(identity);
   if (special.length) {
-    pendingSpecialWeekRemote = { identity, labels: special.map((m) => m.label) };
+    pendingSpecialWeekRemote = { identity, marks: special, labels: special.map((m) => m.label) };
     $("specialWeekMessageRemote").textContent =
-      special.map((m) => m.label).join(" ") + " Carregar esta semana mesmo assim?";
-    $("weekDialog").close();
+      [...new Set(special.map((m) => m.label))].join(" · ") + " Carregar esta semana mesmo assim?";
+    // Confirmation over the still-open week dialog: cancelling returns
+    // to the untouched choice; confirming closes both.
     openDialog("specialWeekDialogRemote");
     return;
   }
@@ -2333,14 +2498,17 @@ $("specialWeekConfirmRemote").addEventListener("click", async (e) => {
   const pending = pendingSpecialWeekRemote;
   pendingSpecialWeekRemote = null;
   $("specialWeekDialogRemote").close();
+  if ($("weekDialog").open) $("weekDialog").close();
   if (pending) await loadWeekRemote(pending.identity, e.currentTarget);
 });
 $("specialWeekDialogRemote").addEventListener("close", () => {
   // Cancelar/fechar fica na semana atual e deixa o aviso, como o painel.
   if (!pendingSpecialWeekRemote) return;
-  const labels = pendingSpecialWeekRemote.labels;
+  const pending = pendingSpecialWeekRemote;
   pendingSpecialWeekRemote = null;
-  toast(labels.join(" "), { duration: 6000 });
+  toast([...new Set(pending.labels)].join(" · "),
+    { duration: 6000,
+      info: !(pending.marks || []).some((m) => m.kind === "memorial") });
 });
 $("specialWeekCancelRemote").addEventListener("click", () =>
   $("specialWeekDialogRemote").close());
@@ -2374,8 +2542,14 @@ MobileKit.i18n({
   "Próxima mídia": "Next media",
   "Mídia selecionada": "Selected media",
   "Nenhuma mídia selecionada": "No media selected",
-  "Toque numa mídia para selecionar; Exibir no OBS coloca no ar.": "Tap media to select it; Show on OBS puts it on air.",
+  "Toque numa mídia para selecionar; Exibir coloca no ar.": "Tap media to select it; Show puts it on air.",
   "Exibir no OBS": "Show on OBS",
+  "Exibir título": "Show title",
+  "Só para imagens": "Images only",
+  "Mídia selecionada no OBS": "Selected media on OBS",
+  "Exibir mídia selecionada": "Show selected media",
+  "Toque duas vezes para exibir no OBS": "Double-tap to show on OBS",
+  "Toque para tirar do ar": "Tap to take off air",
   "No ar · toque para ocultar": "On air · tap to hide",
   "Adicionar": "Add",
   "Editar": "Edit",

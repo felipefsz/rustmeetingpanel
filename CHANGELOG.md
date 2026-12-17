@@ -4,6 +4,31 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.7.0 (em desenvolvimento; versão pública: 2.6.0)
 
+- Correções dos críticos (engenharia + design): marcador de build
+  validado contra o binário e gravado antes da troca (falha recusa),
+  backup pré-teste validado/rotacionado e arquivado ao voltar ao
+  estável, verificar atualização salva o canal do rascunho antes,
+  warm de link JW com TTL/chave idioma+qualidade/cooldown, âncoras de
+  relógio só em loopback, prévia pausada busca o frame, editor de
+  perfil sem corrida de fechamento; Mostrar mídias com ação primária
+  única (barra flutuante; toggles viram indicadores) no painel e no
+  remote sem empilhar 3 barras, toast de semana atípica único
+  (aviso só na Celebração) sem cobrir o calendário, modelo de
+  controle único painel/remote, calendário com um destaque e legenda,
+  confirmação ao escolher Alpha e settings estreita com fade nas
+  abas e affordance de rolagem no rodapé.
+
+- Três canais de atualização (Configurações → Geral): Estável
+  (recomendado), Teste (dev, pre-releases) e Alpha (mais novo, instável —
+  artefato da run verde mais nova da main via nightly.link, SHA-256
+  conferido contra o digest da API do GitHub, sem token embutido).
+  Check mostra fonte/versão/data/run/commit/tamanho antes de instalar,
+  vazios distintos por canal (sem pre-release, diz a estável atual e
+  aponta o Alpha), backup antes do primeiro apply não-estável sem
+  sobrescrever depois, e volta ao estável sempre oferecida a quem está
+  em Teste/Alpha. Identidade do build (`buildSha`/`buildRunId`) no
+  `/api/health`.
+
 - Cânticos: tempo conta na linha do tempo desde o play (inclusive
   inserido manualmente), último cântico encerra a reunião, inicial
   não duplica, nomenclatura padrão "Cântico N. Nome" e, no fim de
@@ -18,6 +43,14 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
   cântico inicial e semana; modais com hierarquia tipográfica única;
   semanas atípicas marcadas no calendário (assembleia, congresso,
   Celebração, visita do viajante) com legenda.
+- Mostrar mídias com barra flutuante (Exibir / Exibir título, título
+  só para imagens) e prévia visual da mídia selecionada no painel e
+  no remote; clique duplo na prévia exibe no OBS e na visão geral não
+  pisca o card. Sincronização: painel, overlay e remote viram o
+  segundo juntos (tick alinhado à virada, inclusive modo relógio),
+  telemetria do vídeo a 250 ms com prévia corrigindo o desvio sem
+  seek, link de vídeo JW (lank) resolve já na seleção e o overlay
+  não reconstrói QR/i18n a cada revisão.
 - Datas automáticas via hub (assembleia/Celebração/congresso) com
   origem nas configurações, edição com confirmação, aviso quando não
   acha no site, atualização periódica e indicação some após passar;

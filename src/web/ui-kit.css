@@ -260,10 +260,16 @@ body[data-motion="off"] .ui-switch, body[data-motion="off"] .ui-switch-thumb { t
 .ui-calendar-day { width: 100%; height: 44px; padding: 0; border: 0; border-radius: var(--ui-radius-inner); background: transparent; color: var(--ink); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
 .ui-calendar-day.is-outside { color: var(--ink-soft); font-weight: 400; }
 .ui-calendar-day.is-today { box-shadow: inset 0 0 0 1px var(--month-line); }
-.ui-calendar-day.is-selected { background: var(--month-line); color: var(--surface); font-weight: 700; opacity: 1; }
+/* One highlight for the chosen week: the row tint. The selected day
+   itself is only bold — a filled day on a tinted row (plus mark tint
+   and today ring) read as three competing highlights. */
+.ui-calendar-day.is-selected { font-weight: 800; opacity: 1; }
 .ui-calendar-day:focus-visible, .ui-calendar-nav:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 1px; }
 .ui-calendar-day:active { background: var(--ui-pressed); }
-.ui-calendar-day.is-selected:active { background: var(--month-line); }
+.ui-calendar-day.is-selected:active { background: var(--ui-pressed); }
+.ui-calendar-legend-swatch { width: 14px; height: 9px; flex: none; border-radius: 2px;
+  background: color-mix(in srgb, var(--month-line) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--month-line) 45%, transparent); }
 /* Atypical weeks (assembly/convention/Memorial/visit): the whole week is
    tinted in the kind's palette color — same weight as the selected week,
    never stronger — exact days carry dots, legend + tap note name it. */
@@ -288,7 +294,7 @@ body[data-motion="off"] .ui-switch, body[data-motion="off"] .ui-switch-thumb { t
 .ui-calendar-dot[data-kind="convention"] { background: var(--mark-convention); }
 .ui-calendar-dot[data-kind="assembly"] { background: var(--mark-assembly); }
 .ui-calendar-dot[data-kind="visit"] { background: var(--mark-visit); }
-.ui-calendar-day.is-selected .ui-calendar-dot { background: var(--surface); }
+.ui-calendar-day.is-selected .ui-calendar-dot { box-shadow: 0 0 0 1px var(--surface); }
 .ui-calendar-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 2px 2px 0; }
 .ui-calendar-legend-item { display: inline-flex; align-items: center; gap: 5px;
   font-size: .72rem; font-weight: 700; color: var(--ink-soft); }
@@ -949,3 +955,145 @@ button.media-overview-group { min-height: 44px; }
 dialog.modal { box-shadow: var(--ui-shadow-dialog); }
 dialog.modal::backdrop { background: rgba(20, 18, 16, .44); backdrop-filter: blur(3px); }
 .notification-history, .connection-menu .sync-status, .week-picker-form { box-shadow: var(--ui-shadow-popover); }
+
+/* ---- Settings row: the ONE row pattern for every settings control ----
+   Hairline box, title+description left, control in the right column of the
+   same box, one column of rows, consistent min-height. Switch, selector,
+   number, date, segmented, read-only value and button rows all share it.
+   Narrow: the control drops below the title at full width, same box.
+   Dependents sit indented under their parent and dim while disabled. */
+.settings-dialog-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; align-items: stretch; }
+.settings-dialog-grid > label,
+.settings-dialog-grid > .settings-date-field,
+.settings-dialog-grid > .settings-row,
+.performance-custom .settings-dialog-grid > label,
+#quickSpeakerPositions .section-size-grid > label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(180px, 250px);
+    align-items: center;
+    column-gap: 14px;
+    min-height: 56px;
+    padding: 8px 12px;
+    border: 1px solid var(--ui-hairline);
+    border-radius: var(--ui-radius-element);
+    background: color-mix(in oklch, var(--ink) 3.5%, transparent);
+    color: var(--ink);
+    font-size: .8rem;
+    font-weight: 650;
+    transition: border-color var(--ui-duration-fast) ease, background-color var(--ui-duration-fast) ease, opacity var(--ui-duration-fast) ease;
+}
+.settings-dialog-grid > label:hover,
+.settings-dialog-grid > .settings-date-field:hover,
+.settings-dialog-grid > .settings-row:hover {
+    border-color: color-mix(in srgb, var(--month-line) 55%, var(--line));
+}
+.settings-dialog-grid > label:focus-within,
+.settings-dialog-grid > .settings-date-field:focus-within,
+.settings-dialog-grid > .settings-row:focus-within {
+    outline: 2px solid var(--ui-focus-ring);
+    outline-offset: 1px;
+}
+/* Title column: first span (or bare text) + description under it. */
+.settings-dialog-grid > label > span:first-child,
+.settings-dialog-grid > .settings-date-field > span:first-child { min-width: 0; line-height: 1.35; }
+.settings-dialog-grid > label > small,
+.settings-dialog-grid > .settings-date-field > small {
+    grid-column: 1;
+    color: var(--ink-soft);
+    font-size: .72rem;
+    font-weight: 500;
+    line-height: 1.45;
+}
+/* Control column: same right edge for every control kind. */
+.settings-dialog-grid > label > :is(.ui-selector, .settings-number-field, .ui-number, .ui-search-field, input, select),
+.settings-dialog-grid > .settings-date-field > :is(.date-picker, .circuit-group-options),
+.performance-custom .settings-dialog-grid > label > :is(.ui-selector, select),
+#quickSpeakerPositions .section-size-grid > label > :is(.ui-selector, select) {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    min-width: 0;
+    width: 100%;
+}
+.settings-dialog-grid > label > .ui-switch { grid-column: 2; grid-row: 1 / span 2; justify-self: end; }
+.settings-dialog-grid > label:has(> .ui-switch) { cursor: pointer; }
+.settings-dialog-grid > label > :is(#cacheStorageMeter, #updateCurrentVersion, #updateStatus) {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    justify-self: end;
+    font-weight: 750;
+    text-align: right;
+}
+.settings-row-copy { display: grid; gap: 2px; min-width: 0; }
+.settings-row-copy strong { font-size: .8rem; line-height: 1.35; }
+.settings-row-copy small { color: var(--ink-soft); font-size: .72rem; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
+.settings-row > :is(.button, .settings-update-actions, .settings-row-controls) {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    justify-self: end;
+    min-width: 0;
+}
+.settings-update-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+/* One row per home section: show + width + height side by side. */
+.settings-section-row { grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); }
+.settings-row-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: 10px; width: 100%; }
+.settings-subcontrol { display: grid; gap: 4px; min-width: 0; color: var(--ink-soft); font-size: .66rem; font-weight: 700; }
+.settings-subcontrol:has(> .ui-switch) { justify-items: center; cursor: pointer; }
+.settings-subcontrol .ui-selector { width: 100%; min-width: 0; }
+/* Dependents: indented under the parent, dimmed + inert while disabled. */
+.settings-dependents { margin: 8px 0 0 18px; padding: 0 0 0 12px; border: 0; border-left: 2px solid var(--ui-hairline); }
+.settings-dependents > .eyebrow { margin: 2px 0 8px; }
+.settings-dependent { margin-left: 18px; }
+.settings-dialog-grid > label.is-dependent-disabled,
+.settings-dependents.is-dependent-disabled { opacity: var(--ui-disabled-opacity); }
+#quickSpeakerPositions .section-size-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 0; }
+.settings-restore-page { margin-top: 16px; }
+.settings-page > .settings-group-heading { margin: 4px 0 10px; }
+.settings-page > .settings-note, .settings-page > .settings-inline-action { margin-top: 12px; }
+@media (max-width: 640px) {
+    /* Narrow: control drops below the title, full width, same box. */
+    .settings-dialog-grid > label,
+    .settings-dialog-grid > .settings-date-field,
+    .settings-dialog-grid > .settings-row,
+    .performance-custom .settings-dialog-grid > label,
+    #quickSpeakerPositions .section-size-grid > label { grid-template-columns: minmax(0, 1fr); row-gap: 8px; }
+    .settings-dialog-grid > label > :is(.ui-selector, .settings-number-field, .ui-number, .ui-search-field, input, select),
+    .settings-dialog-grid > .settings-date-field > :is(.date-picker, .circuit-group-options),
+    .performance-custom .settings-dialog-grid > label > :is(.ui-selector, select),
+    #quickSpeakerPositions .section-size-grid > label > :is(.ui-selector, select),
+    .settings-row > :is(.button, .settings-update-actions, .settings-row-controls) {
+        grid-column: 1;
+        grid-row: auto;
+        justify-self: stretch;
+    }
+    .settings-dialog-grid > label > .ui-switch { grid-column: 1; grid-row: auto; justify-self: start; }
+    .settings-dialog-grid > label > :is(#cacheStorageMeter, #updateCurrentVersion, #updateStatus) {
+        grid-column: 1; grid-row: auto; justify-self: start; text-align: left;
+    }
+    .settings-update-actions { justify-content: stretch; }
+    .settings-update-actions .button { flex: 1; }
+    .settings-dependents { margin-left: 8px; }
+    .settings-dependent { margin-left: 8px; }
+}
+/* Segmented thumb: slides under the active segment (kit sets count/index).
+   Only equal-width segmenteds get it; active fill moves to the thumb. */
+.meeting-type-options.ui-segmented, .circuit-group-options.ui-segmented { position: relative; isolation: isolate; }
+.meeting-type-options.ui-segmented > button, .circuit-group-options.ui-segmented > button { flex: 1 1 0; min-width: 0; }
+.meeting-type-options.ui-segmented[data-ui-has-active]::before,
+.circuit-group-options.ui-segmented[data-ui-has-active]::before {
+    content: "";
+    position: absolute;
+    z-index: 0;
+    top: 3px;
+    bottom: 3px;
+    left: 3px;
+    width: calc((100% - 6px) / var(--ui-segment-count, 1));
+    border-radius: var(--ui-radius-inner);
+    background: var(--month-primary, var(--month-line));
+    translate: calc(var(--ui-segment-index, 0) * 100%) 0;
+    transition: translate var(--motion-duration-standard) var(--motion-ease);
+}
+.circuit-group-options.ui-segmented[data-ui-has-active]::before { top: 0; bottom: 0; left: 0; width: calc(100% / var(--ui-segment-count, 1)); border-radius: 0; background: var(--teal-strong); }
+.meeting-type-options.ui-segmented > button.is-active,
+.circuit-group-options.ui-segmented > button[aria-pressed="true"] { background: transparent; }
+body[data-motion="reduced"] .meeting-type-options.ui-segmented::before,
+body[data-motion="reduced"] .circuit-group-options.ui-segmented::before { transition-duration: var(--motion-duration-quick); }

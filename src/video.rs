@@ -176,6 +176,28 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         }
     }
 
+    // Selection warm-up: resolve a finder (lank) link ahead of play so
+    // the click does not wait on GETPUBMEDIALINKS. No state change;
+    // resolve_lank only accepts jw.org finder URLs and caches the
+    // result, so the later play reuses it. Operate-role only, like
+    // every /api/video POST (auth.rs).
+    if action == "resolve" {
+        let url = text(&body["url"]);
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(20))
+            .user_agent(concat!("MeetingPanel/", env!("CARGO_PKG_VERSION")))
+            .build().unwrap_or_default();
+        let quality = current["settings"]["videoQuality"].as_str().unwrap_or("720p").to_string();
+        return match crate::refresh::resolve_lank(&client, &url, written_language(&current), &quality).await {
+            Some(resolved) => Json(json!({"ok": true, "resolved": {
+                "url": resolved.url, "poster": resolved.poster,
+                "duration": resolved.duration, "title": resolved.title
+            }})).into_response(),
+            None => error("Não foi possível resolver esse vídeo JW no idioma selecionado.",
+                "mediaInvalid", &source_id),
+        };
+    }
+
     // Validate play before mutating.
     let mut play: Option<Value> = None;
     let mut play_media: Value = json!({});

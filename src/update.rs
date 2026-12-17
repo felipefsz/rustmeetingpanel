@@ -197,7 +197,7 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
         enum_field(&settings, state, "panelScale", &["small", "normal", "large"]);
         enum_field(&settings, state, "overlayScale", &["small", "normal", "large"]);
         enum_field(&settings, state, "panelTheme", &["light", "dark"]);
-        enum_field(&settings, state, "updateChannel", &["stable", "dev"]);
+        enum_field(&settings, state, "updateChannel", &["stable", "dev", "alpha"]);
         if has(&settings, "sourceLanguage") {
             state["settings"]["sourceLanguage"] = json!(s(&settings["sourceLanguage"]).to_lowercase());
         }

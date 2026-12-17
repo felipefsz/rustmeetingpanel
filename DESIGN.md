@@ -306,6 +306,18 @@ ser cortados para acomodar uma forma.
 - **Error / Disabled:** erro em vinho, estado indisponível textual e nunca uma
   imagem quebrada ou URL exposta como placeholder.
 
+### Configurações
+
+Oito tópicos por frequência (Congregação, Geral, Operação, Tela inicial,
+Saída OBS, Mídia e fontes, Atalhos, Backup e restaurar), grupos internos
+titulados e **um único padrão de linha**: caixa hairline com título/descrição
+à esquerda e controle à direita na mesma caixa, para switch, seletor, número,
+data, segmentado, valor e botão; no estreito o controle desce em largura
+total. Dependentes indentados sob o pai e esmaecidos quando desabilitados.
+Indicador deslizante na navegação, slide conforme a direção do índice,
+stagger curto das linhas e thumb deslizante no segmentado; movimento
+reduzido vira fade curto e desligado não anima nada. Paleta intocada.
+
 ### Navigation
 
 No **painel** não há uma top nav bar de links separada, de propósito: o cabeçalho fixo já é a

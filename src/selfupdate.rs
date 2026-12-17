@@ -1,10 +1,15 @@
-//! Self-update from GitHub Releases (felipefsz/rustmeetingpanel).
-//! Check is read-only; apply downloads `meetingpanel.exe` from the latest
-//! release, verifies the SHA-256 digest published by the GitHub API,
-//! health-checks the staged binary on a throwaway port, swaps it beside
-//! the running exe (old kept as `.old.exe` for rollback) and restarts.
-//! Once the new version is bound and serving, `cleanup_after_update`
-//! removes the rollback/staged copies so they do not linger.
+//! Self-update from GitHub (felipefsz/rustmeetingpanel), three channels:
+//! `stable` = latest stable Release, `dev` = newest pre-release
+//! `vX.Y.Z-dev.N`, `alpha` = the `meetingpanel-windows-latest` artifact
+//! of the newest green `rust.yml` run on `main` (push). Check is
+//! read-only; apply downloads the binary, verifies the SHA-256 digest
+//! published by the GitHub API (fail closed without one — for alpha the
+//! ZIP comes through the public nightly.link proxy, since artifact
+//! downloads need auth and no token is ever embedded), health-checks the
+//! staged binary on a throwaway port, swaps it beside the running exe
+//! (old kept as `.old.exe` for rollback) and restarts. Once the new
+//! version is bound and serving, `cleanup_after_update` removes the
+//! rollback/staged copies so they do not linger.
 //! No update ever runs without the operator pressing the button in
 //! Settings, and apply/shutdown reject cross-site requests (CSRF guard).
 
@@ -19,8 +24,25 @@ const RELEASES_URL: &str =
     "https://api.github.com/repos/felipefsz/rustmeetingpanel/releases/latest";
 const RELEASES_LIST_URL: &str =
     "https://api.github.com/repos/felipefsz/rustmeetingpanel/releases?per_page=30";
+/// Alpha metadata: public repo, no token. The workflow file name in the
+/// path pins the runs to `rust.yml`; branch/event/status filters are
+/// re-checked in code (`select_alpha_runs`).
+const ACTIONS_RUNS_URL: &str = "https://api.github.com/repos/felipefsz/rustmeetingpanel/actions/workflows/rust.yml/runs?branch=main&event=push&status=success&per_page=10";
+const ALPHA_ARTIFACT: &str = "meetingpanel-windows-latest";
 const ASSET_NAME: &str = "meetingpanel.exe";
 const MAX_EXE_BYTES: u64 = 200 * 1024 * 1024;
+
+/// Build identity stamped by GitHub Actions (absent in local builds).
+/// `build.rs` emits `rerun-if-env-changed` so a new run never reuses a
+/// cached binary with the previous run's identity.
+pub(crate) fn build_sha() -> Option<&'static str> {
+    option_env!("GITHUB_SHA")
+        .filter(|sha| sha.len() >= 7 && sha.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+pub(crate) fn build_run_id() -> Option<u64> {
+    option_env!("GITHUB_RUN_ID").and_then(|raw| raw.trim().parse().ok())
+}
 
 /// CSRF guard for the destructive local endpoints (update apply, shutdown):
 /// a cross-site form/fetch cannot set a custom header, and browsers send
@@ -151,15 +173,22 @@ fn valid_release_tag(tag: &str) -> bool {
     tag.starts_with('v') && parse_semver(tag).is_some()
 }
 
-/// Only GitHub's own hosts may serve the binary (initial URL + redirects).
+/// Only GitHub's own hosts may serve the binary (initial URL +
+/// redirects), plus nightly.link for the alpha artifact ZIP and the
+/// Azure blob host GitHub/nightly.link redirect artifact downloads to.
+/// The SHA-256 digest from the GitHub API is the real gate; this
+/// allowlist just keeps a compromised redirect from pointing elsewhere.
 fn allowed_download_host(url: &reqwest::Url) -> bool {
     if url.scheme() != "https" {
         return false;
     }
-    matches!(url.host_str(),
-        Some("github.com") | Some("api.github.com")
-        | Some("objects.githubusercontent.com")
-        | Some("release-assets.githubusercontent.com"))
+    let Some(host) = url.host_str() else { return false };
+    matches!(host,
+        "github.com" | "api.github.com" | "nightly.link"
+        | "objects.githubusercontent.com"
+        | "release-assets.githubusercontent.com")
+        || host.ends_with(".githubusercontent.com")
+        || host.ends_with(".blob.core.windows.net")
 }
 
 /// GitHub asset digest: "sha256:<64 hex>". Anything else is unusable.
@@ -168,15 +197,24 @@ fn parse_digest(raw: Option<&str>) -> Option<String> {
     (hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then_some(hex)
 }
 
-struct Release {
+/// One installable build offered by a channel. `version` is empty for
+/// alpha when the Cargo.toml version at that commit could not be read
+/// (display/health then fall back to run + sha identity).
+struct Offer {
+    source: &'static str, // "stable" | "dev" | "alpha"
     version: String,
     prerelease: bool,
     asset_url: String,
     asset_size: u64,
     asset_digest: Option<String>,
+    published_at: Option<String>,
+    sha: Option<String>,
+    run_id: Option<u64>,
+    /// Alpha downloads a ZIP (artifact) and extracts only the exe.
+    zip: bool,
 }
 
-fn release_from_value(value: &Value) -> Option<Release> {
+fn release_from_value(value: &Value) -> Option<Offer> {
     let version = value["tag_name"].as_str().unwrap_or("").trim().to_string();
     if version.is_empty() {
         return None;
@@ -184,13 +222,43 @@ fn release_from_value(value: &Value) -> Option<Release> {
     let asset = value["assets"].as_array().and_then(|assets| {
         assets.iter().find(|a| a["name"].as_str() == Some(ASSET_NAME))
     })?;
-    Some(Release {
+    let dev = parse_semver(&version).is_some_and(|v| v.dev.is_some());
+    Some(Offer {
+        source: if dev { "dev" } else { "stable" },
         version,
-        prerelease: value["prerelease"] == json!(true),
+        prerelease: value["prerelease"] == json!(true) || dev,
         asset_url: asset["browser_download_url"].as_str().unwrap_or("").to_string(),
         asset_size: asset["size"].as_u64().unwrap_or(0),
         asset_digest: parse_digest(asset["digest"].as_str()),
+        published_at: value["published_at"].as_str().map(str::to_string),
+        sha: None,
+        run_id: None,
+        zip: false,
     })
+}
+
+/// Fetch failure: `empty` means the channel simply has nothing to offer
+/// yet (distinct message per channel, shown as a normal check result,
+/// not an error); anything else is a real failure (network/GitHub).
+struct FetchError {
+    message: String,
+    empty: bool,
+    stable_version: Option<String>,
+}
+
+impl FetchError {
+    fn failed(message: String) -> Self {
+        Self { message, empty: false, stable_version: None }
+    }
+    fn empty(message: String, stable_version: Option<String>) -> Self {
+        Self { message, empty: true, stable_version }
+    }
+}
+
+impl From<String> for FetchError {
+    fn from(message: String) -> Self {
+        Self::failed(message)
+    }
 }
 
 async fn fetch_json(url: &str) -> Result<Value, String> {
@@ -203,61 +271,339 @@ async fn fetch_json(url: &str) -> Result<Value, String> {
         .map_err(|e| format!("Resposta inválida do GitHub: {e}"))
 }
 
-async fn fetch_latest() -> Result<Release, String> {
+async fn fetch_latest() -> Result<Offer, FetchError> {
     let value = fetch_json(RELEASES_URL).await?;
     let version = value["tag_name"].as_str().unwrap_or("").trim().to_string();
     if version.is_empty() {
-        return Err("Nenhuma versão publicada no GitHub ainda.".into());
+        return Err(FetchError::empty(
+            "Nenhuma versão estável publicada no GitHub ainda.".into(), None));
     }
     // Stable channel fails closed if a dev build was ever published as
     // the "latest" release by mistake: it must never reach stable
     // installs (GitHub's /latest normally excludes prereleases).
     if parse_semver(&version).is_some_and(|v| v.dev.is_some()) {
         return Err(format!(
-            "A versão mais recente publicada ({version}) é de teste; o canal estável não a oferece."));
+            "A versão mais recente publicada ({version}) é de teste; o canal estável não a oferece.").into());
     }
     release_from_value(&value)
-        .ok_or_else(|| format!("A versão {version} não tem {ASSET_NAME} anexado."))
+        .ok_or_else(|| FetchError::failed(format!("A versão {version} não tem {ASSET_NAME} anexado.")))
 }
 
 /// Dev channel selection, pure for tests: ignore drafts and tags outside
 /// vX.Y.Z(-dev.N)?, require the exe asset, pick the greatest SemVer —
 /// never by publish date. Stable releases compete too, so a dev install
 /// is offered the stable release as soon as it passes the dev build.
-fn select_dev_release(list: &Value) -> Option<Release> {
-    list.as_array()?.iter()
+/// Returns (best offer, newest stable version, any dev pre-release?).
+fn select_dev_release(list: &Value) -> (Option<Offer>, Option<String>, bool) {
+    let offers: Vec<Offer> = list.as_array().map(|items| items.iter()
         .filter(|value| value["draft"] != json!(true))
         .filter(|value| valid_release_tag(value["tag_name"].as_str().unwrap_or("")))
         .filter_map(release_from_value)
-        .max_by_key(|release| parse_semver(&release.version))
+        .collect()).unwrap_or_default();
+    let any_dev = offers.iter().any(|offer| offer.source == "dev");
+    let stable_version = offers.iter()
+        .filter(|offer| offer.source == "stable")
+        .max_by_key(|offer| parse_semver(&offer.version))
+        .map(|offer| offer.version.trim_start_matches('v').to_string());
+    let best = offers.into_iter().max_by_key(|offer| parse_semver(&offer.version));
+    (best, stable_version, any_dev)
+}
+
+async fn fetch_dev(current: &str) -> Result<Offer, FetchError> {
+    let list = fetch_json(RELEASES_LIST_URL).await?;
+    let (best, stable_version, any_dev) = select_dev_release(&list);
+    // No pre-release published yet: say so plainly (with the stable
+    // version and where newer code builds live) instead of a generic
+    // "up to date" — unless the stable release itself is newer than
+    // the install, which is still offered as the way forward.
+    if !any_dev {
+        if let Some(offer) = best.filter(|offer| is_newer(&offer.version, current)) {
+            return Ok(offer);
+        }
+        let stable = stable_version.clone().unwrap_or_else(|| "?".into());
+        return Err(FetchError::empty(format!(
+            "Nenhuma versão de teste (pre-release) publicada ainda. A estável mais recente é v{stable}; builds mais novos do código estão no canal Alpha (Actions/main)."),
+            stable_version));
+    }
+    best.ok_or_else(|| FetchError::empty(
+        "Nenhuma versão de teste publicada no GitHub ainda.".into(), stable_version))
+}
+
+struct AlphaRun {
+    id: u64,
+    sha: String,
+    created_at: Option<String>,
+}
+
+/// Alpha run selection, pure for tests: only completed, successful
+/// `push` runs of `rust.yml` on `main`, newest (greatest run id) first.
+/// The API query already filters; re-checking here means a changed or
+/// spoofed response shape cannot smuggle a PR/fork/manual run in.
+fn select_alpha_runs(list: &Value) -> Vec<AlphaRun> {
+    let mut runs: Vec<AlphaRun> = list["workflow_runs"].as_array()
+        .map(|items| items.iter().filter_map(|run| {
+            let id = run["id"].as_u64()?;
+            let sha = run["head_sha"].as_str().unwrap_or("").trim().to_string();
+            if sha.len() < 7 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            if run["head_branch"].as_str() != Some("main")
+                || run["event"].as_str() != Some("push")
+                || run["conclusion"].as_str() != Some("success")
+                || run["status"].as_str().is_some_and(|s| s != "completed")
+                || run["path"].as_str().is_some_and(|p| !p.ends_with("rust.yml"))
+            {
+                return None;
+            }
+            Some(AlphaRun {
+                id,
+                sha,
+                created_at: run["created_at"].as_str().map(str::to_string),
+            })
+        }).collect())
+        .unwrap_or_default();
+    runs.sort_by_key(|run| std::cmp::Reverse(run.id));
+    runs.dedup_by_key(|run| run.id);
+    runs
+}
+
+/// The Windows artifact of one run, pure for tests: exact name, not
+/// expired, non-empty. Digest may be absent (older API shape) — the
+/// offer is still shown, but apply refuses it fail-closed.
+fn alpha_artifact(list: &Value) -> Option<(u64, Option<String>)> {
+    let artifact = list["artifacts"].as_array()?.iter()
+        .find(|a| a["name"].as_str() == Some(ALPHA_ARTIFACT))?;
+    if artifact["expired"] == json!(true) {
+        return None;
+    }
+    let size = artifact["size_in_bytes"].as_u64().unwrap_or(0);
+    if size == 0 {
+        return None;
+    }
+    Some((size, parse_digest(artifact["digest"].as_str())))
+}
+
+/// Cargo.toml `[package] version` at a commit, for display + the
+/// health-check expectation. Fail-soft: alpha identity is run+sha.
+fn parse_cargo_version(text: &str) -> Option<String> {
+    let mut in_package = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_package = line == "[package]";
+            continue;
+        }
+        if in_package && line.starts_with("version") {
+            let version = line.split('=').nth(1)?.trim().trim_matches('"');
+            if parse_semver(version).is_some() {
+                return Some(version.to_string());
+            }
+            return None;
+        }
+    }
+    None
+}
+
+async fn fetch_alpha() -> Result<Offer, FetchError> {
+    let list = fetch_json(ACTIONS_RUNS_URL).await?;
+    let runs = select_alpha_runs(&list);
+    // Newest green run whose Windows artifact is still alive; expired
+    // artifacts (GitHub keeps them ~90 days) fall back to older runs.
+    let mut fallback: Option<Offer> = None;
+    for run in runs.iter().take(5) {
+        let url = format!(
+            "https://api.github.com/repos/felipefsz/rustmeetingpanel/actions/runs/{}/artifacts",
+            run.id);
+        let Ok(artifacts) = fetch_json(&url).await else { continue };
+        let Some((size, digest)) = alpha_artifact(&artifacts) else { continue };
+        let offer = Offer {
+            source: "alpha",
+            version: String::new(),
+            prerelease: true,
+            // nightly.link is a public proxy that turns the run+artifact
+            // into a direct ZIP download without any token; the digest
+            // above (from api.github.com) is verified against the ZIP.
+            asset_url: format!(
+                "https://nightly.link/felipefsz/rustmeetingpanel/actions/runs/{}/{ALPHA_ARTIFACT}.zip",
+                run.id),
+            asset_size: size,
+            asset_digest: digest,
+            published_at: run.created_at.clone(),
+            sha: Some(run.sha.clone()),
+            run_id: Some(run.id),
+            zip: true,
+        };
+        if offer.asset_digest.is_some() {
+            return Ok(with_alpha_version(offer).await);
+        }
+        fallback.get_or_insert(offer);
+    }
+    match fallback {
+        Some(offer) => Ok(with_alpha_version(offer).await),
+        None => Err(FetchError::empty(
+            "Nenhum build Alpha disponível: nenhuma execução verde recente da main com o artefato do Windows (pode ter expirado). Use o canal Estável ou baixe manualmente no GitHub.".into(),
+            None)),
+    }
+}
+
+async fn with_alpha_version(mut offer: Offer) -> Offer {
+    if let Some(sha) = &offer.sha {
+        let url = format!(
+            "https://raw.githubusercontent.com/felipefsz/rustmeetingpanel/{sha}/Cargo.toml");
+        if let Ok(text) = client().get(&url).send().await
+            .and_then(|r| r.error_for_status())
+            .map(|r| r.text())
+        {
+            if let Ok(text) = text.await {
+                if let Some(version) = parse_cargo_version(&text) {
+                    offer.version = version;
+                }
+            }
+        }
+    }
+    offer
 }
 
 /// The server decides the channel from the saved preference; the client
 /// never picks a tag or channel in the check/apply request.
-async fn fetch_for_channel(channel: &str) -> Result<Release, String> {
-    if channel != "dev" {
-        return fetch_latest().await;
+async fn fetch_for_channel(channel: &str, current: &str) -> Result<Offer, FetchError> {
+    match channel {
+        "dev" => fetch_dev(current).await,
+        "alpha" => fetch_alpha().await,
+        _ => fetch_latest().await,
     }
-    let list = fetch_json(RELEASES_LIST_URL).await?;
-    select_dev_release(&list)
-        .ok_or_else(|| "Nenhuma versão de teste publicada no GitHub ainda.".into())
 }
 
-/// Offered = newer in the chosen channel, or the way back: on the
-/// stable channel, a dev install is offered the latest stable even
-/// though it is a lower number (returning is always possible; the
-/// pre-dev backup already exists from the first dev apply).
-fn update_offered(release: &Release, current: &str, channel: &str) -> bool {
-    if is_newer(&release.version, current) {
-        return true;
-    }
-    channel != "dev"
-        && parse_semver(current).is_some_and(|v| v.dev.is_some())
-        && parse_semver(&release.version).is_some_and(|v| v.dev.is_none())
+/// What is installed right now: the marker written after the last apply
+/// (`storage/runtime/installed-build.json`), falling back to the build
+/// identity stamped by Actions, then to the version suffix. A dev
+/// version always means a non-stable install, marker or not.
+struct Installed {
+    source: &'static str,
+    run_id: Option<u64>,
+    sha: Option<String>,
 }
 
+/// A marker only describes THIS binary when every identity field it
+/// carries agrees with the running build: version must equal the
+/// compiled version, and sha/run must match the Actions stamp when
+/// both sides know them. A divergent marker (manual exe swap, rollback
+/// to `.old.exe`, marker written before a swap that then failed) is
+/// ignored instead of misreporting the installed source/run.
+fn marker_matches_binary(marker: &Value, current: &str) -> bool {
+    if !marker.is_object() {
+        return false;
+    }
+    let version = marker["version"].as_str().unwrap_or("").trim_start_matches('v');
+    if !version.is_empty() && version != current {
+        return false;
+    }
+    if let (Some(marker_sha), Some(binary_sha)) =
+        (marker["sha"].as_str(), build_sha())
+    {
+        let matches = marker_sha.len() >= 7
+            && (binary_sha.starts_with(marker_sha) || marker_sha.starts_with(binary_sha));
+        if !matches {
+            return false;
+        }
+    }
+    if let (Some(marker_run), Some(binary_run)) =
+        (marker["runId"].as_u64(), build_run_id())
+    {
+        if marker_run != binary_run {
+            return false;
+        }
+    }
+    // Nothing verifiable at all (no version, sha or run): not evidence.
+    !version.is_empty()
+        || marker["sha"].as_str().is_some_and(|sha| sha.len() >= 7)
+        || marker["runId"].as_u64().is_some()
+}
+
+fn installed_identity(root: &Path, current: &str) -> Installed {
+    let marker: Value = std::fs::read_to_string(
+        root.join("storage/runtime/installed-build.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .filter(|marker| marker_matches_binary(marker, current))
+        .unwrap_or(Value::Null);
+    let source = if parse_semver(current).is_some_and(|v| v.dev.is_some()) {
+        "dev"
+    } else {
+        match marker["installedSource"].as_str() {
+            Some("dev") => "dev",
+            Some("alpha") => "alpha",
+            _ => "stable",
+        }
+    };
+    Installed {
+        source,
+        run_id: marker["runId"].as_u64().or_else(build_run_id),
+        sha: marker["sha"].as_str().map(str::to_string)
+            .or_else(|| build_sha().map(str::to_string)),
+    }
+}
+
+/// Written BEFORE the exe swap, and a failure aborts the apply while
+/// nothing has changed yet — never a silent success with no marker.
+/// If the swap/restart then fails and rolls back, the marker diverges
+/// from the restored binary and `marker_matches_binary` ignores it.
+fn write_installed_marker(root: &Path, offer: &Offer) -> std::io::Result<()> {
+    let runtime = root.join("storage/runtime");
+    std::fs::create_dir_all(&runtime)?;
+    let body = json!({
+        "installedSource": offer.source,
+        "runId": offer.run_id,
+        "sha": offer.sha,
+        "version": offer.version.trim_start_matches('v'),
+        "installedAt": crate::clock::now_iso_frac(),
+    }).to_string();
+    let tmp = runtime.join("installed-build.json.tmp");
+    std::fs::write(&tmp, body)?;
+    std::fs::rename(&tmp, runtime.join("installed-build.json"))
+}
+
+/// Alpha is offered when the newest green run is newer than (or
+/// different from, when the installed run is unknown) the installed
+/// one — never a downgrade to an older run.
+fn alpha_offered(run_id: Option<u64>, installed_run: Option<u64>) -> bool {
+    match (run_id, installed_run) {
+        (Some(run), Some(installed)) => run > installed,
+        (Some(_), None) => true,
+        (None, _) => false,
+    }
+}
+
+/// Offered = newer in the chosen channel, a newer alpha run, or the
+/// way back: on the stable channel, a non-stable install (Teste or
+/// Alpha) is offered the latest stable even when it is the same or a
+/// lower number (returning is always possible; the pre-dev backup
+/// already exists from the first non-stable apply).
+fn update_offered(offer: &Offer, current: &str, channel: &str, installed: &Installed) -> bool {
+    match channel {
+        "alpha" => alpha_offered(offer.run_id, installed.run_id),
+        "dev" => is_newer(&offer.version, current),
+        _ => is_newer(&offer.version, current)
+            || (installed.source != "stable"
+                && parse_semver(&offer.version).is_some_and(|v| v.dev.is_none())),
+    }
+}
+
+/// Backup before the first non-stable apply coming from a stable
+/// install (Teste or Alpha); later non-stable applies never overwrite
+/// it (enforced in `backup::write_pre_dev_backup`).
+fn needs_pre_dev_backup(channel: &str, installed_source: &str) -> bool {
+    channel != "stable" && installed_source == "stable"
+}
+
+/// Saved preference migration: "dev" stays Teste, "alpha" is Alpha,
+/// "stable" and anything unknown fall back to Estável.
 fn channel_of(state: &Value) -> &'static str {
-    if state["settings"]["updateChannel"] == json!("dev") { "dev" } else { "stable" }
+    match state["settings"]["updateChannel"].as_str() {
+        Some("dev") => "dev",
+        Some("alpha") => "alpha",
+        _ => "stable",
+    }
 }
 
 fn error(status: StatusCode, message: String) -> axum::response::Response {
@@ -268,17 +614,48 @@ pub async fn check(State(app): State<Arc<crate::AppState>>) -> axum::response::R
     let current = env!("CARGO_PKG_VERSION");
     let snapshot = app.store.snapshot().await;
     let channel = channel_of(&snapshot);
-    match fetch_for_channel(channel).await {
-        Ok(release) => Json(json!({
-            "ok": true,
-            "channel": channel,
-            "prerelease": release.prerelease || parse_semver(&release.version).is_some_and(|v| v.dev.is_some()),
-            "currentVersion": current,
-            "latestVersion": release.version.trim_start_matches('v'),
-            "updateAvailable": update_offered(&release, current, channel),
-            "assetSize": release.asset_size,
-        })).into_response(),
-        Err(message) => error(StatusCode::BAD_GATEWAY, message),
+    let installed = installed_identity(&app.root, current);
+    let base = json!({
+        "ok": true,
+        "channel": channel,
+        "currentVersion": current,
+        "installedSource": installed.source,
+        "installedRunId": installed.run_id,
+        "installedSha": installed.sha,
+        "buildSha": build_sha(),
+        "buildRunId": build_run_id(),
+    });
+    match fetch_for_channel(channel, current).await {
+        Ok(offer) => {
+            let available = update_offered(&offer, current, channel, &installed);
+            let mut body = base;
+            body["prerelease"] = json!(offer.prerelease);
+            body["source"] = json!(offer.source);
+            body["latestVersion"] = if offer.version.is_empty() {
+                Value::Null
+            } else {
+                json!(offer.version.trim_start_matches('v'))
+            };
+            body["updateAvailable"] = json!(available);
+            body["returnToStable"] = json!(available && channel == "stable"
+                && installed.source != "stable" && !is_newer(&offer.version, current));
+            body["assetSize"] = json!(offer.asset_size);
+            body["publishedAt"] = json!(offer.published_at);
+            body["sha"] = json!(offer.sha);
+            body["runId"] = json!(offer.run_id);
+            body["digestAvailable"] = json!(offer.asset_digest.is_some());
+            body["empty"] = json!(false);
+            Json(body).into_response()
+        }
+        Err(failure) if failure.empty => {
+            let mut body = base;
+            body["updateAvailable"] = json!(false);
+            body["empty"] = json!(true);
+            body["message"] = json!(failure.message);
+            body["stableVersion"] = json!(failure.stable_version);
+            Json(body).into_response()
+        }
+        Err(failure) => error(StatusCode::BAD_GATEWAY, failure.message),
     }
 }
 
@@ -344,10 +721,35 @@ fn create_unique_dir(
     Err(last.expect("collision recorded"))
 }
 
+/// Health body acceptance, pure for tests: our app, the expected
+/// version when known (alpha may not know it — then any parseable
+/// version), and the expected build sha when the binary reports one
+/// (alpha builds from before build identity existed report none).
+fn health_accepted(body: &Value, offer: &Offer) -> bool {
+    if body["appId"].as_str() != Some("meetingpanel") {
+        return false;
+    }
+    let version = body["releaseVersion"].as_str().unwrap_or("");
+    let version_ok = if offer.version.is_empty() {
+        parse_semver(version).is_some()
+    } else {
+        version == offer.version.trim_start_matches('v')
+    };
+    if !version_ok {
+        return false;
+    }
+    match (&offer.sha, body["buildSha"].as_str()) {
+        (Some(expected), Some(reported)) => {
+            expected.starts_with(reported) || reported.starts_with(expected.as_str())
+        }
+        _ => true,
+    }
+}
+
 /// Run the staged binary on a throwaway port/root and require its health
-/// endpoint to answer with the expected version before it replaces the
+/// endpoint to answer as the expected build before it replaces the
 /// running exe. A broken download never reaches the swap.
-async fn health_check_staged(staged: &Path, expected_version: &str) -> Result<(), String> {
+async fn health_check_staged(staged: &Path, offer: &Offer) -> Result<(), String> {
     let port = std::net::TcpListener::bind(("127.0.0.1", 0))
         .and_then(|listener| listener.local_addr())
         .map(|addr| addr.port())
@@ -411,9 +813,7 @@ async fn health_check_staged(staged: &Path, expected_version: &str) -> Result<()
             if let Ok(body) = value.text().await
                 .ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
                 .ok_or(()) {
-                healthy = body["appId"].as_str() == Some("meetingpanel")
-                    && body["releaseVersion"].as_str()
-                        == Some(expected_version.trim_start_matches('v'));
+                healthy = health_accepted(&body, offer);
                 if healthy {
                     break;
                 }
@@ -440,7 +840,7 @@ fn stale_update_files(exe: &Path) -> Vec<PathBuf> {
     if stem.ends_with(".old") || stem.ends_with(".new") {
         return Vec::new();
     }
-    ["old.exe", "new.exe"].iter()
+    ["old.exe", "new.exe", "new.zip"].iter()
         .map(|ext| exe.with_extension(ext))
         .filter(|path| path != exe)
         .collect()
@@ -522,48 +922,124 @@ fn spawn_panel(exe: &Path, state: &crate::AppState) -> std::io::Result<std::proc
         .spawn()
 }
 
+/// Digest gate, pure for tests: the downloaded bytes must hash to the
+/// digest the GitHub API published. No digest or a mismatch refuses.
+fn verify_digest(bytes_sha256_hex: &str, expected: Option<&str>) -> Result<(), String> {
+    match expected {
+        None => Err(
+            "O GitHub não publicou o resumo SHA-256 desta versão; atualização recusada.".into()),
+        Some(expected) if expected == bytes_sha256_hex => Ok(()),
+        Some(_) => Err(
+            "O arquivo baixado não confere com o SHA-256 publicado; recusado.".into()),
+    }
+}
+
+/// Extract only `meetingpanel.exe` from the alpha artifact ZIP. The
+/// entry name is never used as a path (zip-slip impossible: output is
+/// the fixed staged path), other entries are ignored, a second exe
+/// entry is ambiguous and refused, and the uncompressed size is capped
+/// while streaming so a zip bomb cannot fill the disk.
+fn extract_alpha_exe(zip_path: &Path, staged: &Path) -> Result<u64, String> {
+    let file = std::fs::File::open(zip_path)
+        .map_err(|e| format!("Não consegui abrir o pacote Alpha baixado: {e}"))?;
+    let mut archive = zip::ZipArchive::new(file)
+        .map_err(|_| "O pacote Alpha baixado não é um ZIP válido; recusado.".to_string())?;
+    let mut found: Option<usize> = None;
+    for index in 0..archive.len() {
+        let entry = archive.by_index(index)
+            .map_err(|_| "O pacote Alpha baixado está corrompido; recusado.".to_string())?;
+        let raw_name = entry.name()
+            .map_err(|_| "O pacote Alpha baixado está corrompido; recusado.".to_string())?;
+        if raw_name.trim_start_matches("./") == ASSET_NAME {
+            if found.is_some() {
+                return Err("O pacote Alpha tem mais de um executável; recusado.".into());
+            }
+            found = Some(index);
+        }
+    }
+    let index = found.ok_or_else(|| {
+        format!("O pacote Alpha não contém {ASSET_NAME}; recusado.")
+    })?;
+    let mut entry = archive.by_index(index)
+        .map_err(|_| "O pacote Alpha baixado está corrompido; recusado.".to_string())?;
+    if entry.size() > MAX_EXE_BYTES {
+        return Err("Arquivo de atualização grande demais; recusado.".into());
+    }
+    let mut out = std::fs::File::create(staged)
+        .map_err(|e| format!("Sem permissão para gravar ao lado do exe: {e}"))?;
+    use std::io::Read;
+    let mut limited = (&mut entry).take(MAX_EXE_BYTES + 1);
+    let written = std::io::copy(&mut limited, &mut out)
+        .map_err(|e| format!("Falha ao extrair a atualização Alpha: {e}"))?;
+    drop(out);
+    if written > MAX_EXE_BYTES {
+        let _ = std::fs::remove_file(staged);
+        return Err("Arquivo de atualização grande demais; recusado.".into());
+    }
+    Ok(written)
+}
+
+fn exe_head_is_mz(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 2];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut head))
+        .is_ok_and(|()| &head == b"MZ")
+}
+
 async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
-    // The release asset is the Windows exe; on Linux/AppImage the swap
-    // would install a binary that cannot run here. Update by downloading
-    // the new Linux binary/AppImage/.deb instead.
+    // The release/artifact asset is the Windows exe; on Linux/AppImage
+    // the swap would install a binary that cannot run here. Update by
+    // downloading the new Linux binary/AppImage/.deb instead.
     if !cfg!(windows) || std::env::var_os("APPIMAGE").is_some() {
         return Err("Atualização automática é só no Windows; no Linux baixe a versão nova na página de download.".into());
     }
     let current = env!("CARGO_PKG_VERSION");
     let snapshot = state.store.snapshot().await;
     let channel = channel_of(&snapshot);
-    let release = fetch_for_channel(channel).await?;
-    if !update_offered(&release, current, channel) {
-        return Err(format!("Já está na versão mais recente ({current})."));
+    let installed = installed_identity(&state.root, current);
+    let offer = fetch_for_channel(channel, current).await
+        .map_err(|failure| failure.message)?;
+    if !update_offered(&offer, current, channel, &installed) {
+        return Err(if channel == "alpha" {
+            "Você já está no build Alpha mais recente da main.".into()
+        } else {
+            format!("Já está na versão mais recente ({current}).")
+        });
     }
-    // Fail closed: without the digest published by the GitHub API there is
-    // no way to prove the download is the released binary.
-    let expected_digest = release.asset_digest.clone().ok_or_else(|| {
-        "O GitHub não publicou o resumo SHA-256 desta versão; atualização recusada.".to_string()
-    })?;
-    // First step onto the dev channel (stable -> dev): keep a backup of
-    // settings/profiles/media metadata before anything changes, and fail
-    // closed if it cannot be written. Dev -> dev and dev -> stable keep
-    // the original pre-dev backup untouched.
-    let going_dev = parse_semver(&release.version).is_some_and(|v| v.dev.is_some())
-        && parse_semver(current).is_some_and(|v| v.dev.is_none());
-    if going_dev {
+    // Fail closed before downloading: without the digest published by
+    // the GitHub API there is no way to prove the download (for alpha,
+    // served by the nightly.link proxy) is the CI-built binary.
+    if offer.asset_digest.is_none() {
+        return Err(verify_digest("", None).unwrap_err());
+    }
+    // First step onto a non-stable channel (stable -> Teste/Alpha):
+    // keep a backup of settings/profiles/media metadata before anything
+    // changes, never overwriting an earlier one, and fail closed if it
+    // cannot be written. Non-stable -> non-stable and the way back to
+    // stable keep the original backup untouched.
+    if needs_pre_dev_backup(channel, installed.source) {
         crate::backup::write_pre_dev_backup(&state.root, &snapshot).map_err(|e| {
             format!("Não consegui guardar o backup antes da versão de teste; atualização recusada: {e}")
         })?;
     }
-    let url = reqwest::Url::parse(&release.asset_url)
+    let url = reqwest::Url::parse(&offer.asset_url)
         .map_err(|_| "Endereço de download inválido.".to_string())?;
     if !allowed_download_host(&url) {
         return Err("Endereço de download fora do GitHub; atualização recusada.".into());
     }
     let exe = std::env::current_exe().map_err(|e| format!("Não achei o executável atual: {e}"))?;
     // Keep a real .exe suffix so the staged file can be executed for the
-    // health check on Windows.
+    // health check on Windows. Alpha downloads land in `.new.zip` first.
     let staged: PathBuf = exe.with_extension("new.exe");
+    let download_path: PathBuf = if offer.zip {
+        exe.with_extension("new.zip")
+    } else {
+        staged.clone()
+    };
     let backup: PathBuf = exe.with_extension("old.exe");
 
-    // Download streamed to the staged file, capped, host re-checked after
+    // Download streamed to disk, capped, host re-checked after
     // redirects, SHA-256 computed while streaming.
     let mut response = download_client().get(url).send().await
         .map_err(|e| format!("Falha ao baixar a atualização: {e}"))?
@@ -571,22 +1047,15 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
     if !allowed_download_host(response.url()) {
         return Err("Download redirecionado para fora do GitHub; recusado.".into());
     }
-    let mut file = std::fs::File::create(&staged)
+    let mut file = std::fs::File::create(&download_path)
         .map_err(|e| format!("Sem permissão para gravar ao lado do exe: {e}"))?;
     let mut written: u64 = 0;
-    let mut head = [0u8; 2];
-    let mut head_len = 0usize;
     let mut hasher = Sha256::new();
     while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
-        if head_len < 2 {
-            let take = (2 - head_len).min(chunk.len());
-            head[head_len..head_len + take].copy_from_slice(&chunk[..take]);
-            head_len += take;
-        }
         written += chunk.len() as u64;
         if written > MAX_EXE_BYTES {
             drop(file);
-            let _ = std::fs::remove_file(&staged);
+            let _ = std::fs::remove_file(&download_path);
             return Err("Arquivo de atualização grande demais; recusado.".into());
         }
         hasher.update(&chunk);
@@ -595,23 +1064,45 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
     }
     drop(file);
     let digest: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    if digest != expected_digest {
-        let _ = std::fs::remove_file(&staged);
-        return Err("O arquivo baixado não confere com o SHA-256 publicado; recusado.".into());
+    if let Err(message) = verify_digest(&digest, offer.asset_digest.as_deref()) {
+        let _ = std::fs::remove_file(&download_path);
+        return Err(message);
     }
-    if release.asset_size > 0 && written != release.asset_size {
-        let _ = std::fs::remove_file(&staged);
+    if offer.asset_size > 0 && written != offer.asset_size {
+        let _ = std::fs::remove_file(&download_path);
         return Err("Download incompleto; atualização recusada.".into());
     }
-    if written < 1024 * 1024 || &head != b"MZ" {
+    // Alpha: the verified ZIP yields only meetingpanel.exe. Releases
+    // download the exe directly.
+    let exe_bytes = if offer.zip {
+        let extracted = extract_alpha_exe(&download_path, &staged);
+        let _ = std::fs::remove_file(&download_path);
+        match extracted {
+            Ok(bytes) => bytes,
+            Err(message) => {
+                let _ = std::fs::remove_file(&staged);
+                return Err(message);
+            }
+        }
+    } else {
+        written
+    };
+    if exe_bytes < 1024 * 1024 || !exe_head_is_mz(&staged) {
         let _ = std::fs::remove_file(&staged);
         return Err("Arquivo baixado não parece um executável válido.".into());
     }
-    if let Err(message) = health_check_staged(&staged, &release.version).await {
+    if let Err(message) = health_check_staged(&staged, &offer).await {
         let _ = std::fs::remove_file(&staged);
         return Err(message);
     }
 
+    // Marker first, fail closed: without it the next check cannot tell
+    // an Alpha/Teste install from stable (return-to-stable, alpha run
+    // comparison), so a write failure aborts before the swap.
+    write_installed_marker(&state.root, &offer).map_err(|e| {
+        let _ = std::fs::remove_file(&staged);
+        format!("Não consegui registrar a nova versão antes de instalar; atualização recusada: {e}")
+    })?;
     // Swap: running exe can be renamed on Windows; keep `.old.exe` for rollback.
     let _ = std::fs::remove_file(&backup);
     std::fs::rename(&exe, &backup)
@@ -643,11 +1134,29 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
             format!("A nova versão fechou ao abrir ({status}) e não consegui restaurar a anterior automaticamente; feche o programa e renomeie meetingpanel.old.exe para meetingpanel.exe.")
         });
     }
+    // The new build proved it starts (marker already written pre-swap).
+    // Returning to stable completes the round trip: rotate the pre-dev
+    // backup away so the next Teste/Alpha trip snapshots fresh state
+    // instead of trusting a backup from a previous cycle. A rotation
+    // failure is reported in the result, never silent.
+    let mut note = String::new();
+    if channel == "stable" && installed.source != "stable" {
+        if let Err(e) = crate::backup::rotate_pre_dev_backup(&state.root) {
+            note = format!(" (aviso: não consegui arquivar o backup pré-teste: {e})");
+        }
+    }
     tokio::spawn(async {
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         std::process::exit(0);
     });
-    Ok(release.version.trim_start_matches('v').to_string())
+    Ok(if offer.version.is_empty() {
+        match offer.run_id {
+            Some(run) => format!("alpha (run {run}){note}"),
+            None => format!("alpha{note}"),
+        }
+    } else {
+        format!("{}{note}", offer.version.trim_start_matches('v'))
+    })
 }
 
 #[cfg(test)]
@@ -679,6 +1188,25 @@ mod tests {
         assert!(!valid_release_tag("v1.1.0-ps1"));
     }
 
+    fn offer(source: &'static str, version: &str) -> Offer {
+        Offer {
+            source,
+            version: version.into(),
+            prerelease: source != "stable",
+            asset_url: String::new(),
+            asset_size: 0,
+            asset_digest: None,
+            published_at: None,
+            sha: None,
+            run_id: None,
+            zip: source == "alpha",
+        }
+    }
+
+    fn installed(source: &'static str, run_id: Option<u64>) -> Installed {
+        Installed { source, run_id, sha: None }
+    }
+
     #[test]
     fn dev_channel_selection() {
         let asset = json!([{"name": "meetingpanel.exe",
@@ -692,40 +1220,203 @@ mod tests {
             {"tag_name": "v2.6.0-dev.9", "draft": false, "prerelease": true, "assets": []}
         ]);
         // Stable 2.6.0 beats dev.2; draft dev 2.7 and asset-less dev.9 out.
-        let picked = select_dev_release(&list).unwrap();
+        let (picked, stable_version, any_dev) = select_dev_release(&list);
+        let picked = picked.unwrap();
         assert_eq!(picked.version, "v2.6.0");
         assert!(!picked.prerelease);
+        assert_eq!(stable_version.as_deref(), Some("2.6.0"));
+        assert!(any_dev);
         // Without the stable, the greatest dev wins.
         let list = json!([
             {"tag_name": "v2.6.0-dev.2", "draft": false, "prerelease": true, "assets": asset},
             {"tag_name": "v2.5.0", "draft": false, "prerelease": false, "assets": asset}
         ]);
-        let picked = select_dev_release(&list).unwrap();
+        let (picked, _, _) = select_dev_release(&list);
+        let picked = picked.unwrap();
         assert_eq!(picked.version, "v2.6.0-dev.2");
         assert!(picked.prerelease);
+        // No pre-release at all: flagged, with the stable version named
+        // (the empty-channel message), never a silent "up to date".
+        let list = json!([
+            {"tag_name": "v2.6.0", "draft": false, "prerelease": false, "assets": asset}
+        ]);
+        let (picked, stable_version, any_dev) = select_dev_release(&list);
+        assert!(!any_dev);
+        assert_eq!(stable_version.as_deref(), Some("2.6.0"));
+        assert_eq!(picked.unwrap().version, "v2.6.0");
+        // Channel migration: dev stays Teste, alpha is Alpha, stable and
+        // anything unknown fall back to Estável.
         assert_eq!(channel_of(&json!({"settings": {"updateChannel": "dev"}})), "dev");
+        assert_eq!(channel_of(&json!({"settings": {"updateChannel": "alpha"}})), "alpha");
+        assert_eq!(channel_of(&json!({"settings": {"updateChannel": "stable"}})), "stable");
         assert_eq!(channel_of(&json!({"settings": {}})), "stable");
         assert_eq!(channel_of(&json!({"settings": {"updateChannel": "beta"}})), "stable");
         // Returning to stable is always offered to a dev install.
-        let stable = Release { version: "v2.5.0".into(), prerelease: false,
-            asset_url: String::new(), asset_size: 0, asset_digest: None };
-        assert!(update_offered(&stable, "2.6.0-dev.3", "stable"));
-        assert!(!update_offered(&stable, "2.6.0-dev.3", "dev"));
-        assert!(!update_offered(&stable, "2.5.0", "stable"));
-        assert!(!update_offered(&stable, "2.6.0", "stable"));
+        let stable = offer("stable", "v2.5.0");
+        let dev_install = installed("dev", None);
+        let stable_install = installed("stable", None);
+        assert!(update_offered(&stable, "2.6.0-dev.3", "stable", &dev_install));
+        assert!(!update_offered(&stable, "2.6.0-dev.3", "dev", &dev_install));
+        assert!(!update_offered(&stable, "2.5.0", "stable", &stable_install));
+        assert!(!update_offered(&stable, "2.6.0", "stable", &stable_install));
         // Channel round-trip matrix: stable->dev offered when dev is
         // newer; dev->its own stable offered; dev channel never
         // downgrades a stable install to that version's dev build.
-        let dev = Release { version: "v2.7.0-dev.1".into(), prerelease: true,
-            asset_url: String::new(), asset_size: 0, asset_digest: None };
-        assert!(update_offered(&dev, "2.6.0", "dev"));
-        let own_stable = Release { version: "v2.7.0".into(), prerelease: false,
-            asset_url: String::new(), asset_size: 0, asset_digest: None };
-        assert!(update_offered(&own_stable, "2.7.0-dev.4", "dev"));
-        assert!(update_offered(&own_stable, "2.7.0-dev.4", "stable"));
-        let own_dev = Release { version: "v2.7.0-dev.9".into(), prerelease: true,
-            asset_url: String::new(), asset_size: 0, asset_digest: None };
-        assert!(!update_offered(&own_dev, "2.7.0", "dev"));
+        let dev = offer("dev", "v2.7.0-dev.1");
+        assert!(update_offered(&dev, "2.6.0", "dev", &stable_install));
+        let own_stable = offer("stable", "v2.7.0");
+        assert!(update_offered(&own_stable, "2.7.0-dev.4", "dev", &dev_install));
+        assert!(update_offered(&own_stable, "2.7.0-dev.4", "stable", &dev_install));
+        let own_dev = offer("dev", "v2.7.0-dev.9");
+        assert!(!update_offered(&own_dev, "2.7.0", "dev", &stable_install));
+    }
+
+    #[test]
+    fn installed_marker_must_match_the_running_binary() {
+        // Version divergence (manual swap / rollback): ignored.
+        assert!(!marker_matches_binary(
+            &json!({"installedSource": "alpha", "version": "2.6.0", "sha": "abcdef0123"}),
+            "2.7.0"));
+        assert!(marker_matches_binary(
+            &json!({"installedSource": "alpha", "version": "v2.7.0", "sha": "abcdef0123"}),
+            "2.7.0"));
+        // Nothing verifiable: not evidence of a non-stable install.
+        assert!(!marker_matches_binary(
+            &json!({"installedSource": "alpha"}), "2.7.0"));
+        assert!(!marker_matches_binary(&Value::Null, "2.7.0"));
+        // Marker write failure is an error, never silent (parent path
+        // is a file, so create_dir_all/write must fail).
+        let root = std::env::temp_dir()
+            .join(format!("meetingpanel-marker-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("storage"), "not a dir").unwrap();
+        assert!(write_installed_marker(&root, &offer("alpha", "2.7.0")).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn alpha_selection_offer_and_return_to_stable() {
+        let run = |id: u64, branch: &str, event: &str, conclusion: &str| json!({
+            "id": id, "head_branch": branch, "event": event,
+            "conclusion": conclusion, "status": "completed",
+            "path": ".github/workflows/rust.yml",
+            "head_sha": "abcdef0123456789abcdef0123456789abcdef01",
+            "created_at": "2026-12-16T20:00:00Z"});
+        let list = json!({"workflow_runs": [
+            run(100, "main", "push", "success"),
+            run(103, "main", "push", "failure"),
+            run(102, "feature", "push", "success"),
+            run(101, "main", "pull_request", "success"),
+            run(104, "main", "workflow_dispatch", "success"),
+            run(99, "main", "push", "success")
+        ]});
+        // Only green push runs on main, newest first.
+        let runs = select_alpha_runs(&list);
+        assert_eq!(runs.iter().map(|r| r.id).collect::<Vec<_>>(), vec![100, 99]);
+        // Artifact: exact name, not expired, digest parsed.
+        let artifacts = json!({"artifacts": [
+            {"name": "meetingpanel-ubuntu-latest", "expired": false,
+             "size_in_bytes": 5, "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+            {"name": "meetingpanel-windows-latest", "expired": false,
+             "size_in_bytes": 42, "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+        ]});
+        let (size, digest) = alpha_artifact(&artifacts).unwrap();
+        assert_eq!(size, 42);
+        assert_eq!(digest.as_deref(), Some("a".repeat(64).as_str()));
+        let expired = json!({"artifacts": [
+            {"name": "meetingpanel-windows-latest", "expired": true,
+             "size_in_bytes": 42, "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+        ]});
+        assert!(alpha_artifact(&expired).is_none());
+        // Offer: newer run than installed, or unknown installed run;
+        // never the same run, never a downgrade.
+        assert!(alpha_offered(Some(101), Some(100)));
+        assert!(alpha_offered(Some(101), None));
+        assert!(!alpha_offered(Some(100), Some(100)));
+        assert!(!alpha_offered(Some(99), Some(100)));
+        assert!(!alpha_offered(None, None));
+        let mut alpha = offer("alpha", "2.7.0");
+        alpha.run_id = Some(101);
+        assert!(update_offered(&alpha, "2.7.0", "alpha", &installed("alpha", Some(100))));
+        assert!(!update_offered(&alpha, "2.7.0", "alpha", &installed("alpha", Some(101))));
+        assert!(update_offered(&alpha, "2.6.0", "alpha", &installed("stable", None)));
+        // Way back: an Alpha install on the stable channel is offered
+        // the latest stable even when it is lower or equal.
+        let stable = offer("stable", "v2.6.0");
+        assert!(update_offered(&stable, "2.7.0", "stable", &installed("alpha", Some(101))));
+        assert!(update_offered(&stable, "2.6.0", "stable", &installed("alpha", Some(101))));
+        assert!(!update_offered(&stable, "2.6.0", "stable", &installed("stable", None)));
+        // Backup gate: first non-stable apply from stable only.
+        assert!(needs_pre_dev_backup("dev", "stable"));
+        assert!(needs_pre_dev_backup("alpha", "stable"));
+        assert!(!needs_pre_dev_backup("alpha", "alpha"));
+        assert!(!needs_pre_dev_backup("dev", "alpha"));
+        assert!(!needs_pre_dev_backup("stable", "alpha"));
+        // Cargo version parse for alpha display/health.
+        assert_eq!(parse_cargo_version(
+            "[package]\nname = \"meetingpanel\"\nversion = \"2.7.0\"\n\n[dependencies]\nversion = \"1.0\"\n"
+        ).as_deref(), Some("2.7.0"));
+        assert_eq!(parse_cargo_version("[dependencies]\nversion = \"1.0\"\n"), None);
+        // Health acceptance: sha must match when reported.
+        let mut alpha = offer("alpha", "");
+        alpha.sha = Some("abcdef0123456789".into());
+        assert!(health_accepted(&json!({"appId": "meetingpanel",
+            "releaseVersion": "2.7.0", "buildSha": "abcdef0123456789"}), &alpha));
+        assert!(!health_accepted(&json!({"appId": "meetingpanel",
+            "releaseVersion": "2.7.0", "buildSha": "9999999999999999"}), &alpha));
+        assert!(health_accepted(&json!({"appId": "meetingpanel",
+            "releaseVersion": "2.7.0"}), &alpha));
+        assert!(!health_accepted(&json!({"appId": "meetingpanel",
+            "releaseVersion": "junk"}), &alpha));
+    }
+
+    #[test]
+    fn alpha_zip_extraction_and_digest_gate() {
+        // Digest mismatch / missing digest refuse fail-closed.
+        assert!(verify_digest(&"a".repeat(64), Some(&"a".repeat(64))).is_ok());
+        assert!(verify_digest(&"b".repeat(64), Some(&"a".repeat(64))).is_err());
+        assert!(verify_digest(&"a".repeat(64), None).is_err());
+        // ZIP with the exe plus a zip-slip decoy and an extra file:
+        // only meetingpanel.exe comes out, at the fixed staged path.
+        let dir = std::env::temp_dir()
+            .join(format!("meetingpanel-alpha-zip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let zip_path = dir.join("artifact.zip");
+        {
+            let file = std::fs::File::create(&zip_path).unwrap();
+            let mut writer = zip::ZipWriter::new(file);
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            use std::io::Write;
+            writer.start_file("../evil.exe", options).unwrap();
+            writer.write_all(b"MZevil").unwrap();
+            writer.start_file("meetingpanel.exe", options).unwrap();
+            writer.write_all(b"MZreal-binary").unwrap();
+            writer.start_file("notes.txt", options).unwrap();
+            writer.write_all(b"hi").unwrap();
+            writer.finish().unwrap();
+        }
+        let staged = dir.join("meetingpanel.new.exe");
+        let written = extract_alpha_exe(&zip_path, &staged).unwrap();
+        assert_eq!(written, 13);
+        assert_eq!(std::fs::read(&staged).unwrap(), b"MZreal-binary");
+        assert!(!dir.join("evil.exe").exists());
+        // No exe inside: refused.
+        let zip_path = dir.join("empty.zip");
+        {
+            let file = std::fs::File::create(&zip_path).unwrap();
+            let mut writer = zip::ZipWriter::new(file);
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            use std::io::Write;
+            writer.start_file("readme.txt", options).unwrap();
+            writer.write_all(b"hi").unwrap();
+            writer.finish().unwrap();
+        }
+        assert!(extract_alpha_exe(&zip_path, &staged).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -736,6 +1427,21 @@ mod tests {
         assert!(!allowed_download_host(&evil));
         let http = reqwest::Url::parse("http://github.com/x.exe").unwrap();
         assert!(!allowed_download_host(&http));
+        // Alpha: nightly.link + its GitHub/Azure redirect targets only.
+        for good in [
+            "https://nightly.link/felipefsz/rustmeetingpanel/actions/runs/1/meetingpanel-windows-latest.zip",
+            "https://productionresultssa0.blob.core.windows.net/x.zip?sig=1",
+            "https://pipelines.actions.githubusercontent.com/x.zip",
+        ] {
+            assert!(allowed_download_host(&reqwest::Url::parse(good).unwrap()), "{good}");
+        }
+        for bad in [
+            "https://nightly.link.evil.example/x.zip",
+            "https://evilblob.core.windows.net.evil.example/x.zip",
+            "http://nightly.link/x.zip",
+        ] {
+            assert!(!allowed_download_host(&reqwest::Url::parse(bad).unwrap()), "{bad}");
+        }
     }
 
     #[test]

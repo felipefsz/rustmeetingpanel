@@ -47,12 +47,19 @@
   (ao lado do exe ou em `~/.local/share/meetingpanel`, ver acima).
 
 ## Atualização pelo GitHub (botão nas Configurações)
-- Configurações → Geral → **Atualização do programa**: "Verificar
-  atualização" consulta `GET /api/update/check`, que lê a release mais
-  recente de `felipefsz/rustmeetingpanel`; "Atualizar agora"
-  (`POST /api/update/apply`) baixa o asset `meetingpanel.exe`, valida
-  host (só GitHub), tamanho, assinatura `MZ` e o SHA-256 (`digest`)
-  publicado pela API do GitHub — sem digest, recusa. Antes da troca, o
+- Configurações → Geral → **Atualização do programa**: três canais —
+  **Estável (recomendado)** (`releases/latest`), **Teste (dev)**
+  (pre-releases `vX.Y.Z-dev.N`) e **Alpha (Actions/main)** (artefato
+  `meetingpanel-windows-latest` da run verde mais nova da `main`, via
+  nightly.link com SHA-256 conferido contra o digest da API do
+  GitHub). "Verificar atualização" consulta `GET /api/update/check` e
+  mostra fonte/versão/data/tamanho (run/commit no Alpha) antes de
+  instalar; "Atualizar agora" (`POST /api/update/apply`) baixa o
+  `meetingpanel.exe` (no Alpha, extrai só ele do ZIP do artefato),
+  valida host (allowlist GitHub/nightly.link), tamanho, assinatura
+  `MZ` e o SHA-256 (`digest`) publicado pela API do GitHub — sem
+  digest ou com digest diferente, recusa. Desenho completo em
+  `docs/DISTRIBUTION.md`. Antes da troca, o
   binário novo roda numa porta temporária e precisa responder
   `/api/health` com a versão esperada; depois renomeia o exe atual para
   `meetingpanel.old.exe`, instala o novo e reinicia (se o novo fechar ao
@@ -97,19 +104,21 @@
   proteção CSRF. Funciona em qualquer sistema, não só Windows.
 
 ## Atualizar na versão de desenvolvimento (Actions)
-- O botão de atualizar lê **Releases**, não artifacts do Actions:
-  artifact de workflow exige autenticação do GitHub para baixar (token
-  com acesso ao repositório), então um exe sem credencial não consegue
-  buscá-lo — e embutir token no exe seria vazar credencial.
-- Alternativas para dev, sem token no exe:
-  1. **Pre-release / canal dev**: publicar uma Release marcada como
-     *pre-release* (tag ex. `v2.6.0-dev.3`) com `meetingpanel.exe`
-     anexado. Atenção: `/releases/latest` ignora pre-releases, então o
-     botão estável não enxerga dev; quem liga o canal de teste em
-     Configurações → Atualização do programa enxerga. Desenho e
-     regras em `docs/DISTRIBUTION.md` — **ligado na v2.6.0**.
-  2. **Manual (hoje)**: baixar o artifact `meetingpanel-windows-latest`
-     do CI logado no GitHub e substituir o exe (dados ao lado ficam).
-  3. **Automatizar a release**: job no workflow em push de tag `v*`
-     criando a Release com o exe — requer editar `.github/workflows/`
-     por quem tem acesso (a integração atual não tem essa permissão).
+- **Canal Alpha** (Configurações → Geral → Atualização do programa →
+  Alpha): o botão busca o artefato `meetingpanel-windows-latest` da
+  run verde mais nova da `main` sem token embutido — metadados pela API
+  pública do GitHub, ZIP pelo proxy público nightly.link, SHA-256 do
+  ZIP conferido contra o digest da API (sem digest, recusa). Backup
+  antes do primeiro apply não-estável; voltar é escolher Estável e
+  instalar a estável oferecida. Detalhes e o passo opcional de
+  instalar o GitHub App do nightly.link (leitura, grátis, só para
+  rate limit) em `docs/DISTRIBUTION.md`.
+- **Canal Teste (dev)**: pre-release `vX.Y.Z-dev.N` com o exe anexado;
+  `/releases/latest` ignora pre-releases, então o Estável não enxerga.
+- **Manual**: baixar o artifact `meetingpanel-windows-latest` do CI
+  logado no GitHub (ou o exe das Releases) e substituir o exe (dados
+  ao lado ficam).
+- **Automatizar a release**: job no workflow (release por tag `v*` ou
+  release rolante `alpha`) — requer editar `.github/workflows/` por
+  quem tem acesso (a integração atual não tem essa permissão); textos
+  prontos em `docs/DISTRIBUTION.md`.

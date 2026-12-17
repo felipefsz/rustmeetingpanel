@@ -240,11 +240,37 @@ pub(crate) fn parse_lank(url: &str) -> Option<(String, i64, String)> {
     (track > 0).then(|| (pub_code.to_string(), track, lang))
 }
 
+/// Finder-link resolutions cached in memory: selection warms the cache
+/// (POST /api/video action=resolve) so play does not wait on
+/// GETPUBMEDIALINKS. Short TTL; a stale CDN URL would fail playback and
+/// the next resolve (after expiry) heals it.
+fn lank_cache() -> &'static std::sync::Mutex<
+    std::collections::HashMap<String, (std::time::Instant, ResolvedMedia)>,
+> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<
+        std::collections::HashMap<String, (std::time::Instant, ResolvedMedia)>,
+    >> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
 pub(crate) async fn resolve_lank(
     client: &reqwest::Client, url: &str, fallback_lang: &str, quality: &str,
 ) -> Option<ResolvedMedia> {
     let (pub_code, track, lang) = parse_lank(url)?;
-    resolve_media(client, &pub_code, "", track, &lang, fallback_lang, quality).await
+    let key = format!("{url}|{fallback_lang}|{quality}");
+    if let Ok(cache) = lank_cache().lock() {
+        if let Some((at, media)) = cache.get(&key) {
+            if at.elapsed() < std::time::Duration::from_secs(30 * 60) {
+                return Some(media.clone());
+            }
+        }
+    }
+    let resolved = resolve_media(client, &pub_code, "", track, &lang, fallback_lang, quality).await?;
+    if let Ok(mut cache) = lank_cache().lock() {
+        if cache.len() >= 64 { cache.clear(); }
+        cache.insert(key, (std::time::Instant::now(), resolved.clone()));
+    }
+    Some(resolved)
 }
 
 /// Resolve a video candidate: data-video identity directly, or data-jsonurl

@@ -153,6 +153,25 @@ Setas/Home/End **movem o foco**; Enter/Espaço confirma (trocar de reunião reca
 o programa — nada confirma só ao navegar). O código da tela mantém `is-active`/
 `aria-pressed`; o kit sincroniza tabindex e o indicador.
 
+### Linha de configuração (padrão único)
+
+Toda linha de Configurações usa o mesmo desenho, qualquer que seja o controle
+(switch, seletor, número, data, segmentado, valor somente leitura ou botão):
+caixa hairline (`--ui-hairline`, raio element), título + descrição à esquerda,
+controle na coluna direita da **mesma** caixa, altura mínima consistente e uma
+única coluna de linhas (`.settings-dialog-grid`). Em largura estreita o
+controle desce para baixo do título em largura total, sem sair da caixa.
+A linha inteira é o alvo: clicar no título alterna o switch ou abre o seletor.
+Dependentes ficam indentados sob o pai (`.settings-dependents` /
+`.settings-dependent`), esmaecidos quando desabilitados, com expand/collapse
+animado onde já existe `PanelMotion`. Tópicos por frequência — Congregação,
+Geral, Operação, Tela inicial (uma linha por seção: mostrar + largura +
+altura), Saída OBS, Mídia e fontes, Atalhos, Backup e restaurar — com grupos
+internos titulados, pai antes dos dependentes e ordem da navegação igual à do
+DOM. Navegação com indicador deslizante, slide na direção do índice e stagger
+curto das linhas; segmentado de largura igual tem thumb deslizante
+(`--ui-segment-count/index`). `reduced` = fade curto; `off` = nada.
+
 ### Tabs
 
 `data-ui-tabs` num contêiner com `[role=tablist]`, `[role=tab]`, `[role=tabpanel]`:

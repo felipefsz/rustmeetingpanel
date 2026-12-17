@@ -1,6 +1,6 @@
 const mediaElements = Object.fromEntries([
     "mediaSource","mediaTitle","mediaUrl","mediaPoster","mediaDialog","mediaForm","mediaSave",
-    "mediaPrevious","mediaNext","mediaEdit","mediaDelete","mediaOverview","mediaPlayBtn","mediaTitleToggle","mediaTitleLabel","mediaPreview","mediaPreviewTitle","mediaPreviewSource","mediaPreviewToggle","mediaPreviewDetails",
+    "mediaPrevious","mediaNext","mediaEdit","mediaDelete","mediaOverview","mediaTitleToggle","mediaTitleLabel","mediaPreview","mediaPreviewTitle","mediaPreviewSource","mediaPreviewToggle","mediaPreviewDetails","mediaPreviewVisual","mediaPreviewImage","mediaPreviewVideo","mediaShowBtn","mediaShowLabel","mediaShowHint","mediaShowTitleBtn","mediaShowTitleLabel","mediaShowTitleHint",
     "mediaEditorPreview","mediaEditorImagePreview","mediaType","mediaCommonFields","mediaPlaylistFields","mediaRestoreFields","mediaRestoreList","playlistFileInput","mediaImportFileBtn","mediaImportPath","mediaImportBtn","mediaUploadProgress","mediaUploadStatus","mediaOverviewDialog","mediaOverviewForm","mediaOverviewList","mediaOverviewSearch","mediaOverviewSummary","mediaOverviewView","mediaOverviewListView","mediaOverviewGridView","mediaOverviewPagination","mediaOverviewPrevious","mediaOverviewNext","mediaOverviewPageLabel","mediaOverviewRefresh","mediaOverviewSelectDelete","mediaOverviewDeleteCancel","mediaOverviewDelete","mediaOverviewCancel","mediaDeleteConfirm","mediaDeleteConfirmForm","mediaDeleteConfirmSummary","mediaDeleteConfirmCancel","mediaDeleteConfirmClose"
 ].map(id => [id, document.getElementById(id)]));
 let editingMedia = null;
@@ -365,20 +365,134 @@ function isActiveImage(item) {
     return Boolean(item && item.type === "image" && isMediaItemActive(item));
 }
 
+// Heading toggles are state indicators only: the floating show bar is
+// the single primary action (Exibir / Exibir título), so the heading
+// switch mirrors state without being a second, competing control.
 function renderMediaTitleToggle() {
     const toggle = mediaElements.mediaTitleToggle;
     const label = mediaElements.mediaTitleLabel;
     if (!toggle) return;
     const item = selectedMedia();
-    const activeImage = isActiveImage(item);
-    const visible = activeImage && state?.overlay?.video?.showTitle === true;
-    toggle.disabled = !activeImage;
+    const visible = isActiveImage(item) && state?.overlay?.video?.showTitle === true;
+    toggle.disabled = true;
     toggle.checked = visible;
     toggle.setAttribute("aria-checked", String(visible));
-    toggle.title = activeImage
-        ? uiText("toggleImageTitle", "Mostrar ou ocultar o título da imagem")
-        : uiText("imageTitleOnlyActive", "Anuncie uma imagem para ativar o título");
     if (label) label.textContent = visible ? uiText("imageTitleOn", "Título visível") : uiText("imageTitleOff", "Título oculto");
+}
+
+// Finder (lank) links resolve on selection, not on play: warm the
+// server cache and keep the direct URL/poster for the visual preview.
+// Warm cache: 30 min TTL (signed URLs expire), keyed by language +
+// quality (the server resolves per written language/quality, so a
+// settings change must not reuse the old file), and a failure cooldown
+// so a broken link is not re-POSTed on every render.
+const LANK_WARM_TTL_MS = 30 * 60 * 1000;
+const LANK_WARM_COOLDOWN_MS = 60 * 1000;
+const resolvedLankMedia = new Map(); // key -> { resolved, at }
+const pendingLankMedia = new Set();
+const failedLankMedia = new Map(); // key -> failedAt
+function isFinderLink(url) {
+    return /[?&]lank=/.test(String(url || ""));
+}
+function lankWarmKey(url) {
+    const language = state?.settings?.sourceLanguage || state?.meeting?.language || "pt";
+    const quality = state?.settings?.videoQuality || "720p";
+    return `${language}|${quality}|${url}`;
+}
+function freshLankResolved(url) {
+    const key = lankWarmKey(url);
+    const entry = resolvedLankMedia.get(key);
+    if (!entry) return null;
+    if (Date.now() - entry.at > LANK_WARM_TTL_MS) {
+        resolvedLankMedia.delete(key);
+        return null;
+    }
+    return entry.resolved;
+}
+function warmSelectedLank(item) {
+    const url = String(item?.url || "");
+    if (!isFinderLink(url)) return;
+    const key = lankWarmKey(url);
+    if (freshLankResolved(url) || pendingLankMedia.has(key)) return;
+    if (Date.now() - (failedLankMedia.get(key) || 0) < LANK_WARM_COOLDOWN_MS) return;
+    pendingLankMedia.add(key);
+    request("/api/video", { method: "POST", body: JSON.stringify({ action: "resolve", url }) })
+        .then((result) => {
+            if (result?.resolved?.url) {
+                resolvedLankMedia.set(key, { resolved: result.resolved, at: Date.now() });
+                failedLankMedia.delete(key);
+                if (selectedMedia()?.url === url) renderMediaSource();
+            } else {
+                failedLankMedia.set(key, Date.now());
+            }
+        })
+        .catch(() => { failedLankMedia.set(key, Date.now()); })
+        .finally(() => pendingLankMedia.delete(key));
+}
+
+// Visual preview of the selected media (image, or muted video metadata
+// frame/poster). Preloads the selected file before it goes on air.
+function renderMediaPreviewVisual(item) {
+    const visual = mediaElements.mediaPreviewVisual;
+    const image = mediaElements.mediaPreviewImage;
+    const video = mediaElements.mediaPreviewVideo;
+    if (!visual || !image || !video) return;
+    visual.title = uiText("mediaPreviewDblClickHint", "Clique duas vezes para exibir no OBS");
+    const resolved = item ? freshLankResolved(String(item.url || "")) : null;
+    const url = resolved?.url || item?.url || "";
+    const poster = resolved?.poster || item?.poster || "";
+    const usable = Boolean(item && item.available !== false && url && !isFinderLink(url));
+    visual.hidden = !usable;
+    if (!usable) {
+        image.hidden = true; image.removeAttribute("src");
+        video.hidden = true; video.removeAttribute("src"); video.removeAttribute("poster");
+        return;
+    }
+    if (item.type === "image") {
+        video.hidden = true; video.removeAttribute("src"); video.removeAttribute("poster");
+        image.hidden = false;
+        if (image.getAttribute("src") !== url) image.src = url;
+        image.alt = item.title || "";
+    } else {
+        image.hidden = true; image.removeAttribute("src");
+        video.hidden = false;
+        if (poster && video.getAttribute("poster") !== poster) video.poster = poster;
+        else if (!poster) video.removeAttribute("poster");
+        if (video.getAttribute("src") !== url) { video.src = url; video.load(); }
+    }
+}
+
+// Floating show bar: the single primary media action (scene-button
+// pattern, same model as the remote). Labels name the current state.
+function renderMediaShowBar(item, active) {
+    const show = mediaElements.mediaShowBtn;
+    const title = mediaElements.mediaShowTitleBtn;
+    if (!show || !title) return;
+    show.disabled = !item || item.available === false || !item.url;
+    show.classList.toggle("is-active", active);
+    show.setAttribute("aria-pressed", String(active));
+    if (mediaElements.mediaShowLabel) {
+        mediaElements.mediaShowLabel.textContent = active ? uiText("onAir", "No ar") : uiText("show", "Exibir");
+    }
+    if (mediaElements.mediaShowHint) {
+        mediaElements.mediaShowHint.textContent = active
+            ? uiText("clickToHide", "Clique para tirar do ar")
+            : item?.title || uiText("selectedMediaOnObs", "Mídia selecionada no OBS");
+    }
+    const isImage = item?.type === "image" && item.available !== false && Boolean(item.url);
+    const titleOn = Boolean(active && isImage && state?.overlay?.video?.showTitle === true);
+    title.disabled = !isImage;
+    title.classList.toggle("is-active", titleOn);
+    title.setAttribute("aria-pressed", String(titleOn));
+    if (mediaElements.mediaShowTitleLabel) {
+        mediaElements.mediaShowTitleLabel.textContent = titleOn
+            ? uiText("imageTitleOn", "Título visível") : uiText("showMediaTitle", "Exibir título");
+    }
+    if (mediaElements.mediaShowTitleHint) {
+        mediaElements.mediaShowTitleHint.textContent = !isImage
+            ? uiText("titleOnlyForImages", "Só para imagens")
+            : titleOn ? uiText("imageTitleOn", "Título visível") : uiText("imageTitleOff", "Título oculto");
+    }
 }
 
 async function setActiveImageTitle(visible, item = selectedMedia()) {
@@ -420,13 +534,13 @@ function renderMediaSource() {
     mediaElements.mediaPreviewSource.textContent = item ? (item.warning || [context.label, itemUrl.startsWith("/cache/") ? uiText("localFileReady", "Arquivo local · pronto para uso") : item.official ? uiText("officialMaterial", "Material oficial") : item.type === "image" ? uiText("imageLink", "Link de imagem") : uiText("videoLink", "Link de vídeo")].filter(Boolean).join(" · ")) : uiText("addMediaHelp", "Adicione uma mídia ou escolha um material oficial.");
     mediaElements.mediaEdit.disabled = !item;
     mediaElements.mediaDelete.disabled = !item;
-    mediaElements.mediaPlayBtn.disabled = !item || item.available === false || !item.url;
     mediaElements.mediaPrevious.disabled = items.length < 2;
     mediaElements.mediaNext.disabled = items.length < 2;
     const active = isSelectedMediaActive();
-    mediaElements.mediaPlayBtn.textContent = active ? uiText("onAirClickHide", "No ar · clique para ocultar") : uiText("showOnObs", "Exibir no OBS");
-    mediaElements.mediaPlayBtn.classList.toggle("is-active", active);
     renderMediaTitleToggle();
+    renderMediaShowBar(item, active);
+    renderMediaPreviewVisual(item);
+    warmSelectedLank(item);
     renderMediaPreviewDetails(item, context, selectionChanged);
     if (selectionChanged && mediaElements.mediaPreview) {
         if (!window.PanelMotion?.mediaSelection(mediaElements.mediaPreview)) {
@@ -861,12 +975,20 @@ function renderMediaOverview() {
         if (mediaOverviewDeleteMode) trigger.tabIndex = -1;
         trigger.append(preview, copy);
         trigger.insertAdjacentHTML("beforeend", CHEVRON_SVG.replace("ui-collapsible-chevron", "ui-collapsible-chevron media-overview-card-chevron"));
+        // Single click expands, double click plays: hold the expand
+        // briefly so a double click does not flicker the card open and
+        // shut. Keyboard activation (detail 0) stays immediate.
+        let overviewClickTimer = 0;
         trigger.addEventListener("click", event => {
             event.stopPropagation();
-            toggleOverviewCard(item.id);
+            if (event.detail === 0) { toggleOverviewCard(item.id); return; }
+            if (event.detail > 1) return;
+            window.clearTimeout(overviewClickTimer);
+            overviewClickTimer = window.setTimeout(() => toggleOverviewCard(item.id), 280);
         });
         trigger.addEventListener("dblclick", event => {
             event.stopPropagation();
+            window.clearTimeout(overviewClickTimer);
             if (!mediaOverviewDeleteMode && item.available !== false && item.url) void videoAction("play", item);
         });
         const details = document.createElement("div");
@@ -1076,7 +1198,18 @@ function closeMediaEditor() {
 async function playSelectedMedia() {
     const item = selectedMedia();
     if (!item) { notifyKey("selectMedia", "Selecione uma mídia.", "error"); renderActionState(); return; }
-    await videoAction("play", item);
+    // Immediate loading feedback: a finder link or slow file must not
+    // leave the click looking ignored while the server resolves it.
+    const buttons = [mediaElements.mediaShowBtn].filter(Boolean);
+    buttons.forEach((button) => button.setAttribute("aria-busy", "true"));
+    if (mediaElements.mediaShowHint) {
+        mediaElements.mediaShowHint.textContent = uiText("loadingVideo", "Carregando vídeo...");
+    }
+    try { await videoAction("play", item); }
+    finally {
+        buttons.forEach((button) => button.removeAttribute("aria-busy"));
+        renderMediaSource();
+    }
 }
 async function changeMedia(offset) {
     const items = availableMedia();
@@ -1293,7 +1426,7 @@ mediaElements.mediaSource.addEventListener("change", () => {
         void playSelectedMedia();
     }
 });
-mediaElements.mediaPlayBtn.addEventListener("click", () => {
+function toggleSelectedMediaShow() {
     // A selection change may already be replacing the active item. Do not let
     // the click that follows it cancel that replacement with an old stop.
     if (mediaSelectionNeedsPlay) {
@@ -1302,19 +1435,23 @@ mediaElements.mediaPlayBtn.addEventListener("click", () => {
         return;
     }
     void (isSelectedMediaActive() ? videoAction("stop") : playSelectedMedia());
+}
+mediaElements.mediaShowBtn?.addEventListener("click", toggleSelectedMediaShow);
+mediaElements.mediaShowTitleBtn?.addEventListener("click", async event => {
+    const item = selectedMedia();
+    if (!item || item.type !== "image") return;
+    const button = event.currentTarget;
+    const titleOn = isActiveImage(item) && state?.overlay?.video?.showTitle === true;
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    try { await setActiveImageTitle(!titleOn, item); }
+    finally { button.removeAttribute("aria-busy"); renderMediaSource(); }
 });
-mediaElements.mediaTitleToggle?.addEventListener("change", event => {
-    const toggle = event.currentTarget;
-    const visible = toggle.checked;
-    toggle.disabled = true;
-    toggle.setAttribute("aria-busy", "true");
-    void setActiveImageTitle(visible).finally(() => {
-        toggle.removeAttribute("aria-busy");
-        renderMediaSource();
-    });
+mediaElements.mediaPreviewVisual?.addEventListener("dblclick", () => {
+    const item = selectedMedia();
+    if (item && item.available !== false && item.url) void playSelectedMedia();
 });
 mediaElements.mediaPreviewToggle?.addEventListener("click", toggleMediaPreviewDetails);
-elements.mediaVisibilityToggle.addEventListener("change", () => elements.mediaVisibilityToggle.checked ? playSelectedMedia() : videoAction("stop"));
 
 window.PanelI18n?.onChange(() => {
     renderMediaSource();

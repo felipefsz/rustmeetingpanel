@@ -95,6 +95,11 @@ fn ico_bytes() -> Vec<u8> {
 }
 
 fn main() {
+    // Build identity (self-update alpha channel): option_env! in
+    // selfupdate.rs must see each Actions run's sha/run id, never a
+    // cached binary stamped with the previous run.
+    println!("cargo:rerun-if-env-changed=GITHUB_SHA");
+    println!("cargo:rerun-if-env-changed=GITHUB_RUN_ID");
     #[cfg(windows)]
     {
         let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));

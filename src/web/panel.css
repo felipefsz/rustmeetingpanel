@@ -3975,6 +3975,65 @@ body[data-panel-theme="dark"] .meeting-cover-preview .cover-art-wrap { backgroun
 #mediaPreview.is-expanded { background: color-mix(in srgb, var(--media-section-color) 5%, var(--surface)); }
 #mediaPreview > .preview-details { margin-top: 10px; }
 
+/* Selected-media visual preview + floating show bar (sticky at the
+   bottom of the media section, scene-button pattern of cover/part). */
+.media-preview-visual {
+    margin: 0 0 12px;
+    aspect-ratio: 16 / 9;
+    max-height: 240px;
+    background: var(--ink);
+    border: 1px solid var(--line);
+    overflow: hidden;
+    cursor: pointer;
+}
+.media-preview-visual img,
+.media-preview-visual video {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: contain;
+}
+.media-show-bar {
+    position: sticky;
+    bottom: 10px;
+    z-index: 5;
+    display: flex;
+    gap: 1px;
+    margin-top: 14px;
+    border: 1px solid var(--line);
+    background: var(--line);
+    box-shadow: var(--shadow, 0 10px 28px rgba(34, 31, 28, 0.18));
+}
+.media-show-bar .media-show-button {
+    min-height: 58px;
+    padding: 9px 14px 8px;
+}
+.media-show-button .scene-button-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 2px;
+}
+.media-show-button .scene-button-label svg {
+    width: 19px;
+    height: 19px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.media-show-button:disabled {
+    opacity: 0.45;
+    cursor: default;
+    transform: none;
+}
+@media (max-width: 760px) {
+    .media-show-bar { bottom: 6px; }
+    .media-show-bar .media-show-button { flex: 1 1 0; min-width: 0; }
+}
+
 /* Keep editorial groups intact in both list and grid modes. */
 #mediaOverviewDialog .media-overview-group-block {
     display: grid;
@@ -5941,4 +6000,158 @@ dialog.modal .song-picker-selection { font-size: .82rem; font-weight: 700; }
 .week-picker-chevron { flex: none; }
 @media (max-width: 760px) {
     .summary-actions > .button { justify-content: center; text-align: center; }
+}
+
+/* ---- Settings workspace: sliding nav indicator, directional page slide,
+   short row stagger. Reduced = short fade only; off = nothing (global). ---- */
+.settings-nav { position: relative; }
+.settings-nav-indicator {
+    position: absolute;
+    z-index: 0;
+    top: 0;
+    left: 0;
+    width: var(--settings-nav-w, 0);
+    height: var(--settings-nav-h, 0);
+    border-radius: var(--ui-radius-element, 8px);
+    background: var(--surface);
+    box-shadow: inset 3px 0 0 var(--month-line);
+    translate: var(--settings-nav-x, 0) var(--settings-nav-y, 0);
+    transition: translate var(--motion-duration-standard) var(--motion-ease),
+        width var(--motion-duration-standard) var(--motion-ease),
+        height var(--motion-duration-standard) var(--motion-ease);
+    pointer-events: none;
+}
+.settings-nav.is-horizontal .settings-nav-indicator { box-shadow: inset 0 -3px 0 var(--month-line); }
+.settings-nav-button { position: relative; z-index: 1; }
+.settings-nav-button.is-active { background: transparent; }
+@keyframes settings-page-in-back {
+    from { opacity: 0; transform: translateX(-8px); }
+    to { opacity: 1; transform: translateX(0); }
+}
+.settings-pages[data-settings-direction="back"] .settings-page.is-active { animation-name: settings-page-in-back; }
+@keyframes settings-row-in {
+    from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+.settings-page.is-entering .settings-dialog-grid > *,
+.settings-page.is-entering > .settings-dependents,
+.settings-page.is-entering > .settings-reset-panel > *,
+.settings-page.is-entering > .shortcut-list > * {
+    animation: settings-row-in var(--motion-duration-standard) var(--motion-ease) both;
+    animation-delay: calc(min(var(--settings-row-index, 0), 10) * 24ms);
+}
+body[data-motion="reduced"] .settings-page.is-entering .settings-dialog-grid > *,
+body[data-motion="reduced"] .settings-page.is-entering > .settings-dependents,
+body[data-motion="reduced"] .settings-page.is-entering > .settings-reset-panel > *,
+body[data-motion="reduced"] .settings-page.is-entering > .shortcut-list > * {
+    animation-name: fade-only-in;
+    animation-duration: var(--motion-duration-quick);
+    animation-delay: 0ms;
+}
+body[data-motion="reduced"] .settings-nav-indicator { transition-duration: var(--motion-duration-quick); }
+
+/* Congregation search: skeleton while searching, staggered results,
+   check on the selected one, current name as a badge. */
+#congregationResults { display: grid; gap: 8px; }
+#congregationResults:empty { display: none; }
+#congregationResults .ui-skeleton-row { margin: 0; }
+.congregation-result {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+    padding: 9px 12px;
+    border: 1px solid var(--ui-hairline, var(--line));
+    border-radius: var(--ui-radius-element, 8px);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: .82rem;
+    font-weight: 650;
+    text-align: left;
+    cursor: pointer;
+    animation: settings-row-in var(--motion-duration-standard) var(--motion-ease) both;
+    animation-delay: calc(min(var(--settings-row-index, 0), 10) * 30ms);
+}
+.congregation-result:hover { border-color: color-mix(in srgb, var(--month-line) 55%, var(--line)); }
+.congregation-result .congregation-check {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: transparent;
+}
+.congregation-result .congregation-check svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.congregation-result.is-selected { border-color: var(--month-line); background: color-mix(in srgb, var(--month-line) 10%, var(--surface)); }
+.congregation-result.is-selected .congregation-check { border-color: var(--month-line); background: var(--month-line); color: var(--surface); }
+#congregationResults.is-collapsing { opacity: 0; transform: translateY(-4px); transition: opacity var(--motion-duration-quick) var(--motion-ease-exit), transform var(--motion-duration-quick) var(--motion-ease-exit); }
+#congregationCurrent:not(:empty) {
+    justify-self: start;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--month-line) 14%, transparent);
+    color: var(--ink);
+    font-weight: 750;
+}
+body[data-motion="reduced"] .congregation-result { animation-name: fade-only-in; animation-duration: var(--motion-duration-quick); animation-delay: 0ms; }
+
+/* Profiles: press feedback, pending switch, editor expand/collapse,
+   card stagger only while the picker is opening. */
+.profile-card { animation: none; transition: background-color var(--motion-duration-quick) var(--motion-ease), border-color var(--motion-duration-quick) var(--motion-ease), scale var(--ui-duration-press, 90ms) var(--motion-ease); }
+.profile-card:active:not(:disabled) { scale: .96; }
+.profile-card.is-pending { opacity: .55; pointer-events: none; }
+.profile-card.is-pending .profile-avatar { animation: loading-symbol-breathe var(--motion-duration-loading) ease-in-out infinite; }
+.profiles-dialog.is-opening .profile-card {
+    animation: profile-in var(--motion-duration-standard) var(--motion-ease) backwards;
+    animation-delay: calc(var(--profile-index, 0) * 45ms);
+}
+.profile-editor.is-entering { animation: settings-row-in var(--motion-duration-standard) var(--motion-ease) both; }
+.profile-editor.is-leaving { opacity: 0; transform: translateY(-4px); transition: opacity var(--motion-duration-quick) var(--motion-ease-exit), transform var(--motion-duration-quick) var(--motion-ease-exit); }
+body[data-motion="reduced"] .profiles-dialog.is-opening .profile-card,
+body[data-motion="reduced"] .profile-editor.is-entering { animation-name: fade-only-in; animation-duration: var(--motion-duration-quick); animation-delay: 0ms; }
+body[data-motion="reduced"] .profile-card:active:not(:disabled) { scale: none; }
+
+.qr-part-list.is-dependent-disabled { opacity: var(--ui-disabled-opacity, .5); }
+
+/* ---- Critics round (2.7.0 dev): indicators, toast, settings narrow ---- */
+/* Heading state indicators (media): mirror state, not a control. */
+.switch-control.is-indicator { cursor: default; opacity: .85; }
+.switch-control.is-indicator input { pointer-events: none; }
+/* Atypical-week toast never covers the open week calendar: while the
+   picker is open the toast region moves to the top. */
+body:has(.week-picker[open]) .toast-region {
+    bottom: auto;
+    top: calc(var(--live-hud-top, 0px) + 17px);
+}
+/* Settings narrow: tab strip fades at both edges (more tabs off-screen)
+   and the footer carries a scroll affordance shadow over the page. */
+@media (max-width: 760px) {
+    .settings-nav {
+        mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+        -webkit-mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+        scrollbar-width: none;
+    }
+    .settings-nav::-webkit-scrollbar { display: none; }
+}
+@media (min-width: 761px) and (max-height: 760px) {
+    .settings-nav {
+        mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+        -webkit-mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+        scrollbar-width: none;
+    }
+    .settings-nav::-webkit-scrollbar { display: none; }
+}
+.settings-modal-footer {
+    position: relative;
+    box-shadow: 0 -12px 18px -12px rgba(34, 31, 28, .28);
+}
+.settings-modal-footer::before {
+    content: "";
+    position: absolute;
+    left: 0; right: 0; top: -14px; height: 14px;
+    pointer-events: none;
+    background: linear-gradient(to top, color-mix(in srgb, var(--surface) 88%, transparent), transparent);
 }

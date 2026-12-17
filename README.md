@@ -133,9 +133,12 @@ As versões são publicadas nas Releases do GitHub (Windows e Linux juntos):
 `meetingpanel.exe` + binário Linux; instalador NSIS sem admin, AppImage,
 `.deb` e checksums SHA-256 como pacotes opcionais, quando anexados. Para atualizar, use a atualização automática da janela do app ou
 baixe a release nova e substitua o executável; dados em `cache/`/`storage/`
-são preservados. Quem quiser testar antes pode ligar o canal de teste
-(dev) em Configurações → Atualização do programa — desligado por
-padrão, com backup antes da primeira versão de teste.
+são preservados. São três canais de atualização em Configurações → Geral →
+Atualização do programa: **Estável (recomendado)**, **Teste (dev)**
+(pre-releases) e **Alpha (Actions/main)** (build mais novo do código,
+pode quebrar) — os dois de teste desligados por padrão, com backup
+antes da primeira versão não-estável e volta ao estável sempre
+oferecida.
 
 Ao terminar uma reunião, o relatório fica no histórico do perfil da
 congregação (botão "Histórico de reuniões" na linha do tempo), só
@@ -164,9 +167,13 @@ Capas de publicação ficam em `cache/shared/covers/`; imagens editoriais ficam 
 
 ## Atualização da aplicação
 
-No app Rust há atualização automática pelas releases do GitHub
-(verificação e aplicação pela janela do app, com digest SHA-256 obrigatório,
-health-check do binário novo e rollback para `.old.exe`). O endpoint `/api/refresh` atualiza apenas os dados da reunião selecionada.
+No app Rust há atualização automática pelo GitHub em três canais
+(Estável = release mais recente; Teste = pre-releases `vX.Y.Z-dev.N`;
+Alpha = artefato da run verde mais nova da `main` via nightly.link),
+sempre com digest SHA-256 da API do GitHub obrigatório (sem digest,
+recusa), health-check do binário novo e rollback para `.old.exe`.
+Verificação e aplicação pela janela do app ou pelas Configurações;
+detalhes em `docs/DISTRIBUTION.md`. O endpoint `/api/refresh` atualiza apenas os dados da reunião selecionada.
 
 ## Estrutura
 

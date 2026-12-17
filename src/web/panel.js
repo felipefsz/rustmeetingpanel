@@ -41,6 +41,7 @@ const elements = {
     historyTrigger: document.querySelector(".history-trigger"),
     guideTrigger: document.querySelector(".guide-trigger"),
     notificationHistoryList: document.querySelector("#notificationHistoryList"),
+    weekPicker: document.querySelector(".week-picker"),
     weekYear: document.querySelector("#weekYear"),
     weekNumber: document.querySelector("#weekNumber"),
     weekDate: document.querySelector("#weekDate"),
@@ -545,6 +546,9 @@ const dirtyDialogHandlers = new Map();
 const dirtyDialogSnapshots = new WeakMap();
 let settingsDraft = null;
 let pendingSpecialWeek = null;
+// Operator edited the week selector: streamed state must not overwrite
+// the choice until the picker is reopened or the week is loaded.
+let weekPickerDirty = false;
 let specialWeekNotifiedFor = "";
 let settingsDraftDirty = false;
 let sourceLanguages = [];
@@ -2202,10 +2206,81 @@ function renderSpeakerSlots() {
 }
 
 function formatTimer(seconds) {
-    const safeSeconds = Math.max(0, Number(seconds) || 0);
+    const safeSeconds = Math.max(0, Math.floor(Number(seconds) || 0));
     const minutes = Math.floor(safeSeconds / 60);
     const remainder = safeSeconds % 60;
     return `${minutes}:${String(remainder).padStart(2, "0")}`;
+}
+
+// Precise server base when exposed (elapsedMillis, additive); the
+// integer elapsedSeconds floor left the panel up to ~1 s behind.
+function serverElapsedSeconds(timer) {
+    const ms = Number(timer?.elapsedMillis);
+    return Number.isFinite(ms) ? ms / 1000 : Number(timer?.elapsedSeconds) || 0;
+}
+
+// Wall-clock anchors (startedAt/telemetryAt vs Date.now()) are only
+// exact when panel and server share this PC. Over the LAN another
+// device's clock skew would jump the count, so there the server
+// sample (monotonic anchor) is the only base.
+function isLoopbackHost() {
+    return ["127.0.0.1", "localhost", "[::1]", "::1"].includes(window.location.hostname);
+}
+
+let panelTimerAnchor = null;
+// Elapsed seconds now, anchored on performance.now() (monotonic: a PC
+// clock step must not jump the count). elapsedMillis is only rewritten
+// on the server's per-second tick, so a sample can be up to ~1 s stale
+// at first sight: snap forward when a fresher sample proves the anchor
+// behind, never backward on a stale one.
+function timerElapsedNow(timer) {
+    if (timer?.status !== "running" || !timer.startedAt) {
+        panelTimerAnchor = null;
+        return serverElapsedSeconds(timer);
+    }
+    // On loopback, startedAt gives the exact elapsed without the
+    // receipt/render latency baked into an elapsedMillis sample. The
+    // sample can be up to ~1 s stale (per-second tick), so wall may
+    // legitimately run ahead of it by that age plus latency — but
+    // never behind it: a wall behind the sample means the local clock
+    // stepped/skewed and the sample wins. Off loopback, sample only.
+    const sampled = serverElapsedSeconds(timer);
+    const wall = (Date.now() - Date.parse(timer.startedAt)) / 1000;
+    const wallAge = wall - sampled;
+    const serverElapsed = isLoopbackHost() && Number.isFinite(wall)
+        && wallAge >= -0.25 && wallAge <= 1.75 ? wall : sampled;
+    const predicted = panelTimerAnchor && panelTimerAnchor.key === timer.startedAt
+        ? panelTimerAnchor.base + (performance.now() - panelTimerAnchor.at) / 1000
+        : null;
+    if (predicted === null || serverElapsed - predicted > 0.04
+        || predicted - serverElapsed > 2) {
+        panelTimerAnchor = { key: timer.startedAt, base: serverElapsed, at: performance.now() };
+        return serverElapsed;
+    }
+    return predicted;
+}
+
+function timerDisplayText(timer) {
+    const mode = timer?.displayMode || "timer";
+    if (mode === "clock") return formatClock();
+    if (timer?.status === "running" && timer.startedAt) {
+        const elapsed = Math.floor(timerElapsedNow(timer));
+        return formatTimer(mode === "stopwatch" ? elapsed : Number(timer.durationSeconds || 0) - elapsed);
+    }
+    return formatTimer(mode === "stopwatch" ? timer?.elapsedSeconds : timer?.remainingSeconds);
+}
+
+// Delay to just after the next displayed-second flip (elapsed boundary
+// while running, wall boundary in clock mode), so panel and overlay
+// flip together instead of each on its own 1 s interval phase.
+function nextTimerTickDelay(timer, nowMs = Date.now()) {
+    const mode = timer?.displayMode || "timer";
+    if (mode === "clock") return 1005 - (nowMs % 1000);
+    if (timer?.status === "running" && timer.startedAt) {
+        const frac = timerElapsedNow(timer) % 1;
+        return Math.max(30, Math.min(1050, (1 - (frac < 0 ? frac + 1 : frac)) * 1000 + 5));
+    }
+    return 250;
 }
 
 function formatClock() {
@@ -2219,7 +2294,7 @@ function renderTimer() {
     const coverDelay = Math.max(0, Math.min(120, Number.isFinite(savedCoverDelay) ? savedCoverDelay : 5));
     const delayUnit = coverDelay === 1 ? uiText("second", "segundo") : uiText("seconds", "segundos");
     elements.timerDisplayMode.value = mode;
-    elements.timerDisplay.textContent = mode === "clock" ? formatClock() : formatTimer(mode === "stopwatch" ? timer.elapsedSeconds : timer.remainingSeconds);
+    elements.timerDisplay.textContent = timerDisplayText(timer);
     if (document.activeElement !== elements.timerDuration) elements.timerDuration.value = formatTimer(timer.durationSeconds ?? 300);
     elements.durationField.hidden = mode === "clock";
     elements.timerPresets.hidden = mode === "clock";
@@ -2275,6 +2350,14 @@ function renderActionState() {
         }
     });
     elements.hideOverlay.classList.toggle("is-active", !visible);
+    elements.hideOverlay.setAttribute("aria-pressed", String(!visible));
+    const hideLabel = elements.hideOverlay.querySelector(".scene-button-label");
+    const hideHint = elements.hideOverlay.querySelector(".scene-button-hint");
+    if (hideLabel) hideLabel.textContent = visible
+        ? uiText("hideScene", "Ocultar") : uiText("hiddenScene", "Oculto");
+    if (hideHint) hideHint.textContent = visible
+        ? uiText("transparentScreen", "Tela transparente")
+        : uiText("nothingOnAir", "Nada no ar");
     if (elements.showSelectedSpeakers) {
         const selected = [...speakerBatchSelection].sort((a, b) => a - b);
         const sameSelection = activeIndices.length > 0 && activeIndices.length === selected.length && activeIndices.every((index) => selected.includes(index));
@@ -2318,7 +2401,7 @@ function getOnAirDescriptor(visible, mode, activeIndices) {
     else if (mode === "timer") {
         const timer = state?.timer || {};
         label = timer.displayMode === "clock" ? uiText("currentTime", "Hora atual") : timer.displayMode === "stopwatch" ? uiText("stopwatch", "Cronômetro") : uiText("timer", "Temporizador");
-        title = timer.displayMode === "clock" ? formatClock() : formatTimer(timer.displayMode === "stopwatch" ? timer.elapsedSeconds : timer.remainingSeconds);
+        title = timerDisplayText(timer);
         meta = uiText("meetingClock", "Relógio da reunião");
     }
     else if (mode === "video" || mode === "image") {
@@ -2556,16 +2639,14 @@ function buildCommandPaletteIndex() {
     });
 
     const pages = [
-        ["general", uiText("settingsPageGeneral", "Geral"), "geral general aparencia appearance tema theme desempenho performance capa cover cache qualidade quality"],
-        ["panels", uiText("settingsPagePanels", "Painéis"), "paineis panels cartoes cards mostrar ocultar show hide"],
-        ["layout", uiText("settingsPageLayout", "Grade e painel"), "grade grid layout ordem order tamanho size altura height"],
-        ["lower-thirds", uiText("settingsPageLowerThirds", "Lower thirds"), "lower thirds nomes names oradores speakers"],
-        ["qr-codes", uiText("settingsPageQr", "Códigos QR"), "qr codigo code materiais materials estudo study"],
-        ["graphs", uiText("settingsPageGraphs", "Gráficos"), "graficos graphics saida output player resolucao resolution"],
-        ["sources", uiText("settingsPageSources", "Fontes"), "fontes sources congregacao congregation circuito circuit visita visit congresso convention assembleia assembly celebracao memorial idioma language"],
+        ["congregation", uiText("settingsPageCongregation", "Congregação"), "congregacao congregation perfil profile circuito circuit visita visit congresso convention assembleia assembly celebracao memorial datas dates"],
+        ["general", uiText("settingsPageGeneral", "Geral"), "geral general aparencia appearance tema theme desempenho performance capa cover indicador indicator player resolucao resolution atualizacao update"],
         ["operation", uiText("operationEyebrow", "Operação"), "operacao operation linha tempo timeline checklist multiview toque touch"],
+        ["home", uiText("settingsPageHome", "Tela inicial"), "tela inicial home paineis panels cartoes cards grade grid layout mostrar ocultar show hide largura width altura height"],
+        ["obs", uiText("settingsPageObs", "Saída OBS"), "saida obs lower thirds nomes names oradores speakers qr codigo code materiais materials estudo study"],
+        ["media", uiText("settingsPageMedia", "Mídia e fontes"), "midia media fontes sources cache qualidade quality idioma language download catalogo wol"],
         ["shortcuts", uiText("settingsPageShortcuts", "Atalhos"), "atalhos shortcuts teclado keyboard teclas keys"],
-        ["reset", uiText("settingsPageReset", "Restaurar"), "restaurar restore backup padrao defaults relatorio report diagnostico diagnostics"]
+        ["backup", uiText("settingsPageBackup", "Backup e restaurar"), "backup restaurar restore padrao defaults relatorio report diagnostico diagnostics"]
     ];
     pages.forEach(([page, label, keywords]) => addSearchEntry(entries, {
         id: `settings:${page}`,
@@ -2628,7 +2709,7 @@ function buildCommandPaletteIndex() {
     if (settingsNow.multiviewEnabled !== false) {
         commands.push(["toggleMultiview", uiText("multiview", "Multiview"), uiText("multiviewSearchMeta", "Abrir prévia e programa"), "multiview previa preview programa program"]);
     }
-    // Identity/date commands open Fontes and focus the field.
+    // Identity/date commands open Congregação and focus the field.
     const sourceCommands = [
         ["congregationSearch", uiText("commandCongregation", "Buscar congregação"), "congregacao congregation buscar find nome name"],
         ["circuitVisitTrigger", uiText("commandCircuitVisit", "Semana da visita do viajante"), "visita visit viajante overseer circuito circuit semana week"],
@@ -2641,9 +2722,9 @@ function buildCommandPaletteIndex() {
         id: `settings-field:${fieldId}`,
         kind: "settings-field",
         refId: fieldId,
-        page: "sources",
+        page: "congregation",
         title,
-        meta: uiText("settingsPageSources", "Fontes"),
+        meta: uiText("settingsPageCongregation", "Congregação"),
         keywords,
         category: "settings"
     }));
@@ -2787,7 +2868,7 @@ function activateCommandPaletteResult(entry) {
             case "toggleTheme": elements.themeToggle?.click(); break;
             case "toggleRehearsal": document.getElementById("rehearsalToggle")?.click(); break;
             case "exportBackup": document.getElementById("exportBackup")?.click(); break;
-            case "restoreBackup": window.setTimeout(() => { openSettingsDialog("reset"); document.getElementById("restoreBackup")?.focus(); }, 60); break;
+            case "restoreBackup": window.setTimeout(() => { openSettingsDialog("backup"); document.getElementById("restoreBackup")?.focus(); }, 60); break;
             case "openServerScreen": window.open("/app", "_blank", "noopener"); break;
             case "openAutostart": window.open("/app#autostart", "_blank", "noopener"); break;
             case "refreshWeek": refreshWeek(activeWeekPayload()); break;
@@ -3327,9 +3408,14 @@ function updateTimelinePacing() {
         const anchorKey = `${timeline.sessionId || ""}|${timeline.activeItemId || ""}`;
         if (!timelineSegmentAnchor || timelineSegmentAnchor.key !== anchorKey) {
             const started = Date.parse(String(timeline.activeStartedAt));
-            // Ignore sessions left behind from another day instead of counting days of "delay".
-            const wallElapsed = Number.isFinite(started) && Date.now() - started < 8 * 3600 * 1000
-                ? Math.max(0, (Date.now() - started) / 1000) : 0;
+            // Wall clock only on loopback (panel and server share the
+            // PC): off loopback a skewed device clock would jump the
+            // pacing, so the anchor starts at the frozen server base
+            // and counts monotonically from receipt. Sessions from
+            // another day never count as "delay".
+            const wallElapsed = isLoopbackHost() && Number.isFinite(started)
+                && Date.now() - started >= 0 && Date.now() - started < 8 * 3600 * 1000
+                ? (Date.now() - started) / 1000 : 0;
             timelineSegmentAnchor = { key: anchorKey, startedAt: timeline.activeStartedAt, base: wallElapsed, segBase: segmentElapsed, at: performance.now() };
         } else if (timelineSegmentAnchor.startedAt !== timeline.activeStartedAt) {
             // Server re-anchored the same segment (song drift correction):
@@ -3880,8 +3966,23 @@ function shortcutKeyForEvent(event) {
     return normalizedShortcutKey(event).toLowerCase();
 }
 
+let settingsPageIndex = 0;
+function syncSettingsNavIndicator() {
+    const nav = document.querySelector(".settings-nav");
+    const active = elements.settingsNavButtons.find((button) => button.classList.contains("is-active"));
+    if (!nav || !active || !active.offsetWidth) return;
+    nav.classList.toggle("is-horizontal", getComputedStyle(nav).flexDirection.startsWith("row"));
+    nav.style.setProperty("--settings-nav-x", `${active.offsetLeft}px`);
+    nav.style.setProperty("--settings-nav-y", `${active.offsetTop}px`);
+    nav.style.setProperty("--settings-nav-w", `${active.offsetWidth}px`);
+    nav.style.setProperty("--settings-nav-h", `${active.offsetHeight}px`);
+}
 function setSettingsPage(page) {
-    const selected = elements.settingsPages.some((panel) => panel.dataset.settingsPanel === page) ? page : "general";
+    const selected = elements.settingsPages.some((panel) => panel.dataset.settingsPanel === page) ? page : "congregation";
+    const nextIndex = elements.settingsPages.findIndex((panel) => panel.dataset.settingsPanel === selected);
+    const pagesBox = document.querySelector(".settings-pages");
+    if (pagesBox) pagesBox.dataset.settingsDirection = nextIndex < settingsPageIndex ? "back" : "forward";
+    settingsPageIndex = nextIndex;
     elements.settingsNavButtons.forEach((button) => {
         const active = button.dataset.settingsPage === selected;
         button.classList.toggle("is-active", active);
@@ -3891,7 +3992,54 @@ function setSettingsPage(page) {
         const active = panel.dataset.settingsPanel === selected;
         panel.hidden = !active;
         panel.classList.toggle("is-active", active);
+        if (active) {
+            panel.querySelectorAll(".settings-dialog-grid > *, .settings-reset-panel > *, .shortcut-list > *")
+                .forEach((row, index) => row.style.setProperty("--settings-row-index", String(index)));
+            panel.classList.remove("is-entering");
+            void panel.offsetWidth;
+            panel.classList.add("is-entering");
+            window.setTimeout(() => panel.classList.remove("is-entering"), 700);
+        }
     });
+    requestAnimationFrame(syncSettingsNavIndicator);
+}
+// Dependents sit indented under their parent and dim while disabled.
+// Values only: no settings key or default changes here.
+function syncSettingsDependents() {
+    const setDependent = (field, disabled) => {
+        if (!field) return;
+        field.disabled = disabled;
+        const row = field.closest("label");
+        row?.classList.add("settings-dependent");
+        row?.classList.toggle("is-dependent-disabled", disabled);
+    };
+    const timelineOff = elements.timelineEnabled?.value !== "true";
+    for (const field of [elements.timelineAutomatic, elements.timelineOpeningSeconds,
+        elements.timelineAutoPrepare, elements.timelineAutoStartOnHide,
+        elements.timelinePrepareLeadSeconds, elements.timelinePrepareAfterHideSeconds,
+        elements.timelineSongCompletePercent, elements.timelineUnknownPolicy,
+        elements.timelinePacingToleranceSeconds, elements.timelinePacingWarningSeconds]) {
+        setDependent(field, timelineOff);
+    }
+    const touchOff = elements.touchGestures?.value !== "true";
+    setDependent(elements.touchLongPressMs, touchOff);
+    setDependent(elements.touchSwipeThreshold, touchOff);
+    setDependent(elements.studyMaterialRotationSeconds,
+        elements.studyMaterialRotationMode?.value !== "auto");
+    setDependent(document.getElementById("wolCatalogRefreshDays"),
+        elements.wolCatalogMode?.value === "off");
+    elements.qrPartList?.classList.toggle("is-dependent-disabled",
+        elements.qrSelectionMode?.value !== "selected");
+    document.getElementById("performanceCustom")?.classList.toggle("is-dependent-disabled",
+        elements.quickPerformanceMode?.value !== "custom");
+    const positions = elements.quickSpeakerPositions;
+    if (positions) {
+        const show = elements.quickLowerThirdLayout?.value === "manual";
+        if (show && positions.hidden) {
+            positions.hidden = false;
+            window.PanelMotion?.expandCard(positions, true);
+        } else if (!show) positions.hidden = true;
+    }
 }
 
 function markSettingsDraft() {
@@ -3959,8 +4107,9 @@ function syncSettingsDraftForm() {
     syncProfileDateFields(settings);
     document.getElementById("congregationCurrent").textContent = settings.congregation?.name || "";
     elements.videoQuality.value = settings.videoQuality || "720p";
-    document.getElementById("updateChannel").value = settings.updateChannel === "dev" ? "dev" : "stable";
-    document.getElementById("updateChannelWarning").hidden = settings.updateChannel !== "dev";
+    document.getElementById("updateChannel").value =
+        ["dev", "alpha"].includes(settings.updateChannel) ? settings.updateChannel : "stable";
+    syncUpdateChannelWarnings(document.getElementById("updateChannel").value);
     elements.outputResolution.value = settings.outputResolution || "auto";
     elements.panelVideoEngine.value = settings.panelVideoEngine || "plyr";
     elements.overlayVideoEngine.value = settings.overlayVideoEngine || "plyr";
@@ -4020,6 +4169,9 @@ function syncSettingsDraftForm() {
     renderPartVisualSettings();
     shortcutSignature = "";
     renderShortcutRows(settings.shortcuts || []);
+    const profileName = document.getElementById("settingsProfileName");
+    if (profileName) profileName.textContent = activeProfileOf(state)?.name || settings.congregation?.name || "—";
+    syncSettingsDependents();
 }
 
 async function loadSourceLanguages() {
@@ -4060,7 +4212,7 @@ async function loadSourceLanguages() {
     }
 }
 
-function openSettingsDialog(page = "general") {
+function openSettingsDialog(page = "congregation") {
     // Already open (or a draft survived, e.g. palette over the dialog):
     // keep the draft exactly as-is, only switch page. Recreating it
     // here silently discarded unsaved changes.
@@ -4090,6 +4242,7 @@ function openSettingsDialog(page = "general") {
     syncSettingsDraftForm();
     setSettingsPage(page);
     showDialog(elements.settingsDialog);
+    requestAnimationFrame(syncSettingsNavIndicator);
     refreshJwLibraryStatus();
     refreshWolCatalogStatus();
 }
@@ -4822,12 +4975,12 @@ function renderState(nextState) {
             || (meeting.type === "weekend" ? uiText("watchtowerStudy", "ESTUDO DE A SENTINELA") : "");
         elements.sourceLink.href = meeting.sourceUrl || "#";
         elements.sourceLink.hidden = !meeting.sourceUrl;
-        elements.weekYear.value = meeting.year;
-        elements.weekNumber.value = meeting.week;
-        const monday = isoWeekMonday(meeting.year, meeting.week);
-        // Assigning a calendar input re-renders its whole month grid (ui-kit
-        // value setter), so skip the write when the week did not change.
-        if (monday && elements.weekDate.value !== monday) elements.weekDate.value = monday;
+        // Never stomp the selector while it is open or holds an edited
+        // choice: every SSE snapshot used to reset it to the active week
+        // between choosing and loading. Opening/loading clears the flag.
+        if (!weekPickerDirty && !elements.weekPicker?.hasAttribute("open")) {
+            syncWeekPickerFields(meeting);
+        }
     }
     else {
         elements.meetingTitle.textContent = state.lastError || uiText("noWeek", "Não há uma semana disponível.");
@@ -5604,6 +5757,13 @@ async function refreshWeek(payload = {}) {
         const finalState = await waitForPreparation(loading, result.state);
         renderState(finalState);
         notifyKey("programUpdated", "Programa atualizado");
+        if (payload.force && payload.year && payload.week) {
+            weekPickerDirty = false;
+            // Re-warn after loading an atypical week; the own key bypasses
+            // the 10s toast dedupe that swallowed the selection warning.
+            notifySpecialWeek(specialDatesInWeek(payload),
+                `special-week-loaded-${payload.year}-${payload.week}`);
+        }
         completed = true;
     }
     catch (error) {
@@ -5956,28 +6116,26 @@ function openSettingsResetDialog(target) {
 
 const PAGE_DEFAULT_KEYS = {
     general: ["panelTheme", "panelScale", "overlayScale", "coverSourceMidweek",
-        "coverSourceWeekend", "autoCoverDelaySeconds", "videoQuality", "updateChannel",
-        "cacheWeeks", "cacheMaxGb", "performanceOptions"],
-    panels: ["sectionVisibility"],
-    layout: ["sectionOrder", "sectionLayout", "sectionHeight", "gridColumns",
-        "liveIndicatorStyle", "liveIndicatorPosition"],
-    "lower-thirds": ["lowerThirdLayout", "speakerPositions", "speakerSlotCount",
-        "lowerThirdLongName"],
-    "qr-codes": ["qrPanelEnabled", "qrInPartEnabled", "qrSelectionMode",
-        "qrDisplayMode", "studyMaterialRotationMode", "studyMaterialRotationSeconds",
-        "qrPartIds", "partQrIds", "partImageHiddenIds", "partStudyDetailsIds"],
-    graphs: ["outputResolution", "panelVideoEngine", "overlayVideoEngine",
-        "performanceOptions"],
-    // Identity/dates are the profile's (no page default); only the
-    // source options reset here — the note on the page says so.
-    sources: ["sourceOptions", "mediaDownloadEnabled"],
+        "coverSourceWeekend", "autoCoverDelaySeconds", "updateChannel",
+        "liveIndicatorStyle", "liveIndicatorPosition", "outputResolution",
+        "panelVideoEngine", "overlayVideoEngine", "performanceOptions"],
     operation: ["nextCueBehavior", "timelineEnabled", "timelineAutomatic",
         "timelineOpeningSeconds", "timelineAutoPrepare", "timelineAutoStartOnHide",
-        "mediaDownloadEnabled", "timelineSongCompletePercent",
+        "timelineSongCompletePercent",
         "timelinePrepareLeadSeconds", "timelinePrepareAfterHideSeconds",
         "timelineUnknownPolicy", "timelinePacingToleranceSeconds",
         "timelinePacingWarningSeconds", "multiviewEnabled", "preflightEnabled",
         "touchGestures", "touchLongPressMs", "touchSwipeThreshold", "waveformMarkers"],
+    home: ["sectionVisibility", "sectionOrder", "sectionLayout", "sectionHeight",
+        "gridColumns"],
+    obs: ["lowerThirdLayout", "speakerPositions", "speakerSlotCount",
+        "lowerThirdLongName", "qrPanelEnabled", "qrInPartEnabled", "qrSelectionMode",
+        "qrDisplayMode", "studyMaterialRotationMode", "studyMaterialRotationSeconds",
+        "qrPartIds", "partQrIds", "partImageHiddenIds", "partStudyDetailsIds"],
+    // Identity/dates are the profile's (no page default on Congregação);
+    // only the media/source options reset here.
+    media: ["sourceOptions", "mediaDownloadEnabled", "videoQuality",
+        "cacheWeeks", "cacheMaxGb"],
     shortcuts: ["shortcuts"]
 };
 function restorePageDefaults(page) {
@@ -5987,7 +6145,7 @@ function restorePageDefaults(page) {
         settingsDraft.settings[key] = cloneValue(defaults[key]);
     }
     if (page === "general") settingsDraft.performanceMode = "full";
-    if (page === "qr-codes") {
+    if (page === "obs") {
         settingsDraft.settings.sectionVisibility = {
             ...(settingsDraft.settings.sectionVisibility || {}), resource: true };
     }
@@ -6086,6 +6244,16 @@ function isoWeekForDate(value) {
     return { year, week };
 }
 
+function syncWeekPickerFields(meeting = state?.meeting) {
+    if (!meeting?.year || !meeting?.week) return;
+    elements.weekYear.value = meeting.year;
+    elements.weekNumber.value = meeting.week;
+    const monday = isoWeekMonday(meeting.year, meeting.week);
+    // Assigning a calendar input re-renders its whole month grid (ui-kit
+    // value setter), so skip the write when the week did not change.
+    if (monday && elements.weekDate.value !== monday) elements.weekDate.value = monday;
+}
+
 function setWeekPickerMode(mode) {
     weekPickerMode = mode === "date" ? "date" : "number";
     elements.weekModeButtons.forEach((button) => {
@@ -6094,7 +6262,7 @@ function setWeekPickerMode(mode) {
         button.setAttribute("aria-pressed", String(active));
     });
     elements.weekPanes.forEach((pane) => { pane.hidden = pane.dataset.weekPane !== weekPickerMode; });
-    if (weekPickerMode === "date") updateWeekDateResult();
+    if (weekPickerMode === "date") { updateWeekDateResult(); void refreshCalendarMarks(); }
 }
 
 function positionWeekPicker() {
@@ -6537,53 +6705,72 @@ elements.weekendSongForm?.addEventListener("submit", submitWeekendSongPicker);
 elements.loadWeek.addEventListener("click", () => {
     const identity = weekPickerMode === "date" ? isoWeekForDate(elements.weekDate.value) : { year: Number(elements.weekYear.value), week: Number(elements.weekNumber.value) };
     if (!identity?.year || !identity?.week) { notifyKey("validWeekRequired", "Informe uma data ou uma semana válida.", "error"); return; }
-    document.querySelector(".week-picker")?._uiPopover?.close({ restoreFocus: false });
     const special = specialDatesInWeek(identity);
     if (special.length) {
-        // Visible confirmation before loading an atypical week; closing
-        // it stays on the current week and leaves the warning as a
-        // notification (same wording for congress/assembly/Memorial).
-        pendingSpecialWeek = identity;
+        // Visible confirmation before loading an atypical week, over the
+        // still-open selector: cancelling returns to the untouched choice
+        // (and leaves the warning as a notification); confirming closes
+        // both and loads the captured identity.
+        pendingSpecialWeek = { identity, marks: special, labels: special.map((mark) => mark.label) };
         document.getElementById("specialWeekMessage").textContent =
             `${special.map(m => m.label).join(" ")} ${uiText("specialWeekLoadAnyway", "Carregar esta semana mesmo assim?")}`;
         showDialog(document.getElementById("specialWeekDialog"), elements.loadWeek);
         return;
     }
+    elements.weekPicker?._uiPopover?.close({ restoreFocus: false });
     // Explicit week load revalidates the official source (force), so
     // "Mostrar mídias" reflects that week instead of a stale snapshot.
     refreshWeek({ ...identity, force: true });
 });
 document.getElementById("specialWeekConfirm")?.addEventListener("click", () => {
-    const identity = pendingSpecialWeek;
+    const pending = pendingSpecialWeek;
     pendingSpecialWeek = null;
     closeDialog(document.getElementById("specialWeekDialog"));
-    if (identity) refreshWeek({ ...identity, force: true });
+    elements.weekPicker?._uiPopover?.close({ restoreFocus: false });
+    if (pending) refreshWeek({ ...pending.identity, force: true });
 });
+function cancelSpecialWeek() {
+    const pending = pendingSpecialWeek;
+    if (!pending) return;
+    pendingSpecialWeek = null;
+    // Selector stays open with the choice intact; own key so the warning
+    // shows even if the selection toast fired seconds ago (10s dedupe).
+    notifySpecialWeek(pending.marks || [],
+        `special-week-cancel-${pending.identity.year}-${pending.identity.week}`);
+}
 for (const id of ["specialWeekCancel", "specialWeekClose"]) {
     document.getElementById(id)?.addEventListener("click", () => {
-        const identity = pendingSpecialWeek;
-        pendingSpecialWeek = null;
         closeDialog(document.getElementById("specialWeekDialog"));
-        if (identity) {
-            for (const mark of specialDatesInWeek(identity)) notify(mark.label, "warning");
-        }
+        cancelSpecialWeek();
     });
 }
+// Escape/backdrop close the dialog without the buttons: same cancel.
+document.getElementById("specialWeekDialog")?.addEventListener("close", cancelSpecialWeek);
 elements.weekModeButtons.forEach((button) => button.addEventListener("click", () => setWeekPickerMode(button.dataset.weekMode)));
+[elements.weekYear, elements.weekNumber, elements.weekDate].forEach((field) =>
+    field.addEventListener("input", () => { weekPickerDirty = true; }));
 elements.weekDate.addEventListener("change", () => {
+    weekPickerDirty = true;
     updateWeekDateResult();
     // Selecting an atypical date warns right away, before any load;
     // the confirmation screen comes on "Carregar semana".
     const identity = isoWeekForDate(elements.weekDate.value);
     if (!identity) return;
-    for (const mark of specialDatesInWeek(identity)) {
-        const key = `${elements.weekDate.value}|${mark.kind}|${mark.date}`;
-        if (specialWeekNotifiedFor === key) continue;
-        specialWeekNotifiedFor = key;
-        notify(mark.label, "warning");
-    }
+    const special = specialDatesInWeek(identity);
+    const key = `${elements.weekDate.value}|${special.map((m) => `${m.kind}:${m.date}`).join(",")}`;
+    if (!special.length || specialWeekNotifiedFor === key) return;
+    specialWeekNotifiedFor = key;
+    notifySpecialWeek(special, `special-week-select-${key}`);
 });
-document.querySelector(".week-picker")?.addEventListener("ui-popover-open", () => window.requestAnimationFrame(positionWeekPicker));
+elements.weekPicker?.addEventListener("ui-popover-open", () => {
+    // Reopening starts from the active week again and refreshes the
+    // atypical marks (assembly may only reach /api/calendar after boot).
+    weekPickerDirty = false;
+    syncWeekPickerFields();
+    if (weekPickerMode === "date") updateWeekDateResult();
+    void refreshCalendarMarks();
+    window.requestAnimationFrame(positionWeekPicker);
+});
 window.visualViewport?.addEventListener("resize", positionWeekPicker);
 window.visualViewport?.addEventListener("scroll", positionWeekPicker);
 elements.visibilityToggle.addEventListener("change", () => {
@@ -6693,6 +6880,22 @@ elements.closeSettings.addEventListener("click", () => requestDialogClose(elemen
 elements.cancelSettings.addEventListener("click", () => requestDialogClose(elements.settingsDialog));
 elements.settingsForm.addEventListener("submit", applySettingsDialog);
 elements.settingsNavButtons.forEach((button) => button.addEventListener("click", () => setSettingsPage(button.dataset.settingsPage)));
+window.addEventListener("resize", syncSettingsNavIndicator);
+elements.settingsDialog.addEventListener("change", syncSettingsDependents);
+// Whole settings row is the target: clicking the title opens the selector
+// (native label focus lands on the hidden source select) or toggles the switch.
+elements.settingsDialog.addEventListener("click", (event) => {
+    const label = event.target.closest?.(".settings-dialog-grid label, .settings-subcontrol");
+    if (!label || event.target.closest("button, input, select, textarea, a, .ui-selector, .ui-switch, .settings-number-field")) return;
+    const trigger = label.querySelector(".ui-selector-trigger:not(:disabled)");
+    if (trigger) { event.preventDefault(); trigger.click(); return; }
+    const toggle = label.querySelector(".ui-switch:not(:disabled)");
+    if (toggle) { event.preventDefault(); toggle.click(); }
+});
+document.getElementById("settingsOpenProfiles")?.addEventListener("click", () => {
+    closeDialog(elements.settingsDialog);
+    openProfilesDialog();
+});
 elements.quickPerformanceMode.addEventListener("change", () => {
     if (!settingsDraft) return;
     settingsDraft.performanceMode = elements.quickPerformanceMode.value;
@@ -6766,8 +6969,22 @@ async function refreshCacheMeter() {
     } catch { elements.cacheStorageMeter.textContent = "—"; }
 }
 elements.videoQuality.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.videoQuality = elements.videoQuality.value; markSettingsDraft(); } });
+function syncUpdateChannelWarnings(channel) {
+    document.getElementById("updateChannelWarning").hidden = channel !== "dev";
+    document.getElementById("updateChannelAlphaWarning").hidden = channel !== "alpha";
+}
 document.getElementById("updateChannel")?.addEventListener("change", (event) => {
-    document.getElementById("updateChannelWarning").hidden = event.target.value !== "dev";
+    const previous = settingsDraft?.settings?.updateChannel
+        || state?.settings?.updateChannel || "stable";
+    if (event.target.value === "alpha" && previous !== "alpha"
+        && !window.confirm(uiText("updateChannelAlphaConfirm",
+            "Usar o canal Alpha (mais novo, instável)? Ele pode quebrar sem aviso. Antes da primeira instalação o programa guarda um backup, e dá para voltar ao Estável depois."))) {
+        event.target.value = previous;
+        event.target._uiSelector?.sync();
+        syncUpdateChannelWarnings(previous);
+        return;
+    }
+    syncUpdateChannelWarnings(event.target.value);
     if (settingsDraft) { settingsDraft.settings.updateChannel = event.target.value; markSettingsDraft(); }
 });
 elements.coverSourceMidweek.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.coverSourceMidweek = elements.coverSourceMidweek.value === "banner" ? "banner" : "publication"; markSettingsDraft(); } });
@@ -6814,7 +7031,7 @@ elements.quickSpeakerSlotCount.addEventListener("change", () => { if (settingsDr
 elements.quickLowerThirdLayout.addEventListener("change", () => {
     if (!settingsDraft) return;
     settingsDraft.settings.lowerThirdLayout = elements.quickLowerThirdLayout.value;
-    elements.quickSpeakerPositions.hidden = elements.quickLowerThirdLayout.value !== "manual";
+    syncSettingsDependents();
     markSettingsDraft();
 });
 elements.quickLowerThirdLongName.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.lowerThirdLongName = elements.quickLowerThirdLongName.value; markSettingsDraft(); } });
@@ -6915,7 +7132,14 @@ document.getElementById("congregationSearchBtn").addEventListener("click", async
     const box = document.getElementById("congregationResults");
     const status = document.getElementById("congregationStatus");
     box.replaceChildren();
+    box.classList.remove("is-collapsing");
     if (query.length < 3) return;
+    for (let index = 0; index < 3; index += 1) {
+        const skeleton = document.createElement("div");
+        skeleton.className = "ui-skeleton ui-skeleton-row";
+        skeleton.setAttribute("aria-hidden", "true");
+        box.append(skeleton);
+    }
     if (status) status.textContent = uiText("congregationSearching", "Buscando congregações…");
     try {
         const result = await request(`/api/congregations?q=${encodeURIComponent(query)}`);
@@ -6927,23 +7151,42 @@ document.getElementById("congregationSearchBtn").addEventListener("click", async
                     ? uiText("congregationResultsOne", "1 congregação encontrada")
                     : uiTextFormat("congregationResultsMany", "{count} congregações encontradas", { count: list.length });
         }
+        box.replaceChildren();
         if (!list.length) { box.textContent = uiText("congregationNotFound", "Nenhuma congregação encontrada. Confira o nome ou ID."); return; }
-        for (const item of list) {
+        list.forEach((item, index) => {
             const button = document.createElement("button");
             button.type = "button";
-            button.className = "button";
-            button.textContent = item.formattedName || item.name;
+            button.className = "congregation-result";
+            button.style.setProperty("--settings-row-index", String(index));
+            const currentGuid = settingsDraft?.settings?.congregation?.guid;
+            if (item.guid && item.guid === currentGuid) button.classList.add("is-selected");
+            const check = document.createElement("span");
+            check.className = "congregation-check";
+            check.setAttribute("aria-hidden", "true");
+            check.innerHTML = '<svg viewBox="0 0 16 16"><path d="m3 8.5 3.2 3L13 4.5"/></svg>';
+            const name = document.createElement("span");
+            name.textContent = item.formattedName || item.name;
+            button.append(check, name);
             button.addEventListener("click", () => {
                 if (settingsDraft) {
                     settingsDraft.settings.congregation = { guid: item.guid, id: item.id, name: item.name };
                     markSettingsDraft();
                 }
                 document.getElementById("congregationCurrent").textContent = item.formattedName || item.name;
-                box.replaceChildren();
+                box.querySelectorAll(".congregation-result").forEach((row) =>
+                    row.classList.toggle("is-selected", row === button));
+                const collapseMs = document.body.dataset.motion === "off" ? 0
+                    : Math.round((window.PanelMotion?.policy?.quick || 0.15) * 1000) + 180;
+                if (!collapseMs) { box.replaceChildren(); return; }
+                window.setTimeout(() => {
+                    box.classList.add("is-collapsing");
+                    window.setTimeout(() => { box.replaceChildren(); box.classList.remove("is-collapsing"); }, collapseMs);
+                }, 220);
             });
             box.append(button);
-        }
+        });
     } catch (error) {
+        box.replaceChildren();
         box.textContent = error?.message || uiText("hubOffline", "Sem conexão com o site oficial. Confira a internet e tente de novo.");
         if (status) status.textContent = box.textContent;
     }
@@ -7511,10 +7754,23 @@ async function start() {
     }, 4000);
     window.setTimeout(checkWeekRollover, 3000);
     void refreshPreflightBadge();
-    clockTimer = window.setInterval(() => {
-        if (state?.timer?.displayMode === "clock") elements.timerDisplay.textContent = formatClock();
-    }, 1000);
-    timelineClockTimer = window.setInterval(() => updateTimelinePacing(), 1000);
+    const tickTimerDisplay = () => {
+        const timer = state?.timer || {};
+        if (timer.displayMode === "clock" || timer.status === "running") {
+            const text = timerDisplayText(timer);
+            if (elements.timerDisplay.textContent !== text) elements.timerDisplay.textContent = text;
+            if (state?.overlay?.visible && state.overlay.mode === "timer"
+                && !elements.onAirPreview.hidden
+                && elements.onAirPreviewTitle.textContent !== text) {
+                elements.onAirPreviewTitle.textContent = text;
+                const label = elements.onAirPreviewLabel.textContent;
+                elements.onAirPreviewText.textContent = `${label}: ${text}`;
+            }
+        }
+        clockTimer = window.setTimeout(tickTimerDisplay, nextTimerTickDelay(timer));
+    };
+    tickTimerDisplay();
+    timelineClockTimer = window.setInterval(() => updateTimelinePacing(), 250);
 }
 
 window.addEventListener("beforeunload", () => {
@@ -7523,7 +7779,7 @@ window.addEventListener("beforeunload", () => {
     window.clearTimeout(sseFallbackTimer);
     window.clearTimeout(sseWatchdogTimer);
     eventSource?.close();
-    window.clearInterval(clockTimer);
+    window.clearTimeout(clockTimer);
     window.clearInterval(timelineClockTimer);
     window.clearTimeout(commandPaletteSearchTimer);
     textSaveTimers.forEach((timer) => window.clearTimeout(timer));
@@ -7601,8 +7857,10 @@ function adoptVideoState(video, serverNow = 0) {
     // this the preview target was the already-stale telemetry sample,
     // so the preview sat ~1 s behind the overlay forever (drift stayed
     // under the seek threshold and was never corrected).
-    const now = Number(serverNow) || Date.now();
-    next.ageSeconds = reportedAt ? Math.max(0, Math.min(2, (now - reportedAt) / 1000)) : 0;
+    // Age from the local wall clock only on loopback (same PC): a LAN
+    // device's skewed clock would fake up to 2 s of preview lead.
+    const now = Number(serverNow) || (isLoopbackHost() ? Date.now() : 0);
+    next.ageSeconds = reportedAt && now ? Math.max(0, Math.min(2, (now - reportedAt) / 1000)) : 0;
     return next;
 }
 
@@ -7615,6 +7873,15 @@ function videoPositionNow(video = videoState) {
     const duration = Math.max(0, Number(video.duration) || 0);
     const position = base + Math.min(3, elapsed);
     return duration > 0 ? Math.min(position, duration) : position;
+}
+
+// Preview drift correction: inside the 0.15 s deadband play at 1x;
+// beyond it speed up/slow down 2-5% (muted preview, inaudible) until
+// back in sync. Pure for tests.
+function previewSyncRate(drift, playing) {
+    if (!playing || !Number.isFinite(drift) || Math.abs(drift) <= 0.15) return 1;
+    const nudge = Math.min(0.05, Math.max(0.02, Math.abs(drift) * 0.25));
+    return drift > 0 ? 1 - nudge : 1 + nudge;
 }
 
 let videoState = { url: "", poster: "", duration: 0, playing: false, title: "", currentTime: 0, volume: 100 };
@@ -7670,6 +7937,7 @@ function clearPanelPreview() {
     if (playerContainer) playerContainer.hidden = true;
     if (panelVideo) {
         panelVideo.pause();
+        panelVideo.playbackRate = 1;
         const hadSource = panelVideo.hasAttribute("src");
         panelVideo.removeAttribute("src");
         panelVideo.removeAttribute("poster");
@@ -7730,12 +7998,20 @@ function syncPanelPreview() {
         }
         if (videoState.poster && panelVideo.getAttribute("poster") !== videoState.poster) panelVideo.poster = videoState.poster;
         const target = videoPositionNow();
-        // 0.35 s: telemetry arrives ~1x/s, so a 0.75 s deadband let a
-        // visible lag persist indefinitely between preview and overlay.
-        if (Math.abs((panelVideo.currentTime || 0) - target) > 0.35) {
+        const drift = (panelVideo.currentTime || 0) - target;
+        // Paused, playbackRate cannot converge: any drift past the
+        // 0.15 s deadband seeks straight to the overlay frame.
+        const seekThreshold = videoState.playing ? 0.6 : 0.15;
+        if (Math.abs(drift) > seekThreshold) {
+            // Big error (seek/start), or paused drift: jump. Small
+            // playing drift is nudged with playbackRate below instead
+            // of a visible seek stutter.
             const limit = Number.isFinite(panelVideo.duration) && panelVideo.duration > 0
                 ? panelVideo.duration : target;
             try { panelVideo.currentTime = Math.min(target, limit); } catch (_) {}
+            panelVideo.playbackRate = 1;
+        } else {
+            panelVideo.playbackRate = previewSyncRate(drift, Boolean(videoState.playing));
         }
         if (videoState.playing) {
             const promise = panelVideo.play();
@@ -8158,6 +8434,24 @@ function calendarMarks(calendar, settings) {
     }
     return marks;
 }
+let calendarMarksRefresh = null;
+// Same /api/calendar fetch the remote does when its week dialog opens,
+// without repeating the boot notices (Memorial/year/daily toasts).
+function refreshCalendarMarks() {
+    if (calendarMarksRefresh) return calendarMarksRefresh;
+    calendarMarksRefresh = (async () => {
+        try {
+            const response = await fetch("/api/calendar");
+            const { calendar } = await response.json();
+            if (!calendar) return;
+            lastCalendarData = calendar;
+            applyCalendarMarks();
+            updateWeekDateResult();
+        } catch { /* calendar is optional; panel works offline */ }
+        finally { calendarMarksRefresh = null; }
+    })();
+    return calendarMarksRefresh;
+}
 function applyCalendarMarks(settings = state?.settings) {
     const marks = calendarMarks(lastCalendarData, settings || {});
     document.querySelectorAll("[data-ui-calendar]").forEach((host) =>
@@ -8181,6 +8475,17 @@ function specialDatesInWeek(identity, calendar = lastCalendarData, settings = st
             const extra = [detail?.theme, detail?.scripture, detail?.venue].filter(Boolean).join(" · ");
             return extra ? { ...mark, label: `${mark.label} (${extra})` } : mark;
         });
+}
+// One summary toast for an atypical week (never a stack): the warning
+// tone/icon is reserved for Celebração (sem reunião); assembly and
+// convention are information. The class lets CSS keep the toast off
+// the open week calendar.
+function notifySpecialWeek(marks, key) {
+    if (!marks?.length) return;
+    const summary = [...new Set(marks.map((mark) => mark.label).filter(Boolean))].join(" · ");
+    if (!summary) return;
+    notify(summary, marks.some((mark) => mark.kind === "memorial") ? "warning" : "info",
+        { key, className: "toast-special-week" });
 }
 function hubSpecialDate(kind) {
     return (lastCalendarData?.specialDates || []).find(d => d.kind === kind && d.source === "hub") || null;
@@ -8240,21 +8545,106 @@ async function showCalendarNotice() {
     } catch { /* calendar is optional; panel works offline */ }
 }
 
-// Self-update (GitHub Releases): check is read-only; apply only on click.
+// Self-update (GitHub, 3 channels): check is read-only and shows the
+// source/version/date/sha/run/size before anything installs; apply
+// only on click. The server decides the channel from the saved setting.
+function updateSourceLabel(source) {
+    if (source === "alpha") return uiText("updateSourceAlpha", "Alpha (mais novo, instável)");
+    if (source === "dev") return uiText("updateSourceDev", "Teste (pre-release)");
+    return uiText("updateSourceStable", "Estável (Release)");
+}
+function renderUpdateDetails(result) {
+    const details = document.getElementById("updateDetails");
+    if (!details) return;
+    if (result.empty || !result.source) { details.hidden = true; return; }
+    const date = result.publishedAt
+        ? new Date(result.publishedAt).toLocaleDateString()
+        : "—";
+    const size = result.assetSize
+        ? `${(result.assetSize / (1024 * 1024)).toFixed(1)} MB`
+        : "—";
+    const values = {
+        source: updateSourceLabel(result.source),
+        version: result.latestVersion || result.currentVersion,
+        run: result.runId || "—",
+        sha: (result.sha || "").slice(0, 7) || "—",
+        date, size,
+    };
+    let line = result.source === "alpha"
+        ? uiTextFormat("updateDetailsAlphaLine",
+            `Fonte: ${values.source} · versão v${values.version} · run ${values.run} · commit ${values.sha} · ${date} · ${size}`, values)
+        : uiTextFormat("updateDetailsLine",
+            `Fonte: ${values.source} · versão v${values.version} · ${date} · ${size}`, values);
+    if (result.digestAvailable === false) {
+        line += ` ${uiText("updateDetailsNoDigest", "Sem resumo SHA-256 publicado: a instalação será recusada.")}`;
+    }
+    details.textContent = line;
+    details.hidden = false;
+}
+// The server decides the channel from the SAVED setting: a channel
+// changed in the settings draft must be saved before check/apply, or
+// the check silently answers for the old channel. Saves only the
+// channel (other draft edits stay pending) and rebases the draft so
+// Aplicar does not resend it. Returns false (with a clear status)
+// when the save fails.
+async function ensureUpdateChannelSaved(status) {
+    const draftChannel = settingsDraft?.settings?.updateChannel;
+    const savedChannel = state?.settings?.updateChannel || "stable";
+    if (!draftChannel || draftChannel === savedChannel) return true;
+    try {
+        const payload = await request("/api/settings", {
+            method: "POST",
+            body: JSON.stringify({ settings: { updateChannel: draftChannel } })
+        });
+        const nextState = requireStatePayload(payload);
+        if (settingsDraft?.baseSettings) settingsDraft.baseSettings.updateChannel = draftChannel;
+        renderState(nextState);
+        // renderState re-syncs the form from saved settings; restore
+        // the still-pending draft fields other than the channel.
+        if (settingsDraft) syncSettingsDraftForm();
+        return true;
+    } catch (error) {
+        status.textContent = uiText("updateChannelSaveFailed",
+            "Não consegui salvar o canal escolhido; a verificação foi cancelada para não responder pelo canal antigo. Clique em Aplicar e tente de novo.");
+        return false;
+    }
+}
 document.getElementById("updateCheck")?.addEventListener("click", async () => {
     const status = document.getElementById("updateStatus");
     const apply = document.getElementById("updateApply");
+    if (!await ensureUpdateChannelSaved(status)) { apply.hidden = true; return; }
     status.textContent = uiText("updateChecking", "Verificando…");
     try {
         const result = await request("/api/update/check", { cache: "no-store" });
         document.getElementById("updateCurrentVersion").textContent = `v${result.currentVersion}`;
-        if (result.updateAvailable) {
-            status.textContent = uiTextFormat(result.prerelease ? "updateDevAvailableVersion" : "updateAvailableVersion",
-                result.prerelease ? `Nova versão de teste disponível: v${result.latestVersion}` : `Nova versão disponível: v${result.latestVersion}`,
-                { version: result.latestVersion });
+        renderUpdateDetails(result);
+        if (result.empty) {
+            // Distinct empty state per channel, localized here; the
+            // server message is the fallback.
+            const key = result.channel === "dev" ? "updateEmptyDev"
+                : result.channel === "alpha" ? "updateEmptyAlpha" : "updateEmptyStable";
+            status.textContent = uiTextFormat(key, result.message || "",
+                { version: result.stableVersion || "?" });
+            apply.hidden = true;
+        } else if (result.updateAvailable) {
+            if (result.returnToStable) {
+                status.textContent = uiTextFormat("updateReturnStableVersion",
+                    `Voltar para a versão estável v${result.latestVersion} (você está numa versão de teste)`,
+                    { version: result.latestVersion });
+            } else if (result.source === "alpha") {
+                status.textContent = uiTextFormat("updateAlphaAvailableVersion",
+                    `Novo build Alpha disponível (run ${result.runId})`,
+                    { run: result.runId });
+            } else {
+                status.textContent = uiTextFormat(result.prerelease ? "updateDevAvailableVersion" : "updateAvailableVersion",
+                    result.prerelease ? `Nova versão de teste disponível: v${result.latestVersion}` : `Nova versão disponível: v${result.latestVersion}`,
+                    { version: result.latestVersion });
+            }
             apply.hidden = false;
         } else {
-            status.textContent = uiText("updateLatest", "Você já está na versão mais recente.");
+            status.textContent = result.channel === "alpha"
+                ? uiText("updateAlreadyAlpha", "Você já está no build Alpha mais recente da main.")
+                : uiText("updateLatest", "Você já está na versão mais recente.");
             apply.hidden = true;
         }
     } catch (error) {
@@ -8263,6 +8653,7 @@ document.getElementById("updateCheck")?.addEventListener("click", async () => {
 });
 document.getElementById("updateApply")?.addEventListener("click", async (event) => {
     const status = document.getElementById("updateStatus");
+    if (!await ensureUpdateChannelSaved(status)) return;
     event.currentTarget.disabled = true;
     status.textContent = "Baixando e instalando… o painel reinicia sozinho.";
     try {
@@ -8295,6 +8686,8 @@ function renderProfileTrigger(source) {
     avatar.style.background = profile.color || PROFILE_COLORS[0];
     avatar.style.color = profile.color === "#ab7800" ? "#17110b" : "#fff";
     document.getElementById("profileTriggerName").textContent = profile.name;
+    const settingsProfileName = document.getElementById("settingsProfileName");
+    if (settingsProfileName) settingsProfileName.textContent = profile.name;
     // Narrow widths show only the avatar; the name stays in the accessible
     // name (and tooltip) at every width.
     const profileTrigger = document.getElementById("profileTrigger");
@@ -8349,7 +8742,7 @@ function renderProfilesGrid() {
 function setProfilesManageMode(on, showHint = true) {
     profilesManageMode = on;
     document.getElementById("profilesManage").setAttribute("aria-pressed", String(on));
-    if (!on) document.getElementById("profileEditor").hidden = true;
+    if (!on) hideProfileEditor();
     const hint = document.getElementById("profilesHint");
     hint.hidden = !showHint;
     if (showHint) hint.textContent = on
@@ -8361,13 +8754,29 @@ function openProfilesDialog() {
     // create/edit would turn the next card tap into an edit, not a switch.
     setProfilesManageMode(false, false);
     renderProfilesGrid();
+    const dialog = document.getElementById("profilesDialog");
+    dialog.classList.add("is-opening");
+    window.setTimeout(() => dialog.classList.remove("is-opening"), 900);
     // Explicit return target: a mouse click may not have focused the
     // trigger yet, and auto-open has no opener at all.
     showDialog(document.getElementById("profilesDialog"), document.getElementById("profileTrigger"));
     document.querySelector(".profile-card.is-active")?.focus({ preventScroll: true });
 }
+let profileEditorLeaveTimer = 0;
+function hideProfileEditor() {
+    const editor = document.getElementById("profileEditor");
+    if (editor.hidden) return;
+    if (document.body.dataset.motion === "off") { editor.hidden = true; return; }
+    editor.classList.add("is-leaving");
+    window.clearTimeout(profileEditorLeaveTimer);
+    profileEditorLeaveTimer = window.setTimeout(() => {
+        profileEditorLeaveTimer = 0;
+        editor.hidden = true;
+        editor.classList.remove("is-leaving");
+    }, 160);
+}
 function closeProfileEditor() {
-    document.getElementById("profileEditor").hidden = true;
+    hideProfileEditor();
     const card = [...document.querySelectorAll(".profile-card")]
         .find((el, i) => state?.profiles?.[i]?.id === profileEditingId)
         || document.querySelector(".profile-card.is-active");
@@ -8392,9 +8801,15 @@ async function switchProfile(profile) {
         hint.textContent = uiText("profileDraftDirty", "Salve ou descarte as configurações em edição antes de trocar de perfil.");
         return;
     }
+    const pendingCard = [...document.querySelectorAll("#profilesGrid .profile-card")]
+        .find((el, i) => state?.profiles?.[i]?.id === profile.id);
+    pendingCard?.classList.add("is-pending");
+    pendingCard?.setAttribute("aria-busy", "true");
     try {
         await profilesAction({ action: "switch", id: profile.id });
     } catch (error) {
+        pendingCard?.classList.remove("is-pending");
+        pendingCard?.removeAttribute("aria-busy");
         if (error.code !== "liveMeeting") { notify(error, "error"); return; }
         const ok = window.confirm(uiText("profileLiveConfirm",
             "Há uma reunião em andamento. Trocar de congregação mesmo assim? A cena no ar não muda; capa e horários novos valem na próxima atualização."));
@@ -8409,7 +8824,15 @@ async function switchProfile(profile) {
 function openProfileEditor(profile) {
     profileEditingId = profile.id;
     const editor = document.getElementById("profileEditor");
+    // Reopening during the leave animation must cancel the pending
+    // hide, or the timer closes the editor the operator just opened.
+    window.clearTimeout(profileEditorLeaveTimer);
+    profileEditorLeaveTimer = 0;
+    editor.classList.remove("is-leaving");
     editor.hidden = false;
+    editor.classList.remove("is-entering");
+    void editor.offsetWidth;
+    editor.classList.add("is-entering");
     document.getElementById("profileEditorName").value = profile.name;
     const colors = document.getElementById("profileEditorColors");
     colors.replaceChildren();
@@ -8468,7 +8891,7 @@ document.getElementById("profileCreate").addEventListener("click", async () => {
         const created = result.profiles[result.profiles.length - 1];
         setProfilesManageMode(true);
         openProfileEditor(created);
-        notify(uiText("profileCreated", "Perfil criado. Renomeie e depois busque a congregação em Configurações › Fontes."));
+        notify(uiText("profileCreated", "Perfil criado. Renomeie e depois busque a congregação em Configurações › Congregação."));
     } catch (error) { notify(error, "error"); }
 });
 document.getElementById("profileEditorCancel").addEventListener("click", closeProfileEditor);

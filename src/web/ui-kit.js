@@ -58,9 +58,13 @@
     let openInstance = null;
     let uid = 0;
 
-    // Dialogs ask before consuming Escape: an open popover closes first.
+    // Dialogs ask before consuming Escape: a popover inside the top
+    // dialog closes first; one behind a modal (week selector under its
+    // atypical-week confirmation) must stay open for the cancel return.
     window.__mpCloseOpenPopover = () => {
         if (!openInstance) return false;
+        const topDialog = [...document.querySelectorAll("dialog[open]")].at(-1);
+        if (topDialog && !topDialog.contains(openInstance.root)) return false;
         openInstance.close();
         return true;
     };
@@ -171,10 +175,23 @@
             this.trigger.setAttribute("aria-expanded", "true");
             this.place();
             this.animate(true);
-            document.addEventListener("pointerdown", this.onOutside = (event) => { if (!this.root.contains(event.target) && !this.panel.contains(event.target)) this.close({ restoreFocus: false }); }, true);
+            document.addEventListener("pointerdown", this.onOutside = (event) => {
+                // Presses inside a modal over this popover (e.g. the
+                // atypical-week confirmation over the week selector) are
+                // not "outside"; a popover inside the dialog still closes
+                // on presses elsewhere in that same dialog.
+                const dialog = event.target.closest?.("dialog[open]");
+                if (dialog && !dialog.contains(this.root)) return;
+                if (!this.root.contains(event.target) && !this.panel.contains(event.target)) this.close({ restoreFocus: false });
+            }, true);
             document.addEventListener("scroll", this.onScroll = () => this.place(), { capture: true, passive: true });
             document.addEventListener("keydown", this.onEscape = (event) => {
-                if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); this.close(); }
+                if (event.key !== "Escape") return;
+                // A modal over this popover consumes Escape itself
+                // (cancelling it returns here); do not close behind it.
+                const topDialog = [...document.querySelectorAll("dialog[open]")].at(-1);
+                if (topDialog && !topDialog.contains(this.root)) return;
+                event.preventDefault(); event.stopPropagation(); this.close();
             }, true);
             window.addEventListener("resize", this.onResize = () => this.place());
             window.addEventListener("blur", this.onBlur = () => this.close({ restoreFocus: false }));
@@ -454,8 +471,14 @@
                 rows += `<tr class="${inSelected ? "is-selected-week" : ""}${rowKind ? ` has-mark mark-${rowKind}` : ""}"><th scope="row" class="ui-calendar-weeknum" title="${escapeHtml(weekTitle || String(week.year))}">${week.week}</th>${cells}</tr>`;
             }
             const legendKinds = MARK_KINDS.filter((kind) => gridMarks.some((m) => m.kind === kind));
-            const legend = legendKinds.length
-                ? `<div class="ui-calendar-legend">${legendKinds.map((kind) => {
+            // Legend in every calendar (panel week picker included):
+            // the chosen-week tint is named first, then the atypical
+            // kinds present in the visible month.
+            const chosenItem = this.selected
+                ? `<span class="ui-calendar-legend-item"><span class="ui-calendar-legend-swatch" aria-hidden="true"></span>${escapeHtml(uiText("calendarChosenWeek", "Semana escolhida"))}</span>`
+                : "";
+            const legend = (chosenItem || legendKinds.length)
+                ? `<div class="ui-calendar-legend">${chosenItem}${legendKinds.map((kind) => {
                     const sample = gridMarks.find((m) => m.kind === kind);
                     return `<span class="ui-calendar-legend-item"><span class="ui-calendar-dot" data-kind="${kind}"></span>${escapeHtml(sample.kindLabel || sample.label || kind)}</span>`;
                 }).join("")}</div><p class="ui-calendar-note" aria-live="polite">${escapeHtml(this.markNote)}</p>`

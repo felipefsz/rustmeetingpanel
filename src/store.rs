@@ -42,7 +42,9 @@ fn video_fingerprint(state: &Value) -> String {
         video["commandRevision"].as_i64().unwrap_or(0),
         video["status"].as_str().unwrap_or(""),
         video["playing"].as_bool().unwrap_or(false),
-        video["currentTime"].as_f64().unwrap_or(0.0).floor() as i64,
+        // Quarter-second buckets: telemetry at 250 ms must reach the
+        // panel preview, not coalesce into 1 s steps.
+        (video["currentTime"].as_f64().unwrap_or(0.0) * 4.0).floor() as i64,
         video["duration"].as_f64().unwrap_or(0.0).floor() as i64,
         video["volume"].as_i64().unwrap_or(0),
     )

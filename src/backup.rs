@@ -39,12 +39,39 @@ pub(crate) fn backup_of(state: &Value) -> Value {
     })
 }
 
-/// Backup written before the first dev-channel apply, so returning to
-/// stable never depends on the dev build behaving. Atomic temp+rename;
-/// the caller fails closed when this cannot be written.
+/// Backup written before the first non-stable apply (Teste or Alpha)
+/// coming from a stable install, so returning to stable never depends
+/// on the test build behaving. Written once: later non-stable applies
+/// never overwrite the original. Atomic temp+rename; the caller fails
+/// closed when this cannot be written.
+/// An existing pre-dev backup only counts when its content is a valid
+/// backup of a stable-channel state. A corrupt/forged file (truncated
+/// write, hand edit, another app's JSON) must not block a fresh
+/// snapshot: it is rotated aside for inspection and replaced.
+fn pre_dev_backup_is_valid(path: &std::path::Path) -> bool {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .is_some_and(|backup| {
+            valid_backup(&backup)
+                && backup["settings"]["updateChannel"].as_str() == Some("stable")
+        })
+}
+
 pub(crate) fn write_pre_dev_backup(root: &std::path::Path, state: &Value) -> std::io::Result<()> {
     let runtime = root.join("storage/runtime");
     std::fs::create_dir_all(&runtime)?;
+    let existing = runtime.join("pre-dev-backup.json");
+    if existing.exists() {
+        if pre_dev_backup_is_valid(&existing) {
+            return Ok(());
+        }
+        // Rotate the invalid file aside (one kept copy); if that fails,
+        // fail closed instead of applying without a trustworthy backup.
+        let rotated = runtime.join("pre-dev-backup.invalid.json");
+        let _ = std::fs::remove_file(&rotated);
+        std::fs::rename(&existing, &rotated)?;
+    }
     // The snapshot is taken after the operator switched the channel to
     // dev; restoring this backup after returning to stable must not
     // silently flip the channel back to dev.
@@ -55,6 +82,21 @@ pub(crate) fn write_pre_dev_backup(root: &std::path::Path, state: &Value) -> std
     let tmp = runtime.join("pre-dev-backup.json.tmp");
     std::fs::write(&tmp, serde_json::to_string_pretty(&backup_of(&state)).unwrap_or_default())?;
     std::fs::rename(&tmp, runtime.join("pre-dev-backup.json"))
+}
+
+/// Returning to stable completed: archive the pre-dev backup so the
+/// next Teste/Alpha trip snapshots the then-current state instead of
+/// reusing this cycle's backup. One archived copy is kept; a missing
+/// backup is fine (nothing to rotate).
+pub(crate) fn rotate_pre_dev_backup(root: &std::path::Path) -> std::io::Result<()> {
+    let runtime = root.join("storage/runtime");
+    let current = runtime.join("pre-dev-backup.json");
+    if !current.exists() {
+        return Ok(());
+    }
+    let archived = runtime.join("pre-dev-backup.returned.json");
+    let _ = std::fs::remove_file(&archived);
+    std::fs::rename(&current, &archived)
 }
 
 /// POST /api/cache/prune — free space now (never the active week).
@@ -301,6 +343,31 @@ mod tests {
         assert!(valid_backup(&saved));
         assert_eq!(saved["settings"]["updateChannel"], "stable");
         assert_eq!(saved["settings"]["lanEnabled"], true, "resto das settings intacto");
+        // Later non-stable applies never overwrite the original backup.
+        let later = json!({"settings": {"updateChannel": "alpha", "lanEnabled": false},
+            "profiles": [], "activeProfileId": "p1", "mediaItems": [],
+            "overlay": {"speakers": []}, "meetingHistory": []});
+        write_pre_dev_backup(&root, &later).unwrap();
+        let saved: Value = serde_json::from_str(
+            &std::fs::read_to_string(runtime.join("pre-dev-backup.json")).unwrap()).unwrap();
+        assert_eq!(saved["settings"]["lanEnabled"], true, "backup original preservado");
+        // A corrupt existing backup does not block a fresh snapshot:
+        // it is rotated aside and replaced with the current state.
+        std::fs::write(runtime.join("pre-dev-backup.json"), "{truncated").unwrap();
+        write_pre_dev_backup(&root, &later).unwrap();
+        let saved: Value = serde_json::from_str(
+            &std::fs::read_to_string(runtime.join("pre-dev-backup.json")).unwrap()).unwrap();
+        assert!(valid_backup(&saved));
+        assert_eq!(saved["settings"]["lanEnabled"], false, "snapshot novo apos corrompido");
+        assert_eq!(saved["settings"]["updateChannel"], "stable");
+        assert!(runtime.join("pre-dev-backup.invalid.json").exists(), "corrompido rotacionado");
+        // Returning to stable archives it; the next trip starts fresh.
+        rotate_pre_dev_backup(&root).unwrap();
+        assert!(!runtime.join("pre-dev-backup.json").exists());
+        assert!(runtime.join("pre-dev-backup.returned.json").exists());
+        rotate_pre_dev_backup(&root).unwrap(); // missing is fine
+        write_pre_dev_backup(&root, &state).unwrap();
+        assert!(runtime.join("pre-dev-backup.json").exists(), "nova viagem, backup novo");
         let _ = std::fs::remove_dir_all(&root);
     }
 

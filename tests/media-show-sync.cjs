@@ -1,0 +1,144 @@
+"use strict";
+/* Mostrar mídias (barra flutuante + preview) e sincronização:
+   - barra sticky painel/remote com Exibir + Exibir título (scene
+     pattern), título só imagem, ids sem duplicar, handlers reusados;
+   - preview visual img/video muted+playsinline+preload=metadata,
+     dblclick exibe; visão geral dblclick não pisca o card;
+   - tick alinhado à virada do segundo (painel/overlay), telemetria
+     250 ms, fingerprint 0,25 s, nudge de playbackRate no preview;
+   - lank resolve na seleção (warm) com cache no servidor;
+   - overlay não reconstrói QR nem reaplica i18n sem mudança.
+   Medição antes/depois: npm run test:sync-measure */
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const read = (rel) => fs.readFileSync(path.resolve(__dirname, "..", rel), "utf8");
+function extract(source, name) {
+  const start = source.indexOf(`function ${name}(`);
+  assert(start >= 0, `function ${name} not found`);
+  let depth = 0;
+  for (let i = source.indexOf("{", start); i < source.length; i++) {
+    if (source[i] === "{") depth++;
+    else if (source[i] === "}" && --depth === 0) return source.slice(start, i + 1);
+  }
+  throw new Error(`unterminated ${name}`);
+}
+
+const panelHtml = read("src/web/panel.html");
+const panelCss = read("src/web/panel.css");
+const panelJs = read("src/web/panel.js");
+const mediaJs = read("src/web/media-panel.js");
+const overlayJs = read("src/web/overlay.js");
+const remote = read("src/web/remote.html");
+const storeRs = read("src/store.rs");
+const videoRs = read("src/video.rs");
+const refreshRs = read("src/refresh.rs");
+
+// --- Barra flutuante + preview (painel) ---
+for (const id of ["mediaShowBtn", "mediaShowTitleBtn", "mediaPreviewVisual",
+  "mediaPreviewImage", "mediaPreviewVideo"]) {
+  assert.equal(panelHtml.split(`id="${id}"`).length - 1, 1, `panel id duplicado/ausente: ${id}`);
+  assert.equal(remote.split(`id="${id}"`).length - 1, 1, `remote id duplicado/ausente: ${id}`);
+}
+assert.match(panelHtml, /class="scene-button scene-cover media-show-button" id="mediaShowBtn"/);
+assert.match(panelHtml, /class="scene-button scene-part media-show-button" id="mediaShowTitleBtn"[^>]*disabled/);
+assert.match(remote, /class="scene-btn" id="mediaShowBtn" data-scene="media"/);
+assert.match(remote, /class="scene-btn" id="mediaShowTitleBtn" data-scene="media-title"[^>]*disabled/);
+assert.match(panelCss, /\.media-show-bar \{[^}]*position: sticky;[^}]*bottom:/s);
+assert.match(remote, /\.media-show-bar\{position:sticky;bottom:calc\(76px/);
+assert.ok(!/body\.dock-on \.media-show-bar/.test(remote),
+  "aba Midias sem dock: flutuante so acima da tabbar (2 barras)");
+assert.match(remote, /currentView !== "home" && currentView !== "media"/,
+  "dock desligado na aba Midias");
+assert.match(remote, /body\[data-view="media"\] \.toast\{bottom:calc\(160px/,
+  "toast acima da barra flutuante no remote");
+assert.match(remote, /body\.dock-on \.toast\{bottom:calc\(148px/,
+  "toast acima do dock no remote");
+// Acao primaria unica: sem Exibir no OBS duplicado, toggles indicadores.
+assert.ok(!panelHtml.includes('id="mediaPlayBtn"'), "painel sem mediaPlayBtn duplicado");
+assert.ok(!remote.includes('id="mediaPlayBtn"'), "remote sem mediaPlayBtn duplicado");
+assert.match(panelHtml, /is-indicator[\s\S]*?id="mediaVisibilityToggle"[^>]*disabled/);
+assert.match(remote, /class="media-state-indicator" id="mediaVisibilityBtn"/);
+for (const src of [panelHtml, remote]) {
+  assert.match(src, /<video id="mediaPreviewVideo" muted playsinline preload="metadata"/);
+  assert.match(src, /<img id="mediaPreviewImage"/);
+}
+// Título só imagem / disabled em vídeo; handlers reusados.
+assert.match(mediaJs, /title\.disabled = !isImage;/);
+assert.match(remote, /b\.id === "mediaShowTitleBtn"\) off = off \|\| !mediaTitleTarget\(\)/);
+assert.match(mediaJs, /mediaShowBtn\?\.addEventListener\("click", toggleSelectedMediaShow\)/);
+assert.ok(!mediaJs.includes("mediaPlayBtn"), "media-panel sem mediaPlayBtn");
+assert.match(remote, /\$\("mediaShowBtn"\)\.addEventListener\("click", toggleMediaShowRemote\)/);
+assert.match(remote, /\$\("mediaShowTitleBtn"\)\.addEventListener\("click", toggleMediaTitleRemote\)/);
+// dblclick no preview exibe no overlay.
+assert.match(mediaJs, /mediaPreviewVisual\?\.addEventListener\("dblclick"[\s\S]*?playSelectedMedia\(\)/);
+assert.match(remote, /\$\("mediaPreviewVisual"\)\.addEventListener\("dblclick"[\s\S]*?playMedia\(item/);
+// Visão geral: clique simples segurado, dblclick cancela (sem piscar).
+assert.match(mediaJs, /overviewClickTimer = window\.setTimeout\(\(\) => toggleOverviewCard\(item\.id\), 280\)/);
+assert.match(mediaJs, /addEventListener\("dblclick"[\s\S]*?clearTimeout\(overviewClickTimer\)/);
+
+// --- Sincronização ---
+// Tick alinhado à virada (sem setInterval de 1 s no relógio).
+assert.ok(!/setInterval\([^)]*formatClock/.test(panelJs), "painel ainda usa interval 1s p/ relógio");
+assert.ok(!overlayJs.includes("}, 1000);"), "overlay ainda usa tick de 1s");
+assert.match(panelJs, /setTimeout\(tickTimerDisplay, nextTimerTickDelay\(timer\)\)/);
+assert.match(overlayJs, /setTimeout\(tickTimerScene, nextTimerTickDelay/);
+assert.match(overlayJs, /sendVideoTelemetry\(\), 250\)/, "telemetria 250ms");
+assert.match(storeRs, /currentTime"\]\.as_f64\(\)\.unwrap_or\(0\.0\) \* 4\.0/,
+  "fingerprint 0,25s");
+// Overlay pula QR/i18n sem mudança de assinatura/locale.
+assert.match(overlayJs, /if \(signature === qrSceneSignature\) return;/);
+assert.match(overlayJs, /if \(locale !== lastAppliedLocale\)/);
+
+// nextTimerTickDelay: relógio alinha na virada da parede; rodando, na
+// virada do elapsed; parado, poll curto.
+{
+  const ctx = { console, performance, window: { location: { hostname: "127.0.0.1" } } };
+  vm.createContext(ctx);
+  vm.runInContext(extract(panelJs, "isLoopbackHost"), ctx);
+  vm.runInContext(extract(panelJs, "serverElapsedSeconds"), ctx);
+  vm.runInContext("let panelTimerAnchor = null;", ctx);
+  vm.runInContext(extract(panelJs, "timerElapsedNow"), ctx);
+  vm.runInContext(extract(panelJs, "nextTimerTickDelay"), ctx);
+  assert.equal(ctx.nextTimerTickDelay({ displayMode: "clock" }, 1_700_000_000_400), 605);
+  assert.equal(ctx.nextTimerTickDelay({ displayMode: "timer", status: "paused" }), 250);
+  const running = { displayMode: "timer", status: "running",
+    startedAt: new Date(Date.now() - 10_400).toISOString(), elapsedMillis: 10_000 };
+  const delay = ctx.nextTimerTickDelay(running);
+  assert.ok(delay > 400 && delay < 800, `delay alinhado ~605ms, veio ${delay}`);
+}
+// previewSyncRate: deadband 0,15s, nudge 2–5%, pausado = 1x.
+{
+  const ctx = { console };
+  vm.createContext(ctx);
+  vm.runInContext(extract(panelJs, "previewSyncRate"), ctx);
+  const rate = ctx.previewSyncRate;
+  assert.equal(rate(0.1, true), 1);
+  assert.equal(rate(-0.15, true), 1);
+  assert.equal(rate(0.3, false), 1);
+  assert.ok(rate(-0.3, true) > 1.02 && rate(-0.3, true) <= 1.05, "atrás acelera");
+  assert.ok(rate(0.3, true) < 0.98 && rate(0.3, true) >= 0.95, "adiantado desacelera");
+  assert.equal(rate(-2, true), 1.05);
+  assert.equal(rate(NaN, true), 1);
+}
+// Seek em erro grande tocando; pausado, drift > 0,15 ja busca o frame.
+assert.match(panelJs, /const seekThreshold = videoState\.playing \? 0\.6 : 0\.15;/);
+assert.match(panelJs, /Math\.abs\(drift\) > seekThreshold/);
+
+// --- Lank na seleção + cache ---
+assert.match(mediaJs, /action: "resolve", url/);
+assert.match(remote, /action: "resolve", url/);
+assert.match(videoRs, /if action == "resolve"/);
+assert.match(refreshRs, /fn lank_cache\(\)/);
+assert.match(refreshRs, /from_secs\(30 \* 60\)/);
+// Warm no cliente: TTL 30min, chave idioma+qualidade, cooldown de falha.
+for (const src of [mediaJs, remote]) {
+  assert.match(src, /LANK_WARM_TTL_MS = 30 \* 60 \* 1000/);
+  assert.match(src, /LANK_WARM_COOLDOWN_MS/);
+  assert.match(src, /function lankWarmKey/);
+  assert.match(src, /failedLankMedia\.set\(key, Date\.now\(\)\)/);
+}
+
+console.log("media-show-sync checks passed");

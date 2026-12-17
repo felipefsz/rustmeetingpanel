@@ -332,15 +332,15 @@
                     </div>
                 </div>
                 <div class="scene-actions" role="group" aria-label="Cenas da apresentação">
-                    <button class="scene-button scene-cover" id="showCover" data-mode="cover" type="button">
+                    <button class="scene-button scene-cover" id="showCover" data-mode="cover" type="button" aria-pressed="false">
                         <span class="scene-button-label">Capa</span>
                         <span class="scene-button-hint">Data e leitura</span>
                     </button>
-                    <button class="scene-button scene-part" id="showSelectedPart" data-mode="part" type="button">
+                    <button class="scene-button scene-part" id="showSelectedPart" data-mode="part" type="button" aria-pressed="false">
                         <span class="scene-button-label">Parte</span>
                         <span class="scene-button-hint">Programa selecionado</span>
                     </button>
-                    <button class="scene-button scene-hide" id="hideOverlay" type="button">
+                    <button class="scene-button scene-hide" id="hideOverlay" type="button" aria-pressed="true">
                         <span class="scene-button-label">Ocultar</span>
                         <span class="scene-button-hint">Tela transparente</span>
                     </button>
@@ -458,14 +458,14 @@
                         <h2 id="mediaHeading">Mostrar mídias</h2>
                     </div>
                     <div class="heading-tools">
-                        <label class="switch-control output-switch" title="Mostrar ou ocultar a mídia no OBS">
-                            <input id="mediaVisibilityToggle" type="checkbox">
+                        <span class="switch-control output-switch is-indicator" role="status" title="Mostrar ou ocultar a mídia no OBS">
+                            <input id="mediaVisibilityToggle" type="checkbox" disabled aria-hidden="true" tabindex="-1">
                             <span id="mediaVisibilityLabel">Oculto</span>
-                        </label>
-                        <label class="switch-control output-switch media-title-control" title="Mostrar o título da imagem no OBS">
-                            <input id="mediaTitleToggle" type="checkbox" disabled>
+                        </span>
+                        <span class="switch-control output-switch media-title-control is-indicator" role="status" title="Mostrar o título da imagem no OBS">
+                            <input id="mediaTitleToggle" type="checkbox" disabled aria-hidden="true" tabindex="-1">
                             <span id="mediaTitleLabel">Título oculto</span>
-                        </label>
+                        </span>
                         <button class="icon-button" id="mediaPrevious" type="button" aria-label="Mídia anterior"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3m4-4-4 4 4 4"/></svg></button>
                         <button class="icon-button" id="mediaNext" type="button" aria-label="Próxima mídia"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10m-4-4 4 4-4 4"/></svg></button>
                         <button class="section-drag-handle" type="button" title="Arraste para reorganizar" aria-label="Arrastar seção"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6" cy="4" r="1.1" fill="currentColor" stroke="none"/><circle cx="10" cy="4" r="1.1" fill="currentColor" stroke="none"/><circle cx="6" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="10" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="6" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="10" cy="12" r="1.1" fill="currentColor" stroke="none"/></svg></button>
@@ -474,18 +474,31 @@
                 <label class="field-label" for="mediaSource">Conteúdo</label>
                 <select id="mediaSource"></select>
                 <div class="program-action-bar">
-                    <button class="button resource-show" id="mediaPlayBtn" type="button">Exibir no OBS</button>
                     <button class="button button-modal-save" id="mediaAdd" type="button">Adicionar</button>
                     <button class="button button-secondary" id="mediaEdit" type="button">Editar</button>
                     <button class="button button-modal-danger" id="mediaDelete" type="button">Excluir</button>
                     <button class="button button-secondary" id="mediaOverview" type="button" data-i18n="mediaOverview">Visão geral</button>
                 </div>
                 <div class="part-preview media-preview" id="mediaPreview">
+                    <figure class="media-preview-visual" id="mediaPreviewVisual" hidden title="Clique duas vezes para exibir no OBS">
+                        <img id="mediaPreviewImage" alt="" hidden>
+                        <video id="mediaPreviewVideo" muted playsinline preload="metadata" hidden></video>
+                    </figure>
                     <p class="eyebrow">Mídia selecionada</p>
                     <strong id="mediaPreviewTitle">Nenhuma mídia selecionada</strong>
                     <p class="control-help" id="mediaPreviewSource" data-i18n="addMediaHelp">Adicione uma imagem ou vídeo, ou escolha um material oficial.</p>
                     <button class="preview-expand-toggle" id="mediaPreviewToggle" type="button" aria-expanded="false" aria-controls="mediaPreviewDetails"><span class="preview-expand-label" data-i18n="expandPreview">Detalhes</span><svg class="ui-collapsible-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
                     <div class="preview-details media-overview-details" id="mediaPreviewDetails" role="region" aria-labelledby="mediaPreviewToggle" hidden></div>
+                </div>
+                <div class="media-show-bar" role="group" aria-label="Exibir mídia selecionada">
+                    <button class="scene-button scene-cover media-show-button" id="mediaShowBtn" type="button" aria-pressed="false">
+                        <span class="scene-button-label"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg><span id="mediaShowLabel">Exibir</span></span>
+                        <span class="scene-button-hint" id="mediaShowHint">Mídia selecionada no OBS</span>
+                    </button>
+                    <button class="scene-button scene-part media-show-button" id="mediaShowTitleBtn" type="button" aria-pressed="false" disabled>
+                        <span class="scene-button-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg><span id="mediaShowTitleLabel">Exibir título</span></span>
+                        <span class="scene-button-hint" id="mediaShowTitleHint">Só para imagens</span>
+                    </button>
                 </div>
             </section>
 
@@ -775,281 +788,264 @@
                 <button class="modal-close" id="closeSettings" type="button" aria-label="Fechar"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
             </div>
             <div class="settings-workspace">
-                <nav class="settings-nav" aria-label="Categorias das configurações" data-ui-tabs data-ui-scrollable>
-                    <button class="settings-nav-button is-active" data-settings-page="general" type="button">Geral</button>
-                    <button class="settings-nav-button" data-settings-page="operation" type="button" data-i18n="operationEyebrow">Operação</button>
-                    <button class="settings-nav-button" data-settings-page="panels" type="button">Painéis</button>
-                    <button class="settings-nav-button" data-settings-page="layout" type="button">Grade e painel</button>
-                    <button class="settings-nav-button" data-settings-page="graphs" type="button">Gráficos</button>
-                    <button class="settings-nav-button" data-settings-page="lower-thirds" type="button">Lower thirds</button>
-                    <button class="settings-nav-button" data-settings-page="qr-codes" type="button">Códigos QR</button>
-                    <button class="settings-nav-button" data-settings-page="sources" type="button">Fontes</button>
-                    <button class="settings-nav-button" data-settings-page="shortcuts" type="button">Atalhos</button>
-                    <button class="settings-nav-button" data-settings-page="reset" type="button">Restaurar</button>
+                                <nav class="settings-nav" aria-label="Categorias das configurações" data-ui-tabs data-ui-scrollable>
+                <span class="settings-nav-indicator" aria-hidden="true"></span>
+                <button class="settings-nav-button is-active" data-settings-page="congregation" type="button" data-i18n="settingsPageCongregation">Congregação</button>
+                <button class="settings-nav-button" data-settings-page="general" type="button" data-i18n="settingsPageGeneral">Geral</button>
+                <button class="settings-nav-button" data-settings-page="operation" type="button" data-i18n="operationEyebrow">Operação</button>
+                <button class="settings-nav-button" data-settings-page="home" type="button" data-i18n="settingsPageHome">Tela inicial</button>
+                <button class="settings-nav-button" data-settings-page="obs" type="button" data-i18n="settingsPageObs">Saída OBS</button>
+                <button class="settings-nav-button" data-settings-page="media" type="button" data-i18n="settingsPageMedia">Mídia e fontes</button>
+                <button class="settings-nav-button" data-settings-page="shortcuts" type="button" data-i18n="settingsPageShortcuts">Atalhos</button>
+                <button class="settings-nav-button" data-settings-page="backup" type="button" data-i18n="settingsPageBackup">Backup e restaurar</button>
                 </nav>
                 <div class="settings-pages">
-                    <section class="settings-page is-active" data-settings-panel="general">
-                        <div class="settings-page-heading"><p class="eyebrow">Geral</p><h3>Exibição e desempenho</h3><p>Estas escolhas afetam o painel ou a saída do OBS conforme indicado.</p></div>
-                        <div class="settings-dialog-grid">
-                            <p class="settings-group-heading" data-i18n="settingsGroupAppearance">Aparência e desempenho</p>
-                            <label><span data-i18n="performanceProfile">Perfil de desempenho</span><select id="quickPerformanceMode"><option value="low">Leve</option><option value="normal">Normal</option><option value="full">Completo</option><option value="custom">Personalizado</option></select></label>
-                            <label>Tema do painel<select id="quickPanelTheme"><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
-                            <label><span data-i18n="panelScale">Tamanho da fonte do painel</span><select id="quickPanelScale"><option value="small" data-i18n="fontSizeSmall">Pequena</option><option value="normal" data-i18n="fontSizeDefault">Padrão</option><option value="large" data-i18n="fontSizeLarge">Grande</option></select></label>
-                            <label><span data-i18n="overlayScale">Escala da saída OBS</span><select id="quickOverlayScale"><option value="small">Pequena</option><option value="normal">Normal</option><option value="large">Grande</option></select></label>
-                            <p class="settings-group-heading" data-i18n="settingsGroupCover">Capa da reunião</p>
-                            <label><span data-i18n="coverSourceMidweek">Capa — meio de semana</span><select id="coverSourceMidweek"><option value="publication" data-i18n="coverSourcePublication">Capa da apostila</option><option value="banner" data-i18n="coverSourceBanner">Banner da semana</option></select></label>
-                            <label><span data-i18n="coverSourceWeekend">Capa — fim de semana</span><select id="coverSourceWeekend"><option value="publication" data-i18n="coverSourcePublicationWeekend">Capa da Sentinela</option><option value="banner" data-i18n="coverSourceBanner">Banner da semana</option></select></label>
-                            <label>Atraso para mostrar a capa<span class="settings-number-field"><input id="quickAutoCoverDelay" type="number" min="0" max="120" step="1" inputmode="numeric"><span>segundos</span></span></label>
-                            <p class="settings-group-heading" data-i18n="settingsGroupMedia">Mídia e cache</p>
-                            <label>Qualidade de vídeo<select id="videoQuality" aria-describedby="videoQualityHelp"><option value="1080p">1080p (Alta)</option><option value="720p">720p (Média)</option><option value="480p">480p (Baixa)</option><option value="360p">360p</option><option value="240p">240p</option></select><small id="videoQualityHelp">Teto dos próximos downloads de vídeo e cânticos; vale ao atualizar a semana. Menor qualidade baixa mais rápido e ocupa menos espaço.</small></label>
-                            <label>Semanas no cache<select id="quickCacheWeeks"><option value="3">3 semanas</option><option value="5">5 semanas</option><option value="8">8 semanas</option><option value="12">12 semanas</option><option value="26">26 semanas</option><option value="52">52 semanas</option></select></label>
-                            <label><span data-i18n="cacheMaxSize">Tamanho máximo do cache</span><select id="quickCacheMaxGb"><option value="2">2 GB</option><option value="4">4 GB</option><option value="8">8 GB</option><option value="16">16 GB</option><option value="32">32 GB</option><option value="64">64 GB</option></select></label>
-                            <label><span data-i18n="storage">Armazenamento</span><span id="cacheStorageMeter">—</span></label>
-                            <button class="button" id="cachePrune" type="button" data-i18n="freeSpace">Liberar espaço agora</button>
-                        </div>
-                        <div class="performance-custom" id="performanceCustom">
-                            <p class="eyebrow">Ajustes do perfil</p>
-                            <div class="settings-dialog-grid">
-                                <label>Animações<select id="performanceAnimations"><option value="off">Desativadas</option><option value="reduced">Reduzidas</option><option value="full">Completas</option></select></label>
-                                <label>Fontes online<select id="performanceOnlineFonts"><option value="true">Ativadas</option><option value="false">Desativadas</option></select></label>
-                                <label>Atualização do overlay<select id="performanceFastUpdates"><option value="true">Rápida</option><option value="false">Econômica</option></select></label>
-                            </div>
-                        </div>
-                        <div class="settings-dialog-grid">
-                            <p class="settings-group-heading" data-i18n="programUpdate">Atualização do programa</p>
-                            <label><span data-i18n="currentVersion">Versão atual</span><span id="updateCurrentVersion">—</span></label>
-                            <label><span data-i18n="updateSituation">Situação</span><span id="updateStatus">Não verificado</span></label>
-                            <label><span data-i18n="updateChannel">Canal de atualização</span><select id="updateChannel"><option value="stable" data-i18n="updateChannelStable">Estável (recomendado)</option><option value="dev" data-i18n="updateChannelDev">Teste (dev)</option></select></label>
-                            <p class="settings-note" id="updateChannelWarning" data-i18n="updateChannelDevWarning" hidden>Versões de teste podem ter erros. Antes da primeira, o programa guarda um backup; para voltar, escolha Estável e instale a versão estável oferecida.</p>
-                            <div class="settings-update-actions">
-                                <button id="updateCheck" type="button" data-i18n="checkForUpdate">Verificar atualização</button>
-                                <button id="updateApply" type="button" hidden>Atualizar agora</button>
-                            </div>
-                        </div>
-                        <button class="button button-secondary" type="button" data-restore-page="general" data-i18n="restorePageDefaults">Restaurar padrão desta página</button>
-                        <p class="settings-note">O perfil Leve funciona totalmente com os recursos já salvos. O Completo ativa fontes oficiais e animações mais suaves.</p>
-                    </section>
-                    <section class="settings-page" data-settings-panel="panels" hidden>
-                        <div class="settings-page-heading"><p class="eyebrow">Painéis</p><h3>Cartões na tela inicial</h3><p>Escolha quais ferramentas ficam disponíveis na tela inicial. A ordem padrão continua a mesma quando todos estão ativos.</p></div>
-                        <div class="settings-dialog-grid panel-visibility-grid" id="sectionVisibilityFields">
-                            <label>Apresentação<select data-section-visibility="presentation"><option value="true">Mostrar</option><option value="false">Ocultar</option></select></label>
-                            <label>Temporizador<select data-section-visibility="timer"><option value="true">Mostrar</option><option value="false">Ocultar</option></select></label>
-                            <label>Programa<select data-section-visibility="program"><option value="true">Mostrar</option><option value="false">Ocultar</option></select></label>
-                            <label>Mídia<select data-section-visibility="media"><option value="true">Mostrar</option><option value="false">Ocultar</option></select></label>
-                            <label>Lower thirds<select data-section-visibility="speakers"><option value="true">Mostrar</option><option value="false">Ocultar</option></select></label>
-                            <label>Códigos QR<select data-section-visibility="resource"><option value="true">Mostrar</option><option value="false">Ocultar</option></select></label>
-                            <label>Preferências<select data-section-visibility="settings"><option value="true">Mostrar</option><option value="false">Ocultar</option></select></label>
-                        </div>
-                        <button class="button button-secondary" type="button" data-restore-page="panels" data-i18n="restorePageDefaults">Restaurar padrão desta página</button>
-                    </section>
-                    <section class="settings-page" data-settings-panel="layout" hidden>
-                        <div class="settings-page-heading"><p class="eyebrow">Grade e painel</p><h3>Organização da tela inicial</h3><p>A quantidade solicitada é reduzida automaticamente quando a tela fica estreita.</p></div>
-                        <div class="settings-dialog-grid">
-                            <label>Divisões da grade<select id="gridColumns"><option value="2">2 divisões</option><option value="3">3 divisões</option><option value="4">4 divisões</option><option value="5">5 divisões</option><option value="6">6 divisões</option></select></label>
-                            <label>Indicador no ar<select id="liveIndicatorStyle"><option value="dot">Somente símbolo</option><option value="vivo">Símbolo + VIVO</option><option value="live">Símbolo + LIVE</option></select></label>
-                            <label>Posição do indicador<select id="liveIndicatorPosition"><option value="top-right">Superior direita</option><option value="top-left">Superior esquerda</option><option value="bottom-right">Inferior direita</option><option value="bottom-left">Inferior esquerda</option></select></label>
-                        </div>
-                        <div class="section-size-settings">
-                            <p class="eyebrow">Largura de cada seção</p>
-                            <div class="section-size-grid">
-                                <label>Apresentação<select data-section-size="presentation"></select></label>
-                                <label>Temporizador<select data-section-size="timer"></select></label>
-                                <label>Programa<select data-section-size="program"></select></label>
-                                <label>Mídia<select data-section-size="media"></select></label>
-                                <label>Código QR<select data-section-size="resource"></select></label>
-                                <label>Lower thirds<select data-section-size="speakers"></select></label>
-                                <label>Preferências<select data-section-size="settings"></select></label>
-                            </div>
-                            <p class="eyebrow section-height-label">Altura mínima</p>
-                            <div class="section-size-grid">
-                                <label>Apresentação<select data-section-height="presentation"></select></label>
-                                <label>Temporizador<select data-section-height="timer"></select></label>
-                                <label>Programa<select data-section-height="program"></select></label>
-                                <label>Mídia<select data-section-height="media"></select></label>
-                                <label>Código QR<select data-section-height="resource"></select></label>
-                                <label>Lower thirds<select data-section-height="speakers"></select></label>
-                                <label>Preferências<select data-section-height="settings"></select></label>
-                            </div>
-                        </div>
-                        <button class="button button-secondary" type="button" data-restore-page="layout" data-i18n="restorePageDefaults">Restaurar padrão desta página</button>
-                    </section>
-                    <section class="settings-page" data-settings-panel="lower-thirds" hidden>
-                        <div class="settings-page-heading"><p class="eyebrow">Lower thirds</p><h3>Distribuição e leitura</h3><p>As mesmas preferências rápidas do cartão, reunidas aqui para configurar antes da operação.</p></div>
-                        <div class="settings-dialog-grid">
-                            <label>Slots disponíveis<select id="quickSpeakerSlotCount"><option value="2">2 lower thirds</option><option value="4">4 lower thirds</option></select></label>
-                            <label>Distribuição<select id="quickLowerThirdLayout"><option value="split">Dividir automaticamente</option><option value="manual">Posições manuais</option></select></label>
-                            <label>Nomes longos<select id="quickLowerThirdLongName"><option value="shrink">Reduzir a fonte</option><option value="grow">Aumentar a altura</option></select></label>
-                        </div>
-                        <div class="section-size-settings" id="quickSpeakerPositions">
-                            <p class="eyebrow">Posição manual por slot</p>
-                            <div class="section-size-grid">
-                                <label>LT 1<select data-quick-speaker-position="0"><option value="left">Esquerda</option><option value="center">Centro</option><option value="right">Direita</option></select></label>
-                                <label>LT 2<select data-quick-speaker-position="1"><option value="left">Esquerda</option><option value="center">Centro</option><option value="right">Direita</option></select></label>
-                                <label>LT 3<select data-quick-speaker-position="2"><option value="left">Esquerda</option><option value="center">Centro</option><option value="right">Direita</option></select></label>
-                                <label>LT 4<select data-quick-speaker-position="3"><option value="left">Esquerda</option><option value="center">Centro</option><option value="right">Direita</option></select></label>
-                            </div>
-                        </div>
-                        <button class="button button-secondary" type="button" data-restore-page="lower-thirds" data-i18n="restorePageDefaults">Restaurar padrão desta página</button>
-                    </section>
-                    <section class="settings-page" data-settings-panel="qr-codes" hidden>
-                        <div class="settings-page-heading"><p class="eyebrow">Códigos QR</p><h3>Materiais e links</h3><p>Ative o cartão na tela inicial e escolha quais referências automáticas poderão ser exibidas.</p></div>
-                        <div class="settings-dialog-grid">
-                            <label>QR dentro de partes compatíveis<select id="qrInPartEnabled"><option value="true">Permitir</option><option value="false">Não permitir</option></select></label>
-                            <label>Referências automáticas<select id="qrSelectionMode"><option value="all">Todas as reconhecidas</option><option value="selected">Somente as selecionadas</option></select></label>
-                            <label>Detalhes na tela<select id="qrDisplayMode"><option value="simple">Simples: título e QR</option><option value="detailed">Detalhada: título, descrição e QR</option></select></label>
-                            <label>Materiais múltiplos do estudo<select id="studyMaterialRotationMode"><option value="manual">Manual: usar o primeiro</option><option value="auto">Automático: alternar materiais</option></select></label>
-                            <label>Tempo de alternância<input id="studyMaterialRotationSeconds" type="number" min="2" max="120" step="1" value="5"><small>Segundos entre seção, história, imagem e QR.</small></label>
-                        </div>
-                        <div class="qr-part-list" id="qrPartList"></div>
-                        <div class="part-visual-list" id="partVisualList"></div>
-                        <button class="button button-secondary" type="button" data-restore-page="qr-codes" data-i18n="restorePageDefaults">Restaurar padrão desta página</button>
-                        <p class="settings-note">A opção Personalizado permanece disponível para criar uma tela com qualquer título e link válido.</p>
-                    </section>
-                    <section class="settings-page" data-settings-panel="graphs" hidden>
-                        <div class="settings-page-heading"><p class="eyebrow">Gráficos</p><h3>Saída e reprodução</h3><p>Escolha o motor visual usado no preview local e no navegador do OBS.</p></div>
-                        <div class="settings-dialog-grid">
-                            <label>Resolução da saída<select id="outputResolution"><option value="auto">Automática (OBS)</option><option value="720p">1280 x 720</option><option value="1080p">1920 x 1080</option><option value="4k">3840 x 2160</option></select></label>
-                            <label>Player no painel<select id="panelVideoEngine"><option value="native">Padrão do navegador</option><option value="plyr">Plyr estilizado</option></select></label>
-                            <label>Player no OBS<select id="overlayVideoEngine"><option value="plyr">Plyr estilizado</option><option value="native">Padrão do navegador</option></select></label>
-                        </div>
-                        <div class="settings-metrics" id="settingsMetrics"></div>
-                        <div class="settings-chart" aria-label="Perfil de desempenho">
-                            <div><span>Animações</span><i id="graphAnimations"></i></div>
-                            <div><span>Fonte online</span><i id="graphFonts"></i></div>
-                            <div><span>Atualização</span><i id="graphUpdates"></i></div>
-                        </div>
-                        <button class="button button-secondary" type="button" data-restore-page="graphs" data-i18n="restorePageDefaults">Restaurar padrão desta página</button>
-                    </section>
-                    <section class="settings-page" data-settings-panel="sources" hidden>
-                        <div class="settings-page-heading"><p class="eyebrow">Fontes e compatibilidade</p><h3>Origem das mídias</h3><p>O conteúdo oficial é prioritário. Playlist e cache local são complementos opcionais e nunca substituem dados válidos da semana.</p></div>
-                        <div class="settings-dialog-grid">
-                            <p class="settings-group-heading" data-i18n="congregationGroup">Congregação</p>
-                            <label><span data-i18n="findCongregation">Buscar congregação</span><span class="settings-number-field"><input id="congregationSearch" type="search" minlength="3" placeholder="Nome da congregação"><button class="button" id="congregationSearchBtn" type="button" data-i18n="search">Buscar</button></span><small id="congregationCurrent"></small></label>
-                            <p class="visually-hidden" id="congregationStatus" role="status"></p>
-                            <div id="congregationResults"></div>
-                            <div class="settings-date-field"><span data-i18n="circuitVisitWeek">Semana da visita do viajante</span>
-                                <div class="date-picker" data-ui-popover>
-                                    <button class="button button-secondary date-picker-trigger" id="circuitVisitTrigger" type="button" data-ui-trigger>Escolher semana</button>
-                                    <div class="week-picker-form" data-ui-panel data-ui-position="css" aria-label="Semana da visita do viajante">
-                                        <div data-ui-calendar="circuitVisitDate" data-week-label="Sem" data-prev-label="Mês anterior" data-next-label="Próximo mês"></div>
-                                        <input id="circuitVisitDate" class="ui-switch-source" type="date" tabindex="-1" aria-hidden="true">
-                                        <p class="week-date-result" id="circuitVisitResult"></p>
-                                        <button class="button button-compact button-secondary" id="circuitVisitClear" type="button" data-i18n="clearDate">Limpar</button>
-                                    </div>
-                                </div>
-                                <small id="circuitVisitSummary"></small>
-                            </div>
-                            <label><span data-i18n="circuitSection">Circuito (ex.: CE-021)</span><input id="circuitSection" type="text" maxlength="16" placeholder="CE-021"></label>
-                            <div class="settings-date-field"><span data-i18n="circuitGroup">Grupo do circuito</span>
-                                <div class="circuit-group-options" role="group" aria-label="Grupo do circuito" data-ui-segmented>
-                                    <button type="button" data-circuit-group="" data-i18n="noCircuitGroup">Sem grupo</button>
-                                    <button type="button" data-circuit-group="A">A</button>
-                                    <button type="button" data-circuit-group="B">B</button>
-                                </div>
-                                <small data-i18n="circuitGroupHelp">A assembleia do circuito segue o grupo escolhido.</small>
-                            </div>
-                            <div class="settings-date-field"><span data-i18n="conventionDate">Congresso (3 dias)</span>
-                                <div class="date-picker" data-ui-popover>
-                                    <button class="button button-secondary date-picker-trigger" id="conventionTrigger" type="button" data-ui-trigger>Informar data</button>
-                                    <div class="week-picker-form" data-ui-panel data-ui-position="css" aria-label="Data do congresso">
-                                        <div data-ui-calendar="conventionDateInput" data-week-label="Sem" data-prev-label="Mês anterior" data-next-label="Próximo mês"></div>
-                                        <input id="conventionDateInput" class="ui-switch-source" type="date" tabindex="-1" aria-hidden="true">
-                                        <p class="week-date-result" id="conventionResult"></p>
-                                        <button class="button button-compact button-secondary" id="conventionClear" type="button" data-i18n="clearDate">Limpar</button>
-                                    </div>
-                                </div>
-                                <small id="conventionSummary"></small>
-                            </div>
-                            <div class="settings-date-field"><span data-i18n="assemblyDate">Assembleia do circuito</span>
-                                <div class="date-picker" data-ui-popover>
-                                    <button class="button button-secondary date-picker-trigger" id="assemblyTrigger" type="button" data-ui-trigger>Informar data</button>
-                                    <div class="week-picker-form" data-ui-panel data-ui-position="css" aria-label="Data da assembleia">
-                                        <div data-ui-calendar="assemblyDateInput" data-week-label="Sem" data-prev-label="Mês anterior" data-next-label="Próximo mês"></div>
-                                        <input id="assemblyDateInput" class="ui-switch-source" type="date" tabindex="-1" aria-hidden="true">
-                                        <p class="week-date-result" id="assemblyResult"></p>
-                                        <button class="button button-compact button-secondary" id="assemblyClear" type="button" data-i18n="clearDate">Limpar</button>
-                                    </div>
-                                </div>
-                                <small id="assemblySummary"></small>
-                            </div>
-                            <div class="settings-date-field"><span data-i18n="memorialDate">Celebração (data manual)</span>
-                                <div class="date-picker" data-ui-popover>
-                                    <button class="button button-secondary date-picker-trigger" id="memorialTrigger" type="button" data-ui-trigger>Informar data</button>
-                                    <div class="week-picker-form" data-ui-panel data-ui-position="css" aria-label="Data da Celebração">
-                                        <div data-ui-calendar="memorialDateInput" data-week-label="Sem" data-prev-label="Mês anterior" data-next-label="Próximo mês"></div>
-                                        <input id="memorialDateInput" class="ui-switch-source" type="date" tabindex="-1" aria-hidden="true">
-                                        <p class="week-date-result" id="memorialResult"></p>
-                                        <button class="button button-compact button-secondary" id="memorialClear" type="button" data-i18n="clearDate">Limpar</button>
-                                    </div>
-                                </div>
-                                <small id="memorialSummary"></small>
-                            </div>
-                            <p class="settings-group-heading" data-i18n="settingsGroupContent">Conteúdo</p>
-                            <label>Idioma do conteúdo<select id="sourceLanguage" aria-describedby="sourceLanguageHelp"></select><small id="sourceLanguageHelp">Altera a fonte usada na próxima atualização da semana.</small></label>
-                            <label>Prioridade da fonte<select id="officialFirst"><option value="true">Oficial primeiro</option><option value="false">Preferir complemento quando disponível</option></select></label>
-                            <label>Playlists JW Library<select id="allowPlaylist"><option value="true">Permitir importação</option><option value="false">Desativar importação</option></select></label>
-                            <label>Cache local do JW Library<select id="jwLibraryMode"><option value="off">Desativado</option><option value="fallback">Usar somente como reserva</option></select></label>
-                            <p class="settings-group-heading" data-i18n="settingsGroupDownloads">Downloads e cache</p>
-                            <label><span data-i18n="mediaDownloadLabel">Baixar mídias neste computador</span><select id="mediaDownloadEnabled" name="mediaDownloadEnabled"><option value="true" data-i18n="enabled">Ativado</option><option value="false" data-i18n="disabled">Desativado</option></select></label>
-                            <label>Revalidar cache<span class="settings-number-field"><input id="cacheRevalidateHours" type="number" min="1" max="720" step="1" inputmode="numeric"><span>horas</span></span></label>
-                            <p class="settings-group-heading" data-i18n="settingsGroupCatalog">Catálogo WOL</p>
-                            <label><span data-i18n="wolCatalogMode">Catálogo bibliográfico WOL</span><select id="wolCatalogMode"><option value="suggest" data-i18n="wolCatalogSuggest">Complementar referências reconhecidas</option><option value="off" data-i18n="wolCatalogDisabled">Desativado</option></select></label>
-                            <label><span data-i18n="wolCatalogRefreshDays">Atualizar catálogo a cada</span><span class="settings-number-field"><input id="wolCatalogRefreshDays" type="number" min="1" max="30" step="1" inputmode="numeric"><span data-i18n="days">dias</span></span></label>
-                        </div>
-                        <p class="settings-note" id="jwLibraryStatus">Verificando a disponibilidade local do JW Library.</p>
-                        <div class="settings-inline-action"><p class="settings-note" id="wolCatalogStatus" data-i18n="wolCatalogStatusMissing">O catálogo WOL ainda não foi atualizado.</p><button class="button button-modal-save" id="refreshWolCatalog" type="button" data-i18n="wolCatalogRefresh">Atualizar catálogo</button></div>
-                        <p class="settings-note" data-i18n="sourcesResetNote">Congregação, circuito e datas são do perfil e não têm padrão de página; as opções de fonte voltam ao padrão aqui.</p>
-                        <button class="button button-secondary" type="button" data-restore-page="sources" data-i18n="restorePageDefaults">Restaurar padrão desta página</button>
-                    </section>
-                    <section class="settings-page" data-settings-panel="operation" hidden>
-                        <div class="settings-page-heading"><p class="eyebrow" data-i18n="operationEyebrow">Operação</p><h3 data-i18n="operationSettingsHeading">Operação assistida</h3><p data-i18n="operationSettingsDescription">Configure os recursos que ajudam o operador sem alterar automaticamente o que está no ar.</p></div>
-                        <div class="settings-dialog-grid">
-                            <p class="settings-group-heading" data-i18n="settingsGroupTimeline">Linha do tempo e ritmo</p>
-                            <label><span data-i18n="timelineEnabledLabel">Linha do tempo</span><select id="timelineEnabled" name="timelineEnabled"><option value="true" data-i18n="enabled">Ativada</option><option value="false" data-i18n="disabled">Desativada</option></select></label>
-                            <label><span data-i18n="timelineAutomaticLabel">Ritmo automático</span><select id="timelineAutomatic" name="timelineAutomatic"><option value="true" data-i18n="enabled">Ativado</option><option value="false" data-i18n="disabled">Desativado</option></select></label>
-                            <label><span data-i18n="timelineOpeningLabel">Comentários iniciais</span><span class="settings-number-field"><input id="timelineOpeningSeconds" name="timelineOpeningSeconds" type="number" min="30" max="3600" step="30" inputmode="numeric"><span data-i18n="seconds">segundos</span></span></label>
-                            <label><span data-i18n="timelineAutoPrepareLabel">Preparação automática</span><select id="timelineAutoPrepare" name="timelineAutoPrepare"><option value="true" data-i18n="enabled">Ativada</option><option value="false" data-i18n="disabled">Desativada</option></select></label>
-                            <label><span data-i18n="timelineAutoStartOnHideLabel">Contar a parte ao ocultar a cena</span><select id="timelineAutoStartOnHide" name="timelineAutoStartOnHide"><option value="true" data-i18n="enabled">Ativada</option><option value="false" data-i18n="disabled">Desativada</option></select></label>
-                            <label><span data-i18n="timelinePrepareLeadLabel">Antecedência do cântico</span><span class="settings-number-field"><input id="timelinePrepareLeadSeconds" name="timelinePrepareLeadSeconds" type="number" min="0" max="300" step="1" inputmode="numeric"><span data-i18n="seconds">segundos</span></span></label>
-                            <label><span data-i18n="timelinePrepareAfterHideLabel">Atraso após ocultar</span><span class="settings-number-field"><input id="timelinePrepareAfterHideSeconds" name="timelinePrepareAfterHideSeconds" type="number" min="0" max="3600" step="30" inputmode="numeric"><span data-i18n="seconds">segundos</span></span></label>
-                            <label><span data-i18n="timelineSongCompleteLabel">Cântico concluído a partir de</span><span class="settings-number-field"><input id="timelineSongCompletePercent" name="timelineSongCompletePercent" type="number" min="50" max="100" step="1" inputmode="numeric"><span>%</span></span></label>
-                            <label><span data-i18n="timelineUnknownPolicyLabel">Duração desconhecida</span><select id="timelineUnknownPolicy" name="timelineUnknownPolicy"><option value="exclude" data-i18n="timelineUnknownExclude">Não calcular atraso</option><option value="indeterminate" data-i18n="timelineUnknownIndeterminate">Mostrar indeterminado</option></select></label>
-                            <label><span data-i18n="timelinePacingToleranceLabel">Tolerância no ritmo</span><span class="settings-number-field"><input id="timelinePacingToleranceSeconds" name="timelinePacingToleranceSeconds" type="number" min="5" max="300" step="5" inputmode="numeric"><span data-i18n="seconds">segundos</span></span></label>
-                            <label><span data-i18n="timelinePacingWarningLabel">Limite de atenção</span><span class="settings-number-field"><input id="timelinePacingWarningSeconds" name="timelinePacingWarningSeconds" type="number" min="30" max="1800" step="10" inputmode="numeric"><span data-i18n="seconds">segundos</span></span></label>
-                            <p class="settings-group-heading" data-i18n="settingsGroupAssistance">Assistência ao operador</p>
-                            <label><span data-i18n="nextCueBehaviorLabel">Comportamento da próxima deixa</span><select id="nextCueBehavior" name="nextCueBehavior"><option value="preview" data-i18n="nextCuePreview">Somente preparar</option><option value="air" data-i18n="nextCueAir">Preparar e colocar no ar</option></select></label>
-                            <label><span data-i18n="multiviewEnabledLabel">Multiview</span><select id="multiviewEnabled" name="multiviewEnabled"><option value="true" data-i18n="enabled">Ativado</option><option value="false" data-i18n="disabled">Desativado</option></select></label>
-                            <label><span data-i18n="preflightEnabledLabel">Checklist pré-reunião</span><select id="preflightEnabled" name="preflightEnabled"><option value="true" data-i18n="enabled">Ativado</option><option value="false" data-i18n="disabled">Desativado</option></select></label>
-                            <p class="settings-group-heading" data-i18n="settingsGroupTouch">Toque e áudio</p>
-                            <label><span data-i18n="touchGesturesLabel">Gestos de toque</span><select id="touchGestures" name="touchGestures"><option value="false" data-i18n="disabled">Desativados</option><option value="true" data-i18n="enabled">Ativados</option></select></label>
-                            <label><span data-i18n="touchLongPressLabel">Toque longo</span><span class="settings-number-field"><input id="touchLongPressMs" name="touchLongPressMs" type="number" min="500" max="3000" step="100" inputmode="numeric"><span data-i18n="milliseconds">ms</span></span></label>
-                            <label><span data-i18n="touchSwipeThresholdLabel">Distância do gesto</span><span class="settings-number-field"><input id="touchSwipeThreshold" name="touchSwipeThreshold" type="number" min="48" max="180" step="1" inputmode="numeric"><span data-i18n="pixels">px</span></span></label>
-                            <label><span data-i18n="waveformMarkersLabel">Marcadores de áudio</span><select id="waveformMarkersSetting" name="waveformMarkers"><option value="auto" data-i18n="automatic">Automáticos quando disponíveis</option><option value="off" data-i18n="disabled">Desativados</option></select></label>
-                        </div>
-                        <button class="button button-secondary" type="button" data-restore-page="operation" data-i18n="restorePageDefaults">Restaurar padrão desta página</button>
-                        <p class="settings-note" data-i18n="operationSettingsNote">Os gestos começam desligados. Marcadores só aparecem quando a mídia traz metadados reais; nenhum áudio é analisado pelo painel.</p>
-                    </section>
-                    <section class="settings-page" data-settings-panel="shortcuts" hidden>
-                        <div class="shortcut-heading">
-                            <div><p class="eyebrow">Atalhos de teclado</p><h3>Comandos do operador</h3><p>Os atalhos só funcionam fora de campos de texto e desta janela.</p></div>
-                            <button class="button shortcut-add" id="addShortcut" type="button">Adicionar atalho</button>
-                        </div>
-                        <div class="shortcut-list" id="shortcutList"></div>
-                        <button class="button button-secondary" type="button" data-restore-page="shortcuts" data-i18n="restorePageDefaults">Restaurar padrão desta página</button>
-                    </section>
-                    <section class="settings-page" data-settings-panel="reset" hidden>
-                        <div class="settings-page-heading"><p class="eyebrow">Restaurar</p><h3>Voltar aos padrões</h3><p data-i18n="resetAllHonest">Apaga já as preferências do painel (aparência, grade, operação, fontes, atalhos e seleções de QR das partes), sem esperar o Aplicar. Preserva congregação, circuito e datas, perfis (inclusive capa e cântico de abertura), QR personalizados, rede local/OBS, a semana carregada e os arquivos em cache.</p></div>
-                        <div class="settings-reset-panel">
-                            <button class="button button-reset" id="exportBackup" type="button"><strong data-i18n="exportBackup">Exportar backup</strong><span data-i18n="exportBackupHint">Configurações, oradores e mídias. Sem cache, senhas nem pareamentos.</span></button>
-                            <button class="button button-reset" id="restoreBackup" type="button"><strong data-i18n="restoreBackup">Restaurar de arquivo</strong><span data-i18n="restoreBackupHint">Mostra um resumo antes de substituir.</span></button>
-                            <input id="restoreBackupFile" type="file" accept=".json,application/json" hidden>
-                            <button class="button button-reset" id="copyDiagnostics" type="button"><strong data-i18n="copyDiagnostics">Copiar diagnóstico</strong><span data-i18n="copyDiagnosticsHint">Versão, semana, cache e estado — sem dados pessoais.</span></button>
-                            <button class="button button-reset" id="copyReport" type="button"><strong data-i18n="copyReport">Copiar relatório da reunião</strong><span data-i18n="copyReportHint">Partes, planejado e tempo real.</span></button>
-                            <button class="button button-reset" id="resetShortcuts" type="button"><strong>Atalhos</strong><span>Restaura apenas as teclas.</span></button>
-                            <button class="button button-reset" id="resetLayout" type="button"><strong>Ordem e grade</strong><span>Restaura posição, largura, altura e visibilidade das seções.</span></button>
-                            <button class="button button-reset-danger" id="resetAllSettings" type="button"><strong>Tudo</strong><span data-i18n="resetAllHonest">Apaga já as preferências do painel (aparência, grade, operação, fontes, atalhos e seleções de QR das partes), sem esperar o Aplicar. Preserva congregação, circuito e datas, perfis (inclusive capa e cântico de abertura), QR personalizados, rede local/OBS, a semana carregada e os arquivos em cache.</span></button>
-                        </div>
-                    </section>
+                <section class="settings-page is-active" data-settings-panel="congregation">
+                <div class="settings-page-heading"><p class="eyebrow" data-i18n="settingsPageCongregation">Congregação</p><h3>Congregação e datas</h3><p>Perfil, busca oficial, circuito e datas especiais desta congregação.</p></div>
+                <div class="settings-dialog-grid">
+                <p class="settings-group-heading" data-i18n="settingsGroupProfile">Perfil</p>
+                <div class="settings-row"><span class="settings-row-copy"><strong data-i18n="currentProfile">Perfil atual</strong><small id="settingsProfileName">—</small></span><button class="button button-secondary" id="settingsOpenProfiles" type="button" data-i18n="switchCongregation">Trocar de congregação</button></div>
+                <p class="settings-group-heading" data-i18n="settingsGroupSearch">Buscar congregação</p>
+                <label><span data-i18n="findCongregation">Buscar congregação</span><span class="settings-number-field"><input id="congregationSearch" type="search" minlength="3" placeholder="Nome da congregação"><button class="button" id="congregationSearchBtn" type="button" data-i18n="search">Buscar</button></span><small id="congregationCurrent"></small></label>
+                <p class="visually-hidden" id="congregationStatus" role="status"></p>
+                <div id="congregationResults"></div>
+                <p class="settings-group-heading" data-i18n="settingsGroupCircuit">Circuito</p>
+                <label><span data-i18n="circuitSection">Circuito (ex.: CE-021)</span><input id="circuitSection" type="text" maxlength="16" placeholder="CE-021"></label>
+                <div class="settings-date-field"><span data-i18n="circuitGroup">Grupo do circuito</span>
+                <div class="circuit-group-options" role="group" aria-label="Grupo do circuito" data-ui-segmented>
+                <button type="button" data-circuit-group="" data-i18n="noCircuitGroup">Sem grupo</button>
+                <button type="button" data-circuit-group="A">A</button>
+                <button type="button" data-circuit-group="B">B</button>
+                </div>
+                <small data-i18n="circuitGroupHelp">A assembleia do circuito segue o grupo escolhido.</small>
+                </div>
+                <p class="settings-group-heading" data-i18n="settingsGroupDates">Datas especiais</p>
+                <div class="settings-date-field"><span data-i18n="circuitVisitWeek">Semana da visita do viajante</span>
+                <div class="date-picker" data-ui-popover>
+                <button class="button button-secondary date-picker-trigger" id="circuitVisitTrigger" type="button" data-ui-trigger>Escolher semana</button>
+                <div class="week-picker-form" data-ui-panel data-ui-position="css" aria-label="Semana da visita do viajante">
+                <div data-ui-calendar="circuitVisitDate" data-week-label="Sem" data-prev-label="Mês anterior" data-next-label="Próximo mês"></div>
+                <input id="circuitVisitDate" class="ui-switch-source" type="date" tabindex="-1" aria-hidden="true">
+                <p class="week-date-result" id="circuitVisitResult"></p>
+                <button class="button button-compact button-secondary" id="circuitVisitClear" type="button" data-i18n="clearDate">Limpar</button>
+                </div>
+                </div>
+                <small id="circuitVisitSummary"></small>
+                </div>
+                <div class="settings-date-field"><span data-i18n="conventionDate">Congresso (3 dias)</span>
+                <div class="date-picker" data-ui-popover>
+                <button class="button button-secondary date-picker-trigger" id="conventionTrigger" type="button" data-ui-trigger>Informar data</button>
+                <div class="week-picker-form" data-ui-panel data-ui-position="css" aria-label="Data do congresso">
+                <div data-ui-calendar="conventionDateInput" data-week-label="Sem" data-prev-label="Mês anterior" data-next-label="Próximo mês"></div>
+                <input id="conventionDateInput" class="ui-switch-source" type="date" tabindex="-1" aria-hidden="true">
+                <p class="week-date-result" id="conventionResult"></p>
+                <button class="button button-compact button-secondary" id="conventionClear" type="button" data-i18n="clearDate">Limpar</button>
+                </div>
+                </div>
+                <small id="conventionSummary"></small>
+                </div>
+                <div class="settings-date-field"><span data-i18n="assemblyDate">Assembleia do circuito</span>
+                <div class="date-picker" data-ui-popover>
+                <button class="button button-secondary date-picker-trigger" id="assemblyTrigger" type="button" data-ui-trigger>Informar data</button>
+                <div class="week-picker-form" data-ui-panel data-ui-position="css" aria-label="Data da assembleia">
+                <div data-ui-calendar="assemblyDateInput" data-week-label="Sem" data-prev-label="Mês anterior" data-next-label="Próximo mês"></div>
+                <input id="assemblyDateInput" class="ui-switch-source" type="date" tabindex="-1" aria-hidden="true">
+                <p class="week-date-result" id="assemblyResult"></p>
+                <button class="button button-compact button-secondary" id="assemblyClear" type="button" data-i18n="clearDate">Limpar</button>
+                </div>
+                </div>
+                <small id="assemblySummary"></small>
+                </div>
+                <div class="settings-date-field"><span data-i18n="memorialDate">Celebração (data manual)</span>
+                <div class="date-picker" data-ui-popover>
+                <button class="button button-secondary date-picker-trigger" id="memorialTrigger" type="button" data-ui-trigger>Informar data</button>
+                <div class="week-picker-form" data-ui-panel data-ui-position="css" aria-label="Data da Celebração">
+                <div data-ui-calendar="memorialDateInput" data-week-label="Sem" data-prev-label="Mês anterior" data-next-label="Próximo mês"></div>
+                <input id="memorialDateInput" class="ui-switch-source" type="date" tabindex="-1" aria-hidden="true">
+                <p class="week-date-result" id="memorialResult"></p>
+                <button class="button button-compact button-secondary" id="memorialClear" type="button" data-i18n="clearDate">Limpar</button>
+                </div>
+                </div>
+                <small id="memorialSummary"></small>
+                </div>
+                </div>
+                <p class="settings-note" data-i18n="sourcesResetNote">Congregação, circuito e datas são do perfil e não têm padrão de página; as opções de fonte voltam ao padrão aqui.</p>
+                </section>
+                <section class="settings-page" data-settings-panel="general" hidden>
+                <div class="settings-page-heading"><p class="eyebrow" data-i18n="settingsPageGeneral">Geral</p><h3>Exibição e desempenho</h3><p>Estas escolhas afetam o painel ou a saída do OBS conforme indicado.</p></div>
+                <div class="settings-dialog-grid">
+                <p class="settings-group-heading" data-i18n="settingsGroupAppearance">Aparência</p>
+                <label>Tema do painel<select id="quickPanelTheme"><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
+                <label><span data-i18n="panelScale">Tamanho da fonte do painel</span><select id="quickPanelScale"><option value="small" data-i18n="fontSizeSmall">Pequena</option><option value="normal" data-i18n="fontSizeDefault">Padrão</option><option value="large" data-i18n="fontSizeLarge">Grande</option></select></label>
+                <label><span data-i18n="overlayScale">Escala da saída OBS</span><select id="quickOverlayScale"><option value="small">Pequena</option><option value="normal">Normal</option><option value="large">Grande</option></select></label>
+                <p class="settings-group-heading" data-i18n="settingsGroupCover">Capa da reunião</p>
+                <label><span data-i18n="coverSourceMidweek">Capa — meio de semana</span><select id="coverSourceMidweek"><option value="publication" data-i18n="coverSourcePublication">Capa da apostila</option><option value="banner" data-i18n="coverSourceBanner">Banner da semana</option></select></label>
+                <label><span data-i18n="coverSourceWeekend">Capa — fim de semana</span><select id="coverSourceWeekend"><option value="publication" data-i18n="coverSourcePublicationWeekend">Capa da Sentinela</option><option value="banner" data-i18n="coverSourceBanner">Banner da semana</option></select></label>
+                <label>Atraso para mostrar a capa<span class="settings-number-field"><input id="quickAutoCoverDelay" type="number" min="0" max="120" step="1" inputmode="numeric"><span>segundos</span></span></label>
+                <p class="settings-group-heading" data-i18n="settingsGroupIndicator">Indicador no ar</p>
+                <label>Indicador no ar<select id="liveIndicatorStyle"><option value="dot">Somente símbolo</option><option value="vivo">Símbolo + VIVO</option><option value="live">Símbolo + LIVE</option></select></label>
+                <label>Posição do indicador<select id="liveIndicatorPosition"><option value="top-right">Superior direita</option><option value="top-left">Superior esquerda</option><option value="bottom-right">Inferior direita</option><option value="bottom-left">Inferior esquerda</option></select></label>
+                <p class="settings-group-heading" data-i18n="settingsGroupPerformance">Desempenho</p>
+                <label><span data-i18n="performanceProfile">Perfil de desempenho</span><select id="quickPerformanceMode"><option value="low">Leve</option><option value="normal">Normal</option><option value="full">Completo</option><option value="custom">Personalizado</option></select></label>
+                </div>
+                <div class="performance-custom settings-dependents" data-settings-dependents="performance" id="performanceCustom">
+                <p class="eyebrow">Ajustes do perfil</p>
+                <div class="settings-dialog-grid">
+                <label>Animações<select id="performanceAnimations"><option value="off">Desativadas</option><option value="reduced">Reduzidas</option><option value="full">Completas</option></select></label>
+                <label>Fontes online<select id="performanceOnlineFonts"><option value="true">Ativadas</option><option value="false">Desativadas</option></select></label>
+                <label>Atualização do overlay<select id="performanceFastUpdates"><option value="true">Rápida</option><option value="false">Econômica</option></select></label>
+                </div>
+                </div>
+                <div class="settings-dialog-grid">
+                <div class="settings-metrics" id="settingsMetrics"></div>
+                <div class="settings-chart" aria-label="Perfil de desempenho">
+                <div><span>Animações</span><i id="graphAnimations"></i></div>
+                <div><span>Fonte online</span><i id="graphFonts"></i></div>
+                <div><span>Atualização</span><i id="graphUpdates"></i></div>
+                </div>
+                <p class="settings-group-heading" data-i18n="settingsGroupPlayer">Player e resolução</p>
+                <label>Resolução da saída<select id="outputResolution"><option value="auto">Automática (OBS)</option><option value="720p">1280 x 720</option><option value="1080p">1920 x 1080</option><option value="4k">3840 x 2160</option></select></label>
+                <label>Player no painel<select id="panelVideoEngine"><option value="native">Padrão do navegador</option><option value="plyr">Plyr estilizado</option></select></label>
+                <label>Player no OBS<select id="overlayVideoEngine"><option value="plyr">Plyr estilizado</option><option value="native">Padrão do navegador</option></select></label>
+                <p class="settings-group-heading" data-i18n="programUpdate">Atualização do programa</p>
+                <label><span data-i18n="currentVersion">Versão atual</span><span id="updateCurrentVersion">—</span></label>
+                <label><span data-i18n="updateSituation">Situação</span><span id="updateStatus">Não verificado</span></label>
+                <label><span data-i18n="updateChannel">Canal de atualização</span><select id="updateChannel"><option value="stable" data-i18n="updateChannelStable">Estável (recomendado)</option><option value="dev" data-i18n="updateChannelDev">Teste (dev)</option><option value="alpha" data-i18n="updateChannelAlpha">Alpha (mais novo, instável)</option></select></label>
+                <p class="settings-note" id="updateChannelWarning" data-i18n="updateChannelDevWarning" hidden>Versões de teste podem ter erros. Antes da primeira, o programa guarda um backup; para voltar, escolha Estável e instale a versão estável oferecida.</p>
+                <p class="settings-note" id="updateChannelAlphaWarning" data-i18n="updateChannelAlphaWarning" hidden>Alpha é o código mais novo da main, compilado a cada mudança: pode quebrar sem aviso e não passou por nenhuma revisão de versão. Use só para testar; antes da primeira, o programa guarda um backup. Para voltar, escolha Estável, verifique e instale a versão estável oferecida.</p>
+                <p class="settings-note" id="updateDetails" hidden></p>
+                <div class="settings-row"><span class="settings-row-copy"></span><div class="settings-update-actions">
+                <button id="updateCheck" type="button" data-i18n="checkForUpdate">Verificar atualização</button>
+                <button id="updateApply" type="button" hidden>Atualizar agora</button>
+                </div></div>
+                <p class="settings-note"><span data-i18n="updateManualExit">Saída manual: baixe o executável direto das Releases do GitHub e substitua o arquivo (os dados ao lado ficam).</span> <a href="https://github.com/felipefsz/rustmeetingpanel/releases" target="_blank" rel="noopener noreferrer" data-i18n="updateManualExitLink">Abrir Releases no GitHub</a></p>
+                </div>
+                <button class="button button-secondary settings-restore-page" type="button" data-restore-page="general" data-i18n="restorePageDefaults">Restaurar padrão desta página</button>
+                <p class="settings-note">O perfil Leve funciona totalmente com os recursos já salvos. O Completo ativa fontes oficiais e animações mais suaves.</p>
+                </section>
+                <section class="settings-page" data-settings-panel="operation" hidden>
+                <div class="settings-page-heading"><p class="eyebrow" data-i18n="operationEyebrow">Operação</p><h3><span data-i18n="operationSettingsHeading">Operação assistida</span></h3><p><span data-i18n="operationSettingsDescription">Configure os recursos que ajudam o operador sem alterar automaticamente o que está no ar.</span></p></div>
+                <div class="settings-dialog-grid">
+                <p class="settings-group-heading" data-i18n="settingsGroupTimeline">Linha do tempo e ritmo</p>
+                <label><span data-i18n="timelineEnabledLabel">Linha do tempo</span><select id="timelineEnabled" name="timelineEnabled"><option value="true" data-i18n="enabled">Ativada</option><option value="false" data-i18n="disabled">Desativada</option></select></label>
+                <label><span data-i18n="timelineAutomaticLabel">Ritmo automático</span><select id="timelineAutomatic" name="timelineAutomatic"><option value="true" data-i18n="enabled">Ativado</option><option value="false" data-i18n="disabled">Desativado</option></select></label>
+                <label><span data-i18n="timelineOpeningLabel">Comentários iniciais</span><span class="settings-number-field"><input id="timelineOpeningSeconds" name="timelineOpeningSeconds" type="number" min="30" max="3600" step="30" inputmode="numeric"><span data-i18n="seconds">segundos</span></span></label>
+                <label><span data-i18n="timelineAutoPrepareLabel">Preparação automática</span><select id="timelineAutoPrepare" name="timelineAutoPrepare"><option value="true" data-i18n="enabled">Ativada</option><option value="false" data-i18n="disabled">Desativada</option></select></label>
+                <label><span data-i18n="timelineAutoStartOnHideLabel">Contar a parte ao ocultar a cena</span><select id="timelineAutoStartOnHide" name="timelineAutoStartOnHide"><option value="true" data-i18n="enabled">Ativada</option><option value="false" data-i18n="disabled">Desativada</option></select></label>
+                <label><span data-i18n="timelinePrepareLeadLabel">Antecedência do cântico</span><span class="settings-number-field"><input id="timelinePrepareLeadSeconds" name="timelinePrepareLeadSeconds" type="number" min="0" max="300" step="1" inputmode="numeric"><span data-i18n="seconds">segundos</span></span></label>
+                <label><span data-i18n="timelinePrepareAfterHideLabel">Atraso após ocultar</span><span class="settings-number-field"><input id="timelinePrepareAfterHideSeconds" name="timelinePrepareAfterHideSeconds" type="number" min="0" max="3600" step="30" inputmode="numeric"><span data-i18n="seconds">segundos</span></span></label>
+                <label><span data-i18n="timelineSongCompleteLabel">Cântico concluído a partir de</span><span class="settings-number-field"><input id="timelineSongCompletePercent" name="timelineSongCompletePercent" type="number" min="50" max="100" step="1" inputmode="numeric"><span>%</span></span></label>
+                <label><span data-i18n="timelineUnknownPolicyLabel">Duração desconhecida</span><select id="timelineUnknownPolicy" name="timelineUnknownPolicy"><option value="exclude" data-i18n="timelineUnknownExclude">Não calcular atraso</option><option value="indeterminate" data-i18n="timelineUnknownIndeterminate">Mostrar indeterminado</option></select></label>
+                <label><span data-i18n="timelinePacingToleranceLabel">Tolerância no ritmo</span><span class="settings-number-field"><input id="timelinePacingToleranceSeconds" name="timelinePacingToleranceSeconds" type="number" min="5" max="300" step="5" inputmode="numeric"><span data-i18n="seconds">segundos</span></span></label>
+                <label><span data-i18n="timelinePacingWarningLabel">Limite de atenção</span><span class="settings-number-field"><input id="timelinePacingWarningSeconds" name="timelinePacingWarningSeconds" type="number" min="30" max="1800" step="10" inputmode="numeric"><span data-i18n="seconds">segundos</span></span></label>
+                <p class="settings-group-heading" data-i18n="settingsGroupAssistance">Assistência ao operador</p>
+                <label><span data-i18n="nextCueBehaviorLabel">Comportamento da próxima deixa</span><select id="nextCueBehavior" name="nextCueBehavior"><option value="preview" data-i18n="nextCuePreview">Somente preparar</option><option value="air" data-i18n="nextCueAir">Preparar e colocar no ar</option></select></label>
+                <label><span data-i18n="multiviewEnabledLabel">Multiview</span><select id="multiviewEnabled" name="multiviewEnabled"><option value="true" data-i18n="enabled">Ativado</option><option value="false" data-i18n="disabled">Desativado</option></select></label>
+                <label><span data-i18n="preflightEnabledLabel">Checklist pré-reunião</span><select id="preflightEnabled" name="preflightEnabled"><option value="true" data-i18n="enabled">Ativado</option><option value="false" data-i18n="disabled">Desativado</option></select></label>
+                <p class="settings-group-heading" data-i18n="settingsGroupTouch">Toque e áudio</p>
+                <label><span data-i18n="touchGesturesLabel">Gestos de toque</span><select id="touchGestures" name="touchGestures"><option value="false" data-i18n="disabled">Desativados</option><option value="true" data-i18n="enabled">Ativados</option></select></label>
+                <label><span data-i18n="touchLongPressLabel">Toque longo</span><span class="settings-number-field"><input id="touchLongPressMs" name="touchLongPressMs" type="number" min="500" max="3000" step="100" inputmode="numeric"><span data-i18n="milliseconds">ms</span></span></label>
+                <label><span data-i18n="touchSwipeThresholdLabel">Distância do gesto</span><span class="settings-number-field"><input id="touchSwipeThreshold" name="touchSwipeThreshold" type="number" min="48" max="180" step="1" inputmode="numeric"><span data-i18n="pixels">px</span></span></label>
+                <label><span data-i18n="waveformMarkersLabel">Marcadores de áudio</span><select id="waveformMarkersSetting" name="waveformMarkers"><option value="auto" data-i18n="automatic">Automáticos quando disponíveis</option><option value="off" data-i18n="disabled">Desativados</option></select></label>
+                </div>
+                <button class="button button-secondary" type="button" data-restore-page="operation" data-i18n="restorePageDefaults">Restaurar padrão desta página</button>
+                <p class="settings-note" data-i18n="operationSettingsNote">Os gestos começam desligados. Marcadores só aparecem quando a mídia traz metadados reais; nenhum áudio é analisado pelo painel.</p>
+                </section>
+                <section class="settings-page" data-settings-panel="home" hidden>
+                <div class="settings-page-heading"><p class="eyebrow" data-i18n="settingsPageHome">Tela inicial</p><h3>Cartões e grade da tela inicial</h3><p>Mostrar, largura e altura de cada seção na mesma linha. A grade encolhe sozinha em tela estreita.</p></div>
+                <div class="settings-dialog-grid" id="sectionVisibilityFields">
+                <p class="settings-group-heading" data-i18n="settingsGroupGrid">Grade</p>
+                <label>Divisões da grade<select id="gridColumns"><option value="2">2 divisões</option><option value="3">3 divisões</option><option value="4">4 divisões</option><option value="5">5 divisões</option><option value="6">6 divisões</option></select></label>
+                <p class="settings-group-heading" data-i18n="settingsGroupSections">Seções</p>
+                <div class="settings-row settings-section-row" data-settings-section="presentation"><span class="settings-row-copy"><strong>Apresentação</strong></span><span class="settings-row-controls"><label class="settings-subcontrol"><span data-i18n="show">Exibir</span><select data-section-visibility="presentation"><option value="true">Mostrar</option><option value="false">Ocultar</option></select></label><label class="settings-subcontrol"><span data-i18n="sectionWidth">Largura</span><select data-section-size="presentation"></select></label><label class="settings-subcontrol"><span data-i18n="sectionHeight">Altura</span><select data-section-height="presentation"></select></label></span></div>
+                <div class="settings-row settings-section-row" data-settings-section="timer"><span class="settings-row-copy"><strong>Temporizador</strong></span><span class="settings-row-controls"><label class="settings-subcontrol"><span data-i18n="show">Exibir</span><select data-section-visibility="timer"><option value="true">Mostrar</option><option value="false">Ocultar</option></select></label><label class="settings-subcontrol"><span data-i18n="sectionWidth">Largura</span><select data-section-size="timer"></select></label><label class="settings-subcontrol"><span data-i18n="sectionHeight">Altura</span><select data-section-height="timer"></select></label></span></div>
+                <div class="settings-row settings-section-row" data-settings-section="program"><span class="settings-row-copy"><strong>Programa</strong></span><span class="settings-row-controls"><label class="settings-subcontrol"><span data-i18n="show">Exibir</span><select data-section-visibility="program"><option value="true">Mostrar</option><option value="false">Ocultar</option></select></label><label class="settings-subcontrol"><span data-i18n="sectionWidth">Largura</span><select data-section-size="program"></select></label><label class="settings-subcontrol"><span data-i18n="sectionHeight">Altura</span><select data-section-height="program"></select></label></span></div>
+                <div class="settings-row settings-section-row" data-settings-section="media"><span class="settings-row-copy"><strong>Mídia</strong></span><span class="settings-row-controls"><label class="settings-subcontrol"><span data-i18n="show">Exibir</span><select data-section-visibility="media"><option value="true">Mostrar</option><option value="false">Ocultar</option></select></label><label class="settings-subcontrol"><span data-i18n="sectionWidth">Largura</span><select data-section-size="media"></select></label><label class="settings-subcontrol"><span data-i18n="sectionHeight">Altura</span><select data-section-height="media"></select></label></span></div>
+                <div class="settings-row settings-section-row" data-settings-section="speakers"><span class="settings-row-copy"><strong>Lower thirds</strong></span><span class="settings-row-controls"><label class="settings-subcontrol"><span data-i18n="show">Exibir</span><select data-section-visibility="speakers"><option value="true">Mostrar</option><option value="false">Ocultar</option></select></label><label class="settings-subcontrol"><span data-i18n="sectionWidth">Largura</span><select data-section-size="speakers"></select></label><label class="settings-subcontrol"><span data-i18n="sectionHeight">Altura</span><select data-section-height="speakers"></select></label></span></div>
+                <div class="settings-row settings-section-row" data-settings-section="resource"><span class="settings-row-copy"><strong>Códigos QR</strong></span><span class="settings-row-controls"><label class="settings-subcontrol"><span data-i18n="show">Exibir</span><select data-section-visibility="resource"><option value="true">Mostrar</option><option value="false">Ocultar</option></select></label><label class="settings-subcontrol"><span data-i18n="sectionWidth">Largura</span><select data-section-size="resource"></select></label><label class="settings-subcontrol"><span data-i18n="sectionHeight">Altura</span><select data-section-height="resource"></select></label></span></div>
+                <div class="settings-row settings-section-row" data-settings-section="settings"><span class="settings-row-copy"><strong>Preferências</strong></span><span class="settings-row-controls"><label class="settings-subcontrol"><span data-i18n="show">Exibir</span><select data-section-visibility="settings"><option value="true">Mostrar</option><option value="false">Ocultar</option></select></label><label class="settings-subcontrol"><span data-i18n="sectionWidth">Largura</span><select data-section-size="settings"></select></label><label class="settings-subcontrol"><span data-i18n="sectionHeight">Altura</span><select data-section-height="settings"></select></label></span></div>
+                </div>
+                <button class="button button-secondary settings-restore-page" type="button" data-restore-page="home" data-i18n="restorePageDefaults">Restaurar padrão desta página</button>
+                </section>
+                <section class="settings-page" data-settings-panel="obs" hidden>
+                <div class="settings-page-heading"><p class="eyebrow" data-i18n="settingsPageObs">Saída OBS</p><h3>Lower thirds e códigos QR</h3><p>O que aparece na saída do OBS: identificação de pessoas e materiais com QR.</p></div>
+                <div class="settings-dialog-grid">
+                <p class="settings-group-heading" data-i18n="settingsGroupLowerThirds">Lower thirds</p>
+                <label>Slots disponíveis<select id="quickSpeakerSlotCount"><option value="2">2 lower thirds</option><option value="4">4 lower thirds</option></select></label>
+                <label>Distribuição<select id="quickLowerThirdLayout"><option value="split">Dividir automaticamente</option><option value="manual">Posições manuais</option></select></label>
+                </div>
+                <div class="section-size-settings settings-dependents" data-settings-dependents="lower-third-layout" id="quickSpeakerPositions">
+                <p class="eyebrow">Posição manual por slot</p>
+                <div class="section-size-grid">
+                <label>LT 1<select data-quick-speaker-position="0"><option value="left">Esquerda</option><option value="center">Centro</option><option value="right">Direita</option></select></label>
+                <label>LT 2<select data-quick-speaker-position="1"><option value="left">Esquerda</option><option value="center">Centro</option><option value="right">Direita</option></select></label>
+                <label>LT 3<select data-quick-speaker-position="2"><option value="left">Esquerda</option><option value="center">Centro</option><option value="right">Direita</option></select></label>
+                <label>LT 4<select data-quick-speaker-position="3"><option value="left">Esquerda</option><option value="center">Centro</option><option value="right">Direita</option></select></label>
+                </div>
+                </div>
+                <div class="settings-dialog-grid">
+                <label>Nomes longos<select id="quickLowerThirdLongName"><option value="shrink">Reduzir a fonte</option><option value="grow">Aumentar a altura</option></select></label>
+                <p class="settings-group-heading" data-i18n="settingsGroupQr">Códigos QR</p>
+                <label>QR dentro de partes compatíveis<select id="qrInPartEnabled"><option value="true">Permitir</option><option value="false">Não permitir</option></select></label>
+                <label>Referências automáticas<select id="qrSelectionMode"><option value="all">Todas as reconhecidas</option><option value="selected">Somente as selecionadas</option></select></label>
+                </div>
+                <div class="qr-part-list" id="qrPartList"></div>
+                <div class="settings-dialog-grid">
+                <label>Detalhes na tela<select id="qrDisplayMode"><option value="simple">Simples: título e QR</option><option value="detailed">Detalhada: título, descrição e QR</option></select></label>
+                <label>Materiais múltiplos do estudo<select id="studyMaterialRotationMode"><option value="manual">Manual: usar o primeiro</option><option value="auto">Automático: alternar materiais</option></select></label>
+                <label class="settings-dependent">Tempo de alternância<input id="studyMaterialRotationSeconds" type="number" min="2" max="120" step="1" value="5"><small>Segundos entre seção, história, imagem e QR.</small></label>
+                </div>
+                <div class="part-visual-list" id="partVisualList"></div>
+                <button class="button button-secondary settings-restore-page" type="button" data-restore-page="obs" data-i18n="restorePageDefaults">Restaurar padrão desta página</button>
+                <p class="settings-note">A opção Personalizado permanece disponível para criar uma tela com qualquer título e link válido.</p>
+                </section>
+                <section class="settings-page" data-settings-panel="media" hidden>
+                <div class="settings-page-heading"><p class="eyebrow" data-i18n="settingsPageMedia">Mídia e fontes</p><h3>Origem, qualidade e cache das mídias</h3><p>O conteúdo oficial é prioritário. Playlist e cache local são complementos opcionais.</p></div>
+                <div class="settings-dialog-grid">
+                <p class="settings-group-heading" data-i18n="settingsGroupContent">Conteúdo</p>
+                <label>Idioma do conteúdo<select id="sourceLanguage" aria-describedby="sourceLanguageHelp"></select><small id="sourceLanguageHelp">Altera a fonte usada na próxima atualização da semana.</small></label>
+                <label>Prioridade da fonte<select id="officialFirst"><option value="true">Oficial primeiro</option><option value="false">Preferir complemento quando disponível</option></select></label>
+                <label>Playlists JW Library<select id="allowPlaylist"><option value="true">Permitir importação</option><option value="false">Desativar importação</option></select></label>
+                <label>Cache local do JW Library<select id="jwLibraryMode"><option value="off">Desativado</option><option value="fallback">Usar somente como reserva</option></select></label>
+                <p class="settings-group-heading" data-i18n="settingsGroupMedia">Qualidade e cache</p>
+                <label>Qualidade de vídeo<select id="videoQuality" aria-describedby="videoQualityHelp"><option value="1080p">1080p (Alta)</option><option value="720p">720p (Média)</option><option value="480p">480p (Baixa)</option><option value="360p">360p</option><option value="240p">240p</option></select><small id="videoQualityHelp">Teto dos próximos downloads de vídeo e cânticos; vale ao atualizar a semana. Menor qualidade baixa mais rápido e ocupa menos espaço.</small></label>
+                <label>Semanas no cache<select id="quickCacheWeeks"><option value="3">3 semanas</option><option value="5">5 semanas</option><option value="8">8 semanas</option><option value="12">12 semanas</option><option value="26">26 semanas</option><option value="52">52 semanas</option></select></label>
+                <label><span data-i18n="cacheMaxSize">Tamanho máximo do cache</span><select id="quickCacheMaxGb"><option value="2">2 GB</option><option value="4">4 GB</option><option value="8">8 GB</option><option value="16">16 GB</option><option value="32">32 GB</option><option value="64">64 GB</option></select></label>
+                <label><span data-i18n="storage">Armazenamento</span><span id="cacheStorageMeter">—</span></label>
+                <div class="settings-row"><span class="settings-row-copy"><strong data-i18n="freeSpace">Liberar espaço agora</strong></span><button class="button" id="cachePrune" type="button" data-i18n="freeSpace">Liberar espaço agora</button></div>
+                <p class="settings-group-heading" data-i18n="settingsGroupDownloads">Downloads e cache</p>
+                <label><span data-i18n="mediaDownloadLabel">Baixar mídias neste computador</span><select id="mediaDownloadEnabled" name="mediaDownloadEnabled"><option value="true" data-i18n="enabled">Ativado</option><option value="false" data-i18n="disabled">Desativado</option></select></label>
+                <label>Revalidar cache<span class="settings-number-field"><input id="cacheRevalidateHours" type="number" min="1" max="720" step="1" inputmode="numeric"><span>horas</span></span></label>
+                <p class="settings-group-heading" data-i18n="settingsGroupCatalog">Catálogo WOL</p>
+                <label><span data-i18n="wolCatalogMode">Catálogo bibliográfico WOL</span><select id="wolCatalogMode"><option value="suggest" data-i18n="wolCatalogSuggest">Complementar referências reconhecidas</option><option value="off" data-i18n="wolCatalogDisabled">Desativado</option></select></label>
+                <label class="settings-dependent"><span data-i18n="wolCatalogRefreshDays">Atualizar catálogo a cada</span><span class="settings-number-field"><input id="wolCatalogRefreshDays" type="number" min="1" max="30" step="1" inputmode="numeric"><span data-i18n="days">dias</span></span></label>
+                </div>
+                <p class="settings-note" id="jwLibraryStatus">Verificando a disponibilidade local do JW Library.</p>
+                <div class="settings-inline-action"><p class="settings-note" id="wolCatalogStatus" data-i18n="wolCatalogStatusMissing">O catálogo WOL ainda não foi atualizado.</p><button class="button button-modal-save" id="refreshWolCatalog" type="button" data-i18n="wolCatalogRefresh">Atualizar catálogo</button></div>
+                <button class="button button-secondary settings-restore-page" type="button" data-restore-page="media" data-i18n="restorePageDefaults">Restaurar padrão desta página</button>
+                </section>
+                <section class="settings-page" data-settings-panel="shortcuts" hidden>
+                <div class="shortcut-heading">
+                <div><p class="eyebrow">Atalhos de teclado</p><h3>Comandos do operador</h3><p>Os atalhos só funcionam fora de campos de texto e desta janela.</p></div>
+                <button class="button shortcut-add" id="addShortcut" type="button">Adicionar atalho</button>
+                </div>
+                <div class="shortcut-list" id="shortcutList"></div>
+                <button class="button button-secondary settings-restore-page" type="button" data-restore-page="shortcuts" data-i18n="restorePageDefaults">Restaurar padrão desta página</button>
+                </section>
+                <section class="settings-page" data-settings-panel="backup" hidden>
+                <div class="settings-page-heading"><p class="eyebrow" data-i18n="settingsPageBackup">Backup e restaurar</p><h3>Backup, diagnóstico e padrões</h3><p><span data-i18n="resetAllHonest">Apaga já as preferências do painel (aparência, grade, operação, fontes, atalhos e seleções de QR das partes), sem esperar o Aplicar. Preserva congregação, circuito e datas, perfis (inclusive capa e cântico de abertura), QR personalizados, rede local/OBS, a semana carregada e os arquivos em cache.</span></p></div>
+                <p class="settings-group-heading" data-i18n="settingsGroupBackup">Backup e relatórios</p>
+                <div class="settings-reset-panel">
+                <button class="button button-reset" id="exportBackup" type="button"><strong data-i18n="exportBackup">Exportar backup</strong><span data-i18n="exportBackupHint">Configurações, oradores e mídias. Sem cache, senhas nem pareamentos.</span></button>
+                <button class="button button-reset" id="restoreBackup" type="button"><strong data-i18n="restoreBackup">Restaurar de arquivo</strong><span data-i18n="restoreBackupHint">Mostra um resumo antes de substituir.</span></button>
+                <input id="restoreBackupFile" type="file" accept=".json,application/json" hidden>
+                <button class="button button-reset" id="copyDiagnostics" type="button"><strong data-i18n="copyDiagnostics">Copiar diagnóstico</strong><span data-i18n="copyDiagnosticsHint">Versão, semana, cache e estado — sem dados pessoais.</span></button>
+                <button class="button button-reset" id="copyReport" type="button"><strong data-i18n="copyReport">Copiar relatório da reunião</strong><span data-i18n="copyReportHint">Partes, planejado e tempo real.</span></button>
+                <button class="button button-reset" id="resetShortcuts" type="button"><strong>Atalhos</strong><span>Restaura apenas as teclas.</span></button>
+                <button class="button button-reset" id="resetLayout" type="button"><strong>Ordem e grade</strong><span>Restaura posição, largura, altura e visibilidade das seções.</span></button>
+                <button class="button button-reset-danger" id="resetAllSettings" type="button"><strong>Tudo</strong><span data-i18n="resetAllHonest">Apaga já as preferências do painel (aparência, grade, operação, fontes, atalhos e seleções de QR das partes), sem esperar o Aplicar. Preserva congregação, circuito e datas, perfis (inclusive capa e cântico de abertura), QR personalizados, rede local/OBS, a semana carregada e os arquivos em cache.</span></button>
+                </div>
+                </section>
                 </div>
             </div>
             <div class="settings-modal-footer">
