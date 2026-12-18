@@ -137,6 +137,7 @@ const elements = {
     speakerPositionFields: [...document.querySelectorAll("[data-speaker-position]")],
     speakerSlotCount: document.querySelector("#speakerSlotCount"),
     lowerThirdLongName: document.querySelector("#lowerThirdLongName"),
+    lowerThirdTwoLayout: document.querySelector("#lowerThirdTwoLayout"),
     slotCountLabel: document.querySelector(".slot-count"),
     speakerHeading: document.querySelector("#speakerHeading"),
     lowerThirdLayout: document.querySelector("#lowerThirdLayout"),
@@ -207,6 +208,8 @@ const elements = {
     confirmDialog: document.querySelector("#confirmDialog"),
     confirmTitle: document.querySelector("#confirmTitle"),
     confirmMessage: document.querySelector("#confirmMessage"),
+    confirmAction: document.querySelector("#confirmAction"),
+    confirmCancel: document.querySelector("#confirmCancel"),
     openSettings: document.querySelector("#openSettings"),
     openSettingsPanel: document.querySelector("#openSettingsPanel"),
     settingsDialog: document.querySelector("#settingsDialog"),
@@ -247,6 +250,11 @@ const elements = {
     timelineOpeningSeconds: document.querySelector("#timelineOpeningSeconds"),
     openingCommentsSeconds: document.querySelector("#openingCommentsSeconds"),
     closingCommentsSeconds: document.querySelector("#closingCommentsSeconds"),
+    timelineTimerStepEnabled: document.querySelector("#timelineTimerStepEnabled"),
+    timelineAutoStartMode: document.querySelector("#timelineAutoStartMode"),
+    meetingTimeSource: document.querySelector("#meetingTimeSource"),
+    meetingTimeManual: document.querySelector("#meetingTimeManual"),
+    timelineAutoStartLeadSeconds: document.querySelector("#timelineAutoStartLeadSeconds"),
     timelineAutoPrepare: document.querySelector("#timelineAutoPrepare"),
     timelineAutoStartOnHide: document.querySelector("#timelineAutoStartOnHide"),
     mediaDownloadEnabled: document.querySelector("#mediaDownloadEnabled"),
@@ -296,6 +304,7 @@ const elements = {
     quickSpeakerSlotCount: document.querySelector("#quickSpeakerSlotCount"),
     quickLowerThirdLayout: document.querySelector("#quickLowerThirdLayout"),
     quickLowerThirdLongName: document.querySelector("#quickLowerThirdLongName"),
+    quickLowerThirdTwoLayout: document.querySelector("#quickLowerThirdTwoLayout"),
     quickSpeakerPositions: document.querySelector("#quickSpeakerPositions"),
     quickSpeakerPositionFields: [...document.querySelectorAll("[data-quick-speaker-position]")],
     gridColumns: document.querySelector("#gridColumns"),
@@ -651,6 +660,7 @@ function defaultPanelSettings() {
         speakerPositions: ["left", "center", "right", "right"],
         speakerSlotCount: 2,
         lowerThirdLongName: "shrink",
+        lowerThirdTwoLayout: "content",
         panelTheme: "dark",
         cacheWeeks: 3,
         cacheMaxGb: 8,
@@ -675,6 +685,11 @@ function defaultPanelSettings() {
         timelineOpeningSeconds: 300,
         openingCommentsSeconds: 0,
         closingCommentsSeconds: 180,
+        timelineTimerStepEnabled: true,
+        timelineAutoStartMode: "off",
+        meetingTimeSource: "hub",
+        meetingTimeManual: "",
+        timelineAutoStartLeadSeconds: 60,
         timelineAutoPrepare: true,
         timelineAutoStartOnHide: true,
         mediaDownloadEnabled: true,
@@ -3006,6 +3021,11 @@ function operationSettings(settings = state?.settings || {}) {
         timelineEnabled: settings.timelineEnabled !== false,
         timelineAutomatic: settings.timelineAutomatic !== false,
         timelineOpeningSeconds: Math.max(30, Math.min(3600, numberOr(settings.timelineOpeningSeconds, 300))),
+        timelineTimerStepEnabled: settings.timelineTimerStepEnabled !== false,
+        timelineAutoStartMode: settings.timelineAutoStartMode === "auto" ? "auto" : "off",
+        meetingTimeSource: settings.meetingTimeSource === "manual" ? "manual" : "hub",
+        meetingTimeManual: /^\d{2}:\d{2}$/.test(String(settings.meetingTimeManual || "")) ? settings.meetingTimeManual : "",
+        timelineAutoStartLeadSeconds: Math.max(0, Math.min(3600, numberOr(settings.timelineAutoStartLeadSeconds, 60))),
         timelineAutoPrepare: settings.timelineAutoPrepare !== false,
         timelineAutoStartOnHide: settings.timelineAutoStartOnHide !== false,
         mediaDownloadEnabled: settings.mediaDownloadEnabled !== false,
@@ -3134,7 +3154,9 @@ function timelineItems() {
                 ...item,
                 id: String(item.id),
                 kind: String(item.kind || "part"),
-                title: item.id === "closing-comments"
+                title: item.id === "pre-meeting-timer"
+                    ? uiText("timelineTimerTitle", "Cronômetro")
+                    : item.id === "closing-comments"
                     ? uiText("timelineClosingTitle", "Comentários finais")
                     : item.id === "opening-comments"
                         ? uiText("timelineOpeningTitle", "Comentários iniciais")
@@ -3278,7 +3300,7 @@ function renderTimelineTrack() {
         ? String(state?.operation?.timeline?.selectedItemId || "") : "";
     const activeId = String(state?.operation?.timeline?.activeItemId || "");
     const expectedId = String(state?.operation?.timeline?.expectedItemId || "");
-    const signature = JSON.stringify([interfaceLocale(), selectedId, timelineSelectedId, activeId, expectedId,
+    const signature = JSON.stringify([interfaceLocale(), selectedId, timelineSelectedId, activeId, expectedId, timelinePhase,
         items.map((item) => [item.id, item.kind, item.title, item.duration, item.known, item.sectionKey || item.part?.sectionKey])]);
     if (signature === timelineTrackSignature && track.children.length) {
         track.hidden = !items.some((item) => item.kind === "part" || item.kind === "song");
@@ -3289,10 +3311,14 @@ function renderTimelineTrack() {
     const fragment = document.createDocumentFragment();
     items.forEach((item) => {
         const openingFlow = item.kind === "song" && item.defaultSelected === true;
-        const segment = item.kind === "part" || openingFlow ? document.createElement("button") : document.createElement("div");
+        const timerFlow = item.id === "pre-meeting-timer";
+        const closingFlow = item.id === "closing-comments"
+            && (item.id === expectedId || item.id === activeId)
+            && timelinePhase !== "running" && timelinePhase !== "idle" && timelinePhase !== "complete";
+        const segment = item.kind === "part" || openingFlow || timerFlow || closingFlow ? document.createElement("button") : document.createElement("div");
         // A button cannot be a listitem; non-interactive segments are
         // labelled images so their aria-label is actually exposed.
-        if (item.kind === "part" || openingFlow) segment.type = "button";
+        if (item.kind === "part" || openingFlow || timerFlow || closingFlow) segment.type = "button";
         else segment.setAttribute("role", "img");
         segment.className = "timeline-segment";
         segment.dataset.section = String(item.sectionKey || item.part?.sectionKey || (item.kind === "song" ? "song" : "neutral"));
@@ -3333,6 +3359,19 @@ function renderTimelineTrack() {
             hint.textContent = `▶ ${uiText("openingSongFlowHint", "Exibir cântico + cronômetro")}`;
             segment.append(hint);
             segment.addEventListener("click", () => void runOpeningSongFlow());
+        }
+        else if (timerFlow) {
+            segment.classList.add("is-opening-flow");
+            segment.title = uiText("timelineTimerFlow", "Mostrar cronômetro e iniciar a contagem");
+            const hint = document.createElement("span");
+            hint.className = "timeline-segment-hint";
+            hint.textContent = `▶ ${uiText("timelineShowTimer", "Mostrar cronômetro")}`;
+            segment.append(hint);
+            segment.addEventListener("click", () => void runTimerStepFlow());
+        }
+        else if (closingFlow) {
+            segment.title = uiText("timelineClosingManual", "Comentários finais: só começam ao clicar (manual)");
+            segment.addEventListener("click", () => void startClosingComments());
         }
         fragment.append(segment);
     });
@@ -3771,6 +3810,241 @@ async function runOpeningSongFlowOnce() {
     return played;
 }
 
+// ---- Pre-meeting countdown step + generic next-step flow ----
+// Order: Mostrar cronômetro -> Iniciar cronômetro (agora ou no horário
+// previsto) -> Iniciar mídia (cântico) -> capa/comentários -> parte ->
+// ... -> comentários finais (manual) -> cântico final. The song alone
+// also starts the meeting session (backend set_automatic_media).
+let timerStepShown = false;
+let scheduledCountdownAt = 0; // epoch ms; 0 = none armed by the modal
+let timerStepBusy = false; // reentry lock: double click/interval overlap
+let timerStepDay = ""; // day the shown/scheduled state belongs to
+function resetTimerStepState() {
+    timerStepShown = false;
+    scheduledCountdownAt = 0;
+    timerStepDay = "";
+}
+function timerClockMode() {
+    return state?.timer?.displayMode === "clock";
+}
+async function showTimerStep() {
+    if (timerStepBusy) return;
+    timerStepBusy = true;
+    try {
+        if (!timerClockMode()) {
+            await timerAction("setDuration", operationSettings().timelineOpeningSeconds);
+        }
+        if (!(state?.overlay?.visible && state.overlay.mode === "timer")) {
+            await togglePresentation("timer");
+        }
+        timerStepShown = true;
+        timerStepDay = new Date().toDateString();
+        renderTimelineNextPart(operationSettings().timelineEnabled);
+    } finally { timerStepBusy = false; }
+}
+async function startCountdownNow(remainingSeconds) {
+    if (timerStepBusy) return;
+    timerStepBusy = true;
+    try {
+        scheduledCountdownAt = 0; // manual start cancels any schedule
+        if (timerClockMode()) {
+            // Clock mode never counts: just show it, step is done.
+            if (!(state?.overlay?.visible && state.overlay.mode === "timer")) {
+                await togglePresentation("timer");
+            }
+            timerStepShown = true;
+            timerStepDay = new Date().toDateString();
+            return;
+        }
+        const seconds = Math.max(1, Math.round(remainingSeconds
+            || operationSettings().timelineOpeningSeconds));
+        await timerAction("setDuration", seconds);
+        if (!(state?.overlay?.visible && state.overlay.mode === "timer")) {
+            await togglePresentation("timer");
+        }
+        timerStepShown = true;
+        timerStepDay = new Date().toDateString();
+        await timerAction("start");
+    } finally { timerStepBusy = false; }
+}
+// Meeting start TODAY only: hub picks by today's weekday (never the
+// loaded week's type); manual time only fires on a configured meeting
+// day (hub/profile days), never every day.
+function meetingStartToday() {
+    const settings = operationSettings();
+    const today = new Date().getDay();
+    const mt = lastCalendarData?.meetingTimes;
+    const isMeetingDay = mt
+        && (Number(mt.midweekDay) === today || Number(mt.weekendDay) === today);
+    let time = "";
+    if (settings.meetingTimeSource === "manual") {
+        if (!isMeetingDay) return null;
+        time = settings.meetingTimeManual;
+    } else {
+        if (!mt || !isMeetingDay) return null;
+        time = String((Number(mt.weekendDay) === today
+            ? mt.weekendTime : mt.midweekTime) || "").slice(0, 5);
+    }
+    const match = /^(\d{2}):(\d{2})$/.exec(time);
+    if (!match) return null;
+    const at = new Date();
+    at.setHours(Number(match[1]), Number(match[2]), 0, 0);
+    return at;
+}
+let timerModalSchedule = null; // {at, label} while the choice modal is open
+function restoreConfirmLabels() {
+    if (elements.confirmAction) {
+        elements.confirmAction.textContent = uiText("confirm", "Confirmar");
+        elements.confirmAction.classList.add("button-modal-danger");
+    }
+    if (elements.confirmCancel) {
+        elements.confirmCancel.textContent = uiText("cancel", "Cancelar");
+    }
+}
+async function runTimerStepFlow() {
+    if (timerStepBusy) return;
+    const phase = String(state?.operation?.timeline?.phase || "idle");
+    const activeId = String(state?.operation?.timeline?.activeItemId || "");
+    if (activeId === "pre-meeting-timer" && phase === "running") return;
+    if (timerClockMode()) { await showTimerStep(); return; }
+    if (!timerStepShown && !(state?.overlay?.visible && state.overlay.mode === "timer")) {
+        await showTimerStep();
+        return;
+    }
+    // Shown, not counting: explicit choice now vs scheduled time.
+    const startAt = meetingStartToday();
+    if (!startAt || startAt.getTime() <= Date.now()) {
+        await startCountdownNow();
+        return;
+    }
+    if (pendingConfirmAction || elements.confirmDialog.open) return;
+    const timeLabel = startAt.toLocaleTimeString(interfaceLocale(),
+        { hour: "2-digit", minute: "2-digit" });
+    timerModalSchedule = { at: startAt.getTime(), label: timeLabel };
+    pendingConfirmAction = () => { timerModalSchedule = null; void startCountdownNow(); };
+    elements.confirmTitle.textContent = uiText("timelineStartCountdownTitle", "Iniciar cronômetro?");
+    elements.confirmMessage.textContent = uiTextFormat("timelineStartCountdownMessage",
+        "Iniciar agora começa a contagem já. Programar deixa para zerar às {time} (horário da reunião). Fechar não faz nada.",
+        { time: timeLabel });
+    if (elements.confirmAction) {
+        elements.confirmAction.textContent = uiText("timelineStartNow", "Iniciar agora");
+        elements.confirmAction.classList.remove("button-modal-danger");
+    }
+    if (elements.confirmCancel) {
+        elements.confirmCancel.textContent = uiTextFormat("timelineScheduleFor",
+            "Programar para {time}", { time: timeLabel });
+    }
+    showDialog(elements.confirmDialog);
+    elements.confirmDialog.addEventListener("close", () => {
+        // X/Esc/backdrop: only closes, never schedules.
+        timerModalSchedule = null;
+        pendingConfirmAction = null;
+        restoreConfirmLabels();
+    }, { once: true });
+}
+async function startClosingComments() {
+    if (timerStepBusy) return;
+    timerStepBusy = true;
+    try {
+        // Manual only: nothing automatic ever starts this segment.
+        const seconds = Math.max(1, Math.min(900,
+            Number(state?.settings?.closingCommentsSeconds) || 180));
+        await timerAction("setDuration", seconds);
+        await timerAction("start");
+        notifyKey("timelineClosingStarted", "Comentários finais contando.");
+    } finally { timerStepBusy = false; }
+}
+// Auto mode: show the countdown leadSeconds before it must start so it
+// zeroes exactly at the meeting time; cover then follows (auto-cover).
+let autoCountdownDoneFor = "";
+function checkAutoCountdown() {
+    const settings = operationSettings();
+    const phase = String(state?.operation?.timeline?.phase || "idle");
+    const now = Date.now();
+    // Expiry/reset: state from another day, a finished meeting, or a
+    // schedule long past never fires late.
+    if (timerStepDay && timerStepDay !== new Date().toDateString()) resetTimerStepState();
+    if (phase === "complete") resetTimerStepState();
+    if (scheduledCountdownAt && phase !== "idle") scheduledCountdownAt = 0;
+    if (scheduledCountdownAt && now > scheduledCountdownAt + 120000) {
+        scheduledCountdownAt = 0;
+    }
+    if (timerClockMode()) return;
+    if (scheduledCountdownAt && phase === "idle") {
+        const startAt = scheduledCountdownAt - settings.timelineOpeningSeconds * 1000;
+        if (now >= startAt) {
+            const remaining = Math.max(1, (scheduledCountdownAt - now) / 1000);
+            scheduledCountdownAt = 0;
+            void startCountdownNow(remaining);
+        }
+        return;
+    }
+    if (settings.timelineAutoStartMode !== "auto" || !settings.timelineTimerStepEnabled) return;
+    if (phase !== "idle") return;
+    const startAt = meetingStartToday();
+    if (!startAt) return;
+    const key = startAt.toISOString();
+    if (autoCountdownDoneFor === key) return;
+    const showAt = startAt.getTime()
+        - (settings.timelineOpeningSeconds + settings.timelineAutoStartLeadSeconds) * 1000;
+    const countAt = startAt.getTime() - settings.timelineOpeningSeconds * 1000;
+    if (now >= countAt && now < startAt.getTime()) {
+        autoCountdownDoneFor = key;
+        void startCountdownNow((startAt.getTime() - now) / 1000);
+    } else if (now >= showAt && now < countAt && !timerStepShown) {
+        void showTimerStep();
+    }
+}
+window.setInterval(checkAutoCountdown, 15000);
+// Generic "next step" for the timeline button: works for timer, song,
+// comments, parts and closing comments alike.
+function nextTimelineStep() {
+    const settings = operationSettings();
+    const timeline = state?.operation?.timeline || {};
+    const phase = String(timeline.phase || "idle");
+    const activeId = String(timeline.activeItemId || "");
+    const expectedId = String(timeline.expectedItemId || "");
+    const items = timelineItems();
+    const hasTimerStep = settings.timelineTimerStepEnabled
+        && items.some((item) => item.id === "pre-meeting-timer");
+    if (phase === "idle" || phase === "complete") {
+        if (hasTimerStep && phase === "idle") {
+            const shown = timerStepShown
+                || (state?.overlay?.visible && state.overlay.mode === "timer");
+            if (shown && timerClockMode()) {
+                return { label: uiText("timelineStartMedia", "Iniciar mídia"), run: runOpeningSongFlow };
+            }
+            return shown
+                ? { label: uiText("timelineStartTimer", "Iniciar cronômetro"), run: runTimerStepFlow }
+                : { label: uiText("timelineShowTimer", "Mostrar cronômetro"), run: runTimerStepFlow };
+        }
+        return { label: uiText("timelineStartMedia", "Iniciar mídia"), run: runOpeningSongFlow };
+    }
+    if (activeId === "pre-meeting-timer") {
+        return phase === "running"
+            ? { label: uiText("timelineStartMedia", "Iniciar mídia"), run: runOpeningSongFlow }
+            : { label: uiText("timelineStartTimer", "Iniciar cronômetro"), run: runTimerStepFlow };
+    }
+    if (activeId === "opening-comments" && phase === "waiting") {
+        return { label: uiText("timelineStartOpeningComments", "Iniciar comentários iniciais"),
+            run: () => togglePresentation("cover") };
+    }
+    if (activeId === "closing-comments" && phase !== "running") {
+        return { label: uiText("timelineStartClosingComments", "Iniciar comentários finais"),
+            run: startClosingComments };
+    }
+    if (expectedId === "closing-comments" && phase !== "running") {
+        return { label: uiText("timelineStartClosingComments", "Iniciar comentários finais"),
+            run: startClosingComments };
+    }
+    const onAir = Boolean(state?.overlay?.visible && state.overlay.mode === "part");
+    return {
+        label: onAir ? uiText("timelineHidePart", "Ocultar parte")
+            : uiText("timelineShowNextPart", "Mostrar próxima parte"),
+        run: () => togglePresentation("part")
+    };
+}
+
 function toggleMultiviewPanel() {
     const settings = operationSettings();
     if (!settings.multiviewEnabled || !elements.multiviewPanel) return;
@@ -4092,6 +4366,9 @@ function syncSettingsDependents() {
     for (const field of [elements.timelineAutomatic, elements.timelineOpeningSeconds,
         elements.openingCommentsSeconds, elements.closingCommentsSeconds,
         elements.timelineAutoPrepare, elements.timelineAutoStartOnHide,
+        elements.timelineTimerStepEnabled, elements.timelineAutoStartMode,
+        elements.meetingTimeSource, elements.meetingTimeManual,
+        elements.timelineAutoStartLeadSeconds,
         elements.timelinePrepareLeadSeconds, elements.timelinePrepareAfterHideSeconds,
         elements.timelineSongCompletePercent, elements.timelineUnknownPolicy,
         elements.timelinePacingToleranceSeconds, elements.timelinePacingWarningSeconds]) {
@@ -4219,6 +4496,7 @@ function syncSettingsDraftForm() {
     elements.quickSpeakerSlotCount.value = String(Number(settings.speakerSlotCount) === 4 ? 4 : 2);
     elements.quickLowerThirdLayout.value = settings.lowerThirdLayout === "manual" ? "manual" : "split";
     elements.quickLowerThirdLongName.value = settings.lowerThirdLongName === "grow" ? "grow" : "shrink";
+    if (elements.quickLowerThirdTwoLayout) elements.quickLowerThirdTwoLayout.value = settings.lowerThirdTwoLayout === "grid" ? "grid" : "content";
     elements.quickSpeakerPositionFields.forEach((field, index) => { field.value = settings.speakerPositions?.[index] || "center"; });
     elements.nextCueBehavior.value = settings.nextCueBehavior === "air" ? "air" : "preview";
     elements.timelineEnabled.value = String(settings.timelineEnabled !== false);
@@ -4227,6 +4505,12 @@ function syncSettingsDraftForm() {
     if (elements.openingCommentsSeconds) elements.openingCommentsSeconds.value = String(Math.max(0, Math.min(900, Number(settings.openingCommentsSeconds) || 0)));
     if (elements.closingCommentsSeconds) elements.closingCommentsSeconds.value = String(Math.max(0, Math.min(900, settings.closingCommentsSeconds === undefined ? 180 : Number(settings.closingCommentsSeconds) || 0)));
     elements.timelineAutoPrepare.value = String(settings.timelineAutoPrepare !== false);
+    if (elements.timelineTimerStepEnabled) elements.timelineTimerStepEnabled.value = String(settings.timelineTimerStepEnabled !== false);
+    if (elements.timelineAutoStartMode) elements.timelineAutoStartMode.value = settings.timelineAutoStartMode === "auto" ? "true" : "false";
+    if (elements.meetingTimeSource) elements.meetingTimeSource.value = settings.meetingTimeSource === "manual" ? "manual" : "hub";
+    { const row = document.querySelector("#meetingTimeManualRow"); if (row) row.hidden = elements.meetingTimeSource?.value !== "manual"; }
+    if (elements.meetingTimeManual) elements.meetingTimeManual.value = /^\d{2}:\d{2}$/.test(String(settings.meetingTimeManual || "")) ? settings.meetingTimeManual : "";
+    if (elements.timelineAutoStartLeadSeconds) elements.timelineAutoStartLeadSeconds.value = String(Math.max(0, Math.min(3600, settings.timelineAutoStartLeadSeconds === undefined ? 60 : Number(settings.timelineAutoStartLeadSeconds) || 0)));
     elements.timelineAutoStartOnHide.value = String(settings.timelineAutoStartOnHide !== false);
     elements.mediaDownloadEnabled.value = String(settings.mediaDownloadEnabled !== false);
     elements.timelineSongCompletePercent.value = String(Math.max(50, Math.min(100, Number(settings.timelineSongCompletePercent) || 90)));
@@ -4664,7 +4948,7 @@ function layoutDockMasonry(before = null) {
                 delete section.dataset.heightRows;
             });
             if (before) animateDockChange(before, sections);
-            scheduleSectionNavigationUpdate();
+            syncSectionNavigation();
             return;
         }
         const anchorSection = sections.find((section) => section.getBoundingClientRect().bottom > 80);
@@ -4696,7 +4980,7 @@ function layoutDockMasonry(before = null) {
             if (Math.abs(delta) > 1) window.scrollBy(0, delta);
         }
         if (before) window.requestAnimationFrame(() => animateDockChange(before, sections));
-        scheduleSectionNavigationUpdate();
+        syncSectionNavigation();
     });
 }
 
@@ -4718,7 +5002,7 @@ function setupDockHeightTracking() {
     let resizeSettingsTimer = 0;
     window.addEventListener("resize", () => {
         window.cancelAnimationFrame(resizeFrame);
-        resizeFrame = window.requestAnimationFrame(() => layoutDockMasonry());
+        resizeFrame = window.requestAnimationFrame(() => { layoutDockMasonry(); syncSectionNavigation(); });
         // Effective columns depend on viewport width, but applySettings
         // is the whole settings sync: debounce it instead of running it
         // on every resize frame.
@@ -4835,7 +5119,18 @@ function syncSectionNavigation() {
             "Mostrar descrição da LT {index}", { index: Number(input.dataset.index) + 1 }));
     });
     const buttons = new Map(elements.sectionRailButtons.map(button => [button.dataset.sectionTarget, button]));
-    const orderedButtons = sections.map(section => buttons.get(section.dataset.sectionId)).filter(Boolean);
+    // Dock order = real visual order of the cards in the masonry (row by
+    // row, left to right), not DOM order: Preferências can sit visually
+    // above Lower thirds while coming later in the DOM.
+    const visualSections = [...sections].sort((a, b) => {
+        if (a.hidden !== b.hidden) return a.hidden ? 1 : -1;
+        const ra = a.getBoundingClientRect();
+        const rb = b.getBoundingClientRect();
+        if (!ra.height || !rb.height) return 0;
+        if (Math.abs(ra.top - rb.top) > 40) return ra.top - rb.top;
+        return ra.left - rb.left;
+    });
+    const orderedButtons = visualSections.map(section => buttons.get(section.dataset.sectionId)).filter(Boolean);
     const currentOrder = [...elements.sectionRailList.querySelectorAll(":scope > [data-section-target]")]
         .map(button => button.dataset.sectionTarget);
     const nextOrder = orderedButtons.map(button => button.dataset.sectionTarget);
@@ -4989,6 +5284,7 @@ function applySettings(settings = {}) {
     const slotCount = Number(settings.speakerSlotCount) === 4 ? 4 : 2;
     elements.speakerSlotCount.value = String(slotCount);
     elements.lowerThirdLongName.value = settings.lowerThirdLongName === "grow" ? "grow" : "shrink";
+    if (elements.lowerThirdTwoLayout) elements.lowerThirdTwoLayout.value = settings.lowerThirdTwoLayout === "grid" ? "grid" : "content";
     const order = Array.isArray(settings.sectionOrder) ? settings.sectionOrder : [];
     const sections = [...elements.dockSections.querySelectorAll(":scope > .dock-section")];
     const visibility = settings.sectionVisibility || {};
@@ -5627,16 +5923,13 @@ function sendOutputAction(action, extra = {}) {
 function renderTimelineNextPart(timelineEnabled) {
     const button = elements.timelineNextPart;
     if (!button) return;
-    const part = getSelectedPart();
-    const onAir = Boolean(state?.overlay?.visible && state.overlay.mode === "part");
+    const step = nextTimelineStep();
     button.hidden = !timelineEnabled;
-    button.disabled = !part;
-    button.setAttribute("aria-pressed", String(onAir));
-    button.classList.toggle("is-active", onAir);
-    button.textContent = onAir
-        ? uiText("timelineHidePart", "Ocultar parte")
-        : uiText("timelineShowNextPart", "Mostrar próxima parte");
-    button.title = part ? String(part.title || "") : "";
+    button.disabled = !state?.meeting;
+    button.setAttribute("aria-pressed", "false");
+    button.classList.remove("is-active");
+    button.textContent = step.label;
+    button.title = step.label;
 }
 
 async function togglePresentationNow(mode) {
@@ -6271,7 +6564,9 @@ const PAGE_DEFAULT_KEYS = {
         "panelVideoEngine", "overlayVideoEngine", "performanceOptions"],
     operation: ["nextCueBehavior", "timelineEnabled", "timelineAutomatic",
         "timelineOpeningSeconds", "openingCommentsSeconds", "closingCommentsSeconds",
-        "timelineAutoPrepare", "timelineAutoStartOnHide",
+        "timelineAutoPrepare", "timelineAutoStartOnHide", "timelineTimerStepEnabled",
+        "timelineAutoStartMode", "meetingTimeSource", "meetingTimeManual",
+        "timelineAutoStartLeadSeconds",
         "timelineSongCompletePercent",
         "timelinePrepareLeadSeconds", "timelinePrepareAfterHideSeconds",
         "timelineUnknownPolicy", "timelinePacingToleranceSeconds",
@@ -6280,7 +6575,7 @@ const PAGE_DEFAULT_KEYS = {
     home: ["sectionVisibility", "sectionOrder", "sectionLayout", "sectionHeight",
         "gridColumns"],
     obs: ["lowerThirdLayout", "speakerPositions", "speakerSlotCount",
-        "lowerThirdLongName", "qrPanelEnabled", "qrInPartEnabled", "qrSelectionMode",
+        "lowerThirdLongName", "lowerThirdTwoLayout", "qrPanelEnabled", "qrInPartEnabled", "qrSelectionMode",
         "qrDisplayMode", "studyMaterialRotationMode", "studyMaterialRotationSeconds",
         "qrPartIds", "partQrIds", "partImageHiddenIds", "partStudyDetailsIds"],
     // Identity/dates are the profile's (no page default on Congregação);
@@ -6826,7 +7121,7 @@ elements.timelineToggle?.addEventListener("click", () => {
     setTimelineCollapsed(elements.meetingTimeline?.dataset.collapsed !== "true");
 });
 elements.timelineReset?.addEventListener("click", () => sendOperationAction("timelineReset"));
-elements.timelineNextPart?.addEventListener("click", () => togglePresentation("part"));
+elements.timelineNextPart?.addEventListener("click", () => void nextTimelineStep().run());
 elements.multiviewTake?.addEventListener("click", () => {
     if (elements.multiviewTake.dataset.previewKind === "media" && typeof playSelectedMedia === "function") void playSelectedMedia();
     else togglePresentation("part");
@@ -7000,6 +7295,7 @@ elements.programQrTitle.addEventListener("input", updateProgramDialogPreview);
 elements.lowerThirdLayout.addEventListener("change", () => saveSettings({ lowerThirdLayout: elements.lowerThirdLayout.value }));
 elements.speakerSlotCount.addEventListener("change", () => saveSettings({ speakerSlotCount: Number(elements.speakerSlotCount.value) }));
 elements.lowerThirdLongName.addEventListener("change", () => saveSettings({ lowerThirdLongName: elements.lowerThirdLongName.value }));
+elements.lowerThirdTwoLayout?.addEventListener("change", () => saveSettings({ lowerThirdTwoLayout: elements.lowerThirdTwoLayout.value }));
 elements.themeToggle.addEventListener("click", () => saveSettings({ panelTheme: elements.themeToggle.dataset.nextTheme || "dark" }));
 // More-menu proxies: click the hidden originals so ids, listeners and the
 // history popover stay exactly as they were. The kit closes the menu and
@@ -7093,6 +7389,11 @@ for (const [field, key, fallback] of [
     });
 }
 elements.timelineAutoPrepare?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.timelineAutoPrepare = elements.timelineAutoPrepare.value === "true"; markSettingsDraft(); } });
+elements.timelineTimerStepEnabled?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.timelineTimerStepEnabled = elements.timelineTimerStepEnabled.value === "true"; markSettingsDraft(); } });
+elements.timelineAutoStartMode?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.timelineAutoStartMode = elements.timelineAutoStartMode.value === "true" ? "auto" : "off"; markSettingsDraft(); } });
+elements.meetingTimeSource?.addEventListener("change", () => { const row = document.querySelector("#meetingTimeManualRow"); if (row) row.hidden = elements.meetingTimeSource.value !== "manual"; if (settingsDraft) { settingsDraft.settings.meetingTimeSource = elements.meetingTimeSource.value === "manual" ? "manual" : "hub"; markSettingsDraft(); } });
+elements.meetingTimeManual?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.meetingTimeManual = /^\d{2}:\d{2}$/.test(elements.meetingTimeManual.value) ? elements.meetingTimeManual.value : ""; markSettingsDraft(); } });
+elements.timelineAutoStartLeadSeconds?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.timelineAutoStartLeadSeconds = Math.max(0, Math.min(3600, Number(elements.timelineAutoStartLeadSeconds.value) || 0)); elements.timelineAutoStartLeadSeconds.value = String(settingsDraft.settings.timelineAutoStartLeadSeconds); markSettingsDraft(); } });
 elements.timelineAutoStartOnHide?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.timelineAutoStartOnHide = elements.timelineAutoStartOnHide.value === "true"; markSettingsDraft(); } });
 elements.mediaDownloadEnabled?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.mediaDownloadEnabled = elements.mediaDownloadEnabled.value === "true"; markSettingsDraft(); } });
 elements.timelineSongCompletePercent?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.timelineSongCompletePercent = Math.max(50, Math.min(100, Number(elements.timelineSongCompletePercent.value) || 90)); elements.timelineSongCompletePercent.value = String(settingsDraft.settings.timelineSongCompletePercent); markSettingsDraft(); } });
@@ -7225,6 +7526,7 @@ elements.quickLowerThirdLayout.addEventListener("change", () => {
     markSettingsDraft();
 });
 elements.quickLowerThirdLongName.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.lowerThirdLongName = elements.quickLowerThirdLongName.value; markSettingsDraft(); } });
+elements.quickLowerThirdTwoLayout?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.lowerThirdTwoLayout = elements.quickLowerThirdTwoLayout.value; markSettingsDraft(); } });
 elements.quickSpeakerPositionFields.forEach((field) => field.addEventListener("change", () => {
     if (!settingsDraft) return;
     const positions = [...(settingsDraft.settings.speakerPositions || ["center", "center", "center", "center"] )];
@@ -7804,7 +8106,18 @@ elements.resourceForm.addEventListener("submit", submitResourceDialog);
 elements.confirmDialog.querySelector("form").addEventListener("submit", confirmDelete);
 elements.programDialog.querySelectorAll('button[value="cancel"]').forEach((button) => button.addEventListener("click", () => requestDialogClose(elements.programDialog)));
 elements.resourceDialog.querySelectorAll('button[value="cancel"]').forEach((button) => button.addEventListener("click", () => requestDialogClose(elements.resourceDialog)));
-elements.confirmDialog.querySelectorAll('button[value="cancel"]').forEach((button) => button.addEventListener("click", () => { pendingSettingsReset = ""; pendingResourceDeleteId = ""; pendingDiscardAction = null; pendingConfirmAction = null; closeDialog(elements.confirmDialog); }));
+elements.confirmDialog.querySelectorAll('button[value="cancel"]').forEach((button) => button.addEventListener("click", () => {
+    pendingSettingsReset = ""; pendingResourceDeleteId = ""; pendingDiscardAction = null;
+    if (button.id === "confirmCancel" && timerModalSchedule) {
+        // Explicit "Programar para {hora}" button: arm the schedule.
+        scheduledCountdownAt = timerModalSchedule.at;
+        timerStepDay = new Date().toDateString();
+        notifyKey("timelineCountdownScheduled",
+            `Cronômetro programado para zerar às ${timerModalSchedule.label}.`);
+        timerModalSchedule = null;
+    }
+    pendingConfirmAction = null; closeDialog(elements.confirmDialog);
+}));
 elements.sourceLink.addEventListener("click", (event) => {
     if (!elements.sourceLink.href || elements.sourceLink.getAttribute("href") === "#") event.preventDefault();
 });

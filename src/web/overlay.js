@@ -462,6 +462,59 @@ function fitTimerText() {
     }
 }
 
+// Rule width follows the text above/below it (workbook-cover grammar:
+// short gold rule under the title, longer when the text is long).
+function textLineWidth(element) {
+    if (!element || !element.textContent.trim()) return 0;
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    let width = 0;
+    for (const rect of range.getClientRects()) width = Math.max(width, rect.width);
+    return width;
+}
+const ruleFitCache = new WeakMap();
+function fitRule(rule, above, below, min, maxRatio, maxPx, factor = 0.42) {
+    if (!rule) return;
+    const container = rule.parentElement?.clientWidth || 0;
+    if (!container) return;
+    // Cache by signature: layout fit runs on every sync tick, but the rule
+    // only changes when text, container, scale or layout mode changes.
+    // Measuring text (Range rects) forces layout, so skip it when unchanged.
+    const scene = rule.closest("[data-count],[data-width-layout]");
+    const signature = [above?.textContent || "", below?.textContent || "", container,
+        document.body.dataset.overlayScale || "", document.body.dataset.outputResolution || "",
+        window.innerWidth, scene?.dataset.count || "",
+        scene?.dataset.widthLayout || "", scene?.dataset.longName || "",
+        rule.closest(".media-title-lower-third")?.dataset.widthLayout || ""].join("|");
+    if (ruleFitCache.get(rule) === signature) return;
+    const text = Math.max(textLineWidth(above), textLineWidth(below));
+    if (!text) return;
+    ruleFitCache.set(rule, signature);
+    const ceiling = Math.min(container * maxRatio, maxPx || container);
+    const width = Math.round(Math.min(ceiling, Math.max(min, text * factor)));
+    const current = Number.parseFloat(rule.style.getPropertyValue("--rule-width")) || 0;
+    if (Math.abs(width - current) > 2) rule.style.setProperty("--rule-width", `${width}px`);
+}
+function fitRuleWidths() {
+    const scale = Number.parseFloat(getComputedStyle(document.body).getPropertyValue("--resolution-scale")) || 1;
+    const speakerGrid = nodes.speakerScene.dataset.widthLayout === "grid";
+    for (const card of nodes.speakerCards) {
+        fitRule(card.querySelector(".speaker-rule"), card.querySelector(".speaker-name"),
+            card.querySelector(".speaker-description"), 74 * scale, 0.55, 720 * scale,
+            speakerGrid ? 0.9 : 0.42);
+    }
+    fitRule(nodes.mediaTitleLowerThird?.querySelector(".media-title-rule"),
+        nodes.mediaTitleSection, nodes.mediaImageTitle, 90 * scale, 0.55, 720 * scale,
+        nodes.mediaTitleLowerThird?.dataset.widthLayout === "grid" ? 0.9 : 0.42);
+    fitRule(nodes.coverScene.querySelector(".cover-rule"), nodes.coverScripture,
+        nodes.coverPublication, 142 * scale, 0.6, 340 * scale);
+    fitRule(nodes.partScene.querySelector(".section-heading-rule"), nodes.partSection,
+        nodes.partTitle, 120 * scale, 0.5, 620 * scale);
+    fitRule(nodes.qrRule, nodes.qrTitle, nodes.qrSubtitle, 120 * scale, 0.55, 420 * scale);
+    fitRule(nodes.timerScene.querySelector(".timer-scene-rule"), nodes.timerSceneLabel,
+        nodes.timerSceneCaption, 175 * scale, 0.5, 420 * scale);
+}
+
 function requestLayoutFit() {
     window.cancelAnimationFrame(layoutFrame);
     layoutFrame = window.requestAnimationFrame(() => {
@@ -470,6 +523,7 @@ function requestLayoutFit() {
         fitSpeakerText();
         fitQrText();
         fitTimerText();
+        fitRuleWidths();
     });
 }
 
@@ -647,6 +701,10 @@ function renderSpeakers(display, settings, animationLevel) {
     const layout = settings?.lowerThirdLayout === "manual" ? "manual" : "split";
     nodes.speakerScene.dataset.layout = layout;
     nodes.speakerScene.dataset.longName = settings?.lowerThirdLongName === "grow" ? "grow" : "shrink";
+    // Width mode for every division (1-4 lower thirds + media title):
+    // content = text width; grid = fill the whole division. The setting
+    // key keeps its original name so saved profiles keep working.
+    nodes.speakerScene.dataset.widthLayout = settings?.lowerThirdTwoLayout === "grid" ? "grid" : "content";
     nodes.speakerCards.forEach((card, index) => {
         const speaker = speakers[index] || (index === 0 ? display.speaker : {}) || {};
         const isActive = active.includes(index);
@@ -681,6 +739,7 @@ function renderSpeakers(display, settings, animationLevel) {
             card.dataset.hasDescription = String(Boolean(description));
             card.querySelector(".speaker-description").textContent = description;
         }
+        if (isActive && !wasActive) card.dataset.enteredAt = String(Date.now());
         if (isActive && !wasActive && animationLevel !== "off") {
             if (!window.PanelMotion?.speakerEnter(card)) {
                 card.classList.remove("is-entering");
@@ -689,7 +748,10 @@ function renderSpeakers(display, settings, animationLevel) {
                 window.setTimeout(() => card.classList.remove("is-entering"), 520);
             }
         }
-        else if (isActive && wasActive && contentChanged && animationLevel !== "off") {
+        // No update dip right after entering: a signature change in the
+        // first syncs read as a blink at the end of the entrance.
+        else if (isActive && wasActive && contentChanged && animationLevel !== "off"
+            && Date.now() - Number(card.dataset.enteredAt || 0) > 800) {
             if (!window.PanelMotion?.speakerUpdate(card)) {
                 card.classList.remove("is-updating");
                 void card.offsetWidth;
@@ -745,6 +807,7 @@ function render(nextState) {
     document.body.dataset.onlineFonts = String(features.onlineFonts);
     document.body.dataset.overlayScale = ["small", "normal", "large"].includes(nextState.settings?.overlayScale) ? nextState.settings.overlayScale : "normal";
     document.body.dataset.outputResolution = ["720p", "1080p", "4k"].includes(nextState.settings?.outputResolution) ? nextState.settings.outputResolution : "auto";
+    if (nodes.mediaTitleLowerThird) nodes.mediaTitleLowerThird.dataset.widthLayout = nextState.settings?.lowerThirdTwoLayout === "grid" ? "grid" : "content";
     applyAutoResolution();
     const theme = meeting?.publication?.theme || {};
     const title = theme.title || theme.primary;
@@ -813,7 +876,7 @@ function render(nextState) {
             .filter((value, index, values) => value && values.indexOf(value) === index);
         nodes.studyContext.textContent = studyContext.join(" ");
         nodes.studyTitle.textContent = study?.title || "";
-        nodes.partDuration.textContent = part.duration || "";
+        nodes.partDuration.textContent = String(part.duration || "").trim().replace(/^\(+/, "").replace(/\)+$/, "");
         nodes.partDuration.hidden = displayOptions.duration === false;
         nodes.partDetail.textContent = part.detail || "";
         nodes.partDetail.hidden = displayOptions.detail === false;

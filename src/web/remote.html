@@ -18,11 +18,11 @@
   [hidden]{display:none!important}
   body{overscroll-behavior-y:none;margin:0;background:var(--paper);color:var(--ink);
     font:.9375rem/1.45 "Segoe UI","Helvetica Neue",Arial,system-ui,sans-serif;
-    padding:0 12px calc(80px + env(safe-area-inset-bottom))}
-  body.dock-on{padding-bottom:calc(148px + env(safe-area-inset-bottom))}
+    padding:0 12px calc(104px + env(safe-area-inset-bottom))}
+  body.dock-on{padding-bottom:calc(176px + env(safe-area-inset-bottom))}
   /* Aba Mídias: a barra flutuante Exibir substitui o dock — nunca
      tabbar + dock + flutuante empilhados cobrindo o preview. */
-  body[data-view="media"]{padding-bottom:calc(148px + env(safe-area-inset-bottom))}
+  body[data-view="media"]{padding-bottom:calc(176px + env(safe-area-inset-bottom))}
   svg.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
   button{font:inherit;font-weight:650;color:var(--ink);background:var(--surface);border:1px solid var(--line);
     border-radius:var(--ui-radius-inner);padding:8px 12px;min-height:44px;font-size:.9375rem;cursor:pointer;
@@ -84,6 +84,16 @@
   .row{display:flex;gap:8px;flex-wrap:wrap}
   .row>button{flex:1}
   .timer-row{display:grid;grid-template-columns:1fr 1.4fr 1fr;gap:8px}
+  .timer-config{margin-top:10px;display:grid;gap:8px}
+  .timer-presets{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .timer-presets button{min-height:44px;padding:6px 14px}
+  .timer-presets label{display:flex;align-items:center;gap:6px;font-weight:650}
+  .timer-presets input{width:76px;height:44px;min-height:44px;padding:6px 8px;border:1px solid var(--line);border-radius:var(--ui-radius-element);background:var(--paper);color:var(--ink);font:inherit}
+  .tl-item .m{font-variant-numeric:tabular-nums}
+  .actions-list{display:grid;gap:8px}
+  .actions-list button{width:100%;min-height:52px;text-align:left;justify-content:flex-start}
+  .actions-list button.danger{color:var(--wine)}
+  .item,.slot-card{-webkit-touch-callout:none}
   .timer-row .reset{grid-column:1/-1;min-height:44px}
   /* Cenas 1:1 com o painel (.scene-button): borda superior colorida por
      cena, ativa PREENCHIDA na cor da cena (capa teal, parte dourado,
@@ -395,6 +405,19 @@
   body.readonly .edit-only{display:none!important}
   dialog.sheet label.check-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
   dialog.sheet label.check-row input{width:22px;height:22px;accent-color:var(--teal)}
+  dialog.sheet .sheet-head{padding:18px 18px 0}
+  dialog.sheet .sheet-head>div{min-width:0}
+  dialog.sheet h2{overflow-wrap:anywhere;line-height:1.25}
+  dialog.sheet .sheet-body{padding:16px 18px 18px}
+  dialog.sheet .sheet-actions{padding:12px 18px calc(14px + env(safe-area-inset-bottom))}
+  .timer-row #timerToggle{min-height:58px;font-size:1.0625rem;font-weight:800}
+  .timer-row #timerMinus,.timer-row #timerPlus{min-height:58px}
+  .timer-row .reset{min-height:44px;background:transparent;border-color:transparent;color:var(--ink-soft);font-weight:600}
+  .timer-presets{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .timer-presets label{grid-column:span 3}
+  .timer-presets input{flex:1;width:auto}
+  .item.is-static{cursor:default}
+  .item.is-static:active{scale:1}
 </style>
 </head>
 <body>
@@ -472,6 +495,22 @@
       <button id="timerPlus" type="button" aria-label="Adicionar 1 minuto">+1 min</button>
       <button id="timerReset" class="reset" type="button">Zerar</button>
     </div>
+    <div class="timer-config edit-only">
+      <div class="theme-seg" id="timerModeSeg" role="group" aria-label="Modo do cronômetro">
+        <span class="seg-thumb" aria-hidden="true"></span>
+        <button type="button" data-timer-mode="timer" data-edit-only aria-pressed="true">Temporizador</button>
+        <button type="button" data-timer-mode="stopwatch" data-edit-only aria-pressed="false">Cronômetro</button>
+        <button type="button" data-timer-mode="clock" data-edit-only aria-pressed="false">Relógio</button>
+      </div>
+      <div class="timer-presets" role="group" aria-label="Minutos do temporizador">
+        <button type="button" data-timer-minutes="1" data-edit-only>1 min</button>
+        <button type="button" data-timer-minutes="3" data-edit-only>3 min</button>
+        <button type="button" data-timer-minutes="5" data-edit-only>5 min</button>
+        <button type="button" data-timer-minutes="10" data-edit-only>10 min</button>
+        <label>Minutos<input id="timerMinutes" type="number" min="1" max="180" step="1" inputmode="numeric" data-edit-only></label>
+        <button id="timerMinutesApply" type="button" data-edit-only>Aplicar</button>
+      </div>
+    </div>
   </section>
 
   <section aria-label="Apresentação" style="--i:1">
@@ -511,6 +550,11 @@
       </button>
     </div>
   </section>
+  <section aria-label="Linha do tempo" style="--i:2">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"/></svg></span><h2>Linha do tempo</h2><span class="sec-meta" id="timelineMeta"></span></div>
+    <p class="note">Toque numa parte para exibir; segure um item para mais ações.</p>
+    <div id="timelineList"><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div></div>
+  </section>
 </div>
 
 <div class="view" data-view="parts" hidden>
@@ -523,7 +567,7 @@
   </div>
   <section aria-label="Partes" style="--i:0">
     <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg></span><h2>Partes</h2><span class="sec-meta" id="partsMeta"></span></div>
-    <p class="note parts-legend">Anel dourado: selecionada · preenchido com ✓: no ar. Anterior só seleciona.</p>
+    <p class="note parts-legend">Anel dourado: selecionada · preenchido com ✓: no ar. Anterior só seleciona. Segure uma parte para mais ações.</p>
     <div id="parts" aria-live="off"><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div></div>
     <p class="empty" id="partsNoMatch" hidden>Nada encontrado para essa busca.</p>
     <div class="part-nav">
@@ -578,6 +622,7 @@
       <button id="mediaDeleteBtn" class="edit-only danger" type="button" data-edit-only>Excluir</button>
       <button id="mediaOverviewBtn" type="button">Visão geral</button>
     </div>
+    <p class="note">Toque para selecionar; segure uma mídia para exibir, editar ou excluir.</p>
     <div id="media"><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div></div>
     <p class="empty" id="mediaNoMatch" hidden>Nada encontrado para essa busca.</p>
     <div class="media-show-bar" role="group" aria-label="Exibir mídia selecionada">
@@ -799,6 +844,14 @@
       <button type="button" data-close>Cancelar</button>
       <button type="submit" class="primary" data-edit-only>Salvar</button>
     </footer>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="actionsDialog" aria-labelledby="actionsTitle">
+  <form method="dialog">
+    <header class="sheet-head"><div><p class="sheet-eyebrow" id="actionsEyebrow">Ações</p><h2 id="actionsTitle">Item</h2></div>
+      <button type="button" class="sheet-close" data-close aria-label="Fechar ações"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
+    <div class="sheet-body"><div class="actions-list" id="actionsList"></div></div>
   </form>
 </dialog>
 
@@ -1230,9 +1283,10 @@ function svgIcon(name) {
 }
 // active = no ar (preenchido + ✓); selected = selecionada (anel + chip).
 function itemButton(title, meta, active, onClick, lead, opts = {}) {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = "item" + (active ? " active" : "") + (opts.selected ? " selected" : "");
+  const b = document.createElement(opts.static ? "div" : "button");
+  if (!opts.static) b.type = "button";
+  else { b.setAttribute("role", "img"); b.setAttribute("aria-label", title + (meta ? " — " + meta : "")); }
+  b.className = "item" + (active ? " active" : "") + (opts.selected ? " selected" : "") + (opts.static ? " is-static" : "");
   b.setAttribute("aria-pressed", String(Boolean(active)));
   if (opts.selected) b.setAttribute("aria-current", "true");
   b.dataset.search = title.toLowerCase();
@@ -1258,10 +1312,63 @@ function itemButton(title, meta, active, onClick, lead, opts = {}) {
     });
     b.append(box);
   }
-  const c = document.createElement("span"); c.className = "chev"; c.append(svgIcon("chev"));
-  b.append(c);
-  b.addEventListener("click", () => onClick(b));
+  if (!opts.static) {
+    const c = document.createElement("span"); c.className = "chev"; c.append(svgIcon("chev"));
+    b.append(c);
+    b.addEventListener("click", () => onClick(b));
+  }
   return b;
+}
+// Apertar e segurar abre a folha de ações (editar/exibir/excluir),
+// como o menu de contexto do painel. Toque curto segue o clique normal.
+let longPressSuppressUntil = 0;
+window.addEventListener("click", (e) => {
+  if (Date.now() < longPressSuppressUntil) {
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+  }
+}, true);
+function attachLongPress(el, open) {
+  let timer = 0, opened = false, sx = 0, sy = 0;
+  const fire = () => {
+    if (opened) return;
+    opened = true;
+    longPressSuppressUntil = Date.now() + 900;
+    navigator.vibrate?.(15);
+    open();
+  };
+  el.addEventListener("pointerdown", (e) => {
+    opened = false; sx = e.clientX; sy = e.clientY;
+    clearTimeout(timer);
+    timer = setTimeout(fire, 550);
+  });
+  const cancel = () => clearTimeout(timer);
+  el.addEventListener("pointermove", (e) => {
+    if (Math.abs(e.clientX - sx) > 12 || Math.abs(e.clientY - sy) > 12) cancel();
+  });
+  el.addEventListener("pointerup", cancel);
+  el.addEventListener("pointercancel", cancel);
+  el.addEventListener("pointerleave", cancel);
+  // contextmenu after a long press must not open the sheet a second time.
+  el.addEventListener("contextmenu", (e) => { e.preventDefault(); fire(); });
+}
+function openActions(eyebrow, title, actions) {
+  if ($("actionsDialog").open) return;
+  if (readonly) {
+    actions = actions.filter((a) => a
+      && !/^(Exibir|Tocar|Tirar|Parar|Editar|Excluir|Usar como)/.test(a[0]));
+    if (!actions.length) return;
+  }
+  $("actionsEyebrow").textContent = eyebrow;
+  $("actionsTitle").textContent = title;
+  const list = $("actionsList"); list.replaceChildren();
+  actions.filter(Boolean).forEach(([label, fn, danger]) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = label;
+    if (danger) b.className = "danger";
+    b.addEventListener("click", () => { $("actionsDialog").close(); fn(); });
+    list.append(b);
+  });
+  openDialog("actionsDialog");
 }
 function songs() {
   const m = state?.meeting || {}, out = [], seen = new Set();
@@ -1406,6 +1513,66 @@ function rebindPending() {
     });
   });
 }
+function renderTimerConfig() {
+  const mode = state?.timer?.displayMode || "timer";
+  document.querySelectorAll("[data-timer-mode]").forEach((b) => {
+    b.setAttribute("aria-pressed", String(b.dataset.timerMode === mode));
+    b.classList.toggle("active", b.dataset.timerMode === mode);
+  });
+  const input = $("timerMinutes");
+  if (document.activeElement !== input) {
+    input.value = String(Math.max(1, Math.round((Number(state?.timer?.durationSeconds) || 300) / 60)));
+  }
+}
+function timelineKindLabel(kind) {
+  return { song: "Cântico", opening: "Comentários iniciais", closing: "Comentários finais",
+    part: "Parte", timer: "Cronômetro" }[kind] || "Parte";
+}
+function renderTimeline() {
+  const tl = state?.operation?.timeline || {};
+  const items = (Array.isArray(tl.schedule) ? tl.schedule : []).filter((i) => i && i.id);
+  const phase = tl.phase || "idle";
+  const activeId = String(tl.activeItemId || "");
+  const selectedId = phase === "idle" ? String(tl.selectedItemId || "") : "";
+  const completed = new Set(tl.completedItemIds || []);
+  $("timelineMeta").textContent = items.length
+    ? (phase === "idle" ? "antes de começar" : "em andamento") : "";
+  renderList("timeline",
+    JSON.stringify([items.map((i) => [i.id, i.kind, i.title, i.durationSeconds]),
+      activeId, selectedId, phase, [...completed], readonly]),
+    () => {
+      const box = $("timelineList"); box.replaceChildren();
+      items.forEach((item) => {
+        const part = programParts().find((p) => p.id === (item.partId || item.id));
+        const title = item.id === "closing-comments" ? "Comentários finais"
+          : item.id === "opening-comments" ? "Comentários iniciais"
+          : item.title || part?.title || timelineKindLabel(item.kind);
+        const dur = Number(item.durationSeconds) || 0;
+        const status = item.id === activeId ? "agora"
+          : completed.has(item.id) ? "feito"
+          : item.id === selectedId ? "primeiro" : "";
+        const btn = itemButton(title,
+          [timelineKindLabel(item.kind), dur ? fmt(dur) : "", status].filter(Boolean).join(" · "),
+          item.id === activeId,
+          (b) => { if (part) sendScene({ kind: "part", partId: part.id }, b); },
+          item.kind === "song" ? "song" : "media",
+          { selected: item.id === selectedId, airLabel: "agora", static: !part });
+        btn.classList.add("tl-item");
+        if (completed.has(item.id)) btn.classList.add("done");
+        btn.dataset.key = "tl:" + item.id;
+        attachLongPress(btn, () => openActions("Linha do tempo", title, [
+          part && ["Exibir parte no OBS", () => sendScene({ kind: "part", partId: part.id }, btn)],
+          item.kind === "song" && ["Ver cânticos", () => tabsCtl.show("media")],
+          !readonly && ["Editar cronômetro", () => {
+            tabsCtl.show("home"); $("timerMinutes").focus({ preventScroll: false });
+          }]
+        ]));
+        box.append(btn);
+      });
+      if (!box.children.length) box.append(emptyNote("Linha do tempo aparece quando a semana carrega."));
+      applyConnButtons();
+    });
+}
 function render() {
   if (!state) return;
   renderProfile();
@@ -1499,6 +1666,14 @@ function render() {
           { selected: part.id === ov.selectedPartId });
         if (status === "concluída") btn.classList.add("done");
         if (status === "próxima") btn.classList.add("next");
+        attachLongPress(btn, () => openActions("Parte", part.title || "Parte", [
+          ["Exibir parte no OBS", () => sendScene({ kind: "part", partId: part.id }, btn)],
+          ["Ver mídias desta parte", () => {
+            tabsCtl.show("media");
+            $("mediaSearch").value = part.title || ""; applyMediaFilter();
+          }],
+          !readonly && ["Editar lower thirds", () => tabsCtl.show("more")]
+        ]));
         btn.dataset.key = "part:" + part.id;
         btn.dataset.search = ((part.title || "") + " " + (part.section || "") + " " + (part.detail || "")).toLowerCase();
         parts.append(btn);
@@ -1521,6 +1696,11 @@ function render() {
           url: song.url || song.videoUrl || "", title, poster: song.poster || song.videoPoster || "",
           duration: Number(song.duration) || 0, sectionKey: "song"
         }, { button: b }), "song", { airLabel: "tocando" });
+        attachLongPress(btn, () => openActions("Cântico", title, [
+          ["Tocar agora", () => btn.click()],
+          !readonly && meetingIsWeekend() && ["Usar como cântico inicial", () => openSongPicker()],
+          ["Parar reprodução", () => $("songStop").click()]
+        ]));
         btn.dataset.key = "song:" + (song.id || song.sourceId || song.number || title);
         songBox.append(btn);
       });
@@ -1532,6 +1712,8 @@ function render() {
 
   renderMedia(m, video);
   renderOpeningSong(m);
+  renderTimeline();
+  renderTimerConfig();
   applyMediaFilter();
   rebindPending();
   applyConnButtons();
@@ -1581,6 +1763,20 @@ $("timerMinus").addEventListener("click", (e) =>
   post("/api/timer", { action: "adjust", value: -60 }, { button: e.currentTarget }));
 $("timerPlus").addEventListener("click", (e) =>
   post("/api/timer", { action: "adjust", value: 60 }, { button: e.currentTarget }));
+document.querySelectorAll("[data-timer-mode]").forEach((b) =>
+  b.addEventListener("click", () => post("/api/timer",
+    { action: "displayMode", value: b.dataset.timerMode },
+    { button: b, log: "Modo do cronômetro" })));
+document.querySelectorAll("[data-timer-minutes]").forEach((b) =>
+  b.addEventListener("click", () => post("/api/timer",
+    { action: "setDuration", value: Number(b.dataset.timerMinutes) * 60 },
+    { button: b, log: "Temporizador " + b.dataset.timerMinutes + " min" })));
+$("timerMinutesApply").addEventListener("click", (e) => {
+  const minutes = Math.max(1, Math.min(180, Number($("timerMinutes").value) || 5));
+  $("timerMinutes").value = String(minutes);
+  post("/api/timer", { action: "setDuration", value: minutes * 60 },
+    { button: e.currentTarget, log: "Temporizador " + minutes + " min" });
+});
 $("coverBtn").addEventListener("click", (e) => sendScene({ kind: "cover" }, e.currentTarget));
 $("partBtn").addEventListener("click", (e) => sendScene({ kind: "part" }, e.currentTarget));
 $("hideBtn").addEventListener("click", (e) => sendScene({ kind: "hide" }, e.currentTarget));
@@ -1935,9 +2131,21 @@ function renderMedia(m, video) {
         const isActive = isMediaActive(item);
         const btn = itemButton(item.title || item.name || "Mídia",
           [mediaTypeLabel(item), item.partTitle, item.duration ? fmt(item.duration) : "",
+           item.downloaded || String(item.localUrl || "").startsWith("/cache/") ? "cópia local" : "",
            item.available === false ? "indisponível" : ""].filter(Boolean).join(" · "),
           isActive, () => { selectedMediaId = mediaKey(item); render(); }, "media",
           { selected: mediaKey(item) === selectedMediaId });
+        attachLongPress(btn, () => openActions("Mídia", item.title || item.name || "Mídia", [
+          [isMediaActive(item) ? "Tirar do ar" : "Exibir no OBS", () => {
+            selectedMediaId = mediaKey(item);
+            if (isMediaActive(item)) post("/api/video", { action: "stop" }, { log: "Mídia ocultada" });
+            else playMedia(item, $("mediaShowBtn"));
+          }],
+          !readonly && ["Editar mídia", () => openMediaEditor(item)],
+          !readonly && !item.official && ["Excluir mídia", () => {
+            selectedMediaId = mediaKey(item); render(); $("mediaDeleteBtn").click();
+          }, true]
+        ]));
         btn.dataset.key = "media:" + mediaKey(item);
         btn.dataset.search = ((item.title || item.name || "") + " " + (item.partTitle || "")).toLowerCase();
         box.append(btn);
@@ -2150,6 +2358,7 @@ function renderSpeakers(ov, activeIdx) {
         edit.addEventListener("click", () => openSpeakerEditor(i));
         actions.append(air, edit);
         card.append(actions);
+        if (!readonly) attachLongPress(card, () => openSpeakerEditor(i));
         box.append(card);
       });
       applyConnButtons();
@@ -2529,6 +2738,18 @@ fetch("/api/state").then((r) => r.json()).then(apply).then(() => setConn("ok")).
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
 MobileKit.i18n({
+  "Linha do tempo": "Timeline",
+  "Temporizador": "Countdown",
+  "Relógio": "Clock",
+  "Minutos": "Minutes",
+  "Aplicar": "Apply",
+  "Comentários finais": "Closing comments",
+  "Comentários iniciais": "Opening comments",
+  "cópia local": "local copy",
+  "Exibir parte no OBS": "Show part on OBS",
+  "Editar mídia": "Edit media",
+  "Excluir mídia": "Delete media",
+  "Tirar do ar": "Take off air",
   "Escolher semana": "Choose week",
   "Atualizar agora": "Update now",
   "Cântico inicial": "Opening song",

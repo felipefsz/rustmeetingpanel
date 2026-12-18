@@ -189,10 +189,11 @@ body[data-online-fonts="true"] {
 }
 
 .cover-rule {
-    width: clamp(calc(142px * var(--resolution-scale)), 10vw, calc(206px * var(--resolution-scale)));
+    width: var(--rule-width, clamp(calc(142px * var(--resolution-scale)), 10vw, calc(206px * var(--resolution-scale))));
+    max-width: calc(340px * var(--resolution-scale));
     height: 5px;
     margin: clamp(calc(30px * var(--resolution-scale)), 4vh, calc(48px * var(--resolution-scale))) 0 clamp(calc(20px * var(--resolution-scale)), 2.5vh, calc(31px * var(--resolution-scale)));
-    background: var(--cover-teal);
+    background: var(--month-accent);
 }
 
 .cover-publication {
@@ -295,7 +296,7 @@ body.has-jw-icons .official-icon-glyph {
 .section-icon { position: relative; }
 .official-icon-glyph { position: relative; z-index: 1; }
 .icon-fallback { position: absolute; inset: 13%; width: auto; height: auto; }
-body.has-jw-icons .icon-fallback { opacity: .28; }
+body.has-jw-icons .icon-fallback { opacity: .55; }
 body:not(.has-jw-icons) .icon-fallback { opacity: 1; }
 
 .section-icon[data-section="treasures"] .official-icon-glyph::before {
@@ -329,7 +330,7 @@ body:not(.has-jw-icons) .icon-fallback { opacity: 1; }
 .icon-fallback svg {
     fill: none;
     stroke: currentColor;
-    stroke-width: 4;
+    stroke-width: 5;
 }
 
 .section-heading p {
@@ -351,10 +352,11 @@ body:not(.has-jw-icons) .icon-fallback { opacity: 1; }
 }
 
 .section-heading-rule {
-    flex: 1 1 auto;
+    flex: 0 1 var(--rule-width, 40%);
     min-width: 40px;
-    height: 3px;
-    background: #383838;
+    max-width: calc(620px * var(--resolution-scale));
+    height: 4px;
+    background: var(--section-color);
 }
 
 .part-copy {
@@ -602,7 +604,7 @@ body:not(.has-jw-icons) .icon-fallback { opacity: 1; }
 }
 
 .timer-scene-rule {
-    width: clamp(calc(175px * var(--resolution-scale)), 15vw, calc(280px * var(--resolution-scale)));
+    width: var(--rule-width, clamp(calc(175px * var(--resolution-scale)), 15vw, calc(280px * var(--resolution-scale))));
     height: 5px;
     margin: clamp(calc(22px * var(--resolution-scale)), 3vh, calc(36px * var(--resolution-scale))) 0 clamp(calc(28px * var(--resolution-scale)), 4vh, calc(46px * var(--resolution-scale)));
     background: var(--cover-teal);
@@ -687,7 +689,7 @@ body:not(.has-jw-icons) .icon-fallback { opacity: 1; }
 }
 
 .speaker-rule {
-    width: clamp(calc(74px * var(--resolution-scale)), 7vw, calc(130px * var(--resolution-scale)));
+    width: var(--rule-width, clamp(calc(74px * var(--resolution-scale)), 7vw, calc(130px * var(--resolution-scale))));
     max-width: 100%;
     height: 3px;
     margin: 10px 0 13px;
@@ -862,7 +864,7 @@ body:not([data-motion="off"]) .scene.is-exiting {
     line-height: 1.04;
 }
 
-.qr-rule { width: calc(220px * var(--resolution-scale)); height: 4px; margin: 34px 0 25px; background: var(--cover-teal); }
+.qr-rule { width: var(--rule-width, calc(220px * var(--resolution-scale))); height: 4px; margin: 34px 0 25px; background: var(--cover-teal); }
 .qr-copy > p:last-child { margin: 0; color: var(--month-meta); font-size: calc(clamp(calc(26px * var(--resolution-scale)), 2.1vw, calc(40px * var(--resolution-scale))) * var(--user-type-scale)); line-height: 1.35; }
 .qr-card { position: relative; overflow: hidden; margin: 0; padding: clamp(calc(34px * var(--resolution-scale)), 3.1vw, calc(50px * var(--resolution-scale))) clamp(calc(34px * var(--resolution-scale)), 3.1vw, calc(50px * var(--resolution-scale))) clamp(calc(26px * var(--resolution-scale)), 2vw, calc(34px * var(--resolution-scale))); border: 1px solid rgba(41,41,41,.14); background: #fff; }
 .qr-accent { position: absolute; inset: 0 auto 0 0; width: 10px; background: var(--cover-teal); }
@@ -1003,13 +1005,13 @@ body[data-motion-engine="css"][data-motion="reduced"] .speaker-card.is-exiting {
 }
 
 @keyframes lower-third-card-in {
-    from { clip-path: inset(0 calc(100% - 8px) 0 0); }
+    from { clip-path: inset(0 calc(100% - 12px) 0 0); }
     to { clip-path: inset(0 0% 0 0); }
 }
 
 @keyframes lower-third-card-out {
     from { clip-path: inset(0 0% 0 0); }
-    to { clip-path: inset(0 calc(100% - 8px) 0 0); }
+    to { clip-path: inset(0 calc(100% - 12px) 0 0); }
 }
 
 @keyframes lower-third-body-in {
@@ -1264,7 +1266,7 @@ body[data-motion-engine="css"][data-motion="reduced"] .speaker-card.is-exiting {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.media-title-rule { width: min(220px, 48%); height: 4px; margin: 10px 0 13px; background: var(--media-title-section, var(--cover-teal)); }
+.media-title-rule { width: var(--rule-width, min(220px, 48%)); max-width: 100%; height: 4px; margin: 10px 0 13px; background: var(--media-title-section, var(--cover-teal)); }
 .media-title-copy h2 {
     display: -webkit-box;
     max-width: 100%;
@@ -1462,4 +1464,57 @@ body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:n
     .speaker-scene[data-count="4"] .speaker-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .speaker-scene[data-layout="manual"] .speaker-stack { grid-template-columns: minmax(0, 1fr); }
     .media-title-lower-third { width: fit-content; max-width: 86vw; }
+}
+
+/* Width mode for every division (setting lowerThirdTwoLayout, name kept
+   for saved profiles): content = text width (default); grid = fill the
+   whole division — 1 lower third to the right margin, 2 = half each,
+   3-4 = full column, media title to the right margin. Manual lanes:
+   full lane width, natural height (cards may stack in one lane). */
+.speaker-scene[data-width-layout="grid"]:not([data-layout="manual"]) .speaker-stack { align-items: stretch; }
+.speaker-scene[data-width-layout="grid"] .speaker-card { width: 100%; max-width: 100%; }
+.speaker-scene[data-width-layout="grid"]:not([data-layout="manual"]) .speaker-card { height: 100%; }
+.media-title-lower-third[data-width-layout="grid"] {
+    width: calc(100vw - max(32px, 8vw));
+    max-width: calc(100vw - max(32px, 8vw));
+}
+/* Full-width grid must not read as an empty strip: type and padding grow
+   with the division (the rule already follows the text via fitRuleWidths). */
+.speaker-scene[data-width-layout="grid"] .speaker-copy {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding-top: clamp(calc(20px * var(--resolution-scale)), 2.4vh, calc(30px * var(--resolution-scale)));
+    padding-bottom: clamp(calc(20px * var(--resolution-scale)), 2.4vh, calc(30px * var(--resolution-scale)));
+}
+.speaker-scene[data-width-layout="grid"][data-count="1"] .speaker-copy h2 {
+    font-size: calc(clamp(calc(48px * var(--resolution-scale)), 4.6vw, calc(88px * var(--resolution-scale))) * var(--user-type-scale));
+}
+.speaker-scene[data-width-layout="grid"][data-count="1"] .speaker-copy p:last-child {
+    font-size: calc(clamp(calc(30px * var(--resolution-scale)), 2.4vw, calc(46px * var(--resolution-scale))) * var(--user-type-scale));
+}
+.speaker-scene[data-width-layout="grid"][data-count="2"] .speaker-copy h2 {
+    font-size: calc(clamp(calc(40px * var(--resolution-scale)), 3.8vw, calc(72px * var(--resolution-scale))) * var(--user-type-scale));
+}
+.speaker-scene[data-width-layout="grid"][data-count="2"] .speaker-copy p:last-child {
+    font-size: calc(clamp(calc(26px * var(--resolution-scale)), 2vw, calc(38px * var(--resolution-scale))) * var(--user-type-scale));
+}
+.media-title-lower-third[data-width-layout="grid"] .media-title-copy {
+    padding-top: clamp(calc(20px * var(--resolution-scale)), 2.2vw, calc(34px * var(--resolution-scale)));
+    padding-bottom: clamp(calc(20px * var(--resolution-scale)), 2.2vw, calc(34px * var(--resolution-scale)));
+}
+.media-title-lower-third[data-width-layout="grid"] .media-title-label {
+    font-size: calc(clamp(calc(28px * var(--resolution-scale)), 2.2vw, calc(42px * var(--resolution-scale))) * var(--user-type-scale));
+}
+.media-title-lower-third[data-width-layout="grid"] .media-title-copy h2 {
+    font-size: calc(clamp(calc(32px * var(--resolution-scale)), 3vw, calc(58px * var(--resolution-scale))) * var(--user-type-scale));
+}
+/* Manual + grid + a single lower third goes to the right margin too:
+   one full-width lane instead of a third of the screen. */
+.speaker-scene[data-layout="manual"][data-width-layout="grid"][data-count="1"] .speaker-stack {
+    grid-template-columns: minmax(0, 1fr);
+}
+.speaker-scene[data-layout="manual"][data-width-layout="grid"][data-count="1"] .speaker-card {
+    width: 100%;
+    max-width: 100%;
 }

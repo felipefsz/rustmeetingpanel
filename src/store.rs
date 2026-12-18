@@ -268,7 +268,7 @@ pub fn default_state() -> Value {
             "overlayScale": "normal",
             "sectionOrder": ["presentation", "program", "timer", "media",
                 "resource", "speakers", "settings"],
-            "lowerThirdLayout": "split",
+            "lowerThirdLayout": "split", "lowerThirdTwoLayout": "content",
             "speakerPositions": ["left", "center", "right", "right"],
             "speakerSlotCount": 2, "lowerThirdLongName": "shrink",
             "panelTheme": "dark", "cacheWeeks": 3, "cacheMaxGb": 8, "videoQuality": "720p",
@@ -282,7 +282,9 @@ pub fn default_state() -> Value {
             "coverSourceWeekend": "publication", "weekendOpeningSongs": {},
             "nextCueBehavior": "preview", "timelineEnabled": true,
             "timelineAutomatic": true, "timelineOpeningSeconds": 300, "openingCommentsSeconds": 0,
-            "closingCommentsSeconds": 180,
+            "closingCommentsSeconds": 180, "timelineTimerStepEnabled": true,
+            "timelineAutoStartMode": "off", "meetingTimeSource": "hub",
+            "meetingTimeManual": "", "timelineAutoStartLeadSeconds": 60,
             "timelineAutoPrepare": true, "timelineAutoStartOnHide": true,
             "mediaDownloadEnabled": true, "timelinePrepareLeadSeconds": 15,
             "timelineSongCompletePercent": 90,
@@ -403,6 +405,16 @@ fn as_i64(value: &Value) -> i64 {
         .or_else(|| value.as_f64().map(|v| v as i64))
         .or_else(|| value.as_str().and_then(|v| v.parse().ok()))
         .unwrap_or(0)
+}
+
+fn valid_clock_time(text: &str) -> bool {
+    let mut parts = text.trim().split(':');
+    let (Some(h), Some(m), None) = (parts.next(), parts.next(), parts.next()) else {
+        return text.trim().is_empty();
+    };
+    h.len() == 2 && m.len() == 2
+        && h.parse::<i64>().is_ok_and(|v| (0..24).contains(&v))
+        && m.parse::<i64>().is_ok_and(|v| (0..60).contains(&v))
 }
 
 fn clamp_field(object: &mut Value, field: &str, min: i64, max: i64) {
@@ -611,7 +623,7 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
             enum_field(settings, field, &["publication", "banner"], "publication");
         }
         enum_field(settings, "nextCueBehavior", &["preview", "air"], "preview");
-        for field in ["timelineEnabled", "timelineAutomatic", "timelineAutoPrepare",
+        for field in ["timelineEnabled", "timelineAutomatic", "timelineTimerStepEnabled", "timelineAutoPrepare",
                       "timelineAutoStartOnHide", "mediaDownloadEnabled", "multiviewEnabled",
                       "preflightEnabled", "touchGestures"] {
             bool_field(settings, field);
@@ -621,6 +633,12 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
         // the closing-comments block.
         clamp_field(settings, "openingCommentsSeconds", 0, 900);
         clamp_field(settings, "closingCommentsSeconds", 0, 900);
+        enum_field(settings, "timelineAutoStartMode", &["off", "auto"], "off");
+        enum_field(settings, "meetingTimeSource", &["hub", "manual"], "hub");
+        clamp_field(settings, "timelineAutoStartLeadSeconds", 0, 3600);
+        if !valid_clock_time(settings["meetingTimeManual"].as_str().unwrap_or("")) {
+            settings["meetingTimeManual"] = json!("");
+        }
         clamp_field(settings, "timelinePrepareLeadSeconds", 0, 300);
         clamp_field(settings, "timelineSongCompletePercent", 50, 100);
         clamp_field(settings, "timelinePrepareAfterHideSeconds", 0, 3600);
@@ -642,6 +660,7 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
             }
         }
         enum_field(settings, "lowerThirdLayout", &["split", "manual"], "split");
+        enum_field(settings, "lowerThirdTwoLayout", &["content", "grid"], "content");
         {
             let mut positions: Vec<Value> = settings["speakerPositions"].as_array()
                 .cloned().unwrap_or_default();

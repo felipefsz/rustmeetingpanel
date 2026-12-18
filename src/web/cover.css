@@ -65,8 +65,10 @@
 }
 
 .cover-output-frame .cover-rule {
-    width: 206px;
+    width: var(--rule-width, 206px);
+    max-width: 340px;
     height: 5px;
+    background: var(--month-accent, #ab7800);
     margin: 43px 0 26px;
 }
 

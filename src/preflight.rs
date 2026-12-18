@@ -1,6 +1,6 @@
 //! GET /api/preflight — mirrors Get-PreflightReport (Operation.ps1).
-//! Read-only summary over the current state; no disk/network probes,
-//! exactly like the PowerShell original (OBS stays "unknown").
+//! Read-only summary over the current state; no network probes and the
+//! only disk probe is stat-ing claimed cache files (OBS stays "unknown").
 
 use crate::AppState;
 use axum::{extract::State, response::{IntoResponse, Response}, Json};
@@ -20,11 +20,31 @@ fn text(value: &Value) -> &str {
 
 pub async fn preflight(State(app): State<Arc<AppState>>) -> Response {
     let state = app.store.snapshot().await;
-    Json(build_report(&state)).into_response()
+    Json(build_report(&state, &app.root)).into_response()
 }
 
-/// Pure checklist over a state snapshot (unit-testable; no I/O).
-fn build_report(state: &Value) -> Value {
+/// A `/cache/...` URL only counts as a local copy when the file really
+/// exists under root/cache (no traversal, no symlink escape) — a stale
+/// downloaded flag or a pruned file must not report "ready offline".
+fn cache_file_exists(root: &std::path::Path, url: &str) -> bool {
+    let Some(rest) = url.trim().strip_prefix("/cache/") else { return false };
+    if rest.is_empty()
+        || !rest.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | '-'))
+        || rest.split('/').any(|part| part == ".." || part.is_empty())
+    {
+        return false;
+    }
+    let cache_root = root.join("cache");
+    let target = cache_root.join(rest);
+    match (cache_root.canonicalize(), target.canonicalize()) {
+        (Ok(base), Ok(real)) => real.starts_with(&base) && real.is_file(),
+        _ => false,
+    }
+}
+
+/// Checklist over a state snapshot; the only I/O is stat-ing the cache
+/// files the items claim to have downloaded.
+fn build_report(state: &Value, root: &std::path::Path) -> Value {
     let meeting = &state["meeting"];
     let has_meeting = meeting.is_object();
     let program = items(&meeting["program"]);
@@ -122,9 +142,15 @@ fn build_report(state: &Value) -> Value {
         .iter()
         .map(|item| {
             let url = text(&item["url"]).trim();
-            let (status, detail) = if item["available"] == json!(false) || url.is_empty() {
+            // Downloaded at the best quality that exists counts as local
+            // even when the operator ceiling is higher (song max 720p,
+            // chosen 1080p): refresh exposes that copy as
+            // localUrl/playbackUrl/downloaded while url stays online.
+            let local = [text(&item["localUrl"]), text(&item["playbackUrl"]), url]
+                .iter().any(|u| cache_file_exists(root, u));
+            let (status, detail) = if item["available"] == json!(false) || (url.is_empty() && !local) {
                 ("error", "Indisponível")
-            } else if url.starts_with("/cache/") {
+            } else if local {
                 ("ok", "Cópia local pronta")
             } else {
                 ("warning", "Só online — sem cópia local")
@@ -154,6 +180,18 @@ mod tests {
         report["checks"].as_array().unwrap().iter()
             .find(|c| c["id"] == id).unwrap()
     }
+    fn temp_root(files: &[&str]) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "mp-preflight-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                .unwrap().as_nanos()));
+        for file in files {
+            let path = root.join("cache").join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"x").unwrap();
+        }
+        root
+    }
     fn pending(report: &Value) -> usize {
         // Same rule as the panel badge: warning + error, checks and items.
         ["checks", "items"].iter()
@@ -168,7 +206,7 @@ mod tests {
         // a ready week, and the badge must show the pending problems.
         for state in [json!({}), json!({"meeting": {}}),
                       json!({"meeting": {"week": 51, "year": 2026, "program": []}})] {
-            let report = build_report(&state);
+            let report = build_report(&state, &temp_root(&[]));
             assert_eq!(check(&report, "meeting")["status"], "error");
             let detail = check(&report, "meeting")["detail"].as_str().unwrap();
             assert!(!detail.contains("pronta") && !detail.contains("null"), "{detail}");
@@ -191,7 +229,7 @@ mod tests {
                     {"id": "m3", "title": "Sumiu", "available": false, "url": ""}]},
             "overlay": {"speakers": [{"name": "Ana"}, {"name": " "}]},
             "activity": {"onlineStatus": "online"}});
-        let report = build_report(&state);
+        let report = build_report(&state, &temp_root(&["m1.mp4"]));
         assert_eq!(check(&report, "meeting")["detail"], "Semana 51/2026 pronta");
         assert_eq!(check(&report, "cache")["status"], "warning"); // 1 missing
         let statuses: Vec<&str> = report["items"].as_array().unwrap().iter()
@@ -203,12 +241,28 @@ mod tests {
         let mut ready = state.clone();
         ready["meeting"]["mediaLibrary"] =
             json!([{"id": "m1", "title": "Vídeo", "available": true, "url": "/cache/m1.mp4"}]);
-        assert_eq!(pending(&build_report(&ready)), 0);
+        assert_eq!(pending(&build_report(&ready, &temp_root(&["m1.mp4"]))), 0);
+
+        // Downloaded at the max quality that exists (720p song, 1080p
+        // chosen): url stays online but the local copy is ready.
+        let mut capped = ready.clone();
+        capped["meeting"]["mediaLibrary"] = json!([
+            {"id": "s1", "title": "Cântico", "available": true,
+             "url": "https://cdn/song_720p.mp4", "downloaded": true,
+             "localUrl": "/cache/shared/media/song_720p.mp4",
+             "playbackUrl": "/cache/shared/media/song_720p.mp4"}]);
+        let report = build_report(&capped, &temp_root(&["shared/media/song_720p.mp4"]));
+        assert_eq!(report["items"][0]["status"], "ok");
+        assert_eq!(pending(&report), 0);
+
+        // Stale downloaded flag with the file pruned: not local anymore.
+        let report = build_report(&capped, &temp_root(&[]));
+        assert_eq!(report["items"][0]["status"], "warning");
 
         // Offline is an error with an offline explanation, not "unconfirmed".
         let mut offline = ready.clone();
         offline["activity"]["onlineStatus"] = json!("offline");
-        let report = build_report(&offline);
+        let report = build_report(&offline, &temp_root(&[]));
         assert_eq!(check(&report, "source")["status"], "error");
         assert!(check(&report, "source")["detail"].as_str().unwrap().contains("Sem conexão"));
     }

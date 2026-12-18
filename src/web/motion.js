@@ -384,7 +384,7 @@
         // included) so only the bar shows first; the last keyframe expands
         // past the box so the shadow is not clipped once settled.
         const body = animate(target, {
-            clipPath: ["inset(0 calc(100% - 8px) 0 0)", "inset(0 0% 0 0)", "inset(-60px -60px -60px -60px)"]
+            clipPath: ["inset(0 calc(100% - 12px) 0 0)", "inset(0 0% 0 0)", "inset(-60px -60px -60px -60px)"]
         }, { duration: 0.4, delay: 0.12, times: [0, 0.88, 1] });
         const bar = animate(accent, {
             opacity: [1, 1],
@@ -401,17 +401,10 @@
                 transform: ["scaleX(0)", "scaleX(1)"]
             }, { duration: 0.28, delay: 0.3 });
         }
-        // Settled state is the natural CSS (fully visible): drop every
-        // inline frame the animations committed so nothing can stick as
-        // an empty box if a sync/cancel raced the entrance.
-        const settleMs = Math.round(scaledDuration(0.66) * 1000);
-        const settleToken = targetTokens.get(target) || 0;
-        window.setTimeout(() => {
-            if ((targetTokens.get(target) || 0) !== settleToken) return;
-            if (target.classList.contains("is-exiting")) return;
-            if (target.querySelector('[data-motion-active="true"]') || tracked.has(target)) return;
-            [target, accent, copy, rule].forEach((element) => element && clearVisualState(element));
-        }, settleMs);
+        // No settle teardown: clearing the committed final frames
+        // (clip-path/opacity/transform) forced a layer repaint in OBS
+        // and the card blinked right after entering. Final frames are
+        // fully visible; exit/cancel paths clear them when needed.
         return Boolean(bar || body);
     }
 
@@ -422,7 +415,7 @@
         cancel(target);
         accent.style.transformOrigin = "50% 50%";
         animate(target, {
-            clipPath: ["inset(-60px -60px -60px -60px)", "inset(0 0% 0 0)", "inset(0 calc(100% - 8px) 0 0)"]
+            clipPath: ["inset(-60px -60px -60px -60px)", "inset(0 0% 0 0)", "inset(0 calc(100% - 12px) 0 0)"]
         }, { duration: 0.24, easing: POLICY.exitEasing, times: [0, 0.12, 1] });
         animate(copy, {
             opacity: [1, 0],

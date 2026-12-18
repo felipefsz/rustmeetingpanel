@@ -232,11 +232,17 @@
                         <div class="timeline-footer">
                             <span class="timeline-status" id="timelineStatus" data-i18n="timelineAutoHint">O ritmo começa quando o primeiro temporizador é iniciado.</span>
                             <div class="timeline-actions">
-                                <button class="button button-secondary" id="timelineNextPart" type="button" aria-pressed="false" data-i18n="timelineShowNextPart">Mostrar próxima parte</button>
-                                <button class="button button-secondary" id="timelineReset" type="button" data-i18n="timelineReset">Reiniciar</button>
-                                <button class="button button-secondary" id="printReport" type="button" data-i18n="printReport">Imprimir relatório e checklist</button>
-                                <button class="button button-secondary" id="exportReport" type="button" data-i18n="exportReport">Exportar .txt</button>
-                                <button class="button button-secondary" id="openHistory" type="button" data-i18n="meetingHistory">Histórico de reuniões</button>
+                                <div class="timeline-action-group" role="group" data-i18n-attr="aria-label:timelineGroupMeeting" aria-label="Reunião">
+                                    <span class="timeline-group-label" data-i18n="timelineGroupMeeting">Reunião</span>
+                                    <button class="button button-operation-primary" id="timelineNextPart" type="button" aria-pressed="false" data-i18n="timelineShowNextPart">Mostrar próxima parte</button>
+                                    <button class="button button-quiet" id="timelineReset" type="button" data-i18n="timelineReset">Reiniciar</button>
+                                </div>
+                                <div class="timeline-action-group" role="group" data-i18n-attr="aria-label:timelineGroupReport" aria-label="Relatório">
+                                    <span class="timeline-group-label" data-i18n="timelineGroupReport">Relatório</span>
+                                    <button class="button button-secondary" id="printReport" type="button" data-i18n="printReport">Imprimir relatório e checklist</button>
+                                    <button class="button button-secondary" id="exportReport" type="button" data-i18n="exportReport">Exportar .txt</button>
+                                    <button class="button button-secondary" id="openHistory" type="button" data-i18n="meetingHistory">Histórico de reuniões</button>
+                                </div>
                             </div>
                         </div>
                         <div class="waveform-markers" id="waveformMarkers" hidden aria-label="Marcadores de áudio"></div>
@@ -529,6 +535,12 @@
                             <option value="manual">Posições manuais</option>
                         </select>
                     </label>
+                    <label><span data-i18n="lowerThirdTwoLayout">Largura das lower thirds e do título</span>
+                        <select id="lowerThirdTwoLayout">
+                            <option value="content" data-i18n="lowerThirdTwoContent">Seguir tamanho</option>
+                            <option value="grid" data-i18n="lowerThirdTwoGrid">Grade cheia (até o fim da divisão)</option>
+                        </select>
+                    </label>
                     <label>Nomes longos
                         <select id="lowerThirdLongName">
                             <option value="shrink">Reduzir a fonte</option>
@@ -768,7 +780,7 @@
         <form method="dialog" id="confirmForm">
             <header class="modal-heading"><div><p class="eyebrow">Confirmação</p><h2 id="confirmTitle">Apagar esta parte?</h2></div><button type="button" class="icon-button modal-close" value="cancel" aria-label="Fechar confirmação"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
             <p id="confirmMessage">Esta alteração fica salva no programa local.</p>
-            <div class="modal-actions"><button class="button button-modal-cancel" type="button" value="cancel">Cancelar</button><button class="button button-modal-danger" id="confirmAction" type="submit" value="default">Confirmar</button></div>
+            <div class="modal-actions"><button class="button button-modal-cancel" id="confirmCancel" type="button" value="cancel">Cancelar</button><button class="button button-modal-danger" id="confirmAction" type="submit" value="default">Confirmar</button></div>
         </form>
     </dialog>
 
@@ -929,6 +941,11 @@
                 <label><span data-i18n="timelineEnabledLabel">Linha do tempo</span><select id="timelineEnabled" name="timelineEnabled"><option value="true" data-i18n="enabled">Ativada</option><option value="false" data-i18n="disabled">Desativada</option></select></label>
                 <label><span data-i18n="timelineAutomaticLabel">Ritmo automático</span><select id="timelineAutomatic" name="timelineAutomatic"><option value="true" data-i18n="enabled">Ativado</option><option value="false" data-i18n="disabled">Desativado</option></select></label>
                 <label><span data-i18n="timelineOpeningLabel">Cronômetro pré-reunião</span><span class="settings-number-field"><input id="timelineOpeningSeconds" name="timelineOpeningSeconds" type="number" min="30" max="3600" step="30" inputmode="numeric"><span data-i18n="seconds">segundos</span></span></label>
+                <label><span data-i18n="timelineTimerStepLabel">Etapa cronômetro antes do cântico</span><select id="timelineTimerStepEnabled" name="timelineTimerStepEnabled"><option value="true" data-i18n="enabled">Ativada</option><option value="false" data-i18n="disabled">Desativada</option></select><small class="field-help" data-i18n="timelineTimerStepHelp">Mostra o cronômetro no ritmo antes do cântico inicial. Opcional: dá para pular direto para o cântico.</small></label>
+                <label><span data-i18n="timelineAutoStartLabel">Cronômetro automático no horário</span><select id="timelineAutoStartMode" name="timelineAutoStartMode"><option value="true" data-i18n="enabled">Ativado</option><option value="false" data-i18n="disabled">Desativado</option></select><small class="field-help" data-i18n="timelineAutoStartHelp">Coloca o cronômetro na tela antes do horário da reunião e inicia a contagem para zerar no horário; depois a capa entra sozinha.</small></label>
+                <label><span data-i18n="meetingTimeSourceLabel">Horário da reunião</span><select id="meetingTimeSource" name="meetingTimeSource"><option value="hub" data-i18n="meetingTimeSourceHub">Site oficial (hub)</option><option value="manual" data-i18n="meetingTimeSourceManual">Manual</option></select></label>
+                <label id="meetingTimeManualRow" hidden><span data-i18n="meetingTimeManualLabel">Horário manual</span><input id="meetingTimeManual" name="meetingTimeManual" type="time"></label>
+                <label><span data-i18n="timelineAutoStartLeadLabel">Mostrar antes da contagem</span><span class="settings-number-field"><input id="timelineAutoStartLeadSeconds" name="timelineAutoStartLeadSeconds" type="number" min="0" max="3600" step="30" inputmode="numeric"><span data-i18n="seconds">segundos</span></span></label>
                 <label><span data-i18n="timelineOpeningCommentsLabel">Comentários iniciais</span><span class="settings-number-field"><input id="openingCommentsSeconds" name="openingCommentsSeconds" type="number" min="0" max="900" step="30" inputmode="numeric"><span data-i18n="seconds">segundos</span></span><small class="field-help" data-i18n="timelineOpeningCommentsHelp">Tempo dos comentários de abertura na linha do tempo. 0 usa o oficial: 1 minuto.</small></label>
                 <label><span data-i18n="timelineClosingCommentsLabel">Comentários finais</span><span class="settings-number-field"><input id="closingCommentsSeconds" name="closingCommentsSeconds" type="number" min="0" max="900" step="30" inputmode="numeric"><span data-i18n="seconds">segundos</span></span><small class="field-help" data-i18n="timelineClosingCommentsHelp">Tempo após o estudo bíblico na linha do tempo. 0 oculta esse bloco.</small></label>
                 <label><span data-i18n="timelineAutoPrepareLabel">Preparação automática</span><select id="timelineAutoPrepare" name="timelineAutoPrepare"><option value="true" data-i18n="enabled">Ativada</option><option value="false" data-i18n="disabled">Desativada</option></select></label>
@@ -985,6 +1002,7 @@
                 </div>
                 </div>
                 <div class="settings-dialog-grid">
+                <label><span data-i18n="lowerThirdTwoLayout">Largura das lower thirds e do título</span><select id="quickLowerThirdTwoLayout"><option value="content" data-i18n="lowerThirdTwoContent">Seguir tamanho</option><option value="grid" data-i18n="lowerThirdTwoGrid">Grade cheia (até o fim da divisão)</option></select></label>
                 <label>Nomes longos<select id="quickLowerThirdLongName"><option value="shrink">Reduzir a fonte</option><option value="grow">Aumentar a altura</option></select></label>
                 <p class="settings-group-heading" data-i18n="settingsGroupQr">Códigos QR</p>
                 <label>QR dentro de partes compatíveis<select id="qrInPartEnabled"><option value="true">Permitir</option><option value="false">Não permitir</option></select></label>

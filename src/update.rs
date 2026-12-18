@@ -68,7 +68,7 @@ fn default_settings() -> Value {
     json!({
         "sourceLanguage": "pt", "panelScale": "normal", "overlayScale": "normal",
         "sectionOrder": ["presentation","program","timer","media","resource","speakers","settings"],
-        "lowerThirdLayout": "split", "speakerPositions": ["left","center","right","right"],
+        "lowerThirdLayout": "split", "lowerThirdTwoLayout": "content", "speakerPositions": ["left","center","right","right"],
         "speakerSlotCount": 2, "lowerThirdLongName": "shrink", "panelTheme": "dark",
         "cacheWeeks": 3, "cacheMaxGb": 8, "videoQuality": "720p", "videoQualityChosen": false, "outputResolution": "auto",
         "panelVideoEngine": "plyr", "overlayVideoEngine": "plyr",
@@ -77,6 +77,9 @@ fn default_settings() -> Value {
         "meetingMode": "auto", "coverSourceMidweek": "publication", "coverSourceWeekend": "publication", "weekendOpeningSongs": {}, "nextCueBehavior": "preview",
         "timelineEnabled": true, "timelineAutomatic": true, "timelineOpeningSeconds": 300,
         "openingCommentsSeconds": 0, "closingCommentsSeconds": 180,
+        "timelineTimerStepEnabled": true, "timelineAutoStartMode": "off",
+        "meetingTimeSource": "hub", "meetingTimeManual": "",
+        "timelineAutoStartLeadSeconds": 60,
         "timelineAutoPrepare": true, "timelineAutoStartOnHide": true, "mediaDownloadEnabled": true,
         "timelinePrepareLeadSeconds": 15, "timelineSongCompletePercent": 90,
         "timelinePrepareAfterHideSeconds": 300, "timelineUnknownPolicy": "exclude",
@@ -248,7 +251,7 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
         // autostartEnabled here only records the desired state (e.g. a
         // backup restore): it never touches the OS entry. The effect
         // lives in POST /api/autostart, which persists only on success.
-        for key in ["timelineEnabled","timelineAutomatic","timelineAutoPrepare","timelineAutoStartOnHide",
+        for key in ["timelineEnabled","timelineAutomatic","timelineTimerStepEnabled","timelineAutoPrepare","timelineAutoStartOnHide",
                     "mediaDownloadEnabled","multiviewEnabled","preflightEnabled","touchGestures","lanEnabled","mdnsEnabled","autostartEnabled","obsEnabled"] {
             if has(&settings, key) { state["settings"][key] = json!(b(&settings[key])); }
         }
@@ -261,6 +264,16 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
         int_field(&settings, state, "timelineOpeningSeconds", 30, 3600);
         int_field(&settings, state, "openingCommentsSeconds", 0, 900);
         int_field(&settings, state, "closingCommentsSeconds", 0, 900);
+        enum_field(&settings, state, "timelineAutoStartMode", &["off", "auto"]);
+        enum_field(&settings, state, "meetingTimeSource", &["hub", "manual"]);
+        int_field(&settings, state, "timelineAutoStartLeadSeconds", 0, 3600);
+        if let Some(v) = settings["meetingTimeManual"].as_str() {
+            let v = v.trim();
+            let valid = v.is_empty() || (v.len() == 5 && v.as_bytes()[2] == b':'
+                && v[..2].parse::<i64>().is_ok_and(|h| (0..24).contains(&h))
+                && v[3..].parse::<i64>().is_ok_and(|m| (0..60).contains(&m)));
+            if valid { state["settings"]["meetingTimeManual"] = json!(v); }
+        }
         int_field(&settings, state, "timelinePrepareLeadSeconds", 0, 300);
         int_field(&settings, state, "timelineSongCompletePercent", 50, 100);
         int_field(&settings, state, "timelinePrepareAfterHideSeconds", 0, 3600);
@@ -355,6 +368,7 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
             state["settings"]["sectionOrder"] = json!(order);
         }
         enum_field(&settings, state, "lowerThirdLayout", &["split", "manual"]);
+        enum_field(&settings, state, "lowerThirdTwoLayout", &["content", "grid"]);
         if has(&settings, "speakerPositions") {
             let positions = settings["speakerPositions"].as_array().cloned().unwrap_or_default();
             let normalized: Vec<&str> = (0..4).map(|idx| {

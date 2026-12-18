@@ -4,6 +4,15 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.7.0 (em desenvolvimento; versão pública: 2.6.0)
 
+- Rodada 2 do teste real: dock na ordem visual dos cards, setinha sem
+  cobrir conteúdo, botões Reunião/Relatório agrupados, detalhes no
+  estilo Mostrar mídias em todos os cards; lower sem piscar no fim da
+  animação, largura content/grade cheia p/ 1–4 lower thirds e título
+  de mídia (configurável), régua proporcional ao texto; etapa
+  cronômetro opcional antes do cântico com auto no horário do hub ou
+  manual, comentários finais só manuais, botão genérico do fluxo;
+  relatório conta baixado na qualidade máxima real como local; remote
+  com long-press, linha do tempo e cronômetro editável.
 - Rodada de correções do teste real: atualização automática com cache
   ETag/backoff (fim do 403 rate limit em todos os canais) e confirmação
   do Alpha no modal padrão; lower thirds não ficam mais brancas vazias

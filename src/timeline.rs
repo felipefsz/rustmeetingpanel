@@ -398,17 +398,40 @@ pub fn build_schedule(state: &Value, catalog: &[Value], opening_label: &str) -> 
                 "id": "closing-comments", "kind": "closing", "title": label,
                 "sectionKey": "closing", "partId": "", "sourceId": "", "occurrence": 0,
                 "order": order, "durationSeconds": closing, "durationKnown": true,
-                "optional": false, "sourceOrder": order,
+                "optional": true, "manualOnly": true, "sourceOrder": order,
             }));
         }
     }
-    // The opening song comes pre-selected in the timeline: the operator
-    // flow is put its media on the overlay first, then start the
-    // pre-meeting countdown (timelineOpeningSeconds, 5 min default).
+    // Optional pre-meeting countdown step, before the opening song:
+    // "Mostrar cronômetro" puts it on the overlay, "Iniciar cronômetro"
+    // starts counting (and the meeting session). It never counts toward
+    // pacing/report totals. Absent setting = legacy schedule (the store
+    // default turns it on for real states).
+    let timer_step = state["settings"]["timelineTimerStepEnabled"] == true;
+    let timer_seconds = state["settings"]["timelineOpeningSeconds"]
+        .as_i64().unwrap_or(300).clamp(30, 3600);
+    if timer_step {
+        let label = if opening_label.to_lowercase().contains("opening") {
+            "Countdown"
+        } else {
+            "Cronômetro"
+        };
+        events.push(json!({
+            "id": "pre-meeting-timer", "kind": "timer", "title": label,
+            "sectionKey": "timer", "partId": "", "sourceId": "", "occurrence": 0,
+            "order": -100_001.0, "durationSeconds": timer_seconds,
+            "durationKnown": true, "optional": true, "manualOnly": false,
+            "countsInPacing": false, "defaultSelected": true,
+            "sourceOrder": -100_001.0,
+        }));
+    }
+    // The opening song comes pre-selected when there is no timer step:
+    // put its media on the overlay first, then start the countdown.
     if let Some(opening_idx) = opening_idx {
-        songs[opening_idx]["defaultSelected"] = json!(true);
-        songs[opening_idx]["preMeetingTimerSeconds"] = json!(
-            state["settings"]["timelineOpeningSeconds"].as_i64().unwrap_or(300).clamp(30, 3600));
+        if !timer_step {
+            songs[opening_idx]["defaultSelected"] = json!(true);
+        }
+        songs[opening_idx]["preMeetingTimerSeconds"] = json!(timer_seconds);
     }
     events.extend(songs);
     events.retain(|e| !ps(e, &["id"]).is_empty());
@@ -468,11 +491,19 @@ pub fn event(state: &Value, item_id: &str) -> Option<Value> {
     }
     schedule(state).into_iter().find(|e| ps(e, &["id"]) == item_id)
 }
-/// Operational order: cover removal starts the opening comments, then the
-/// opening song, then the editorial schedule order.
+/// Operational order: optional countdown, opening song, opening
+/// comments, then the editorial schedule order. (Cover-first flow still
+/// works: completing the comments before the song jumps back to it —
+/// see complete_segment.)
 fn operational_schedule(state: &Value) -> Vec<Value> {
+    let rank = |e: &Value| match ps(e, &["id"]).as_str() {
+        "pre-meeting-timer" => 0,
+        "opening-comments" => 2,
+        _ if e["isOpening"] == true => 1,
+        _ => 3,
+    };
     let mut events = schedule(state);
-    events.sort_by_key(|e| ps(e, &["id"]) != "opening-comments");
+    events.sort_by_key(rank);
     events
 }
 pub fn next_event(state: &Value, item_id: &str) -> Option<Value> {
@@ -682,6 +713,13 @@ pub fn start_for_timer(state: &mut Value, now: Zoned, new_session_id: &str) -> b
         return false;
     }
     ensure_timeline(state);
+    // Manual-only segment (closing comments): the operator pressing the
+    // card timer is the only thing that starts it counting.
+    if ps(&state["operation"]["timeline"], &["activeItemId"]) == "closing-comments"
+        && matches!(ps(&state["operation"]["timeline"], &["phase"]).as_str(), "ready" | "paused")
+    {
+        return set_active_event(state, "closing-comments", Some("running"), true, now, new_session_id);
+    }
     // Only the first general start arms: no session yet, no active item,
     // still idle. After `complete` the card start must not silently re-arm
     // a new meeting — that takes an explicit timeline reset first.
@@ -693,11 +731,20 @@ pub fn start_for_timer(state: &mut Value, now: Zoned, new_session_id: &str) -> b
         return false;
     }
     sync_schedule(state, &[], "Comentários iniciais");
-    let expected = next_event(state, "opening-comments").map(|e| ps(&e, &["id"])).unwrap_or_default();
+    // With the countdown step on, starting the card timer counts that
+    // segment on the overlay; the cover follows at zero (auto-cover)
+    // and apply_pending_cover_if_due then arms the opening comments.
+    let timer_step = event(state, "pre-meeting-timer").is_some()
+        && state["timer"]["displayMode"] != "stopwatch";
+    let expected = next_event(state, if timer_step { "pre-meeting-timer" } else { "opening-comments" })
+        .map(|e| ps(&e, &["id"])).unwrap_or_default();
     let timeline = ensure_timeline(state);
     timeline["sessionId"] = json!(new_session_id);
-    timeline["phase"] = json!("waiting");
-    timeline["activeItemId"] = json!("opening-comments");
+    timeline["phase"] = json!(if timer_step { "running" } else { "waiting" });
+    timeline["activeItemId"] = json!(if timer_step { "pre-meeting-timer" } else { "opening-comments" });
+    if timer_step {
+        timeline["activeStartedAt"] = json!(iso(&now));
+    }
     timeline["expectedItemId"] = json!(expected);
     timeline["anchorPartId"] = json!("");
     timeline["completedSeconds"] = json!(0);
@@ -723,7 +770,11 @@ pub fn start_for_timer(state: &mut Value, now: Zoned, new_session_id: &str) -> b
     let auto_cover = state["timer"]["autoCover"].as_bool().unwrap_or(true);
     state["overlay"]["visible"] = json!(true);
     state["overlay"]["activeSpeakerIndices"] = json!([]);
-    if auto_cover && delay > 0 {
+    if timer_step {
+        // Countdown on the overlay; cover comes at zero via auto-cover.
+        ensure_timeline(state)["pendingCoverAt"] = json!("");
+        state["overlay"]["mode"] = json!("timer");
+    } else if auto_cover && delay > 0 {
         ensure_timeline(state)["pendingCoverAt"] =
             json!(iso(&(&now + SignedDuration::from_secs(delay))));
         state["overlay"]["mode"] = json!("timer");
@@ -739,6 +790,25 @@ pub fn start_for_timer(state: &mut Value, now: Zoned, new_session_id: &str) -> b
 /// the pending cover is cancelled instead of stealing the screen.
 pub fn apply_pending_cover_if_due(state: &mut Value, now: Zoned) -> bool {
     ensure_timeline(state);
+    // Countdown finished and the auto-cover took the screen (or the
+    // operator showed the cover): book the timer segment (0 pacing
+    // seconds) and arm the opening comments behind the cover.
+    if ps(&state["operation"]["timeline"], &["activeItemId"]) == "pre-meeting-timer"
+        && ps(&state["operation"]["timeline"], &["phase"]) == "running"
+        && state["overlay"]["visible"] == true
+        && ps(&state["overlay"], &["mode"]) == "cover"
+    {
+        complete_segment(state, now.clone());
+        let expected = next_event(state, "opening-comments")
+            .map(|e| ps(&e, &["id"])).unwrap_or_default();
+        let timeline = ensure_timeline(state);
+        timeline["activeItemId"] = json!("opening-comments");
+        timeline["expectedItemId"] = json!(expected);
+        timeline["phase"] = json!("waiting");
+        timeline["segmentElapsedSeconds"] = json!(0);
+        timeline["activeStartedAt"] = json!("");
+        return true;
+    }
     let at = ps(&state["operation"]["timeline"], &["pendingCoverAt"]);
     if at.trim().is_empty() {
         return false;
@@ -886,6 +956,11 @@ pub fn complete_segment(state: &mut Value, now: Zoned) -> bool {
     // Opening song played before the comments (editorial order): comments next.
     let next = if event["isOpening"] == true && !completed.iter().any(|id| id == "opening-comments") {
         operational.iter().find(|e| ps(e, &["id"]) == "opening-comments").cloned()
+    } else if active_id == "opening-comments"
+        && operational.iter().any(|e| e["isOpening"] == true && !completed.contains(&ps(e, &["id"])))
+    {
+        // Cover-first flow: comments counted before the song was played.
+        operational.iter().find(|e| e["isOpening"] == true).cloned()
     } else {
         // Never wrap back to a skipped earlier segment: completing the
         // last song ends the meeting even if something was skipped.
@@ -898,7 +973,12 @@ pub fn complete_segment(state: &mut Value, now: Zoned) -> bool {
     }
     // A song stopped before the completion point books only the planned
     // portion actually used, so pacing neither gains nor loses the rest.
-    let planned = {
+    // The pre-meeting countdown is not meeting time: it books neither
+    // planned nor actual seconds into pacing/report totals.
+    let counts = event["countsInPacing"] != false;
+    let planned = if !counts {
+        0
+    } else {
         let duration = event["durationSeconds"].as_i64().unwrap_or(0).max(0);
         if ps(&event, &["kind"]) == "song"
             && (duration <= 0
@@ -914,7 +994,8 @@ pub fn complete_segment(state: &mut Value, now: Zoned) -> bool {
     timeline["completedSeconds"] = json!(
         timeline["completedSeconds"].as_i64().unwrap_or(0).max(0) + planned);
     timeline["actualCompletedSeconds"] = json!(
-        timeline["actualCompletedSeconds"].as_i64().unwrap_or(0).max(0) + elapsed);
+        timeline["actualCompletedSeconds"].as_i64().unwrap_or(0).max(0)
+            + if counts { elapsed } else { 0 });
     // Per-item actual for the post-meeting report; accumulates exactly like
     // the aggregate above so the parts always sum to the total.
     if !timeline["actualSecondsByItemId"].is_object() {
@@ -1231,7 +1312,8 @@ pub fn start_part_timer_after_hide(
     }
     ensure_timeline(state);
     let Some(event) = event(state, &part_id) else { return false };
-    if ps(&event, &["kind"]) != "part" || event["durationKnown"] != true
+    // manualOnly segments (closing comments) never auto-start.
+    if ps(&event, &["kind"]) != "part" || event["manualOnly"] == true || event["durationKnown"] != true
         || event["durationSeconds"].as_i64().unwrap_or(0) < 1
     {
         return false;
@@ -1450,6 +1532,40 @@ mod tests {
         let mut st = state();
         sync_schedule(&mut st, &[], "Comentários iniciais");
         assert_eq!(st["operation"]["timeline"]["selectedItemId"], "official-song:0:49");
+    }
+
+    #[test]
+    fn timer_step_before_song_and_closing_manual_only() {
+        let mut st = state();
+        st["settings"]["timelineTimerStepEnabled"] = json!(true);
+        let schedule = build_schedule(&st, &[], "Comentários iniciais");
+        let ids: Vec<String> = schedule.iter().map(|e| ps(e, &["id"])).collect();
+        assert_eq!(ids[0], "pre-meeting-timer");
+        assert_eq!(ids[1], "official-song:0:49");
+        assert_eq!(schedule[0]["optional"], true);
+        assert_eq!(schedule[0]["countsInPacing"], false);
+        assert_eq!(schedule[0]["defaultSelected"], true);
+        let closing = schedule.iter().find(|e| e["id"] == "closing-comments").unwrap();
+        assert_eq!(closing["optional"], true);
+        assert_eq!(closing["manualOnly"], true);
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        assert_eq!(st["operation"]["timeline"]["selectedItemId"], "pre-meeting-timer");
+        assert_eq!(next_event(&st, "pre-meeting-timer").unwrap()["id"], "official-song:0:49");
+        // Starting the card timer counts the countdown segment on the
+        // overlay (no cover jump); the auto-cover then arms comments.
+        st["timer"]["displayMode"] = json!("timer");
+        assert!(start_for_timer(&mut st, now(), "sess-timer"));
+        assert_eq!(st["operation"]["timeline"]["activeItemId"], "pre-meeting-timer");
+        assert_eq!(st["operation"]["timeline"]["phase"], "running");
+        assert_eq!(st["overlay"]["mode"], "timer");
+        st["overlay"]["mode"] = json!("cover");
+        assert!(apply_pending_cover_if_due(&mut st, now() + SignedDuration::from_secs(300)));
+        let tl = &st["operation"]["timeline"];
+        assert_eq!(tl["activeItemId"], "opening-comments");
+        assert_eq!(tl["phase"], "waiting");
+        assert_eq!(tl["completedSeconds"], 0); // countdown is not meeting time
+        assert_eq!(tl["actualCompletedSeconds"], 0);
+        assert!(start_opening_comments(&mut st, now(), "sess2"));
     }
 
     #[test]
