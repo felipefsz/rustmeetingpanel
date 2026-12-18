@@ -138,6 +138,10 @@ fn build_report(state: &Value, root: &std::path::Path) -> Value {
 
     // Per-item readiness at opening: local copy = ready offline, online-only
     // = warning, unavailable = error. Songs and part media alike.
+    // Live lookup, not just the fields frozen at refresh time: downloads
+    // finish AFTER the library was built, so localUrl in the persisted
+    // state is stale (empty) while the file already plays locally.
+    let local_index = crate::download::LocalMediaIndex::build(root);
     let items: Vec<Value> = official_media
         .iter()
         .map(|item| {
@@ -147,7 +151,12 @@ fn build_report(state: &Value, root: &std::path::Path) -> Value {
             // chosen 1080p): refresh exposes that copy as
             // localUrl/playbackUrl/downloaded while url stays online.
             let local = [text(&item["localUrl"]), text(&item["playbackUrl"]), url]
-                .iter().any(|u| cache_file_exists(root, u));
+                    .iter().any(|u| cache_file_exists(root, u))
+                || local_index.local_media_for(
+                    root,
+                    &[url, text(&item["canonicalUrl"]), text(&item["sourceUrl"])],
+                    text(&item["id"]),
+                ).is_some();
             let (status, detail) = if item["available"] == json!(false) || (url.is_empty() && !local) {
                 ("error", "Indisponível")
             } else if local {
@@ -253,6 +262,24 @@ mod tests {
              "playbackUrl": "/cache/shared/media/song_720p.mp4"}]);
         let report = build_report(&capped, &temp_root(&["shared/media/song_720p.mp4"]));
         assert_eq!(report["items"][0]["status"], "ok");
+        assert_eq!(pending(&report), 0);
+
+        // Downloaded after refresh: state has no localUrl at all (stale),
+        // but the 720p file + sidecar are on disk and play locally.
+        let mut stale = ready.clone();
+        stale["meeting"]["mediaLibrary"] = json!([
+            {"id": "official-song49", "title": "Cântico 49", "available": true,
+             "url": "https://cdn/song_49_1080p.mp4",
+             "canonicalUrl": "https://cdn/song_49_1080p.mp4"}]);
+        let root = temp_root(&[]);
+        let media_dir = root.join("cache/shared/media");
+        std::fs::create_dir_all(&media_dir).unwrap();
+        let mut mp4 = vec![0u8; 16]; mp4[4..8].copy_from_slice(b"ftyp");
+        std::fs::write(media_dir.join("song_49_720p.mp4"), &mp4).unwrap();
+        std::fs::write(media_dir.join("song_49_720p.mp4.json"),
+            r#"{"id":"official-song49","sourceUrl":"https://cdn/song_49_720p.mp4"}"#).unwrap();
+        let report = build_report(&stale, &root);
+        assert_eq!(report["items"][0]["status"], "ok", "{}", report["items"][0]);
         assert_eq!(pending(&report), 0);
 
         // Stale downloaded flag with the file pruned: not local anymore.

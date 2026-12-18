@@ -277,6 +277,23 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
             Ok(())
         }
 
+        "timelineClosingStart" => {
+            if state["settings"]["timelineEnabled"] == false {
+                return Err("A linha do tempo está desativada nas configurações.");
+            }
+            if state["meeting"].is_null() {
+                return Err("Não há uma reunião carregada.");
+            }
+            if !timeline::start_closing_comments(
+                state,
+                crate::clock::steady_now(),
+                &guid(),
+            ) {
+                return Err("Comentários finais indisponíveis agora.");
+            }
+            Ok(())
+        }
+
         "timelineStart" | "timelineReset" => {
             if state["settings"]["timelineEnabled"] == false {
                 return Err("A linha do tempo está desativada nas configurações.");
@@ -355,7 +372,17 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
                 _ => {}
             }
 
-            stop_video(state);
+            // Arrow browsing while a part is on air: swap what is
+            // shown only. Timeline accounting (active/expected/anchor,
+            // booked or completed segments) must not move.
+            let display_only = name == "part"
+                && body.get("displayOnly").and_then(Value::as_bool) == Some(true)
+                && state["overlay"]["visible"] == true
+                && state["overlay"]["mode"] == "part"
+                && valid.is_some();
+            if !display_only {
+                stop_video(state);
+            }
             match name {
                 "cover" | "timer" | "qr" => {
                     state["overlay"]["visible"] = json!(true);
@@ -368,15 +395,17 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
                         state["overlay"]["activePartId"] = part["id"].clone();
                         // On the TV the part does not count yet;
                         // it starts when it leaves the overlay.
-                        let part_id = part["id"].as_str().unwrap_or("").to_string();
-                        timeline::set_active_event(
-                            state,
-                            &part_id,
-                            Some("ready"),
-                            true,
-                            crate::clock::steady_now(),
-                            &guid(),
-                        );
+                        if !display_only {
+                            let part_id = part["id"].as_str().unwrap_or("").to_string();
+                            timeline::set_active_event(
+                                state,
+                                &part_id,
+                                Some("ready"),
+                                true,
+                                crate::clock::steady_now(),
+                                &guid(),
+                            );
+                        }
                     }
                     if let Some(resource) = body.get("resource") {
                         let _ = set_resource(state, resource);
@@ -566,6 +595,32 @@ mod tests {
         apply_action(&mut state, &json!({"action": "part", "partId": "p2"})).unwrap();
         assert_eq!(state["overlay"]["selectedPartId"], "p2");
         assert_eq!(state["overlay"]["activePartId"], "p2");
+        assert_eq!(state["operation"]["timeline"]["activeItemId"], "p2");
+        assert_eq!(state["operation"]["timeline"]["phase"], "ready");
+    }
+
+    #[test]
+    fn display_only_part_swap_never_moves_timeline() {
+        let mut state = fixture();
+        // p1 on air and counting in the timeline.
+        apply_action(&mut state, &json!({"action": "part", "partId": "p1"})).unwrap();
+        state["operation"]["timeline"]["phase"] = json!("running");
+        state["operation"]["timeline"]["segmentElapsedSeconds"] = json!(120);
+        let operation = state["operation"].clone();
+        // Arrow to p2, then p3: display swaps, accounting untouched.
+        apply_action(&mut state, &json!({"action": "part", "partId": "p2",
+            "displayOnly": true})).unwrap();
+        assert_eq!(state["overlay"]["activePartId"], "p2");
+        assert_eq!(state["overlay"]["mode"], "part");
+        assert_eq!(state["operation"], operation);
+        apply_action(&mut state, &json!({"action": "part", "partId": "p3",
+            "displayOnly": true})).unwrap();
+        assert_eq!(state["overlay"]["activePartId"], "p3");
+        assert_eq!(state["operation"], operation);
+        // Without a part on air, displayOnly is a normal air action.
+        state["overlay"]["visible"] = json!(false);
+        apply_action(&mut state, &json!({"action": "part", "partId": "p2",
+            "displayOnly": true})).unwrap();
         assert_eq!(state["operation"]["timeline"]["activeItemId"], "p2");
         assert_eq!(state["operation"]["timeline"]["phase"], "ready");
     }

@@ -143,15 +143,67 @@ function setSectionIcon(section) {
     nodes.iconFallback.innerHTML = fallbackIcons[key];
 }
 
+// fonts.load resolving only proves a face matched, not that the glyph
+// exists in it: a partial/renamed JW Icons build resolved fine and left
+// an empty (or tofu) box once the drawn fallback hid. Draw each glyph
+// and compare its pixels with the .notdef rendering of an unassigned
+// code point in the same stack; identical or blank means missing.
+function glyphSignature(glyph) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 160;
+    canvas.height = 160;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return null;
+    context.font = '100px "JW Icons"';
+    context.textBaseline = "middle";
+    const advance = context.measureText(glyph).width;
+    context.fillText(glyph, 8, 84);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let ink = 0;
+    let hash = 0;
+    let minX = canvas.width, maxX = -1, minY = canvas.height, maxY = -1;
+    for (let y = 0; y < canvas.height; y += 1) {
+        for (let x = 0; x < canvas.width; x += 1) {
+            const alpha = pixels[(y * canvas.width + x) * 4 + 3];
+            if (alpha > 24) {
+                ink += 1;
+                hash = ((hash * 31) + x * 7 + y * 13 + alpha) >>> 0;
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+            }
+        }
+    }
+    return { advance, ink, hash, width: maxX - minX + 1, height: maxY - minY + 1 };
+}
+
+function officialGlyphsRender() {
+    const tofu = glyphSignature("\u{10FFFF}");
+    const unassignedPua = glyphSignature("\ue000");
+    if (!tofu || !unassignedPua) return false;
+    return ["\ue720", "\ue898", "\ue800", "\ue658"].every((glyph) => {
+        const signature = glyphSignature(glyph);
+        if (!signature || signature.advance <= 0 || signature.ink < 40) return false;
+        const sameAs = (reference) => signature.hash === reference.hash
+            && signature.ink === reference.ink
+            && signature.width === reference.width
+            && signature.height === reference.height;
+        return !sameAs(tofu) && !sameAs(unassignedPua);
+    });
+}
+
 function loadOfficialIcons() {
     if (!document.fonts?.load) return;
-    document.fonts.load('44px "JW Icons"', "\ue720")
-        .then((fonts) => {
-            if (fonts?.length > 0 && fonts.some((font) => !font.status || font.status === "loaded")) {
-                document.body.classList.add("has-jw-icons");
-            } else {
-                document.body.classList.remove("has-jw-icons");
-            }
+    // Every section glyph must load AND render; a partial font would
+    // leave one section blank now that the drawn fallback hides under
+    // the glyph. Fallback stays until all four are proven on canvas.
+    Promise.all(["\ue720", "\ue898", "\ue800", "\ue658"]
+        .map((glyph) => document.fonts.load('44px "JW Icons"', glyph)))
+        .then((results) => {
+            const loaded = results.every((fonts) => fonts?.length > 0
+                && fonts.some((font) => !font.status || font.status === "loaded"));
+            document.body.classList.toggle("has-jw-icons", loaded && officialGlyphsRender());
         })
         .catch(() => document.body.classList.remove("has-jw-icons"));
 }
@@ -182,7 +234,9 @@ function allScenes() {
 }
 
 function clearSceneEntryClasses(includeExit = false) {
-    for (const scene of allScenes()) {
+    // Speaker scene is not an editorial scene: cancelling it mid-entrance
+    // raced the lower-third animation and could blank the card.
+    for (const scene of allScenes().filter((item) => item !== nodes.speakerScene)) {
         scene.classList.remove("is-entering");
         if (includeExit) {
             window.PanelMotion?.cancel(scene);
@@ -226,9 +280,12 @@ function hideNow() {
         const timer = speakerExitTimers.get(card);
         if (timer) window.clearTimeout(timer);
         speakerExitTimers.delete(card);
-        window.PanelMotion?.cancel(card);
-        card.classList.remove("is-exiting", "is-entering", "is-updating");
-        if (card.dataset.active !== "true") card.classList.remove("is-visible");
+        // Active cards keep their CSS entrance state while hidden; it
+        // settles to the natural visible frame. Cancelling here was one
+        // of the paths that left an empty white box on re-show.
+        if (card.dataset.active !== "true") {
+            card.classList.remove("is-exiting", "is-entering", "is-updating", "is-visible");
+        }
     });
     overlay.classList.remove("is-exiting");
     overlay.classList.add("is-hidden");
@@ -237,7 +294,7 @@ function hideNow() {
 
 function cancelSceneExitsExcept(activeScene) {
     for (const scene of allScenes()) {
-        if (scene === activeScene) continue;
+        if (scene === activeScene || scene === nodes.speakerScene) continue;
         window.PanelMotion?.cancel(scene);
         scene.classList.remove("is-exiting");
     }
@@ -373,37 +430,30 @@ function fitSpeakerText() {
         name.style.removeProperty("font-size");
         description?.style.removeProperty("font-size");
         const scale = getOverlayScale();
-        const grow = nodes.speakerScene.dataset.longName === "grow";
-        let size = grow ? Number.parseFloat(getComputedStyle(name).fontSize) || 48 * scale : 48 * scale;
+        // Start from the CSS size for this count/layout (TV hierarchy);
+        // only shrink when the card would clip. The old fixed 48px
+        // overrode grid/count sizes and cut letters at small viewports.
+        let size = Number.parseFloat(getComputedStyle(name).fontSize) || 48 * scale;
         name.style.fontSize = size + "px";
-        // Width shrink is the "shrink" long-name mode; the height guard always
-        // applies so a long name never pushes the description out of the card.
-        while (size > 20 * scale
-            && ((!grow && name.scrollWidth > name.clientWidth + 1)
+        while (size > 18 * scale
+            && (name.scrollWidth > name.clientWidth + 1
                 || card.scrollHeight > card.clientHeight + 1)) {
-            size -= scale;
+            size -= Math.max(0.5, scale * 0.5);
             name.style.fontSize = size + "px";
         }
         if (description?.textContent.trim()) {
             let descSize = Number.parseFloat(getComputedStyle(description).fontSize) || 22 * scale;
-            while (description.scrollHeight > description.clientHeight + 1 && descSize > 13 * scale) {
-                descSize -= scale;
+            description.style.fontSize = descSize + "px";
+            while (descSize > 13 * scale
+                && (description.scrollHeight > description.clientHeight + 1
+                    || card.scrollHeight > card.clientHeight + 1)) {
+                descSize -= Math.max(0.5, scale * 0.5);
                 description.style.fontSize = descSize + "px";
             }
         }
-        const rule = card.querySelector(".speaker-rule");
-        const textNode = name.firstChild;
-        if (rule && textNode && name.textContent) {
-            const range = document.createRange();
-            range.selectNodeContents(name);
-            const lines = [...range.getClientRects()];
-            const finalLine = lines.at(-1);
-            // The printed apostila uses a short editorial divider, not an underline.
-            rule.style.width = finalLine ? `${Math.min(finalLine.width * 0.58, name.clientWidth)}px` : "";
-        }
+        // Rule width is fitRuleWidths' job (never past either text).
     }
 }
-
 function fitCoverText() {
     if (overlay.classList.contains("is-hidden") || overlay.dataset.mode !== "cover") return;
     const copy = document.querySelector(".cover-copy");
@@ -462,6 +512,95 @@ function fitTimerText() {
     }
 }
 
+// Section heading: one line when it fits at a readable size (shrinking
+// the type, never cutting letters); otherwise it wraps to two lines and
+// the rule stays centered on the whole block. The old fixed size with
+// line-clamp 2 cut long section names in portrait/half-screen sources.
+function fitSectionHeading() {
+    if (overlay.classList.contains("is-hidden") || overlay.dataset.mode !== "part") return;
+    const heading = nodes.partScene.querySelector(".section-heading");
+    const text = nodes.partSection;
+    if (!heading || !text?.textContent.trim()) return;
+    text.style.removeProperty("font-size");
+    text.style.removeProperty("white-space");
+    text.style.removeProperty("max-width");
+    const base = Number.parseFloat(getComputedStyle(text).fontSize) || 46;
+    const icon = heading.querySelector(".section-icon");
+    const gap = Number.parseFloat(getComputedStyle(heading).columnGap) || 16;
+    // Keep a visible rule beside the text: reserve its minimum plus gaps.
+    const available = heading.clientWidth - (icon?.offsetWidth || 0) - gap * 2
+        - Math.max(56, window.innerWidth * 0.045);
+    if (available <= 0) return;
+    text.style.whiteSpace = "nowrap";
+    text.style.maxWidth = "none";
+    text.style.fontSize = `${base}px`;
+    const natural = text.scrollWidth;
+    const oneLine = natural > 0 ? base * available / natural : base;
+    if (oneLine >= base * 0.58) {
+        text.style.fontSize = `${Math.min(base, oneLine)}px`;
+        heading.classList.remove("is-wrapped");
+        return;
+    }
+    // Too long for one readable line: wrap, shrinking only until the
+    // two-line clamp stops cutting (scrollHeight beyond the clamp).
+    text.style.removeProperty("white-space");
+    text.style.removeProperty("max-width");
+    let size = base;
+    text.style.fontSize = `${size}px`;
+    let guard = 0;
+    while (text.scrollHeight > text.clientHeight + 2 && size > base * 0.5 && guard++ < 80) {
+        size -= Math.max(0.5, base * 0.02);
+        text.style.fontSize = `${size}px`;
+    }
+    heading.classList.add("is-wrapped");
+}
+
+// Media title lower third had no fit at all: the nowrap label ellipsized
+// and the 6-line clamp cut long titles in portrait/half-screen sources.
+// Shrink label/title first; only at the floor let the label wrap and
+// the card grow, so letters are never cut.
+function fitMediaTitleText() {
+    const card = nodes.mediaTitleLowerThird;
+    if (!card || card.hidden) return;
+    const label = nodes.mediaTitleSection;
+    const title = nodes.mediaImageTitle;
+    for (const element of [label, title]) {
+        element?.style.removeProperty("font-size");
+        element?.style.removeProperty("white-space");
+        element?.style.removeProperty("-webkit-line-clamp");
+    }
+    card.style.removeProperty("max-height");
+    if (label?.textContent.trim()) {
+        const base = Number.parseFloat(getComputedStyle(label).fontSize) || 36;
+        const floor = Math.max(11, base * 0.42);
+        let size = base;
+        label.style.whiteSpace = "nowrap";
+        label.style.fontSize = `${size}px`;
+        let guard = 0;
+        while (label.scrollWidth > label.clientWidth + 1 && size > floor && guard++ < 90) {
+            size -= Math.max(0.5, base * 0.02);
+            label.style.fontSize = `${size}px`;
+        }
+        if (label.scrollWidth > label.clientWidth + 1) label.style.whiteSpace = "normal";
+    }
+    if (title?.textContent.trim()) {
+        const base = Number.parseFloat(getComputedStyle(title).fontSize) || 44;
+        const floor = Math.max(13, base * 0.4);
+        let size = base;
+        title.style.fontSize = `${size}px`;
+        let guard = 0;
+        while ((title.scrollHeight > title.clientHeight + 2
+            || card.scrollHeight > card.clientHeight + 2) && size > floor && guard++ < 110) {
+            size -= Math.max(0.5, base * 0.02);
+            title.style.fontSize = `${size}px`;
+        }
+        if (title.scrollHeight > title.clientHeight + 2 || card.scrollHeight > card.clientHeight + 2) {
+            title.style.setProperty("-webkit-line-clamp", "none");
+            card.style.maxHeight = "86dvh";
+        }
+    }
+}
+
 // Rule width follows the text above/below it (workbook-cover grammar:
 // short gold rule under the title, longer when the text is long).
 function textLineWidth(element) {
@@ -473,43 +612,96 @@ function textLineWidth(element) {
     return width;
 }
 const ruleFitCache = new WeakMap();
-function fitRule(rule, above, below, min, maxRatio, maxPx, factor = 0.42) {
-    if (!rule) return;
-    const container = rule.parentElement?.clientWidth || 0;
-    if (!container) return;
-    // Cache by signature: layout fit runs on every sync tick, but the rule
-    // only changes when text, container, scale or layout mode changes.
-    // Measuring text (Range rects) forces layout, so skip it when unchanged.
+const ruleMeasureCache = new WeakMap();
+function ruleSignature(rule, above, below, commonTarget) {
     const scene = rule.closest("[data-count],[data-width-layout]");
-    const signature = [above?.textContent || "", below?.textContent || "", container,
+    // Height and the fitted font sizes belong here too: a half-height or
+    // portrait source, or a fit pass that shrank the type, changes the
+    // text widths without changing text/container/scale — the cached
+    // width then overshot the shorter line.
+    const fontOf = (element) => element ? getComputedStyle(element).fontSize : "";
+    return [above?.textContent || "", below?.textContent || "",
+        rule.parentElement?.clientWidth || 0, rule.parentElement?.clientHeight || 0,
+        fontOf(above), fontOf(below), above?.clientHeight || 0, below?.clientHeight || 0,
         document.body.dataset.overlayScale || "", document.body.dataset.outputResolution || "",
-        window.innerWidth, scene?.dataset.count || "",
+        window.innerWidth, window.innerHeight, scene?.dataset.count || "",
         scene?.dataset.widthLayout || "", scene?.dataset.longName || "",
-        rule.closest(".media-title-lower-third")?.dataset.widthLayout || ""].join("|");
+        rule.closest(".media-title-lower-third")?.dataset.widthLayout || "",
+        Math.round(commonTarget || 0)].join("|");
+}
+function measureRule(rule, above, below, min, maxRatio, maxPx, factor) {
+    const signature = ruleSignature(rule, above, below, 0);
+    const cached = ruleMeasureCache.get(rule);
+    if (cached?.signature === signature) return cached.measured;
+    const container = rule.parentElement?.clientWidth || 0;
+    if (!container) return null;
+    const widths = [textLineWidth(above), textLineWidth(below)].filter((value) => value > 0);
+    if (!widths.length) return null;
+    // Workbook proportion, hard rule from Andrey: the rule never passes
+    // the text above NOR the text below it — it stays between them,
+    // proportional to the shorter line.
+    const shortest = Math.min(...widths);
+    const ceiling = Math.min(container * maxRatio, maxPx || container, shortest);
+    const desired = Math.min(ceiling, Math.max(Math.min(min, shortest), shortest * factor));
+    const measured = { desired, ceiling };
+    ruleMeasureCache.set(rule, { signature, measured });
+    return measured;
+}
+function fitRule(rule, above, below, min, maxRatio, maxPx, factor = 0.42, commonTarget = 0) {
+    if (!rule) return;
+    const signature = ruleSignature(rule, above, below, commonTarget);
     if (ruleFitCache.get(rule) === signature) return;
-    const text = Math.max(textLineWidth(above), textLineWidth(below));
-    if (!text) return;
+    const measured = measureRule(rule, above, below, min, maxRatio, maxPx, factor);
+    if (!measured) return;
     ruleFitCache.set(rule, signature);
-    const ceiling = Math.min(container * maxRatio, maxPx || container);
-    const width = Math.round(Math.min(ceiling, Math.max(min, text * factor)));
+    // Two lowers share a visual minimum: both rise toward the larger
+    // desired width, each still capped by its own shorter text line.
+    const width = Math.round(Math.min(measured.ceiling,
+        Math.max(measured.desired, commonTarget || 0)));
     const current = Number.parseFloat(rule.style.getPropertyValue("--rule-width")) || 0;
     if (Math.abs(width - current) > 2) rule.style.setProperty("--rule-width", `${width}px`);
 }
 function fitRuleWidths() {
     const scale = Number.parseFloat(getComputedStyle(document.body).getPropertyValue("--resolution-scale")) || 1;
-    const speakerGrid = nodes.speakerScene.dataset.widthLayout === "grid";
-    for (const card of nodes.speakerCards) {
-        fitRule(card.querySelector(".speaker-rule"), card.querySelector(".speaker-name"),
-            card.querySelector(".speaker-description"), 74 * scale, 0.55, 720 * scale,
-            speakerGrid ? 0.9 : 0.42);
+    const visibleCards = nodes.speakerCards.filter((card) => card.classList.contains("is-visible"));
+    const speakerRules = visibleCards.map((card) => ({
+        rule: card.querySelector(".speaker-rule"),
+        name: card.querySelector(".speaker-name"),
+        description: card.querySelector(".speaker-description")
+    }));
+    // Common visual minimum across the lowers on air (see fitRule).
+    const commonTarget = speakerRules.length > 1
+        ? Math.max(0, ...speakerRules.map(({ rule, name, description }) =>
+            measureRule(rule, name, description, 74 * scale, 0.55, 720 * scale, 0.62)?.desired || 0))
+        : 0;
+    for (const { rule, name, description } of speakerRules) {
+        fitRule(rule, name, description, 74 * scale, 0.55, 720 * scale, 0.62, commonTarget);
     }
     fitRule(nodes.mediaTitleLowerThird?.querySelector(".media-title-rule"),
         nodes.mediaTitleSection, nodes.mediaImageTitle, 90 * scale, 0.55, 720 * scale,
-        nodes.mediaTitleLowerThird?.dataset.widthLayout === "grid" ? 0.9 : 0.42);
-    fitRule(nodes.coverScene.querySelector(".cover-rule"), nodes.coverScripture,
-        nodes.coverPublication, 142 * scale, 0.6, 340 * scale);
-    fitRule(nodes.partScene.querySelector(".section-heading-rule"), nodes.partSection,
-        nodes.partTitle, 120 * scale, 0.5, 620 * scale);
+        0.62);
+    // Cover rule keeps the printed proportion (206px on the 1920 canvas
+    // = 10.73% of the frame, left margin respected) instead of following
+    // the text; portrait frames get the same share of their real width.
+    // Part heading rule stretches to near the right margin (flex).
+    const coverRule = nodes.coverScene.querySelector(".cover-rule");
+    const coverFrame = nodes.coverScene.querySelector(".cover-output-frame");
+    if (coverRule && coverFrame?.clientWidth) {
+        if (window.innerHeight <= window.innerWidth) {
+            // Landscape: fixed 1920 canvas scaled by transform — the CSS
+            // 206px already is the printed proportion at any source size.
+            coverRule.style.removeProperty("width");
+        } else {
+            // Portrait stacks at real viewport size: same 10.73% share.
+            const copy = nodes.coverScene.querySelector(".cover-copy");
+            const width = Math.round(Math.min(206,
+                Math.max(64, coverFrame.clientWidth * 0.1073),
+                (copy?.clientWidth || Infinity) * 0.42));
+            const current = Number.parseFloat(coverRule.style.width) || 0;
+            if (Math.abs(width - current) > 2) coverRule.style.width = `${width}px`;
+        }
+    }
+    nodes.partScene.querySelector(".section-heading-rule")?.style.removeProperty("--rule-width");
     fitRule(nodes.qrRule, nodes.qrTitle, nodes.qrSubtitle, 120 * scale, 0.55, 420 * scale);
     fitRule(nodes.timerScene.querySelector(".timer-scene-rule"), nodes.timerSceneLabel,
         nodes.timerSceneCaption, 175 * scale, 0.5, 420 * scale);
@@ -520,7 +712,9 @@ function requestLayoutFit() {
     layoutFrame = window.requestAnimationFrame(() => {
         fitCoverText();
         fitPartText();
+        fitSectionHeading();
         fitSpeakerText();
+        fitMediaTitleText();
         fitQrText();
         fitTimerText();
         fitRuleWidths();
@@ -679,15 +873,9 @@ function exitSpeakerCard(card, animationLevel) {
     card.classList.add("is-visible", "is-exiting");
     const disabled = animationLevel === "off"
         || document.body?.dataset.motion === "off";
-    const motionDuration = !disabled
-        ? window.PanelMotion?.lowerThirdExit(card) || 0
-        : 0;
-    const motionPolicy = window.PanelMotion?.policy || {};
-    const fallbackSeconds = document.body?.dataset.motion === "reduced"
-        ? (motionPolicy.quick || 0.15)
-        : (motionPolicy.lowerThirdExit || 0.34);
-    const fallbackDuration = disabled ? 0 : Math.round(fallbackSeconds * 1000);
-    const duration = motionDuration || fallbackDuration;
+    // CSS-owned exit (is-exiting keyframes in overlay.css).
+    const duration = disabled ? 0
+        : document.body?.dataset.motion === "reduced" ? 150 : 340;
     if (!duration) {
         finishSpeakerExit(card, token);
         return;
@@ -714,10 +902,8 @@ function renderSpeakers(display, settings, animationLevel) {
             const timer = speakerExitTimers.get(card);
             if (timer) window.clearTimeout(timer);
             speakerExitTimers.delete(card);
-            // Only cancel when re-entering from an exit. Cancelling on
-            // every sync (timer tick, SSE) raced the entrance animation
-            // and could leave the card as an empty white box.
-            if (wasExiting || !wasActive) window.PanelMotion?.cancel(card);
+            // CSS-owned entrance: removing is-exiting is the cancel.
+            // No Motion frames exist on speaker cards to commit blank.
             card.classList.remove("is-exiting");
             card.classList.add("is-visible");
         }
@@ -816,6 +1002,14 @@ function render(nextState) {
         document.documentElement.style.setProperty("--month-primary", title);
     }
     if (/^#[0-9a-f]{6}$/i.test(theme.line || "")) document.documentElement.style.setProperty("--month-line", theme.line);
+    // Rule/bar color = the workbook line color. Sampled themes can land
+    // on a near-gray (scenery/text); a gray rule is never right — fall
+    // back to the workbook gold from the palette.
+    const lineHex = /^#[0-9a-f]{6}$/i.test(theme.line || "") ? theme.line : "";
+    const rgb = lineHex ? [1, 3, 5].map((i) => Number.parseInt(lineHex.slice(i, i + 2), 16)) : [];
+    const saturation = rgb.length ? (Math.max(...rgb) - Math.min(...rgb)) / Math.max(1, Math.max(...rgb)) : 0;
+    document.documentElement.style.setProperty("--rule-color",
+        saturation >= 0.18 ? lineHex : "#ab7800");
     if (/^#[0-9a-f]{6}$/i.test(theme.lineSoft || "")) document.documentElement.style.setProperty("--month-line-soft", theme.lineSoft);
     if (/^#[0-9a-f]{6}$/i.test(theme.accent || "")) document.documentElement.style.setProperty("--month-accent", theme.accent);
     if (/^#[0-9a-f]{6}$/i.test(theme.accentSoft || "")) document.documentElement.style.setProperty("--month-accent-soft", theme.accentSoft);

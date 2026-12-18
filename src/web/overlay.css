@@ -13,6 +13,9 @@
     --month-ink: #4f2b0f;
     --cover-ink: var(--month-title);
     --cover-teal: var(--month-line);
+    /* Workbook rule/bar color; overlay.js swaps in the sampled line
+       color when it is saturated enough, never a gray. */
+    --rule-color: #ab7800;
     --treasures: #2a6b77;
     --ministry: #ab7800;
     --life: #942924;
@@ -189,11 +192,10 @@ body[data-online-fonts="true"] {
 }
 
 .cover-rule {
-    width: var(--rule-width, clamp(calc(142px * var(--resolution-scale)), 10vw, calc(206px * var(--resolution-scale))));
-    max-width: calc(340px * var(--resolution-scale));
+    width: clamp(calc(142px * var(--resolution-scale)), 10vw, calc(206px * var(--resolution-scale)));
     height: 5px;
     margin: clamp(calc(30px * var(--resolution-scale)), 4vh, calc(48px * var(--resolution-scale))) 0 clamp(calc(20px * var(--resolution-scale)), 2.5vh, calc(31px * var(--resolution-scale)));
-    background: var(--month-accent);
+    background: var(--rule-color);
 }
 
 .cover-publication {
@@ -291,13 +293,14 @@ body.has-jw-icons .official-icon-glyph {
     display: block;
 }
 
-/* Fallback never fully disappears: if the JW icon font loads but a glyph
-   is missing/blank, the drawn icon still shows underneath. */
+/* Exactly one icon: official glyph when the JW icon font loaded (all
+   section glyphs verified in overlay.js), drawn fallback otherwise.
+   Showing both stacked read as a duplicated/broken icon. */
 .section-icon { position: relative; }
 .official-icon-glyph { position: relative; z-index: 1; }
 .icon-fallback { position: absolute; inset: 13%; width: auto; height: auto; }
-body.has-jw-icons .icon-fallback { opacity: .55; }
-body:not(.has-jw-icons) .icon-fallback { opacity: 1; }
+body.has-jw-icons .icon-fallback { display: none; }
+body:not(.has-jw-icons) .official-icon-glyph { display: none; }
 
 .section-icon[data-section="treasures"] .official-icon-glyph::before {
     content: "\e720";
@@ -339,7 +342,7 @@ body:not(.has-jw-icons) .icon-fallback { opacity: 1; }
     margin: 0;
     color: var(--section-color);
     font-family: var(--sans);
-    font-size: calc(clamp(calc(30px * var(--resolution-scale)), 2.4vw, calc(46px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(46px * var(--resolution-scale) * var(--user-type-scale));
     font-weight: 700;
     letter-spacing: 0.015em;
     line-height: 1.02;
@@ -352,12 +355,16 @@ body:not(.has-jw-icons) .icon-fallback { opacity: 1; }
 }
 
 .section-heading-rule {
-    flex: 0 1 var(--rule-width, 40%);
+    flex: 1 1 auto;
     min-width: 40px;
-    max-width: calc(620px * var(--resolution-scale));
     height: 4px;
     background: var(--section-color);
 }
+
+/* fitSectionHeading adds is-wrapped when one readable line is impossible:
+   the rule then aligns to the center of the two-line block. */
+.section-heading.is-wrapped { align-items: center; }
+.section-heading.is-wrapped .section-heading-rule { align-self: center; }
 
 .part-copy {
     display: flex;
@@ -563,7 +570,7 @@ body:not(.has-jw-icons) .icon-fallback { opacity: 1; }
 .speaker-scene {
     align-items: flex-end;
     justify-content: stretch;
-    padding: 0 max(42px, 4vw) max(40px, 6vh);
+    padding: 0 clamp(16px, 4vw, 77px) clamp(16px, 6vh, 65px);
     z-index: 2;
 }
 
@@ -607,7 +614,7 @@ body:not(.has-jw-icons) .icon-fallback { opacity: 1; }
     width: var(--rule-width, clamp(calc(175px * var(--resolution-scale)), 15vw, calc(280px * var(--resolution-scale))));
     height: 5px;
     margin: clamp(calc(22px * var(--resolution-scale)), 3vh, calc(36px * var(--resolution-scale))) 0 clamp(calc(28px * var(--resolution-scale)), 4vh, calc(46px * var(--resolution-scale)));
-    background: var(--cover-teal);
+    background: var(--rule-color);
 }
 
 .timer-scene-display {
@@ -646,7 +653,7 @@ body:not(.has-jw-icons) .icon-fallback { opacity: 1; }
 .speaker-scene[data-count="4"] .speaker-stack { --speaker-columns: 4; }
 
 .speaker-card {
-    max-height: 44dvh;
+    max-height: 58dvh;
     display: grid;
     grid-template-columns: 8px minmax(0, 1fr);
     width: fit-content;
@@ -675,7 +682,7 @@ body:not(.has-jw-icons) .icon-fallback { opacity: 1; }
 
 
 .speaker-accent {
-    background: var(--cover-teal);
+    background: var(--rule-color);
 }
 
 .speaker-copy {
@@ -693,7 +700,7 @@ body:not(.has-jw-icons) .icon-fallback { opacity: 1; }
     max-width: 100%;
     height: 3px;
     margin: 10px 0 13px;
-    background: var(--cover-teal);
+    background: var(--rule-color);
 }
 
 .speaker-card[data-has-description="false"] .speaker-rule {
@@ -779,13 +786,13 @@ body:not([data-motion="off"]) .speaker-card.is-entering .speaker-copy {
 body:not([data-motion="off"]) .speaker-card.is-entering .speaker-rule {
     animation: rule-in var(--motion-duration-standard) var(--motion-duration-standard) var(--motion-ease) both;
 }
-body[data-motion-engine="css"]:not([data-motion="off"]) .speaker-card.is-exiting {
+body:not([data-motion="off"]) .speaker-card.is-exiting {
     animation: lower-third-card-out var(--motion-duration-standard) var(--motion-ease-exit) both;
 }
-body[data-motion-engine="css"]:not([data-motion="off"]) .speaker-card.is-exiting .speaker-copy {
+body:not([data-motion="off"]) .speaker-card.is-exiting .speaker-copy {
     animation: lower-third-body-out var(--motion-duration-standard) var(--motion-ease-exit) both;
 }
-body[data-motion-engine="css"]:not([data-motion="off"]) .speaker-card.is-exiting .speaker-accent {
+body:not([data-motion="off"]) .speaker-card.is-exiting .speaker-accent {
     animation: lower-third-bar-out var(--motion-duration-quick) var(--motion-duration-standard) var(--motion-ease-exit) both;
 }
 
@@ -864,7 +871,7 @@ body:not([data-motion="off"]) .scene.is-exiting {
     line-height: 1.04;
 }
 
-.qr-rule { width: var(--rule-width, calc(220px * var(--resolution-scale))); height: 4px; margin: 34px 0 25px; background: var(--cover-teal); }
+.qr-rule { width: var(--rule-width, calc(220px * var(--resolution-scale))); height: 4px; margin: 34px 0 25px; background: var(--rule-color); }
 .qr-copy > p:last-child { margin: 0; color: var(--month-meta); font-size: calc(clamp(calc(26px * var(--resolution-scale)), 2.1vw, calc(40px * var(--resolution-scale))) * var(--user-type-scale)); line-height: 1.35; }
 .qr-card { position: relative; overflow: hidden; margin: 0; padding: clamp(calc(34px * var(--resolution-scale)), 3.1vw, calc(50px * var(--resolution-scale))) clamp(calc(34px * var(--resolution-scale)), 3.1vw, calc(50px * var(--resolution-scale))) clamp(calc(26px * var(--resolution-scale)), 2vw, calc(34px * var(--resolution-scale))); border: 1px solid rgba(41,41,41,.14); background: #fff; }
 .qr-accent { position: absolute; inset: 0 auto 0 0; width: 10px; background: var(--cover-teal); }
@@ -941,7 +948,7 @@ body[data-motion="reduced"] .scene.is-exiting {
     animation-duration: var(--motion-duration-quick);
 }
 
-body[data-motion-engine="css"][data-motion="reduced"] .speaker-card.is-exiting {
+body[data-motion="reduced"] .speaker-card.is-exiting {
     animation-name: motion-fade-out;
     animation-duration: var(--motion-duration-quick);
 }
@@ -1005,13 +1012,13 @@ body[data-motion-engine="css"][data-motion="reduced"] .speaker-card.is-exiting {
 }
 
 @keyframes lower-third-card-in {
-    from { clip-path: inset(0 calc(100% - 12px) 0 0); }
+    from { clip-path: inset(0 calc(100% - var(--accent-width, 12px)) 0 0); }
     to { clip-path: inset(0 0% 0 0); }
 }
 
 @keyframes lower-third-card-out {
     from { clip-path: inset(0 0% 0 0); }
-    to { clip-path: inset(0 calc(100% - 12px) 0 0); }
+    to { clip-path: inset(0 calc(100% - var(--accent-width, 12px)) 0 0); }
 }
 
 @keyframes lower-third-body-in {
@@ -1131,11 +1138,9 @@ body[data-motion-engine="css"][data-motion="reduced"] .speaker-card.is-exiting {
         max-width: none;
     }
 
-    .speaker-scene {
-        padding: 0 34px 38px;
+    .speaker-scene[data-count="1"] .speaker-stack {
+        grid-template-columns: minmax(0, 1fr);
     }
-
-    .speaker-scene[data-count="1"] .speaker-stack,
     .speaker-scene[data-count="2"] .speaker-stack,
     .speaker-scene[data-count="3"] .speaker-stack,
     .speaker-scene[data-count="4"] .speaker-stack {
@@ -1144,7 +1149,10 @@ body[data-motion-engine="css"][data-motion="reduced"] .speaker-card.is-exiting {
 
     .speaker-scene[data-layout="manual"] .speaker-card {
         width: fit-content;
-        max-width: min(620px, 48vw);
+        max-width: 100%;
+    }
+    .speaker-scene[data-layout="manual"][data-width-layout="grid"] .speaker-card {
+        width: 100%;
     }
 }
 
@@ -1183,29 +1191,46 @@ body[data-motion-engine="css"][data-motion="reduced"] .speaker-card.is-exiting {
 /* TV a 10-20 m: uma lower third pode ser grande; 3-4 dividem a largura.
    Descrição legível de longe: ~38px com 1 ativa, proporcional nas demais. */
 .speaker-scene[data-count="1"] .speaker-copy h2 {
-    font-size: calc(clamp(calc(40px * var(--resolution-scale)), 3.6vw, calc(70px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(70px * var(--resolution-scale) * var(--user-type-scale));
 }
 .speaker-scene[data-count="1"] .speaker-copy p:last-child {
-    font-size: calc(clamp(calc(26px * var(--resolution-scale)), 2vw, calc(38px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(38px * var(--resolution-scale) * var(--user-type-scale));
 }
 .speaker-scene[data-count="2"] .speaker-copy p:last-child {
-    font-size: calc(clamp(calc(23px * var(--resolution-scale)), 1.75vw, calc(33px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(33px * var(--resolution-scale) * var(--user-type-scale));
 }
 .speaker-scene[data-count="3"] .speaker-copy h2,
 .speaker-scene[data-count="4"] .speaker-copy h2 {
-    font-size: calc(clamp(calc(30px * var(--resolution-scale)), 2.7vw, calc(52px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(52px * var(--resolution-scale) * var(--user-type-scale));
 }
 .speaker-scene[data-count="3"] .speaker-copy p:last-child,
 .speaker-scene[data-count="4"] .speaker-copy p:last-child {
-    font-size: calc(clamp(calc(20px * var(--resolution-scale)), 1.45vw, calc(27px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(27px * var(--resolution-scale) * var(--user-type-scale));
 }
 /* Fileira de 3-4: alturas iguais (stretch) e acento mais largo p/ TV. */
 .speaker-scene[data-count="3"] .speaker-stack,
 .speaker-scene[data-count="4"] .speaker-stack { align-items: stretch; }
 .speaker-scene[data-count="3"] .speaker-card,
 .speaker-scene[data-count="4"] .speaker-card { height: 100%; }
-.speaker-card { grid-template-columns: calc(12px * var(--resolution-scale)) minmax(0, 1fr); }
-.media-title-lower-third { grid-template-columns: calc(12px * var(--resolution-scale)) minmax(0, 1fr); }
+.speaker-card, .media-title-lower-third {
+    --accent-width: calc(12px * var(--resolution-scale));
+    grid-template-columns: var(--accent-width) minmax(0, 1fr);
+}
+/* Card itself transparent: during the bar phase only the colored bar
+   shows, no white strip above/below it. White lives on the copy. */
+body[data-surface="overlay"] .speaker-card,
+body[data-surface="overlay"] .media-title-lower-third {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+.speaker-copy, .media-title-copy {
+    background: rgba(255, 255, 255, 0.985);
+    border: 1px solid rgba(41, 41, 41, 0.16);
+    border-left: 0;
+    border-radius: 0 var(--ui-radius-element, 12px) var(--ui-radius-element, 12px) 0;
+    box-shadow: 0 13px 28px rgba(30, 25, 20, 0.16);
+}
 .speaker-scene[data-long-name="grow"] .speaker-copy h2 {
     font-size: calc(clamp(calc(30px * var(--resolution-scale)), 2.6vw, calc(52px * var(--resolution-scale))) * var(--user-type-scale));
 }
@@ -1258,7 +1283,7 @@ body[data-motion-engine="css"][data-motion="reduced"] .speaker-card.is-exiting {
     overflow: hidden;
     margin: 0;
     color: var(--media-title-section, var(--cover-teal));
-    font-size: calc(clamp(calc(24px * var(--resolution-scale)), 1.9vw, calc(36px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(min(calc(36px * var(--resolution-scale)), 1.9vw) * var(--user-type-scale));
     font-weight: 800;
     letter-spacing: .08em;
     line-height: 1.15;
@@ -1272,7 +1297,7 @@ body[data-motion-engine="css"][data-motion="reduced"] .speaker-card.is-exiting {
     max-width: 100%;
     margin: 0;
     overflow: hidden;
-    font-size: calc(clamp(calc(24px * var(--resolution-scale)), 2.3vw, calc(44px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(min(calc(44px * var(--resolution-scale)), 2.3vw) * var(--user-type-scale));
     line-height: 1.12;
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
@@ -1394,7 +1419,7 @@ body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:n
         font-size: calc(clamp(28px, 5.4vw, 62px) * var(--user-type-scale));
     }
     .cover-scene .cover-output-frame .cover-rule {
-        width: clamp(120px, 16vw, 206px);
+        width: clamp(64px, 10.73vw, 206px);
         margin: 3.4vh auto 2vh;
     }
     .cover-scene .cover-output-frame .cover-art-wrap {
@@ -1484,30 +1509,32 @@ body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:n
     display: flex;
     flex-direction: column;
     justify-content: center;
-    padding-top: clamp(calc(20px * var(--resolution-scale)), 2.4vh, calc(30px * var(--resolution-scale)));
-    padding-bottom: clamp(calc(20px * var(--resolution-scale)), 2.4vh, calc(30px * var(--resolution-scale)));
+    padding-top: clamp(12px, 1.55vw, calc(30px * var(--resolution-scale)));
+    padding-bottom: clamp(12px, 1.55vw, calc(30px * var(--resolution-scale)));
+    padding-inline: clamp(14px, 1.6vw, calc(31px * var(--resolution-scale)));
 }
 .speaker-scene[data-width-layout="grid"][data-count="1"] .speaker-copy h2 {
-    font-size: calc(clamp(calc(48px * var(--resolution-scale)), 4.6vw, calc(88px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(min(calc(88px * var(--resolution-scale)), 4.6vw) * var(--user-type-scale));
 }
 .speaker-scene[data-width-layout="grid"][data-count="1"] .speaker-copy p:last-child {
-    font-size: calc(clamp(calc(30px * var(--resolution-scale)), 2.4vw, calc(46px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(min(calc(46px * var(--resolution-scale)), 2.4vw) * var(--user-type-scale));
 }
 .speaker-scene[data-width-layout="grid"][data-count="2"] .speaker-copy h2 {
-    font-size: calc(clamp(calc(40px * var(--resolution-scale)), 3.8vw, calc(72px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(min(calc(72px * var(--resolution-scale)), 3.75vw) * var(--user-type-scale));
 }
 .speaker-scene[data-width-layout="grid"][data-count="2"] .speaker-copy p:last-child {
-    font-size: calc(clamp(calc(26px * var(--resolution-scale)), 2vw, calc(38px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(min(calc(38px * var(--resolution-scale)), 2vw) * var(--user-type-scale));
 }
 .media-title-lower-third[data-width-layout="grid"] .media-title-copy {
-    padding-top: clamp(calc(20px * var(--resolution-scale)), 2.2vw, calc(34px * var(--resolution-scale)));
-    padding-bottom: clamp(calc(20px * var(--resolution-scale)), 2.2vw, calc(34px * var(--resolution-scale)));
+    padding-top: clamp(12px, 1.75vw, calc(34px * var(--resolution-scale)));
+    padding-bottom: clamp(12px, 1.75vw, calc(34px * var(--resolution-scale)));
+    padding-inline: clamp(14px, 1.7vw, calc(32px * var(--resolution-scale)));
 }
 .media-title-lower-third[data-width-layout="grid"] .media-title-label {
-    font-size: calc(clamp(calc(28px * var(--resolution-scale)), 2.2vw, calc(42px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(min(calc(42px * var(--resolution-scale)), 2.2vw) * var(--user-type-scale));
 }
 .media-title-lower-third[data-width-layout="grid"] .media-title-copy h2 {
-    font-size: calc(clamp(calc(32px * var(--resolution-scale)), 3vw, calc(58px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(min(calc(58px * var(--resolution-scale)), 3vw) * var(--user-type-scale));
 }
 /* Manual + grid + a single lower third goes to the right margin too:
    one full-width lane instead of a third of the screen. */
@@ -1517,4 +1544,15 @@ body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:n
 .speaker-scene[data-layout="manual"][data-width-layout="grid"][data-count="1"] .speaker-card {
     width: 100%;
     max-width: 100%;
+}
+
+/* Reduced: speaker exit is a plain fade, children included. */
+body[data-motion="reduced"] .speaker-card.is-exiting .speaker-accent,
+body[data-motion="reduced"] .speaker-card.is-exiting .speaker-copy,
+body[data-motion="reduced"] .speaker-card.is-exiting .speaker-rule {
+    animation-name: motion-fade-out;
+    animation-duration: var(--motion-duration-quick);
+    animation-delay: 0ms;
+    transform: none !important;
+    clip-path: none !important;
 }

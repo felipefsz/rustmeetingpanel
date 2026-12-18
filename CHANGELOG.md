@@ -4,6 +4,14 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.7.0 (em desenvolvimento; versão pública: 2.6.0)
 
+- Rodada 3 do teste real: régua na cor da apostila/seção sem passar
+  dos textos, lower em CSS puro (sem branca intermitente), grade cheia
+  em qualquer resolução sem cortar letras, ícones de seção com
+  fallback verificado, linha do cabeçalho até a margem; cronômetro
+  sincronizado card×timeline, clique duplo põe no ar com confirmação,
+  próxima parte automática, comentários finais clicáveis, multiview
+  desligado em largura toda, setinha troca exibição sem contabilizar;
+  relatório com busca ao vivo da cópia local, visão geral em modal.
 - Rodada 2 do teste real: dock na ordem visual dos cards, setinha sem
   cobrir conteúdo, botões Reunião/Relatório agrupados, detalhes no
   estilo Mostrar mídias em todos os cards; lower sem piscar no fim da

@@ -554,6 +554,52 @@ function renderMediaSource() {
     }
 }
 
+function fillMediaDetails(item, context) {
+    const details = mediaElements.mediaPreviewDetails;
+    if (!details) return;
+    details.replaceChildren();
+    if (mediaElements.mediaDetailsTitle) {
+        mediaElements.mediaDetailsTitle.textContent = item?.title || uiText("noMedia", "Nenhuma mídia selecionada");
+    }
+    if (!item) return;
+    appendMediaDetailVisual(details, item);
+    appendOverviewDetail(details, uiText("mediaDetails", "Media details"), item.description || item.title);
+    appendOverviewDetail(details, uiText("mediaAvailability", "Availability"), mediaAvailabilityText(item));
+    appendOverviewDetail(details, uiText("mediaTypeLabel", "Type"), item.type === "image" ? uiText("image", "Image") : uiText("video", "Video"));
+    appendOverviewDetail(details, uiText("mediaPublication", "Publication"), context?.book || item.publicationTitle);
+    appendOverviewDetail(details, uiText("mediaReference", "Reference"), context?.reference);
+    const origin = item.sourceUrl || item.canonicalUrl || item.url || "";
+    const isPath = /^\/(cache|storage)\//.test(origin) || /^[a-z]:\\/i.test(origin);
+    appendOverviewDetail(details, uiText("mediaOrigin", "Origin"), origin, isPath ? "is-path" : "");
+}
+
+function mediaAvailabilityText(item) {
+    if (item.available === false) return uiText("unavailable", "Unavailable");
+    if (item.downloaded || item.localUrl) return uiText("localCopyReady", "Cópia local pronta");
+    return item.warning || uiText("available", "Available");
+}
+
+// Image/poster large, together with the description — same pairing the
+// selected-media preview already offers outside the overview.
+function appendMediaDetailVisual(container, item) {
+    const src = item.type === "image"
+        ? (item.localUrl || item.playbackUrl || item.url)
+        : item.poster;
+    if (!src) return;
+    const figure = document.createElement("figure");
+    figure.className = "media-detail-visual";
+    figure.style.cssText = "grid-column:1/-1;margin:0";
+    const img = document.createElement("img");
+    img.src = src;
+    img.alt = item.title || "";
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.style.cssText = "display:block;width:100%;max-height:min(46vh,520px);object-fit:contain;border-radius:10px;background:rgba(0,0,0,.18)";
+    img.addEventListener("error", () => figure.remove(), { once: true });
+    figure.append(img);
+    container.append(figure);
+}
+
 function renderMediaPreviewDetails(item, context, selectionChanged) {
     const details = mediaElements.mediaPreviewDetails;
     const toggle = mediaElements.mediaPreviewToggle;
@@ -561,30 +607,27 @@ function renderMediaPreviewDetails(item, context, selectionChanged) {
     const detailsSignature = item ? JSON.stringify([item.id, item.description, item.title, item.type, item.warning, item.available, context?.book, context?.reference, item.sourceUrl, item.canonicalUrl, item.url]) : "";
     if (detailsSignature === mediaPreviewDetailsSignature && !selectionChanged) return;
     mediaPreviewDetailsSignature = detailsSignature;
-    details.replaceChildren();
     toggle.disabled = !item;
-    if (mediaElements.mediaDetailsTitle) {
-        mediaElements.mediaDetailsTitle.textContent = item?.title || uiText("noMedia", "Nenhuma mídia selecionada");
-    }
-    if (!item) return;
-    // Same rows, same order as the overview card details.
-    appendOverviewDetail(details, uiText("mediaDetails", "Media details"), item.description || item.title);
-    appendOverviewDetail(details, uiText("mediaAvailability", "Availability"), item.available === false ? uiText("unavailable", "Unavailable") : item.warning || uiText("available", "Available"));
-    appendOverviewDetail(details, uiText("mediaTypeLabel", "Type"), item.type === "image" ? uiText("image", "Image") : uiText("video", "Video"));
-    appendOverviewDetail(details, uiText("mediaPublication", "Publication"), context?.book || item.publicationTitle);
-    appendOverviewDetail(details, uiText("mediaReference", "Reference"), context?.reference);
-    const origin = item.sourceUrl || item.canonicalUrl || item.url || "";
-    // Raw local/cache paths are diagnostics, not reading material: the
-    // modal renders them small/mono instead of as a headline value.
-    const isPath = /^\/(cache|storage)\//.test(origin) || /^[a-z]:\\/i.test(origin);
-    appendOverviewDetail(details, uiText("mediaOrigin", "Origin"), origin, isPath ? "is-path" : "");
+    fillMediaDetails(item, context);
+}
+
+function openOverviewMediaDetails(item, context, trigger) {
+    if (!mediaElements.mediaDetailsDialog) return;
+    // The modal is shared with the selected-media details: invalidate
+    // its signature so reopening the selected details re-renders that
+    // item instead of showing this overview item.
+    mediaPreviewDetailsSignature = "";
+    fillMediaDetails(item, context);
+    showDialog(mediaElements.mediaDetailsDialog, trigger);
 }
 
 function toggleMediaPreviewDetails(event) {
     // Detalhes é modal padrão do app (X/Esc/backdrop, foco devolvido),
     // não um expansível dentro do card: descrição longa não empurra
     // mais a barra Exibir para fora do card.
-    if (!selectedMedia() || !mediaElements.mediaDetailsDialog) return;
+    const item = selectedMedia();
+    if (!item || !mediaElements.mediaDetailsDialog) return;
+    renderMediaPreviewDetails(item, mediaContext(item), true);
     showDialog(mediaElements.mediaDetailsDialog, event?.currentTarget || mediaElements.mediaPreviewToggle);
 }
 
@@ -946,50 +989,34 @@ function renderMediaOverview() {
             badges.append(badge);
         }
         copy.append(badges);
-        const expanded = !mediaOverviewDeleteMode && String(mediaOverviewExpandedId) === String(item.id) && !collapsed;
-        const detailsId = `media-overview-details-${mediaControlToken(item.id)}`;
         const trigger = document.createElement("button");
         trigger.type = "button";
         trigger.className = "media-overview-card-trigger";
         trigger.id = `media-overview-trigger-${mediaControlToken(item.id)}`;
         trigger.dataset.mediaCardTrigger = "true";
-        trigger.setAttribute("aria-expanded", String(expanded));
-        trigger.setAttribute("aria-controls", detailsId);
-        trigger.setAttribute("aria-label", `${expanded ? uiText("collapsePreview", "Hide details") : uiText("expandMediaDetails", "View details")}: ${item.title || uiText("untitled", "Untitled")}`);
+        trigger.setAttribute("aria-haspopup", "dialog");
+        trigger.setAttribute("aria-label", `${uiText("expandMediaDetails", "View details")}: ${item.title || uiText("untitled", "Untitled")}`);
         if (mediaOverviewDeleteMode) trigger.tabIndex = -1;
         trigger.append(preview, copy);
-        trigger.insertAdjacentHTML("beforeend", CHEVRON_SVG.replace("ui-collapsible-chevron", "ui-collapsible-chevron media-overview-card-chevron"));
-        // Single click expands, double click plays: hold the expand
-        // briefly so a double click does not flicker the card open and
-        // shut. Keyboard activation (detail 0) stays immediate.
+        // One path to details: the modal (image + description), like
+        // Mostrar mídias. Single click opens it, double click plays —
+        // hold the single click briefly so a double click does not
+        // flash the modal first. Keyboard (detail 0) is immediate.
         let overviewClickTimer = 0;
         trigger.addEventListener("click", event => {
             event.stopPropagation();
-            if (event.detail === 0) { toggleOverviewCard(item.id); return; }
-            if (event.detail > 1) return;
+            if (mediaOverviewDeleteMode) return;
+            if (event.detail === 0) { openOverviewMediaDetails(item, context, trigger); return; }
+            if (event.detail > 1) { window.clearTimeout(overviewClickTimer); return; }
             window.clearTimeout(overviewClickTimer);
-            overviewClickTimer = window.setTimeout(() => toggleOverviewCard(item.id), 280);
+            overviewClickTimer = window.setTimeout(
+                () => openOverviewMediaDetails(item, context, trigger), 280);
         });
         trigger.addEventListener("dblclick", event => {
             event.stopPropagation();
             window.clearTimeout(overviewClickTimer);
             if (!mediaOverviewDeleteMode && item.available !== false && item.url) void videoAction("play", item);
         });
-        const details = document.createElement("div");
-        details.className = "media-overview-details";
-        details.id = detailsId;
-        details.hidden = !expanded;
-        details.setAttribute("role", "region");
-        details.setAttribute("aria-labelledby", trigger.id);
-        appendOverviewDetail(details, uiText("mediaDetails", "Media details"), item.description || item.title);
-        appendOverviewDetail(details, uiText("mediaAvailability", "Availability"), item.available === false
-            ? uiText("unavailable", "Unavailable")
-            : item.warning || uiText("available", "Available"));
-        appendOverviewDetail(details, uiText("mediaTypeLabel", "Type"), item.type === "image" ? uiText("image", "Image") : uiText("video", "Video"));
-        appendOverviewDetail(details, uiText("mediaPublication", "Publication"), context.book || item.publicationTitle);
-        appendOverviewDetail(details, uiText("mediaReference", "Reference"), context.reference);
-        appendOverviewDetail(details, uiText("mediaOrigin", "Origin"), item.sourceUrl || item.canonicalUrl || item.url);
-        row.classList.toggle("is-expanded", expanded);
         const active = isMediaItemActive(item);
         const actions = document.createElement("span");
         actions.className = "media-overview-actions";
@@ -1031,7 +1058,7 @@ function renderMediaOverview() {
                 actions.append(titleToggle);
             }
         }
-        row.append(check, trigger, details);
+        row.append(check, trigger);
         if (actions.childElementCount) row.append(actions);
         groupItems.append(row);
     }

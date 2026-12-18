@@ -3138,6 +3138,47 @@ function timelineSongItems() {
     });
 }
 
+// Single source for the pre-meeting countdown: the timer card's own
+// duration. The timeline segment, show/start/auto all read this, so
+// changing the card (preset, +/-, typed) and the timeline never drift;
+// timelineOpeningSeconds is only the initial default before the card
+// has a duration.
+function timerStepSeconds() {
+    // The card is reused for opening/closing comments mid-meeting; only
+    // before the meeting (or while the timer step itself is active) is
+    // its duration the countdown's. Later, the planned segment stands.
+    const phase = String(state?.operation?.timeline?.phase || "idle");
+    const activeId = String(state?.operation?.timeline?.activeItemId || "");
+    const card = Number(state?.timer?.durationSeconds);
+    if ((phase === "idle" || activeId === "pre-meeting-timer")
+        && Number.isFinite(card) && card > 0) {
+        return Math.max(1, Math.min(3600, Math.round(card)));
+    }
+    const planned = (state?.operation?.timeline?.schedule || [])
+        .find((item) => item?.id === "pre-meeting-timer")?.durationSeconds;
+    if (Number(planned) > 0) return Math.round(Number(planned));
+    return operationSettings().timelineOpeningSeconds;
+}
+
+function openingCommentsSeconds() {
+    // Settings override wins over the official program duration,
+    // exactly like the backend schedule.
+    return Number(state?.settings?.openingCommentsSeconds)
+        || Number(state?.meeting?.openingCommentsSeconds) || 60;
+}
+
+function timelineShortTitle(item) {
+    const title = String(item.title || "").trim();
+    if (item.id === "opening-comments") return uiText("timelineOpeningShort", "Iniciais");
+    if (item.id === "closing-comments") return uiText("timelineClosingShort", "Finais");
+    if (item.kind === "song") {
+        const match = title.match(/^((?:Cântico|Song)\s+\d+)/i);
+        if (match) return match[1];
+    }
+    // The number already has its own line; don't repeat "6. " in title.
+    return title.replace(/^\d+[.)]\s*/, "");
+}
+
 function timelineItems() {
     const settings = operationSettings();
     const parts = Array.isArray(state?.meeting?.program) ? state.meeting.program : [];
@@ -3149,7 +3190,11 @@ function timelineItems() {
         return serverSchedule.map((item, index) => {
             const part = parts.find((candidate) => String(candidate?.id || "") === String(item.partId || item.id)) || null;
             const song = songs.find((candidate) => String(candidate?.id || "") === String(item.id)) || null;
-            const duration = Math.max(0, Number(item.durationSeconds) || 0);
+            const duration = item.id === "pre-meeting-timer"
+                ? timerStepSeconds()
+                : item.id === "opening-comments"
+                    ? openingCommentsSeconds()
+                    : Math.max(0, Number(item.durationSeconds) || 0);
             return {
                 ...item,
                 id: String(item.id),
@@ -3185,7 +3230,7 @@ function timelineItems() {
         id: "opening-comments",
         kind: "opening",
         title: uiText("timelineOpeningTitle", "Comentários iniciais"),
-        duration: settings.timelineOpeningSeconds,
+        duration: openingCommentsSeconds(),
         known: true
     });
 
@@ -3288,6 +3333,73 @@ function timelineItems() {
     return items;
 }
 
+function timelineSongMedia(item) {
+    const items = typeof availableMedia === "function" ? availableMedia() : [];
+    return items.find((candidate) => candidate.id === item.id)
+        || items.find((candidate) => item.song?.id && candidate.id === item.song.id)
+        || items.find((candidate) => candidate.role === "song"
+            && Number(candidate.occurrence) === Number(item.occurrence ?? item.song?.occurrence)
+            && String(candidate.title || "").includes(String(item.song?.number || "\u0000")))
+        || null;
+}
+
+function selectTimelineSongMedia(item) {
+    const media = timelineSongMedia(item);
+    if (!media) {
+        notifyKey("timelineMediaNotFound", "Mídia deste item não encontrada.", "error");
+        return null;
+    }
+    if (typeof mediaElements !== "undefined" && mediaElements.mediaSource
+        && [...mediaElements.mediaSource.options].some((option) => option.value === media.id)) {
+        mediaElements.mediaSource.value = media.id;
+        if (typeof renderMediaSource === "function") renderMediaSource();
+    }
+    return media;
+}
+
+// Double-click on a timeline item: confirmation popup (same dialog
+// family as week picking), then the item goes on air — song media,
+// part scene, cover, timer or closing comments.
+function openTimelineAirConfirm(item) {
+    if (pendingConfirmAction || elements.confirmDialog.open) return;
+    const run = async () => {
+        if (item.kind === "part" && item.part) {
+            selectProgramPart(item.part);
+            if (!(state?.overlay?.visible && state.overlay.mode === "part"
+                && state.overlay.activePartId === item.part.id)) {
+                await togglePresentation("part");
+            }
+        } else if (item.kind === "song") {
+            const media = selectTimelineSongMedia(item);
+            if (media) await videoAction("play", media);
+        } else if (item.id === "pre-meeting-timer") {
+            await runTimerStepFlow();
+        } else if (item.id === "closing-comments") {
+            await startClosingComments();
+        } else if (item.id === "opening-comments") {
+            if (!(state?.overlay?.visible && state.overlay.mode === "cover")) {
+                await togglePresentation("cover");
+            }
+        }
+    };
+    pendingConfirmAction = () => { restoreConfirmLabels(); void run(); };
+    elements.confirmTitle.textContent = uiText("timelineAirConfirmTitle", "Pôr no ar?");
+    elements.confirmMessage.textContent = uiTextFormat("timelineAirConfirmMessage",
+        "“{title}” vai para o OBS agora.", { title: item.title });
+    if (elements.confirmAction) {
+        elements.confirmAction.textContent = uiText("timelineAirConfirmAction", "Pôr no ar");
+        elements.confirmAction.classList.remove("button-modal-danger");
+    }
+    if (elements.confirmCancel) {
+        elements.confirmCancel.textContent = uiText("cancel", "Cancelar");
+    }
+    showDialog(elements.confirmDialog);
+    elements.confirmDialog.addEventListener("close", () => {
+        if (pendingConfirmAction) pendingConfirmAction = null;
+        restoreConfirmLabels();
+    }, { once: true });
+}
+
 function renderTimelineTrack() {
     const track = elements.timelineTrack;
     if (!track) return;
@@ -3300,7 +3412,7 @@ function renderTimelineTrack() {
         ? String(state?.operation?.timeline?.selectedItemId || "") : "";
     const activeId = String(state?.operation?.timeline?.activeItemId || "");
     const expectedId = String(state?.operation?.timeline?.expectedItemId || "");
-    const signature = JSON.stringify([interfaceLocale(), selectedId, timelineSelectedId, activeId, expectedId, timelinePhase,
+    const signature = JSON.stringify([interfaceLocale(), selectedId, timelineSelectedId, activeId, expectedId, timelinePhase, timerStepSeconds(),
         items.map((item) => [item.id, item.kind, item.title, item.duration, item.known, item.sectionKey || item.part?.sectionKey])]);
     if (signature === timelineTrackSignature && track.children.length) {
         track.hidden = !items.some((item) => item.kind === "part" || item.kind === "song");
@@ -3312,13 +3424,15 @@ function renderTimelineTrack() {
     items.forEach((item) => {
         const openingFlow = item.kind === "song" && item.defaultSelected === true;
         const timerFlow = item.id === "pre-meeting-timer";
-        const closingFlow = item.id === "closing-comments"
-            && (item.id === expectedId || item.id === activeId)
-            && timelinePhase !== "running" && timelinePhase !== "idle" && timelinePhase !== "complete";
-        const segment = item.kind === "part" || openingFlow || timerFlow || closingFlow ? document.createElement("button") : document.createElement("div");
+        const closingFlow = item.id === "closing-comments";
+        const songFlow = item.kind === "song" && !openingFlow;
+        const commentsFlow = item.id === "opening-comments";
+        const interactive = item.kind === "part" || openingFlow || timerFlow
+            || closingFlow || songFlow || commentsFlow;
+        const segment = interactive ? document.createElement("button") : document.createElement("div");
         // A button cannot be a listitem; non-interactive segments are
         // labelled images so their aria-label is actually exposed.
-        if (item.kind === "part" || openingFlow || timerFlow || closingFlow) segment.type = "button";
+        if (interactive) segment.type = "button";
         else segment.setAttribute("role", "img");
         segment.className = "timeline-segment";
         segment.dataset.section = String(item.sectionKey || item.part?.sectionKey || (item.kind === "song" ? "song" : "neutral"));
@@ -3344,11 +3458,12 @@ function renderTimelineTrack() {
             : item.kind === "song" ? "S" : "•";
         const title = document.createElement("span");
         title.className = "timeline-segment-title";
-        title.textContent = item.title;
+        title.textContent = timelineShortTitle(item);
         const duration = document.createElement("small");
         duration.textContent = item.known ? formatTime(item.duration) : uiText("timelineUnknownDuration", "-");
         segment.append(number, title, duration);
-        if (item.kind === "part") segment.addEventListener("click", () => selectProgramPart(item.part));
+        let singleAction = null;
+        if (item.kind === "part") singleAction = () => selectProgramPart(item.part);
         else if (openingFlow) {
             segment.classList.add("is-opening-flow");
             segment.title = uiText("openingSongFlow", "Cântico inicial no OBS + cronômetro pré-reunião");
@@ -3358,7 +3473,7 @@ function renderTimelineTrack() {
             hint.className = "timeline-segment-hint";
             hint.textContent = `▶ ${uiText("openingSongFlowHint", "Exibir cântico + cronômetro")}`;
             segment.append(hint);
-            segment.addEventListener("click", () => void runOpeningSongFlow());
+            singleAction = () => void runOpeningSongFlow();
         }
         else if (timerFlow) {
             segment.classList.add("is-opening-flow");
@@ -3367,11 +3482,45 @@ function renderTimelineTrack() {
             hint.className = "timeline-segment-hint";
             hint.textContent = `▶ ${uiText("timelineShowTimer", "Mostrar cronômetro")}`;
             segment.append(hint);
-            segment.addEventListener("click", () => void runTimerStepFlow());
+            singleAction = () => void runTimerStepFlow();
         }
         else if (closingFlow) {
+            segment.classList.add("is-opening-flow", "is-closing-flow");
+            segment.dataset.counting = String(item.id === activeId && timelinePhase === "running");
             segment.title = uiText("timelineClosingManual", "Comentários finais: só começam ao clicar (manual)");
-            segment.addEventListener("click", () => void startClosingComments());
+            const hint = document.createElement("span");
+            hint.className = "timeline-segment-hint";
+            hint.textContent = item.id === activeId && timelinePhase === "running"
+                ? `● ${uiText("timelineClosingCounting", "Contando")}`
+                : `▶ ${uiText("timelineStartClosingComments", "Iniciar comentários finais")}`;
+            segment.append(hint);
+            singleAction = () => void startClosingComments();
+        }
+        else if (songFlow) {
+            segment.title = uiText("timelineSongHint", "Clique seleciona a mídia; clique duplo põe no ar");
+            singleAction = () => selectTimelineSongMedia(item);
+        }
+        else if (commentsFlow) {
+            segment.title = uiText("timelineOpeningHint", "Clique mostra a capa; clique duplo põe no ar");
+            singleAction = () => void togglePresentation("cover");
+        }
+        if (interactive && singleAction) {
+            // Single click waits out the double-click window: a double
+            // click must never fire the single action first (selecting
+            // a part, toggling the cover, starting closing comments).
+            // Keyboard activation (detail 0) stays immediate.
+            let clickTimer = 0;
+            segment.addEventListener("click", (event) => {
+                if (event.detail === 0) { singleAction(); return; }
+                if (event.detail > 1) { window.clearTimeout(clickTimer); return; }
+                window.clearTimeout(clickTimer);
+                clickTimer = window.setTimeout(singleAction, 280);
+            });
+            segment.addEventListener("dblclick", (event) => {
+                event.preventDefault();
+                window.clearTimeout(clickTimer);
+                openTimelineAirConfirm(item);
+            });
         }
         fragment.append(segment);
     });
@@ -3580,6 +3729,12 @@ function updateTimelinePacing() {
         }
         const pace = itemIndex === activeIndex ? paceClass.replace("is-", "") : "";
         if (segment.dataset.pace !== pace) segment.dataset.pace = pace;
+        if (item?.id === "pre-meeting-timer") {
+            // Same value as the timer card, every tick.
+            const label = segment.querySelector("small");
+            const text = timerDisplayText(state?.timer || {});
+            if (label && label.textContent !== text) label.textContent = text;
+        }
     });
 }
 
@@ -3610,6 +3765,7 @@ function renderMultiview() {
     if (!panel) return;
     if (!settings.multiviewEnabled) {
         multiviewOpen = false;
+        panel.closest(".operation-grid")?.classList.remove("has-multiview");
         panel.classList.remove("is-closing");
         panel.hidden = true;
         elements.toggleMultiview.disabled = true;
@@ -3618,6 +3774,7 @@ function renderMultiview() {
     }
     elements.toggleMultiview.disabled = false;
     elements.toggleMultiview.setAttribute("aria-pressed", String(multiviewOpen));
+    panel.closest(".operation-grid")?.classList.toggle("has-multiview", multiviewOpen);
     if (multiviewOpen) panel.hidden = false;
     else if (!panel.classList.contains("is-closing")) panel.hidden = true;
 
@@ -3803,8 +3960,7 @@ async function runOpeningSongFlowOnce() {
     }
     const played = await videoAction("play", item);
     if (!played) return null;
-    const seconds = Math.max(30, Math.min(3600,
-        Number(state?.settings?.timelineOpeningSeconds) || 300));
+    const seconds = timerStepSeconds();
     await timerAction("setDuration", seconds);
     await timerAction("start");
     return played;
@@ -3831,7 +3987,9 @@ async function showTimerStep() {
     if (timerStepBusy) return;
     timerStepBusy = true;
     try {
-        if (!timerClockMode()) {
+        // Card duration is authoritative; showing must not reset a
+        // duration the operator just changed on the card.
+        if (!timerClockMode() && !(Number(state?.timer?.durationSeconds) > 0)) {
             await timerAction("setDuration", operationSettings().timelineOpeningSeconds);
         }
         if (!(state?.overlay?.visible && state.overlay.mode === "timer")) {
@@ -3857,7 +4015,7 @@ async function startCountdownNow(remainingSeconds) {
             return;
         }
         const seconds = Math.max(1, Math.round(remainingSeconds
-            || operationSettings().timelineOpeningSeconds));
+            || timerStepSeconds()));
         await timerAction("setDuration", seconds);
         if (!(state?.overlay?.visible && state.overlay.mode === "timer")) {
             await togglePresentation("timer");
@@ -3944,9 +4102,29 @@ async function runTimerStepFlow() {
 }
 async function startClosingComments() {
     if (timerStepBusy) return;
+    const phase = String(state?.operation?.timeline?.phase || "idle");
+    const activeId = String(state?.operation?.timeline?.activeItemId || "");
+    if (phase === "complete") {
+        notifyKey("timelineClosingComplete", "Reunião concluída; reinicie a linha do tempo para usar os comentários finais.", "error");
+        return;
+    }
+    if (activeId === "closing-comments" && phase === "running") {
+        // Already counting: a stray click must not reset the 3 minutes.
+        // Only resume a paused card timer, keeping its remaining time.
+        if (String(state?.timer?.status || "") !== "running") await timerAction("start");
+        notifyKey("timelineClosingAlready", "Comentários finais já estão contando.");
+        return;
+    }
     timerStepBusy = true;
     try {
-        // Manual only: nothing automatic ever starts this segment.
+        // Manual only: nothing automatic ever starts this segment, but
+        // the operator's click works from any phase — the backend
+        // books the previous segment and activates closing-comments
+        // before the card timer starts, so time lands on the right row.
+        if (!(activeId === "closing-comments" && phase === "running")) {
+            const armed = await sendOperationAction("timelineClosingStart");
+            if (!armed) return;
+        }
         const seconds = Math.max(1, Math.min(900,
             Number(state?.settings?.closingCommentsSeconds) || 180));
         await timerAction("setDuration", seconds);
@@ -3971,7 +4149,7 @@ function checkAutoCountdown() {
     }
     if (timerClockMode()) return;
     if (scheduledCountdownAt && phase === "idle") {
-        const startAt = scheduledCountdownAt - settings.timelineOpeningSeconds * 1000;
+        const startAt = scheduledCountdownAt - timerStepSeconds() * 1000;
         if (now >= startAt) {
             const remaining = Math.max(1, (scheduledCountdownAt - now) / 1000);
             scheduledCountdownAt = 0;
@@ -3986,8 +4164,8 @@ function checkAutoCountdown() {
     const key = startAt.toISOString();
     if (autoCountdownDoneFor === key) return;
     const showAt = startAt.getTime()
-        - (settings.timelineOpeningSeconds + settings.timelineAutoStartLeadSeconds) * 1000;
-    const countAt = startAt.getTime() - settings.timelineOpeningSeconds * 1000;
+        - (timerStepSeconds() + settings.timelineAutoStartLeadSeconds) * 1000;
+    const countAt = startAt.getTime() - timerStepSeconds() * 1000;
     if (now >= countAt && now < startAt.getTime()) {
         autoCountdownDoneFor = key;
         void startCountdownNow((startAt.getTime() - now) / 1000);
@@ -4041,8 +4219,20 @@ function nextTimelineStep() {
     return {
         label: onAir ? uiText("timelineHidePart", "Ocultar parte")
             : uiText("timelineShowNextPart", "Mostrar próxima parte"),
-        run: () => togglePresentation("part")
+        run: onAir ? hidePartAndSelectNext : () => togglePresentation("part")
     };
+}
+
+// Hiding the on-air part from the generic button immediately selects
+// the next part, so "Mostrar próxima parte" really shows the next one.
+async function hidePartAndSelectNext() {
+    const parts = state?.meeting?.program || [];
+    const currentId = String(state?.overlay?.activePartId || state?.overlay?.selectedPartId || "");
+    const index = parts.findIndex((part) => part.id === currentId);
+    const hidden = await togglePresentation("part");
+    if (!hidden) return;
+    const next = index >= 0 ? parts[index + 1] : null;
+    if (next) selectProgramPart(next);
 }
 
 function toggleMultiviewPanel() {
@@ -6115,6 +6305,23 @@ function selectProgramPart(part) {
     patch.resource = resource && showQr
         ? { label: resource.label, title: resource.title, subtitle: resource.subtitle, url: resource.url, caption: resource.caption }
         : { label: "", title: "", subtitle: "", url: "", caption: "" };
+    const onAirPart = Boolean(state?.overlay?.visible && state.overlay.mode === "part");
+    if (onAirPart && state.overlay.activePartId !== part.id) {
+        // Arrow/selection change while a part is on air updates the OBS
+        // immediately (like lower thirds) — no hide + show again.
+        void enqueuePresentation(async () => {
+            if (!await saveOverlayNow(prepareOverlayPatch(patch))) return null;
+            return sendOutputActionNow("part", {
+                partId: part.id,
+                studyMaterialIndex: 0,
+                resource: patch.resource,
+                // Browsing with the arrows only changes what is shown;
+                // it must not book/close timeline segments.
+                displayOnly: true
+            });
+        });
+        return;
+    }
     saveOverlay(patch);
 }
 

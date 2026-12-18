@@ -64,11 +64,13 @@
     line-height: 1.05;
 }
 
+/* Printed proportion: 206px on the 1920 canvas (10.73% of the frame),
+   left margin respected; portrait overlay overrides with the same share
+   of the real width (overlay.css + fitRuleWidths). */
 .cover-output-frame .cover-rule {
-    width: var(--rule-width, 206px);
-    max-width: 340px;
+    width: 206px;
     height: 5px;
-    background: var(--month-accent, #ab7800);
+    background: var(--rule-color, #ab7800);
     margin: 43px 0 26px;
 }
 

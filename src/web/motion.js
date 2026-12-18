@@ -105,24 +105,24 @@
             const rendered = isRenderable(element);
             for (const animation of tracked.get(element) || []) {
                 try {
-                    // Motion.stop() commits the current frame. A closed dialog
-                    // is no longer rendered, so cancel it without committing.
-                    if (rendered) animation.stop?.();
-                    else animation.cancel?.();
-                }
-                catch (_) {
+                    // Never stop(): it commits the current frame, and a
+                    // cancel racing an entrance (scene change, sync tick)
+                    // committed the initial frame (opacity 0 / scaleY 0),
+                    // leaving lower thirds as empty white boxes in OBS.
+                    // cancel() drops the fill; clearVisualState below
+                    // returns the element to its natural, visible state.
                     animation.cancel?.();
                 }
+                catch (_) { /* already finished */ }
             }
             tracked.delete(element);
             delete element.dataset.motionActive;
             element.getAnimations?.().forEach((animation) => animation.cancel());
             clearVisualState(element);
-            // Motion.stop() can re-apply the committed frame on its next
-            // render tick, after the clear above; in OBS that left lower
-            // thirds as empty white boxes (initial frame stuck). Clear
-            // again next frame unless a newer animation claimed the element
-            // (animate() invalidates via cancel, bumping the token).
+            // Motion can re-apply a frame on its next render tick, after
+            // the clear above. Clear again next frame unless a newer
+            // animation claimed the element (animate() invalidates via
+            // cancel, bumping the token).
             window.requestAnimationFrame?.(() => {
                 if (targetTokens.get(element) === token && !tracked.has(element)) clearVisualState(element);
             });
@@ -383,8 +383,9 @@
         // animation in the same tick. Clip the whole card (background
         // included) so only the bar shows first; the last keyframe expands
         // past the box so the shadow is not clipped once settled.
+        const accentWidth = Math.max(1, Math.round(accent.getBoundingClientRect().width) || 12);
         const body = animate(target, {
-            clipPath: ["inset(0 calc(100% - 12px) 0 0)", "inset(0 0% 0 0)", "inset(-60px -60px -60px -60px)"]
+            clipPath: [`inset(0 calc(100% - ${accentWidth}px) 0 0)`, "inset(0 0% 0 0)", "inset(-60px -60px -60px -60px)"]
         }, { duration: 0.4, delay: 0.12, times: [0, 0.88, 1] });
         const bar = animate(accent, {
             opacity: [1, 1],
@@ -414,8 +415,9 @@
         if (!accent || !copy) return 0;
         cancel(target);
         accent.style.transformOrigin = "50% 50%";
+        const accentWidth = Math.max(1, Math.round(accent.getBoundingClientRect().width) || 12);
         animate(target, {
-            clipPath: ["inset(-60px -60px -60px -60px)", "inset(0 0% 0 0)", "inset(0 calc(100% - 12px) 0 0)"]
+            clipPath: ["inset(-60px -60px -60px -60px)", "inset(0 0% 0 0)", `inset(0 calc(100% - ${accentWidth}px) 0 0)`]
         }, { duration: 0.24, easing: POLICY.exitEasing, times: [0, 0.12, 1] });
         animate(copy, {
             opacity: [1, 0],
@@ -428,16 +430,17 @@
         return Math.round(scaledDuration(POLICY.lowerThirdExit) * 1000);
     }
 
-    function speakerEnter(card) {
-        return lowerThirdEnter(card);
+    // Speaker lower thirds are CSS-owned (overlay.css is-entering /
+    // is-exiting / is-updating): no Motion frames are ever committed on
+    // them, so a cancel/sync/scene change mid-entrance cannot leave an
+    // empty white box. Returning false makes overlay.js add the class.
+    // The media title keeps the Motion choreography above.
+    function speakerEnter() {
+        return false;
     }
 
-    function speakerUpdate(card) {
-        cancel(card);
-        return animate(card.querySelector(".speaker-copy") || card, {
-            opacity: [0.35, 1],
-            transform: ["translateY(5px)", "translateY(0)"]
-        }, { duration: POLICY.standard });
+    function speakerUpdate() {
+        return false;
     }
 
     window.PanelMotion = Object.freeze({

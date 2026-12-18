@@ -408,8 +408,25 @@ pub fn build_schedule(state: &Value, catalog: &[Value], opening_label: &str) -> 
     // pacing/report totals. Absent setting = legacy schedule (the store
     // default turns it on for real states).
     let timer_step = state["settings"]["timelineTimerStepEnabled"] == true;
-    let timer_seconds = state["settings"]["timelineOpeningSeconds"]
-        .as_i64().unwrap_or(300).clamp(30, 3600);
+    // Planned = the timer card's duration before the meeting (the same
+    // value the panel track shows); once the meeting is under way the
+    // already-planned value stands, because the card is then reused
+    // for opening/closing comments and must not rewrite the plan.
+    let phase = ps(&state["operation"]["timeline"], &["phase"]);
+    let active_id = ps(&state["operation"]["timeline"], &["activeItemId"]);
+    let planned_existing = schedule(state).iter()
+        .find(|e| ps(e, &["id"]) == "pre-meeting-timer")
+        .and_then(|e| e["durationSeconds"].as_i64()).unwrap_or(0);
+    let card_seconds = state["timer"]["durationSeconds"].as_i64().unwrap_or(0);
+    let timer_seconds = if !matches!(phase.as_str(), "idle" | "")
+        && active_id != "pre-meeting-timer" && planned_existing > 0 {
+        planned_existing.clamp(1, 3600)
+    } else if card_seconds > 0 {
+        card_seconds.clamp(1, 3600)
+    } else {
+        state["settings"]["timelineOpeningSeconds"]
+            .as_i64().unwrap_or(300).clamp(30, 3600)
+    };
     if timer_step {
         let label = if opening_label.to_lowercase().contains("opening") {
             "Countdown"
@@ -783,6 +800,30 @@ pub fn start_for_timer(state: &mut Value, now: Zoned, new_session_id: &str) -> b
         state["overlay"]["mode"] = json!("cover");
     }
     true
+}
+
+/// Operator explicitly clicked closing comments: activate that segment
+/// (booking/completing whatever was counting) so the card timer's time
+/// lands on the closing row. Manual-only is preserved — nothing calls
+/// this automatically. Refuses only when disabled, absent (0 s), or
+/// the meeting is already complete.
+pub fn start_closing_comments(state: &mut Value, now: Zoned, new_session_id: &str) -> bool {
+    if !enabled(state) {
+        return false;
+    }
+    sync_schedule(state, &[], "Comentários iniciais");
+    if event(state, "closing-comments").is_none() {
+        return false;
+    }
+    if ps(&state["operation"]["timeline"], &["phase"]) == "complete" {
+        return false;
+    }
+    // Already counting: idempotent, never resets the segment clock.
+    if ps(&state["operation"]["timeline"], &["activeItemId"]) == "closing-comments"
+        && ps(&state["operation"]["timeline"], &["phase"]) == "running" {
+        return true;
+    }
+    set_active_event(state, "closing-comments", Some("running"), true, now, new_session_id)
 }
 
 /// Tick: show the armed cover once its delay elapses. If the operator
@@ -1548,6 +1589,19 @@ mod tests {
         let closing = schedule.iter().find(|e| e["id"] == "closing-comments").unwrap();
         assert_eq!(closing["optional"], true);
         assert_eq!(closing["manualOnly"], true);
+        // Planned duration follows the timer card before the meeting,
+        // and is preserved once the card is reused mid-meeting.
+        st["timer"]["durationSeconds"] = json!(420);
+        let schedule = build_schedule(&st, &[], "Comentários iniciais");
+        assert_eq!(schedule[0]["durationSeconds"], 420);
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        st["operation"]["timeline"]["phase"] = json!("running");
+        st["operation"]["timeline"]["activeItemId"] = json!("p1");
+        st["timer"]["durationSeconds"] = json!(180); // closing comments card
+        let schedule = build_schedule(&st, &[], "Comentários iniciais");
+        assert_eq!(schedule[0]["durationSeconds"], 420);
+        st["operation"]["timeline"]["phase"] = json!("idle");
+        st["operation"]["timeline"]["activeItemId"] = json!("");
         sync_schedule(&mut st, &[], "Comentários iniciais");
         assert_eq!(st["operation"]["timeline"]["selectedItemId"], "pre-meeting-timer");
         assert_eq!(next_event(&st, "pre-meeting-timer").unwrap()["id"], "official-song:0:49");
@@ -1566,6 +1620,26 @@ mod tests {
         assert_eq!(tl["completedSeconds"], 0); // countdown is not meeting time
         assert_eq!(tl["actualCompletedSeconds"], 0);
         assert!(start_opening_comments(&mut st, now(), "sess2"));
+    }
+
+    #[test]
+    fn closing_comments_clickable_from_running_phase() {
+        let mut st = state();
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        // Mid-meeting (study counting): the click still works and books
+        // the previous segment instead of arming the wrong row.
+        assert!(set_active_event(&mut st, "p3", Some("running"), true, now(), "sess1"));
+        assert!(start_closing_comments(&mut st, now() + SignedDuration::from_secs(600), "sess2"));
+        let tl = &st["operation"]["timeline"];
+        assert_eq!(tl["activeItemId"], "closing-comments");
+        assert_eq!(tl["phase"], "running");
+        assert_eq!(tl["expectedItemId"], "official-song:1:153");
+        // Complete refuses; idle explicit click starts a session there.
+        st["operation"]["timeline"]["phase"] = json!("complete");
+        assert!(!start_closing_comments(&mut st, now(), "sess3"));
+        let mut idle = state();
+        assert!(start_closing_comments(&mut idle, now(), "sess4"));
+        assert_eq!(idle["operation"]["timeline"]["activeItemId"], "closing-comments");
     }
 
     #[test]

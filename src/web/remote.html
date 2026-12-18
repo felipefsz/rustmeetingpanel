@@ -413,9 +413,17 @@
   .timer-row #timerToggle{min-height:58px;font-size:1.0625rem;font-weight:800}
   .timer-row #timerMinus,.timer-row #timerPlus{min-height:58px}
   .timer-row .reset{min-height:44px;background:transparent;border-color:transparent;color:var(--ink-soft);font-weight:600}
-  .timer-presets{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-  .timer-presets label{grid-column:span 3}
-  .timer-presets input{flex:1;width:auto}
+  .timer-presets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  .timer-presets button{min-width:0;padding-inline:2px;white-space:nowrap}
+  .timer-presets label{grid-column:span 3;min-width:0}
+  .timer-presets input{flex:1;width:auto;min-width:0}
+  @media(max-width:380px){
+    .timer-presets{gap:6px}
+    .timer-presets button{font-size:.875rem}
+    #timerModeSeg button{font-size:.8125rem;padding-inline:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    body{padding-bottom:calc(112px + env(safe-area-inset-bottom))}
+    body.dock-on,body[data-view="media"]{padding-bottom:calc(184px + env(safe-area-inset-bottom))}
+  }
   .item.is-static{cursor:default}
   .item.is-static:active{scale:1}
 </style>
