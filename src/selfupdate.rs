@@ -1277,9 +1277,19 @@ mod tests {
         assert!(!marker_matches_binary(
             &json!({"installedSource": "alpha", "version": "2.6.0", "sha": "abcdef0123"}),
             "2.7.0"));
+        // Positive case must not carry a fake sha: in CI the binary has a
+        // real build sha and a made-up one correctly fails the match.
         assert!(marker_matches_binary(
-            &json!({"installedSource": "alpha", "version": "v2.7.0", "sha": "abcdef0123"}),
+            &json!({"installedSource": "alpha", "version": "v2.7.0"}),
             "2.7.0"));
+        if let Some(sha) = build_sha() {
+            assert!(marker_matches_binary(
+                &json!({"installedSource": "alpha", "version": "v2.7.0", "sha": sha}),
+                "2.7.0"));
+            assert!(!marker_matches_binary(
+                &json!({"installedSource": "alpha", "version": "v2.7.0", "sha": "0000000dead"}),
+                "2.7.0"));
+        }
         // Nothing verifiable: not evidence of a non-stable install.
         assert!(!marker_matches_binary(
             &json!({"installedSource": "alpha"}), "2.7.0"));
