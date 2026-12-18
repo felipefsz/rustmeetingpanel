@@ -86,6 +86,87 @@ pub fn local_media_url(root: &std::path::Path, url: &str) -> Option<String> {
     head_signature_ok(&path).then(|| format!("/cache/shared/media/{name}"))
 }
 
+/// Leaf stem without the quality suffix, so a copy downloaded at 720p
+/// still matches the same video resolved later at another quality.
+/// Only known quality suffixes are stripped: a generic `_NNN` tail is
+/// part of the name (`abc_1` and `abc_2` are different videos).
+fn media_stem(leaf: &str) -> String {
+    const QUALITIES: [&str; 6] = ["1080", "720", "480", "360", "240", "144"];
+    let stem = leaf.rsplit_once('.').map(|(s, _)| s).unwrap_or(leaf);
+    let stem = stem.strip_suffix('p').unwrap_or(stem);
+    match stem.rsplit_once('_') {
+        Some((base, tail)) if QUALITIES.contains(&tail) && !base.is_empty() =>
+            base.to_string(),
+        _ => stem.to_string(),
+    }
+}
+
+/// Sidecars indexed once (by item id and by source stem) so a refresh
+/// with many items does not rescan/reparse the whole media dir per item.
+pub struct LocalMediaIndex {
+    by_id: std::collections::HashMap<String, String>,
+    by_stem: std::collections::HashMap<String, String>,
+}
+
+impl LocalMediaIndex {
+    pub fn build(root: &std::path::Path) -> Self {
+        let dir = root.join("cache/shared/media");
+        let mut index = Self {
+            by_id: std::collections::HashMap::new(),
+            by_stem: std::collections::HashMap::new(),
+        };
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let Some(media_name) = name.strip_suffix(".json") else { continue };
+            let Ok(text) = std::fs::read_to_string(entry.path()) else { continue };
+            let Ok(sidecar) = serde_json::from_str::<Value>(&text) else { continue };
+            if !head_signature_ok(&dir.join(media_name)) { continue; }
+            let local = format!("/cache/shared/media/{media_name}");
+            if let Some(id) = sidecar["id"].as_str().filter(|id| !id.is_empty()) {
+                index.by_id.entry(id.to_string()).or_insert_with(|| local.clone());
+            }
+            let source = sidecar["sourceUrl"].as_str().unwrap_or("");
+            if let Ok(parsed) = reqwest::Url::parse(source) {
+                if let Some(leaf) = parsed.path().rsplit('/').next() {
+                    index.by_stem.entry(media_stem(leaf)).or_insert(local);
+                }
+            }
+        }
+        index
+    }
+
+    /// Local copy for a media item, in preference order: exact file for
+    /// any candidate URL (url/canonicalUrl), then a downloaded sidecar
+    /// with the same item id, then a sidecar whose source URL is the
+    /// same video at another quality. Local always wins over streaming.
+    pub fn local_media_for(
+        &self, root: &std::path::Path, candidates: &[&str], item_id: &str,
+    ) -> Option<String> {
+        for url in candidates {
+            if let Some(local) = local_media_url(root, url) {
+                return Some(local);
+            }
+        }
+        if !item_id.is_empty() {
+            if let Some(local) = self.by_id.get(item_id) {
+                return Some(local.clone());
+            }
+        }
+        candidates.iter()
+            .filter_map(|url| reqwest::Url::parse(url).ok())
+            .filter_map(|parsed| parsed.path().rsplit('/').next().map(media_stem))
+            .find_map(|stem| self.by_stem.get(&stem).cloned())
+    }
+}
+
+/// One-shot wrapper for single lookups; bulk callers (refresh) build a
+/// `LocalMediaIndex` once and reuse it for every item.
+pub fn local_media_for(
+    root: &std::path::Path, candidates: &[&str], item_id: &str,
+) -> Option<String> {
+    LocalMediaIndex::build(root).local_media_for(root, candidates, item_id)
+}
+
 fn head_signature_ok(path: &std::path::Path) -> bool {
     use std::io::Read;
     let mut head = [0u8; 16];
@@ -751,6 +832,42 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         assert!(download_enabled(&json!({})));
         assert!(!download_enabled(&json!({"settings": {"mediaDownloadEnabled": false}})));
+    }
+
+    #[test]
+    fn local_copy_wins_across_quality_and_by_id() {
+        let root = std::env::temp_dir().join(format!("mp-dl2-{}", std::process::id()));
+        let dir = root.join("cache/shared/media");
+        std::fs::create_dir_all(&dir).unwrap();
+        // Downloaded at 720p; later resolved at 480p (different path).
+        let downloaded = "https://b.jw-cdn.org/path/song_49_720p.mp4";
+        let name = local_name(downloaded).unwrap();
+        std::fs::write(dir.join(&name), b"\0\0\0\x18ftypmp42rest").unwrap();
+        std::fs::write(dir.join(format!("{name}.json")), json!({
+            "id": "official-song:0:49", "title": "Cântico 49",
+            "sourceUrl": downloaded,
+        }).to_string()).unwrap();
+        let resolved_480 = "https://b.jw-cdn.org/path/song_49_480p.mp4";
+        assert_eq!(
+            local_media_for(&root, &[resolved_480], "").as_deref(),
+            Some(format!("/cache/shared/media/{name}").as_str()));
+        assert_eq!(
+            local_media_for(&root, &["https://b.jw-cdn.org/other/x.mp4"],
+                "official-song:0:49").as_deref(),
+            Some(format!("/cache/shared/media/{name}").as_str()));
+        assert!(local_media_for(&root,
+            &["https://b.jw-cdn.org/path/song_50_480p.mp4"], "").is_none());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn media_stem_only_strips_known_qualities() {
+        assert_eq!(media_stem("song_49_720p.mp4"), "song_49");
+        assert_eq!(media_stem("song_49_480.mp4"), "song_49");
+        // Generic numeric tails are part of the name: no collision.
+        assert_eq!(media_stem("abc_1.mp4"), "abc_1");
+        assert_eq!(media_stem("abc_2.mp4"), "abc_2");
+        assert_ne!(media_stem("abc_1.mp4"), media_stem("abc_2.mp4"));
     }
 
     #[test]

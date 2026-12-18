@@ -245,6 +245,8 @@ const elements = {
     timelineEnabled: document.querySelector("#timelineEnabled"),
     timelineAutomatic: document.querySelector("#timelineAutomatic"),
     timelineOpeningSeconds: document.querySelector("#timelineOpeningSeconds"),
+    openingCommentsSeconds: document.querySelector("#openingCommentsSeconds"),
+    closingCommentsSeconds: document.querySelector("#closingCommentsSeconds"),
     timelineAutoPrepare: document.querySelector("#timelineAutoPrepare"),
     timelineAutoStartOnHide: document.querySelector("#timelineAutoStartOnHide"),
     mediaDownloadEnabled: document.querySelector("#mediaDownloadEnabled"),
@@ -517,6 +519,8 @@ let dockLayoutInitialized = false;
 let dockResizeObserver = null;
 let sectionRailResizeObserver = null;
 let sectionNavigationFrame = null;
+let pinnedSectionId = "";
+let pinnedSectionUntil = 0;
 let reorderAutoScrollFrame = null;
 let loadingShowTimer = null;
 let loadingHideTimer = null;
@@ -542,6 +546,7 @@ let pendingDeleteId = "";
 let pendingSettingsReset = "";
 let pendingResourceDeleteId = "";
 let pendingDiscardAction = null;
+let pendingConfirmAction = null;
 const dirtyDialogHandlers = new Map();
 const dirtyDialogSnapshots = new WeakMap();
 let settingsDraft = null;
@@ -628,7 +633,8 @@ const defaultShortcuts = () => [
     { id: "media-rewind-10", action: "mediaRewind10", key: "" },
     { id: "media-forward-15", action: "mediaForward15", key: "" },
     { id: "media-stop", action: "mediaStop", key: "" },
-    { id: "media-title", action: "mediaTitle", key: "" }
+    { id: "media-title", action: "mediaTitle", key: "" },
+    { id: "opening-song-flow", action: "openingSongFlow", key: "" }
 ];
 
 function cloneValue(value) {
@@ -667,6 +673,8 @@ function defaultPanelSettings() {
         timelineEnabled: true,
         timelineAutomatic: true,
         timelineOpeningSeconds: 300,
+        openingCommentsSeconds: 0,
+        closingCommentsSeconds: 180,
         timelineAutoPrepare: true,
         timelineAutoStartOnHide: true,
         mediaDownloadEnabled: true,
@@ -3126,7 +3134,11 @@ function timelineItems() {
                 ...item,
                 id: String(item.id),
                 kind: String(item.kind || "part"),
-                title: String(item.title || part?.title || songDisplayTitle(song) || uiText("partTitle", "Título da parte")),
+                title: item.id === "closing-comments"
+                    ? uiText("timelineClosingTitle", "Comentários finais")
+                    : item.id === "opening-comments"
+                        ? uiText("timelineOpeningTitle", "Comentários iniciais")
+                        : String(item.title || part?.title || songDisplayTitle(song) || uiText("partTitle", "Título da parte")),
                 duration,
                 known: item.durationKnown === true || duration > 0,
                 part,
@@ -3141,6 +3153,7 @@ function timelineItems() {
     if (openingSong) items.push({
         id: String(openingSong.id || "opening-song"),
         kind: "song",
+        defaultSelected: true,
         title: songDisplayTitle(openingSong),
         duration: Number(openingSong.duration) || parseDuration(openingSong.duration),
         known: Boolean(Number(openingSong.duration) || parseDuration(openingSong.duration)),
@@ -3258,9 +3271,14 @@ function renderTimelineTrack() {
     if (!track) return;
     const items = timelineItems();
     const selectedId = String(state?.overlay?.selectedPartId || "");
+    const timelinePhase = String(state?.operation?.timeline?.phase || "idle");
+    // selectedItemId is the pre-meeting default only: outside idle it is
+    // stale and must not paint a segment as selected.
+    const timelineSelectedId = timelinePhase === "idle"
+        ? String(state?.operation?.timeline?.selectedItemId || "") : "";
     const activeId = String(state?.operation?.timeline?.activeItemId || "");
     const expectedId = String(state?.operation?.timeline?.expectedItemId || "");
-    const signature = JSON.stringify([interfaceLocale(), selectedId, activeId, expectedId,
+    const signature = JSON.stringify([interfaceLocale(), selectedId, timelineSelectedId, activeId, expectedId,
         items.map((item) => [item.id, item.kind, item.title, item.duration, item.known, item.sectionKey || item.part?.sectionKey])]);
     if (signature === timelineTrackSignature && track.children.length) {
         track.hidden = !items.some((item) => item.kind === "part" || item.kind === "song");
@@ -3270,10 +3288,11 @@ function renderTimelineTrack() {
     track.replaceChildren();
     const fragment = document.createDocumentFragment();
     items.forEach((item) => {
-        const segment = item.kind === "part" ? document.createElement("button") : document.createElement("div");
+        const openingFlow = item.kind === "song" && item.defaultSelected === true;
+        const segment = item.kind === "part" || openingFlow ? document.createElement("button") : document.createElement("div");
         // A button cannot be a listitem; non-interactive segments are
         // labelled images so their aria-label is actually exposed.
-        if (item.kind === "part") segment.type = "button";
+        if (item.kind === "part" || openingFlow) segment.type = "button";
         else segment.setAttribute("role", "img");
         segment.className = "timeline-segment";
         segment.dataset.section = String(item.sectionKey || item.part?.sectionKey || (item.kind === "song" ? "song" : "neutral"));
@@ -3283,7 +3302,12 @@ function renderTimelineTrack() {
         if (item.kind === "part") segment.dataset.partId = item.id;
         segment.style.setProperty("--timeline-weight", String(Math.max(1, item.duration || 1)));
         if (item.id === activeId) segment.setAttribute("aria-current", "step");
-        else if (item.kind === "part" && item.id === selectedId) segment.setAttribute("aria-current", "location");
+        else if ((item.kind === "part" && item.id === selectedId)
+            || (timelineSelectedId && item.id === timelineSelectedId)
+            || (openingFlow && timelinePhase === "idle" && !activeId)) {
+            segment.setAttribute("aria-current", "location");
+            segment.dataset.selected = "true";
+        }
         if (item.id === expectedId) segment.dataset.expected = "true";
         segment.title = item.title;
         segment.setAttribute("aria-label", `${item.title}${item.known ? `, ${formatTime(item.duration)}` : ""}`);
@@ -3299,6 +3323,17 @@ function renderTimelineTrack() {
         duration.textContent = item.known ? formatTime(item.duration) : uiText("timelineUnknownDuration", "-");
         segment.append(number, title, duration);
         if (item.kind === "part") segment.addEventListener("click", () => selectProgramPart(item.part));
+        else if (openingFlow) {
+            segment.classList.add("is-opening-flow");
+            segment.title = uiText("openingSongFlow", "Cântico inicial no OBS + cronômetro pré-reunião");
+            segment.setAttribute("aria-label",
+                `${item.title} — ${uiText("openingSongFlow", "Cântico inicial no OBS + cronômetro pré-reunião")}`);
+            const hint = document.createElement("span");
+            hint.className = "timeline-segment-hint";
+            hint.textContent = `▶ ${uiText("openingSongFlowHint", "Exibir cântico + cronômetro")}`;
+            segment.append(hint);
+            segment.addEventListener("click", () => void runOpeningSongFlow());
+        }
         fragment.append(segment);
     });
     track.append(fragment);
@@ -3697,6 +3732,45 @@ async function performNextCue() {
     notifyKey(behavior === "air" ? "nextCueOnAir" : "nextCuePrepared", behavior === "air" ? "Próxima parte no ar" : "Próxima parte preparada");
 }
 
+// Opening flow, in order: opening song media on the overlay first,
+// then the pre-meeting countdown (timelineOpeningSeconds, 5 min
+// default) starts. The song stays on air; the timer runs in the panel.
+let openingSongFlowRunning = false;
+async function runOpeningSongFlow() {
+    if (openingSongFlowRunning) return null;
+    openingSongFlowRunning = true;
+    try {
+        return await runOpeningSongFlowOnce();
+    } finally {
+        openingSongFlowRunning = false;
+    }
+}
+async function runOpeningSongFlowOnce() {
+    const phase = String(state?.operation?.timeline?.phase || "idle");
+    const selectedId = phase === "idle"
+        ? String(state?.operation?.timeline?.selectedItemId || "") : "";
+    const items = typeof availableMedia === "function" ? availableMedia() : [];
+    const item = items.find((candidate) => selectedId && candidate.id === selectedId)
+        || items.find((candidate) => candidate.role === "song" && Number(candidate.occurrence) === 0)
+        || null;
+    if (!item?.url) {
+        notifyKey("openingSongNotFound", "Cântico inicial não encontrado nesta semana.", "error");
+        return null;
+    }
+    if (typeof mediaElements !== "undefined" && mediaElements.mediaSource
+        && [...mediaElements.mediaSource.options].some((option) => option.value === item.id)) {
+        mediaElements.mediaSource.value = item.id;
+        if (typeof renderMediaSource === "function") renderMediaSource();
+    }
+    const played = await videoAction("play", item);
+    if (!played) return null;
+    const seconds = Math.max(30, Math.min(3600,
+        Number(state?.settings?.timelineOpeningSeconds) || 300));
+    await timerAction("setDuration", seconds);
+    await timerAction("start");
+    return played;
+}
+
 function toggleMultiviewPanel() {
     const settings = operationSettings();
     if (!settings.multiviewEnabled || !elements.multiviewPanel) return;
@@ -3941,7 +4015,8 @@ const shortcutActions = {
     mediaRewind10: ["mediaRewind10Shortcut", "Voltar 10 segundos"],
     mediaForward15: ["mediaForward15Shortcut", "Avançar 15 segundos"],
     mediaStop: ["mediaStopShortcut", "Parar mídia"],
-    mediaTitle: ["mediaTitleShortcut", "Alternar título da imagem"]
+    mediaTitle: ["mediaTitleShortcut", "Alternar título da imagem"],
+    openingSongFlow: ["openingSongFlowShortcut", "Cântico inicial + cronômetro"]
 };
 
 function shortcutActionText(action) {
@@ -4015,6 +4090,7 @@ function syncSettingsDependents() {
     };
     const timelineOff = elements.timelineEnabled?.value !== "true";
     for (const field of [elements.timelineAutomatic, elements.timelineOpeningSeconds,
+        elements.openingCommentsSeconds, elements.closingCommentsSeconds,
         elements.timelineAutoPrepare, elements.timelineAutoStartOnHide,
         elements.timelinePrepareLeadSeconds, elements.timelinePrepareAfterHideSeconds,
         elements.timelineSongCompletePercent, elements.timelineUnknownPolicy,
@@ -4148,6 +4224,8 @@ function syncSettingsDraftForm() {
     elements.timelineEnabled.value = String(settings.timelineEnabled !== false);
     elements.timelineAutomatic.value = String(settings.timelineAutomatic !== false);
     elements.timelineOpeningSeconds.value = String(Math.max(30, Math.min(3600, Number(settings.timelineOpeningSeconds) || 300)));
+    if (elements.openingCommentsSeconds) elements.openingCommentsSeconds.value = String(Math.max(0, Math.min(900, Number(settings.openingCommentsSeconds) || 0)));
+    if (elements.closingCommentsSeconds) elements.closingCommentsSeconds.value = String(Math.max(0, Math.min(900, settings.closingCommentsSeconds === undefined ? 180 : Number(settings.closingCommentsSeconds) || 0)));
     elements.timelineAutoPrepare.value = String(settings.timelineAutoPrepare !== false);
     elements.timelineAutoStartOnHide.value = String(settings.timelineAutoStartOnHide !== false);
     elements.mediaDownloadEnabled.value = String(settings.mediaDownloadEnabled !== false);
@@ -4460,6 +4538,7 @@ function runShortcut(action) {
     if (action === "hide") return sendOutputAction("hide");
     if (action === "timerPlayPause") return timerAction("playPause");
     if (action === "nextCue") return performNextCue();
+    if (action === "openingSongFlow") return runOpeningSongFlow();
     if (action === "openSearch") return openCommandPalette();
     if (action === "timelineStart") return sendOperationAction("timelineStart");
     if (action === "timelineReset") return sendOperationAction("timelineReset");
@@ -4524,8 +4603,16 @@ function measureSectionContentHeight(section) {
         if (childStyle.position === "absolute" || childStyle.position === "fixed") continue;
         if (childStyle.display === "none") continue;
         const marginBottom = Number.parseFloat(childStyle.marginBottom) || 0;
+        // A sticky child's offsetTop is its stuck position, not its place
+        // in flow: the Exibir bar measured near the card top, so the span
+        // came up one bar-height short and the bar spilled over the next
+        // card. Its natural top is right after the previous content.
+        const marginTop = Number.parseFloat(childStyle.marginTop) || 0;
+        const naturalTop = childStyle.position === "sticky"
+            ? contentBottom + (Number.isFinite(marginTop) ? marginTop : 0)
+            : child.offsetTop;
         contentBottom = Math.max(contentBottom,
-            child.offsetTop + Math.max(child.offsetHeight, child.scrollHeight || 0) + marginBottom);
+            naturalTop + Math.max(child.offsetHeight, child.scrollHeight || 0) + marginBottom);
     }
     return Math.ceil(contentBottom + paddingBottom);
 }
@@ -4617,9 +4704,30 @@ function setupDockHeightTracking() {
     const sections = [...elements.dockSections.querySelectorAll(":scope > .dock-section")];
     if (typeof ResizeObserver === "function") {
         dockResizeObserver = new ResizeObserver(() => layoutDockMasonry());
-        sections.forEach((section) => dockResizeObserver.observe(section));
+        sections.forEach((section) => {
+            dockResizeObserver.observe(section);
+            // The section box is grid-stretched, so content growing inside
+            // it (longer media description, preview image) never resizes
+            // the section itself: observe the children or the masonry span
+            // goes stale and content (the Exibir bar) spills over the
+            // next card, worse at half-screen widths.
+            [...section.children].forEach((child) => dockResizeObserver.observe(child));
+        });
     }
-    window.addEventListener("resize", () => layoutDockMasonry());
+    let resizeFrame = 0;
+    let resizeSettingsTimer = 0;
+    window.addEventListener("resize", () => {
+        window.cancelAnimationFrame(resizeFrame);
+        resizeFrame = window.requestAnimationFrame(() => layoutDockMasonry());
+        // Effective columns depend on viewport width, but applySettings
+        // is the whole settings sync: debounce it instead of running it
+        // on every resize frame.
+        window.clearTimeout(resizeSettingsTimer);
+        resizeSettingsTimer = window.setTimeout(() => {
+            if (state?.settings) applySettings(state.settings);
+            layoutDockMasonry();
+        }, 180);
+    });
     layoutDockMasonry();
 }
 
@@ -4627,12 +4735,18 @@ function visibleDockSections() {
     return [...elements.dockSections.querySelectorAll(":scope > .dock-section:not([hidden])")];
 }
 
-function setSectionNavigationActive(sectionId) {
+function setSectionNavigationActive(sectionId, visibleSectionIds = null) {
     const activeButton = elements.sectionRailButtons.find(button => !button.hidden && button.dataset.sectionTarget === sectionId)
         || elements.sectionRailButtons.find(button => !button.hidden);
     elements.sectionRailButtons.forEach((button) => {
         const active = button === activeButton;
         button.classList.toggle("is-active", active);
+        // Every card on screen gets its color in the rail; the clicked /
+        // located one (is-active) is the distinct "selected" highlight.
+        if (visibleSectionIds) {
+            button.classList.toggle("is-visible",
+                !button.hidden && visibleSectionIds.has(button.dataset.sectionTarget));
+        }
         if (active) button.setAttribute("aria-current", "location");
         else button.removeAttribute("aria-current");
     });
@@ -4659,6 +4773,22 @@ function updateSectionNavigationActive(preferredSectionId = "") {
     const candidates = sections
         .map(section => ({ section, rect: section.getBoundingClientRect() }))
         .filter(item => item.rect.bottom > 64 && item.rect.top < window.innerHeight);
+    // A card counts as on screen when a meaningful slice is visible,
+    // not a 1px sliver at the edge.
+    const visibleIds = new Set(candidates
+        .filter(item => Math.min(item.rect.bottom, window.innerHeight) - Math.max(item.rect.top, 64) >= 48)
+        .map(item => item.section.dataset.sectionId));
+    if (pinnedSectionId && visibleIds.has(pinnedSectionId)) {
+        setSectionNavigationActive(pinnedSectionId, visibleIds);
+        return;
+    }
+    // Smooth scroll takes a while to bring the pinned card into view:
+    // don't kill the pin on the first scroll frames before it settles.
+    if (pinnedSectionId && Date.now() < pinnedSectionUntil) {
+        setSectionNavigationActive(pinnedSectionId, visibleIds);
+        return;
+    }
+    pinnedSectionId = "";
     const pool = candidates.length ? candidates : sections.map(section => ({ section, rect: section.getBoundingClientRect() }));
     pool.sort((a, b) => {
         const aContains = a.rect.top <= anchor && a.rect.bottom >= anchor;
@@ -4672,7 +4802,7 @@ function updateSectionNavigationActive(preferredSectionId = "") {
     // Cards in the same visual row are equally current. Preserve an explicit
     // shortcut choice instead of snapping the marker back to the first card.
     if (currentItem && activeItem && Math.abs(currentItem.rect.top - activeItem.rect.top) <= 4) activeItem = currentItem;
-    setSectionNavigationActive(activeItem?.section.dataset.sectionId || sections[0].dataset.sectionId);
+    setSectionNavigationActive(activeItem?.section.dataset.sectionId || sections[0].dataset.sectionId, visibleIds);
 }
 
 function scheduleSectionNavigationUpdate(preferredSectionId = "") {
@@ -4725,7 +4855,10 @@ function locateDockSection(sectionId, block = "start", { focusHeading = false } 
     if (!target || target.hidden) return;
     const reduced = document.body.dataset.motion !== "full"
         || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    pinnedSectionId = sectionId;
+    pinnedSectionUntil = Date.now() + 2600;
     setSectionNavigationActive(sectionId);
+    scheduleSectionNavigationUpdate();
     target.classList.remove("is-located");
     void target.offsetWidth;
     target.classList.add("is-located");
@@ -4753,9 +4886,26 @@ function setupSectionNavigation() {
         document.getElementById("operationStrip")?.scrollIntoView({ block: "start" });
     });
     window.addEventListener("scroll", () => scheduleSectionNavigationUpdate(), { passive: true });
+    // Manual scrolling releases the clicked/located pin; the smooth
+    // scroll from a rail click does not fire wheel/touchmove.
+    window.addEventListener("wheel", () => { pinnedSectionId = ""; pinnedSectionUntil = 0; }, { passive: true });
+    window.addEventListener("touchmove", () => { pinnedSectionId = ""; pinnedSectionUntil = 0; }, { passive: true });
+    window.addEventListener("scrollend", () => scheduleSectionNavigationUpdate(), { passive: true });
     document.addEventListener("focusin", (event) => {
         const section = event.target.closest?.(".dock-section");
-        if (section && !section.hidden) setSectionNavigationActive(section.dataset.sectionId);
+        if (section && !section.hidden) {
+            pinnedSectionId = section.dataset.sectionId;
+            setSectionNavigationActive(section.dataset.sectionId);
+            scheduleSectionNavigationUpdate();
+        }
+    });
+    elements.dockSections.addEventListener("pointerdown", (event) => {
+        const section = event.target.closest?.(":scope > .dock-section");
+        if (section && !section.hidden) {
+            pinnedSectionId = section.dataset.sectionId;
+            setSectionNavigationActive(section.dataset.sectionId);
+            scheduleSectionNavigationUpdate();
+        }
     });
     if (typeof ResizeObserver === "function" && elements.sectionRailList) {
         sectionRailResizeObserver = new ResizeObserver(() => {
@@ -6120,7 +6270,8 @@ const PAGE_DEFAULT_KEYS = {
         "liveIndicatorStyle", "liveIndicatorPosition", "outputResolution",
         "panelVideoEngine", "overlayVideoEngine", "performanceOptions"],
     operation: ["nextCueBehavior", "timelineEnabled", "timelineAutomatic",
-        "timelineOpeningSeconds", "timelineAutoPrepare", "timelineAutoStartOnHide",
+        "timelineOpeningSeconds", "openingCommentsSeconds", "closingCommentsSeconds",
+        "timelineAutoPrepare", "timelineAutoStartOnHide",
         "timelineSongCompletePercent",
         "timelinePrepareLeadSeconds", "timelinePrepareAfterHideSeconds",
         "timelineUnknownPolicy", "timelinePacingToleranceSeconds",
@@ -6171,6 +6322,13 @@ function applySettingsResetToDraft(target) {
 
 async function confirmDelete(event) {
     event.preventDefault();
+    if (pendingConfirmAction) {
+        const action = pendingConfirmAction;
+        pendingConfirmAction = null;
+        closeDialog(elements.confirmDialog);
+        action();
+        return;
+    }
     if (pendingDiscardAction) {
         const discard = pendingDiscardAction;
         pendingDiscardAction = null;
@@ -6921,6 +7079,19 @@ elements.nextCueBehavior?.addEventListener("change", () => { if (settingsDraft) 
 elements.timelineEnabled?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.timelineEnabled = elements.timelineEnabled.value === "true"; markSettingsDraft(); } });
 elements.timelineAutomatic?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.timelineAutomatic = elements.timelineAutomatic.value === "true"; markSettingsDraft(); } });
 elements.timelineOpeningSeconds?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.timelineOpeningSeconds = Math.max(30, Math.min(3600, Number(elements.timelineOpeningSeconds.value) || 300)); elements.timelineOpeningSeconds.value = String(settingsDraft.settings.timelineOpeningSeconds); markSettingsDraft(); } });
+for (const [field, key, fallback] of [
+    [elements.openingCommentsSeconds, "openingCommentsSeconds", 0],
+    [elements.closingCommentsSeconds, "closingCommentsSeconds", 180]
+]) {
+    field?.addEventListener("change", () => {
+        if (!settingsDraft) return;
+        const raw = Number(field.value);
+        settingsDraft.settings[key] = Math.max(0, Math.min(900,
+            Number.isFinite(raw) ? raw : fallback));
+        field.value = String(settingsDraft.settings[key]);
+        markSettingsDraft();
+    });
+}
 elements.timelineAutoPrepare?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.timelineAutoPrepare = elements.timelineAutoPrepare.value === "true"; markSettingsDraft(); } });
 elements.timelineAutoStartOnHide?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.timelineAutoStartOnHide = elements.timelineAutoStartOnHide.value === "true"; markSettingsDraft(); } });
 elements.mediaDownloadEnabled?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.mediaDownloadEnabled = elements.mediaDownloadEnabled.value === "true"; markSettingsDraft(); } });
@@ -6976,12 +7147,31 @@ function syncUpdateChannelWarnings(channel) {
 document.getElementById("updateChannel")?.addEventListener("change", (event) => {
     const previous = settingsDraft?.settings?.updateChannel
         || state?.settings?.updateChannel || "stable";
-    if (event.target.value === "alpha" && previous !== "alpha"
-        && !window.confirm(uiText("updateChannelAlphaConfirm",
-            "Usar o canal Alpha (mais novo, instável)? Ele pode quebrar sem aviso. Antes da primeira instalação o programa guarda um backup, e dá para voltar ao Estável depois."))) {
-        event.target.value = previous;
-        event.target._uiSelector?.sync();
+    if (event.target.value === "alpha" && previous !== "alpha") {
+        if (pendingConfirmAction || elements.confirmDialog.open) {
+            // Never overwrite a pending confirmation: revert and keep it.
+            event.target.value = previous;
+            event.target._uiSelector?.sync();
+            syncUpdateChannelWarnings(previous);
+            return;
+        }
+        // Standard app confirmation (confirmDialog), never the
+        // browser's native confirm. Revert first: cancel/Esc/backdrop
+        // keep the previous channel; confirming applies Alpha.
+        const select = event.target;
+        select.value = previous;
+        select._uiSelector?.sync();
         syncUpdateChannelWarnings(previous);
+        pendingConfirmAction = () => {
+            select.value = "alpha";
+            select._uiSelector?.sync();
+            syncUpdateChannelWarnings("alpha");
+            if (settingsDraft) { settingsDraft.settings.updateChannel = "alpha"; markSettingsDraft(); }
+        };
+        elements.confirmTitle.textContent = uiText("updateChannelAlphaConfirmTitle", "Usar o canal Alpha?");
+        elements.confirmMessage.textContent = uiText("updateChannelAlphaConfirm",
+            "Usar o canal Alpha (mais novo, instável)? Ele pode quebrar sem aviso. Antes da primeira instalação o programa guarda um backup, e dá para voltar ao Estável depois.");
+        showDialog(elements.confirmDialog);
         return;
     }
     syncUpdateChannelWarnings(event.target.value);
@@ -7284,7 +7474,12 @@ function buildMeetingReportText(timeline, dateRange) {
     for (const item of schedule) {
         const planned = seconds(item.durationSeconds);
         const plannedText = item.durationKnown === false ? "—" : fmt(planned);
-        let line = `- ${item.title || item.id}: ${uiText("reportPlanned", "planejado")} ${plannedText}`;
+        const reportTitle = item.id === "closing-comments"
+            ? uiText("timelineClosingTitle", "Comentários finais")
+            : item.id === "opening-comments"
+                ? uiText("timelineOpeningTitle", "Comentários iniciais")
+                : item.title || item.id;
+        let line = `- ${reportTitle}: ${uiText("reportPlanned", "planejado")} ${plannedText}`;
         if (completed.has(item.id)) {
             if (item.id in actualByItem) {
                 const actual = seconds(actualByItem[item.id]);
@@ -7609,7 +7804,7 @@ elements.resourceForm.addEventListener("submit", submitResourceDialog);
 elements.confirmDialog.querySelector("form").addEventListener("submit", confirmDelete);
 elements.programDialog.querySelectorAll('button[value="cancel"]').forEach((button) => button.addEventListener("click", () => requestDialogClose(elements.programDialog)));
 elements.resourceDialog.querySelectorAll('button[value="cancel"]').forEach((button) => button.addEventListener("click", () => requestDialogClose(elements.resourceDialog)));
-elements.confirmDialog.querySelectorAll('button[value="cancel"]').forEach((button) => button.addEventListener("click", () => { pendingSettingsReset = ""; pendingResourceDeleteId = ""; pendingDiscardAction = null; closeDialog(elements.confirmDialog); }));
+elements.confirmDialog.querySelectorAll('button[value="cancel"]').forEach((button) => button.addEventListener("click", () => { pendingSettingsReset = ""; pendingResourceDeleteId = ""; pendingDiscardAction = null; pendingConfirmAction = null; closeDialog(elements.confirmDialog); }));
 elements.sourceLink.addEventListener("click", (event) => {
     if (!elements.sourceLink.href || elements.sourceLink.getAttribute("href") === "#") event.preventDefault();
 });
@@ -7671,6 +7866,7 @@ function requestDialogClose(dialog) {
     if (dialogIsDirty(dialog)) {
         // Backdrop/Escape/X never silently discard a dirty draft: confirm on top,
         // cancelling the confirmation returns to the editor untouched.
+        if (pendingConfirmAction || pendingDiscardAction) return;
         pendingDiscardAction = () => (dirtyDialogHandlers.get(dialog) || (() => closeDialog(dialog)))();
         elements.confirmTitle.textContent = uiText("discardChangesTitle", "Descartar alterações?");
         elements.confirmMessage.textContent = uiText("discardChangesMessage", "Há alterações não salvas. Fechar agora descarta o rascunho.");
@@ -7692,6 +7888,7 @@ panelDialogs.forEach((dialog) => {
         if (index >= 0) openDialogStack.splice(index, 1);
         if (dialog === elements.confirmDialog) {
             pendingDiscardAction = null;
+            pendingConfirmAction = null;
             pendingDeleteId = "";
             pendingSettingsReset = "";
             pendingResourceDeleteId = "";
@@ -8609,6 +8806,22 @@ async function ensureUpdateChannelSaved(status) {
         return false;
     }
 }
+// Update errors are localized here: the raw server text (URLs, HTTP
+// codes) never reaches the screen. Rate limits carry errorCode +
+// retryAfterSeconds from the server.
+function updateErrorText(error, fallbackKey, fallback) {
+    const code = error?.code || error?.payload?.errorCode || "";
+    if (code === "githubRateLimited") {
+        const wait = Math.max(0, Number(error?.payload?.retryAfterSeconds) || 0);
+        if (!wait) return uiText("githubRateLimitedNoWait",
+            "O GitHub limitou as consultas agora. Tente de novo daqui a pouco.");
+        const label = wait >= 120 ? `${Math.ceil(wait / 60)} min` : `${wait} s`;
+        return uiTextFormat("githubRateLimited",
+            `O GitHub limitou as consultas agora. Tente de novo em cerca de ${label}.`,
+            { wait: label });
+    }
+    return uiText(fallbackKey, fallback);
+}
 document.getElementById("updateCheck")?.addEventListener("click", async () => {
     const status = document.getElementById("updateStatus");
     const apply = document.getElementById("updateApply");
@@ -8648,7 +8861,8 @@ document.getElementById("updateCheck")?.addEventListener("click", async () => {
             apply.hidden = true;
         }
     } catch (error) {
-        status.textContent = error?.message || "Não foi possível verificar agora.";
+        status.textContent = updateErrorText(error, "updateCheckFailed",
+            "Não foi possível verificar a atualização agora. Tente de novo daqui a pouco.");
     }
 });
 document.getElementById("updateApply")?.addEventListener("click", async (event) => {
@@ -8661,7 +8875,8 @@ document.getElementById("updateApply")?.addEventListener("click", async (event) 
         status.textContent = "Atualizado. Recarregando…";
         setTimeout(() => location.reload(), 2500);
     } catch (error) {
-        status.textContent = error?.message || "A atualização falhou; nada foi alterado.";
+        status.textContent = updateErrorText(error, "updateApplyFailed",
+            "A atualização falhou; nada foi alterado. Tente de novo daqui a pouco.");
         event.currentTarget.disabled = false;
     }
 });

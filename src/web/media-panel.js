@@ -1,6 +1,6 @@
 const mediaElements = Object.fromEntries([
     "mediaSource","mediaTitle","mediaUrl","mediaPoster","mediaDialog","mediaForm","mediaSave",
-    "mediaPrevious","mediaNext","mediaEdit","mediaDelete","mediaOverview","mediaTitleToggle","mediaTitleLabel","mediaPreview","mediaPreviewTitle","mediaPreviewSource","mediaPreviewToggle","mediaPreviewDetails","mediaPreviewVisual","mediaPreviewImage","mediaPreviewVideo","mediaShowBtn","mediaShowLabel","mediaShowHint","mediaShowTitleBtn","mediaShowTitleLabel","mediaShowTitleHint",
+    "mediaPrevious","mediaNext","mediaEdit","mediaDelete","mediaOverview","mediaTitleToggle","mediaTitleLabel","mediaPreview","mediaPreviewTitle","mediaPreviewSource","mediaPreviewToggle","mediaPreviewDetails","mediaDetailsDialog","mediaDetailsTitle","mediaDetailsClose","mediaDetailsCancel","mediaPreviewVisual","mediaPreviewImage","mediaPreviewVideo","mediaShowBtn","mediaShowLabel","mediaShowHint","mediaShowTitleBtn","mediaShowTitleLabel","mediaShowTitleHint",
     "mediaEditorPreview","mediaEditorImagePreview","mediaType","mediaCommonFields","mediaPlaylistFields","mediaRestoreFields","mediaRestoreList","playlistFileInput","mediaImportFileBtn","mediaImportPath","mediaImportBtn","mediaUploadProgress","mediaUploadStatus","mediaOverviewDialog","mediaOverviewForm","mediaOverviewList","mediaOverviewSearch","mediaOverviewSummary","mediaOverviewView","mediaOverviewListView","mediaOverviewGridView","mediaOverviewPagination","mediaOverviewPrevious","mediaOverviewNext","mediaOverviewPageLabel","mediaOverviewRefresh","mediaOverviewSelectDelete","mediaOverviewDeleteCancel","mediaOverviewDelete","mediaOverviewCancel","mediaDeleteConfirm","mediaDeleteConfirmForm","mediaDeleteConfirmSummary","mediaDeleteConfirmCancel","mediaDeleteConfirmClose"
 ].map(id => [id, document.getElementById(id)]));
 let editingMedia = null;
@@ -53,7 +53,7 @@ function mediaContext(item) {
         : partTitle;
     const book = item?.bookTitle || study?.book || item?.publicationTitle || "";
     const context = [section, partLabel, book].filter(Boolean);
-    const reference = item?.referenceText || item?.description || "";
+    const reference = item?.referenceText || "";
     return {
         section,
         part: partTitle,
@@ -173,11 +173,11 @@ function toggleOverviewCard(itemId) {
     setOverviewCardExpanded(card, true);
 }
 
-function appendOverviewDetail(container, label, value) {
+function appendOverviewDetail(container, label, value, rowClass = "") {
     const text = String(value || "").trim();
     if (!container || !text) return;
     const row = document.createElement("div");
-    row.className = "media-overview-detail-row";
+    row.className = `media-overview-detail-row ${rowClass}`.trim();
     const name = document.createElement("span");
     name.className = "media-overview-detail-label";
     name.textContent = label;
@@ -439,7 +439,9 @@ function renderMediaPreviewVisual(item) {
     if (!visual || !image || !video) return;
     visual.title = uiText("mediaPreviewDblClickHint", "Clique duas vezes para exibir no OBS");
     const resolved = item ? freshLankResolved(String(item.url || "")) : null;
-    const url = resolved?.url || item?.url || "";
+    // Local copy wins over online in the preview too (backend exposes
+    // playbackUrl/localUrl when the file was downloaded).
+    const url = item?.localUrl || item?.playbackUrl || resolved?.url || item?.url || "";
     const poster = resolved?.poster || item?.poster || "";
     const usable = Boolean(item && item.available !== false && url && !isFinderLink(url));
     visual.hidden = !usable;
@@ -557,51 +559,33 @@ function renderMediaPreviewDetails(item, context, selectionChanged) {
     const toggle = mediaElements.mediaPreviewToggle;
     if (!details || !toggle) return;
     const detailsSignature = item ? JSON.stringify([item.id, item.description, item.title, item.type, item.warning, item.available, context?.book, context?.reference, item.sourceUrl, item.canonicalUrl, item.url]) : "";
-    if (detailsSignature === mediaPreviewDetailsSignature && !selectionChanged) {
-        setPreviewToggleLabel(toggle, toggle.getAttribute("aria-expanded") === "true");
-        return;
-    }
+    if (detailsSignature === mediaPreviewDetailsSignature && !selectionChanged) return;
     mediaPreviewDetailsSignature = detailsSignature;
     details.replaceChildren();
-    if (!item) {
-        details.hidden = true;
-        toggle.setAttribute("aria-expanded", "false");
-        mediaElements.mediaPreview?.classList.remove("is-expanded");
-        setPreviewToggleLabel(toggle, false);
-        return;
+    toggle.disabled = !item;
+    if (mediaElements.mediaDetailsTitle) {
+        mediaElements.mediaDetailsTitle.textContent = item?.title || uiText("noMedia", "Nenhuma mídia selecionada");
     }
+    if (!item) return;
     // Same rows, same order as the overview card details.
     appendOverviewDetail(details, uiText("mediaDetails", "Media details"), item.description || item.title);
     appendOverviewDetail(details, uiText("mediaAvailability", "Availability"), item.available === false ? uiText("unavailable", "Unavailable") : item.warning || uiText("available", "Available"));
     appendOverviewDetail(details, uiText("mediaTypeLabel", "Type"), item.type === "image" ? uiText("image", "Image") : uiText("video", "Video"));
     appendOverviewDetail(details, uiText("mediaPublication", "Publication"), context?.book || item.publicationTitle);
     appendOverviewDetail(details, uiText("mediaReference", "Reference"), context?.reference);
-    appendOverviewDetail(details, uiText("mediaOrigin", "Origin"), item.sourceUrl || item.canonicalUrl || item.url);
-    if (selectionChanged) {
-        window.PanelMotion?.cancel(details);
-        details.hidden = true;
-        toggle.setAttribute("aria-expanded", "false");
-        mediaElements.mediaPreview?.classList.remove("is-expanded");
-    }
-    setPreviewToggleLabel(toggle, toggle.getAttribute("aria-expanded") === "true");
+    const origin = item.sourceUrl || item.canonicalUrl || item.url || "";
+    // Raw local/cache paths are diagnostics, not reading material: the
+    // modal renders them small/mono instead of as a headline value.
+    const isPath = /^\/(cache|storage)\//.test(origin) || /^[a-z]:\\/i.test(origin);
+    appendOverviewDetail(details, uiText("mediaOrigin", "Origin"), origin, isPath ? "is-path" : "");
 }
 
-function toggleMediaPreviewDetails() {
-    const details = mediaElements.mediaPreviewDetails;
-    const toggle = mediaElements.mediaPreviewToggle;
-    const item = selectedMedia();
-    if (!details || !toggle || !item) return;
-    const expanded = toggle.getAttribute("aria-expanded") === "true";
-    toggle.setAttribute("aria-expanded", String(!expanded));
-    mediaElements.mediaPreview?.classList.toggle("is-expanded", !expanded);
-    setPreviewToggleLabel(toggle, !expanded);
-    if (expanded) {
-        const duration = window.PanelMotion?.collapseCard(details) || 0;
-        if (!duration) details.hidden = true;
-        return;
-    }
-    details.hidden = false;
-    if (!window.PanelMotion?.expandCard(details, true)) details.classList.add("is-expanded");
+function toggleMediaPreviewDetails(event) {
+    // Detalhes é modal padrão do app (X/Esc/backdrop, foco devolvido),
+    // não um expansível dentro do card: descrição longa não empurra
+    // mais a barra Exibir para fora do card.
+    if (!selectedMedia() || !mediaElements.mediaDetailsDialog) return;
+    showDialog(mediaElements.mediaDetailsDialog, event?.currentTarget || mediaElements.mediaPreviewToggle);
 }
 
 const foldSearch = (value) => String(value || "").normalize("NFD")
@@ -895,7 +879,7 @@ function renderMediaOverview() {
         const preview = item.url && (item.type === "image" || item.poster) ? document.createElement("img") : document.createElement("span");
         preview.className = "media-overview-preview";
         if (preview instanceof HTMLImageElement) {
-            preview.src = item.type === "image" ? item.url : item.poster;
+            preview.src = item.type === "image" ? (item.localUrl || item.playbackUrl || item.url) : item.poster;
             preview.alt = item.title || context.reference || "";
             preview.loading = "lazy";
             preview.decoding = "async";
@@ -1452,6 +1436,8 @@ mediaElements.mediaPreviewVisual?.addEventListener("dblclick", () => {
     if (item && item.available !== false && item.url) void playSelectedMedia();
 });
 mediaElements.mediaPreviewToggle?.addEventListener("click", toggleMediaPreviewDetails);
+mediaElements.mediaDetailsClose?.addEventListener("click", () => closeDialog(mediaElements.mediaDetailsDialog));
+mediaElements.mediaDetailsCancel?.addEventListener("click", () => closeDialog(mediaElements.mediaDetailsDialog));
 
 window.PanelI18n?.onChange(() => {
     renderMediaSource();
@@ -1541,7 +1527,7 @@ function showPlaylistReview(result) {
         checkbox.setAttribute("aria-label", uiTextFormat("selectPlaylistItem",
             `Selecionar ${item.title || uiText("untitled", "Sem título")} para adicionar à biblioteca`,
             { title: item.title || uiText("untitled", "Sem título") }));
-        const previewSrc = item.type === "image" ? item.url || item.poster : item.poster;
+        const previewSrc = item.type === "image" ? item.localUrl || item.playbackUrl || item.url || item.poster : item.poster;
         const preview = previewSrc ? document.createElement("img") : document.createElement("span");
         preview.className = "playlist-review-preview";
         if (preview instanceof HTMLImageElement) { preview.src = previewSrc; preview.alt = ""; preview.loading = "lazy"; }

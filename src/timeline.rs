@@ -360,16 +360,55 @@ pub fn build_schedule(state: &Value, catalog: &[Value], opening_label: &str) -> 
 
     {
         // Opening comments exist in both meetings (1 min); the segment only
-        // starts counting when the operator removes the cover.
+        // starts counting when the operator removes the cover. A settings
+        // override wins over the official program duration.
         let comments_order = if opening_idx.is_some() { -100_000.0 + 0.5 } else { first_part_order - 0.5 };
+        let configured = state["settings"]["openingCommentsSeconds"].as_i64().unwrap_or(0);
         let official = meeting["openingCommentsSeconds"].as_i64().unwrap_or(0);
-        let duration = if official > 0 { official } else { 60 };
+        let duration = if configured > 0 { configured }
+            else if official > 0 { official } else { 60 };
         events.push(json!({
             "id": "opening-comments", "kind": "opening", "title": opening_label,
             "sectionKey": "opening", "partId": "", "sourceId": "", "occurrence": 0,
             "order": comments_order, "durationSeconds": duration, "durationKnown": true,
             "optional": false, "sourceOrder": comments_order,
         }));
+    }
+    {
+        // Closing comments: 3 min after the Bible study in both meetings
+        // (the workbook/Watchtower program includes them), configurable
+        // like the opening comments; 0 in settings hides the block. It
+        // sits between the study part and the closing song.
+        let closing = state["settings"]["closingCommentsSeconds"].as_i64().unwrap_or(180);
+        if closing > 0 && !parts.is_empty() {
+            let study_idx = parts.iter().position(|part| {
+                let id = ps(part, &["id"]).to_lowercase();
+                let title = ps(part, &["title", "description"]).to_lowercase();
+                id.contains("study")
+                    || title.contains("estudo bíblico") || title.contains("estudo biblico")
+                    || title.contains("bible study")
+            }).unwrap_or(parts.len() - 1);
+            let order = part_orders[study_idx] + 0.25;
+            let label = if opening_label.to_lowercase().contains("opening") {
+                "Closing comments"
+            } else {
+                "Comentários finais"
+            };
+            events.push(json!({
+                "id": "closing-comments", "kind": "closing", "title": label,
+                "sectionKey": "closing", "partId": "", "sourceId": "", "occurrence": 0,
+                "order": order, "durationSeconds": closing, "durationKnown": true,
+                "optional": false, "sourceOrder": order,
+            }));
+        }
+    }
+    // The opening song comes pre-selected in the timeline: the operator
+    // flow is put its media on the overlay first, then start the
+    // pre-meeting countdown (timelineOpeningSeconds, 5 min default).
+    if let Some(opening_idx) = opening_idx {
+        songs[opening_idx]["defaultSelected"] = json!(true);
+        songs[opening_idx]["preMeetingTimerSeconds"] = json!(
+            state["settings"]["timelineOpeningSeconds"].as_i64().unwrap_or(300).clamp(30, 3600));
     }
     events.extend(songs);
     events.retain(|e| !ps(e, &["id"]).is_empty());
@@ -389,7 +428,8 @@ fn cmp_event(a: &Value, b: &Value) -> std::cmp::Ordering {
 pub fn default_timeline() -> Value {
     json!({
         "startedAt": "", "anchorPartId": "", "sessionId": "", "phase": "idle",
-        "activeItemId": "", "expectedItemId": "", "elapsedSeconds": 0,
+        "activeItemId": "", "expectedItemId": "", "selectedItemId": "",
+        "elapsedSeconds": 0,
         "completedSeconds": 0, "actualCompletedSeconds": 0,
         "unknownSegmentCount": 0, "schedule": [], "activeStartedAt": "",
         "segmentElapsedSeconds": 0, "lastCompletedItemId": "",
@@ -501,11 +541,24 @@ pub fn sync_schedule(state: &mut Value, catalog: &[Value], opening_label: &str) 
         new.extend(inserted);
         new.sort_by(cmp_event);
     }
-    if signature(&old) == signature(&new) && old.len() == new.len() {
-        return false;
+    let changed = !(signature(&old) == signature(&new) && old.len() == new.len());
+    if changed {
+        ensure_timeline(state)["schedule"] = Value::Array(new.clone());
     }
-    ensure_timeline(state)["schedule"] = Value::Array(new);
-    true
+    // Idle timeline: the opening song is the pre-selected item (media
+    // shortcut + pre-meeting countdown flow starts from it).
+    let timeline = &state["operation"]["timeline"];
+    let idle = matches!(ps(timeline, &["phase"]).as_str(), "idle" | "");
+    let selected = ps(timeline, &["selectedItemId"]);
+    let selected_valid = new.iter().any(|e| ps(e, &["id"]) == selected);
+    if idle && !selected_valid {
+        if let Some(opening) = new.iter().find(|e| e["defaultSelected"] == true) {
+            let id = ps(opening, &["id"]);
+            ensure_timeline(state)["selectedItemId"] = json!(id);
+            return true;
+        }
+    }
+    changed
 }
 
 pub fn elapsed_seconds(state: &Value, now: &Zoned) -> i64 {
@@ -1371,9 +1424,32 @@ mod tests {
         let schedule = build_schedule(&state(), &[], "Comentários iniciais");
         let ids: Vec<String> = schedule.iter().map(|e| ps(e, &["id"])).collect();
         assert_eq!(ids, ["official-song:0:49", "opening-comments", "p1", "p2", "p3",
-                          "official-song:1:153", "official-song:2:133"]);
+                          "closing-comments", "official-song:1:153", "official-song:2:133"]);
         assert_eq!(schedule[1]["durationSeconds"], 60); // official 1 min wins
+        assert_eq!(schedule[5]["durationSeconds"], 180); // closing comments 3 min
+        assert_eq!(schedule[0]["defaultSelected"], true); // opening song pre-selected
+        assert_eq!(schedule[0]["preMeetingTimerSeconds"], 300);
         assert_eq!(schedule[3]["durationSeconds"], 600);
+    }
+
+    #[test]
+    fn closing_comments_configurable_and_song_preselected() {
+        let mut st = state();
+        st["settings"]["closingCommentsSeconds"] = json!(240);
+        st["settings"]["openingCommentsSeconds"] = json!(90);
+        let schedule = build_schedule(&st, &[], "Comentários iniciais");
+        let closing = schedule.iter().find(|e| e["id"] == "closing-comments").unwrap();
+        assert_eq!(closing["durationSeconds"], 240);
+        assert_eq!(closing["title"], "Comentários finais");
+        let opening = schedule.iter().find(|e| e["id"] == "opening-comments").unwrap();
+        assert_eq!(opening["durationSeconds"], 90); // settings override official
+        st["settings"]["closingCommentsSeconds"] = json!(0);
+        assert!(build_schedule(&st, &[], "x").iter()
+            .all(|e| e["id"] != "closing-comments"));
+        // Idle sync pre-selects the opening song.
+        let mut st = state();
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        assert_eq!(st["operation"]["timeline"]["selectedItemId"], "official-song:0:49");
     }
 
     #[test]
@@ -1385,7 +1461,8 @@ mod tests {
             {"id": "study", "title": "Estudo", "duration": 3600, "order": 2}]);
         let ids: Vec<String> = build_schedule(&st, &[], "x").iter().map(|e| ps(e, &["id"])).collect();
         assert_eq!(ids, ["official-song:0:49", "opening-comments", "talk",
-                          "official-song:1:153", "study", "official-song:2:133"]);
+                          "official-song:1:153", "study", "closing-comments",
+                          "official-song:2:133"]);
     }
 
     #[test]
@@ -1636,6 +1713,7 @@ mod tests {
             ("p1", 600, 660),                   // +60 over
             ("p2", 600, 540),                   // -60 under
             ("p3", 1800, 1890),                 // +90 over
+            ("closing-comments", 180, 200),     // +20 over
             ("official-song:1:153", 180, 180),  // on time
             ("official-song:2:133", 190, 200),  // +10 over
         ];
@@ -1652,8 +1730,8 @@ mod tests {
         assert_eq!(tl["completedItemIds"].as_array().unwrap().len(), plan.len());
         let planned_total: i64 = plan.iter().map(|(_, p, _)| p).sum();
         let actual_total: i64 = plan.iter().map(|(_, _, a)| a).sum();
-        assert_eq!(planned_total, 3630);
-        assert_eq!(actual_total, 3735);
+        assert_eq!(planned_total, 3810);
+        assert_eq!(actual_total, 3935);
         assert_eq!(tl["completedSeconds"], planned_total);
         assert_eq!(tl["actualCompletedSeconds"], actual_total);
         // Per-item actuals sum to the aggregate; overruns are exact.
@@ -1667,7 +1745,7 @@ mod tests {
             assert_eq!(scheduled["durationSeconds"], planned, "{id} planned");
             assert_eq!(actual - planned, by_item[id].as_i64().unwrap() - planned);
         }
-        assert_eq!(actual_total - planned_total, 105); // 1:45 over overall
+        assert_eq!(actual_total - planned_total, 125); // 2:05 over overall
         // Reset (week rollover / explicit) clears the report numbers.
         reset(&mut st);
         let tl = &st["operation"]["timeline"];
@@ -1811,7 +1889,8 @@ mod tests {
         let schedule = build_schedule(&st, &[], "Comentários iniciais");
         let ids: Vec<String> = schedule.iter().map(|e| ps(e, &["id"])).collect();
         assert_eq!(ids, ["official-song:0:22", "opening-comments", "talk",
-                          "official-song:1:10", "study", "official-song:2:20"]);
+                          "official-song:1:10", "study", "closing-comments",
+                          "official-song:2:20"]);
         assert_eq!(schedule[0]["isOpening"], true);
         assert_eq!(schedule[3]["isOpening"], false);
         // Same number informed as the middle song: both occurrences stay.
@@ -1825,7 +1904,8 @@ mod tests {
         let schedule = build_schedule(&st, &[], "Comentários iniciais");
         let ids: Vec<String> = schedule.iter().map(|e| ps(e, &["id"])).collect();
         assert_eq!(ids, ["opening-comments", "talk",
-                          "official-song:1:10", "study", "official-song:2:20"]);
+                          "official-song:1:10", "study", "closing-comments",
+                          "official-song:2:20"]);
         assert!(schedule.iter().all(|e| e["isOpening"] != true));
     }
     fn inserted_song_state() -> Value {

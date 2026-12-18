@@ -1139,6 +1139,8 @@ impl LibraryItem {
 struct LibraryBuilder<'a> {
     app: &'a Arc<AppState>, client: &'a reqwest::Client, rel: String,
     fetched_at: String, items: Vec<Value>, seen: std::collections::HashSet<String>,
+    // Downloaded-media sidecars indexed once per refresh, not per item.
+    local_media: crate::download::LocalMediaIndex,
 }
 
 impl LibraryBuilder<'_> {
@@ -1198,6 +1200,18 @@ impl LibraryBuilder<'_> {
             else if !item.url.is_empty() && !item.url.starts_with("/cache/") { item.url.clone() }
             else { String::new() };
         let available = !url.is_empty() || (item.kind == "video" && !item.url.is_empty());
+        // A downloaded copy wins over streaming: expose it so the panel
+        // preview and play use the local file (url stays the online
+        // canonical for the download queue and dedupe).
+        let local_url = if item.kind == "video" {
+            self.local_media.local_media_for(
+                &self.app.root,
+                &[&url, &canonical, &download_url],
+                &format!("official-{}", item.source_id),
+            ).unwrap_or_default()
+        } else { String::new() };
+        let downloaded = !local_url.is_empty();
+        let playback_url = if local_url.is_empty() { url.clone() } else { local_url.clone() };
         self.items.push(json!({
             "id": format!("official-{}", item.source_id), "type": item.kind,
             "source": "official", "url": url,
@@ -1223,6 +1237,8 @@ impl LibraryBuilder<'_> {
             "editorialOrder": item.order, "sourceOrder": item.order,
             "available": available, "warning": warning,
             "sourceUrl": item.source_url, "canonicalUrl": canonical,
+            "localUrl": local_url, "playbackUrl": playback_url,
+            "downloaded": downloaded,
             "resolvedAt": self.fetched_at, "resolverVersion": "",
         }));
     }
@@ -1248,6 +1264,7 @@ async fn official_media_library(
         rel: format!("cache/weeks/week-{year}-{week:02}/{}/{kind}", profile.code),
         fetched_at: s(meeting, "fetchedAt").to_string(),
         items: Vec::new(), seen: std::collections::HashSet::new(),
+        local_media: crate::download::LocalMediaIndex::build(&app.root),
     };
     let watchtower = &meeting["watchtower"];
     let watchtower_media = arr(&watchtower["media"]);

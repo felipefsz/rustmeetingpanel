@@ -6155,3 +6155,100 @@ body:has(.week-picker[open]) .toast-region {
     pointer-events: none;
     background: linear-gradient(to top, color-mix(in srgb, var(--surface) 88%, transparent), transparent);
 }
+
+/* --- Media show bar containment + rail scrollspy (2026-12-17) --- */
+/* The media card is a flex column so the sticky Exibir bar always sits
+   inside the card (margin-top:auto pins it to the card bottom when the
+   row stretches the card), whatever the description length or width. */
+.dock-section.media-block {
+    display: flex;
+    flex-direction: column;
+}
+.dock-section.media-block > * { min-width: 0; max-width: 100%; flex-shrink: 0; }
+#mediaPreview { margin-bottom: 0; }
+.media-show-bar {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    margin-top: 14px;
+}
+.media-show-bar .media-show-button {
+    flex: 1 1 0;
+    min-width: 0;
+}
+.media-show-button .scene-button-hint,
+.media-show-button .scene-button-label > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* Detalhes modal: same anatomy as the other app modals. The dialog has
+   no <form>, so it needs its own padding/scroll (was flush/cut). */
+dialog.media-details-dialog {
+    width: min(560px, calc(100vw - 28px));
+    max-height: calc(100dvh - 28px);
+    padding: 20px 22px 18px;
+    overflow: auto;
+}
+dialog.media-details-dialog .modal-heading { padding-bottom: 12px; }
+dialog.media-details-dialog .modal-actions { padding-top: 14px; }
+.media-details-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    margin-top: 0;
+    padding: 14px 0 2px;
+    border-top: 0;
+    font-size: .78rem;
+}
+.media-details-body .media-overview-detail-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+}
+.media-details-body .media-overview-detail-label { font-size: .64rem; }
+.media-details-body .media-overview-detail-value { justify-self: start; text-align: left; line-height: 1.45; }
+.media-details-body .is-path .media-overview-detail-value {
+    color: var(--ink-soft);
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: .64rem;
+    font-weight: 400;
+    word-break: break-all;
+}
+/* Rail: one color only. Visible on screen = soft tint; active (clicked/
+   located) = filled pill + marker. No per-section rainbow. */
+.section-rail-button { --rail-accent: var(--month-line); }
+.section-rail-marker {
+    border-color: color-mix(in srgb, var(--month-line) 55%, var(--line));
+    border-left-color: var(--month-line);
+    background: color-mix(in srgb, var(--month-line) 24%, var(--surface));
+}
+.section-rail-button.is-visible {
+    color: color-mix(in srgb, var(--month-line) 62%, var(--ink-soft));
+    background: color-mix(in srgb, var(--month-line) 9%, transparent);
+}
+.section-rail-button.is-active {
+    color: var(--month-line);
+    transform: none;
+}
+.section-rail-button.is-active svg { transform: scale(1.1); }
+/* Toasts must not cover the Exibir bar in narrow/half-screen: park them
+   top-right under the header there instead of bottom-right. */
+@media (max-width: 1100px) {
+    .toast-region, #priorityHud .toast-region {
+        top: calc(var(--live-hud-top, 0px) + 64px);
+        right: 12px;
+        bottom: auto;
+        width: min(330px, calc(100vw - 24px));
+    }
+}
+/* Opening-song segment: visible affordance for the flow action. */
+.timeline-segment.is-opening-flow { cursor: pointer; }
+.timeline-segment-hint {
+    display: block;
+    overflow: hidden;
+    color: var(--month-line);
+    font-size: .62rem;
+    font-weight: 800;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

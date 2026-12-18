@@ -562,7 +562,7 @@
     "nextCueBehaviorLabel": "Comportamento da próxima deixa",
     "timelineEnabledLabel": "Linha do tempo",
     "timelineAutomaticLabel": "Ritmo automático",
-    "timelineOpeningLabel": "Comentários iniciais",
+    "timelineOpeningLabel": "Cronômetro pré-reunião",
     "timelineAutoPrepareLabel": "Preparação automática",
     "timelineAutoStartOnHideLabel": "Contar a parte ao ocultar a cena",
     "timelineSongCompleteLabel": "Cântico concluído a partir de",
@@ -819,6 +819,18 @@
     "transparentScreen": "Tela transparente",
     "updateChannelAlphaConfirm": "Usar o canal Alpha (mais novo, instável)? Ele pode quebrar sem aviso. Antes da primeira instalação o programa guarda um backup, e dá para voltar ao Estável depois.",
     "updateChannelSaveFailed": "Não consegui salvar o canal escolhido; a verificação foi cancelada para não responder pelo canal antigo. Clique em Aplicar e tente de novo.",
+    "openingSongFlow": "Cântico inicial no OBS + cronômetro pré-reunião",
+    "openingSongFlowShortcut": "Cântico inicial + cronômetro",
+    "openingSongFlowHint": "Exibir cântico + cronômetro",
+    "openingSongNotFound": "Cântico inicial não encontrado nesta semana.",
+    "timelineOpeningCommentsLabel": "Comentários iniciais",
+    "timelineOpeningCommentsHelp": "Tempo dos comentários de abertura na linha do tempo. 0 usa o oficial: 1 minuto.",
+    "timelineClosingCommentsLabel": "Comentários finais",
+    "timelineClosingCommentsHelp": "Tempo após o estudo bíblico na linha do tempo. 0 oculta esse bloco.",
+    "githubRateLimited": "GitHub limitou as consultas agora (rate limit). Tente de novo em cerca de {wait}.",
+    "githubRateLimitedNoWait": "GitHub limitou as consultas agora (rate limit). Tente de novo daqui a pouco.",
+    "timelineClosingTitle": "Comentários finais",
+    "updateChannelAlphaConfirmTitle": "Usar o canal Alpha?",
     "calendarChosenWeek": "Semana escolhida"
   }
 }

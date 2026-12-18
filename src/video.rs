@@ -212,8 +212,16 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         if !valid_media_url(&app.root, &url) {
             return error("Selecione uma mídia válida antes de exibir.", "mediaInvalid", &source_id);
         }
-        // Prefer the copy saved on this computer (Get-LocalMediaUrl).
-        if let Some(local) = crate::download::local_media_url(&app.root, &url) {
+        // Prefer the copy saved on this computer: exact URL, canonical
+        // URL, same item id in a download sidecar, or the same video
+        // downloaded at another quality. Local always beats online.
+        let canonical = reference.as_ref().map(|r| text(&r["canonicalUrl"]))
+            .unwrap_or_default();
+        let local_url = reference.as_ref().map(|r| text(&r["localUrl"]))
+            .filter(|v| valid_media_url(&app.root, v));
+        if let Some(local) = local_url.or_else(|| crate::download::local_media_for(
+            &app.root, &[&url, &canonical], &source_id,
+        )) {
             url = local;
         }
         let mut title = field("title");
@@ -237,8 +245,9 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
             let quality = current["settings"]["videoQuality"].as_str().unwrap_or("720p").to_string();
             match crate::refresh::resolve_lank(&client, &url, written_language(&current), &quality).await {
                 Some(resolved) => {
-                    url = crate::download::local_media_url(&app.root, &resolved.url)
-                        .unwrap_or(resolved.url);
+                    url = crate::download::local_media_for(
+                        &app.root, &[&resolved.url, &canonical], &source_id,
+                    ).unwrap_or(resolved.url);
                     duration = resolved.duration;
                     if title.is_empty() { title = resolved.title; }
                     if poster.is_empty() { poster = resolved.poster; }

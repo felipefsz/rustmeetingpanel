@@ -112,6 +112,52 @@ fn hub_text(item: &Value, keys: &[&str]) -> String {
     String::new()
 }
 
+/// The hub search is by UF bounds with no circuit filter, so it returns
+/// every convention in the state (consecutive weekends, other circuits).
+/// Marking them all put a row of wrong "Congresso" dots on the calendar.
+/// A convention is only confirmed when the search yields ONE distinct
+/// date range; several ranges are ambiguous (which circuit is ours?)
+/// and none is marked — the manual profile date still wins and the
+/// status reports notFound so Settings can say so. Same rule for
+/// assemblies matched without a group: A and B on different dates is
+/// ambiguous, one section (or one date) is confirmed. A generic label
+/// shared by both groups (no A/B suffix) is no proof of one section:
+/// 2+ distinct dates without a known group stay ambiguous. With the
+/// group set, only the exact section matched, so its dates (circuit
+/// overseer + branch representative) are both ours.
+fn confirmed_events(events: Vec<Value>, group_known: bool) -> Vec<Value> {
+    let mut conventions: Vec<Value> = Vec::new();
+    let mut assemblies: Vec<Value> = Vec::new();
+    let mut rest: Vec<Value> = Vec::new();
+    for event in events {
+        match event["kind"].as_str() {
+            Some("convention") => conventions.push(event),
+            Some("assembly") => assemblies.push(event),
+            _ => rest.push(event),
+        }
+    }
+    let distinct = |list: &[Value], key: fn(&Value) -> String| {
+        let mut seen: Vec<String> = Vec::new();
+        for event in list {
+            let value = key(event);
+            if !seen.contains(&value) { seen.push(value); }
+        }
+        seen
+    };
+    let convention_ranges = distinct(&conventions,
+        |e| format!("{}|{}", e["date"].as_str().unwrap_or(""), e["endDate"].as_str().unwrap_or("")));
+    if convention_ranges.len() == 1 {
+        conventions.truncate(1);
+        rest.extend(conventions);
+    }
+    let assembly_dates = distinct(&assemblies,
+        |e| e["date"].as_str().unwrap_or("").to_string());
+    if group_known || assembly_dates.len() <= 1 {
+        rest.extend(assemblies);
+    }
+    rest
+}
+
 fn hub_event(kind: &str, item: &Value, label: String) -> Value {
     let date = hub_text(item, &["date", "startDate"]);
     let end = hub_text(item, &["endDate"]);
@@ -581,6 +627,11 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
                     events.retain(|e| e["endDate"].as_str().is_some_and(|d| d >= today.as_str()));
                     events.sort_by(|a, b| a["date"].as_str().cmp(&b["date"].as_str()));
                     events.dedup_by(|a, b| a["kind"] == b["kind"] && a["date"] == b["date"] && a["label"] == b["label"]);
+                    // Only a confirmed date is marked (see confirmed_events):
+                    // ambiguous hub results mark nothing.
+                    let group_known = !manual["circuitGroup"].as_str().unwrap_or("").is_empty();
+                    let mut events = confirmed_events(events, group_known);
+                    events.sort_by(|a, b| a["date"].as_str().cmp(&b["date"].as_str()));
                     hub_status["assembly"] = json!(if events.iter().any(|e| e["kind"] == "assembly") { "found" } else { "notFound" });
                     hub_status["convention"] = json!(if events.iter().any(|e| e["kind"] == "convention") { "found" } else { "notFound" });
                     events.truncate(6);
@@ -993,6 +1044,42 @@ mod tests {
         assert_eq!(bare["theme"], "");
         assert_eq!(bare["scripture"], "");
         assert_eq!(bare["venue"], "");
+    }
+
+    #[test]
+    fn ambiguous_hub_conventions_mark_nothing() {
+        // UF-wide search: four consecutive convention weekends (other
+        // circuits) must not become four "Congresso" marks.
+        let many: Vec<Value> = ["2027-06-11", "2027-06-18", "2027-06-25", "2027-07-02"]
+            .iter().map(|date| json!({"kind": "convention", "date": date,
+                "endDate": date, "label": "Congresso"})).collect();
+        assert!(confirmed_events(many, false).is_empty());
+        // One distinct range (even listed twice) is confirmed.
+        let one = vec![
+            json!({"kind": "convention", "date": "2027-06-18",
+                   "endDate": "2027-06-20", "label": "Congresso"}),
+            json!({"kind": "convention", "date": "2027-06-18",
+                   "endDate": "2027-06-20", "label": "Congresso 2027"}),
+        ];
+        assert_eq!(confirmed_events(one, false).len(), 1);
+        // Assembly A+B on different dates without a group: ambiguous.
+        let ab = vec![
+            json!({"kind": "assembly", "date": "2027-02-06", "label": "CE-021 A"}),
+            json!({"kind": "assembly", "date": "2027-02-13", "label": "CE-021 B"}),
+        ];
+        assert!(confirmed_events(ab, false).is_empty());
+        let a_only = vec![
+            json!({"kind": "assembly", "date": "2027-02-06", "label": "CE-021 A"}),
+        ];
+        assert_eq!(confirmed_events(a_only, false).len(), 1);
+        // Generic label (no A/B) on two dates: still ambiguous without
+        // a group; with the group set the exact section is ours.
+        let generic = vec![
+            json!({"kind": "assembly", "date": "2027-02-06", "label": "CE-021"}),
+            json!({"kind": "assembly", "date": "2027-02-13", "label": "CE-021"}),
+        ];
+        assert!(confirmed_events(generic.clone(), false).is_empty());
+        assert_eq!(confirmed_events(generic, true).len(), 2);
     }
 
     #[test]

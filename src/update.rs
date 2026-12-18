@@ -76,6 +76,7 @@ fn default_settings() -> Value {
             "cacheRevalidateHours": 72, "wolCatalogMode": "suggest", "wolCatalogRefreshDays": 7},
         "meetingMode": "auto", "coverSourceMidweek": "publication", "coverSourceWeekend": "publication", "weekendOpeningSongs": {}, "nextCueBehavior": "preview",
         "timelineEnabled": true, "timelineAutomatic": true, "timelineOpeningSeconds": 300,
+        "openingCommentsSeconds": 0, "closingCommentsSeconds": 180,
         "timelineAutoPrepare": true, "timelineAutoStartOnHide": true, "mediaDownloadEnabled": true,
         "timelinePrepareLeadSeconds": 15, "timelineSongCompletePercent": 90,
         "timelinePrepareAfterHideSeconds": 300, "timelineUnknownPolicy": "exclude",
@@ -114,7 +115,8 @@ fn default_settings() -> Value {
             {"id":"media-rewind-10","action":"mediaRewind10","key":""},
             {"id":"media-forward-15","action":"mediaForward15","key":""},
             {"id":"media-stop","action":"mediaStop","key":""},
-            {"id":"media-title","action":"mediaTitle","key":""}]
+            {"id":"media-title","action":"mediaTitle","key":""},
+            {"id":"opening-song-flow","action":"openingSongFlow","key":""}]
     })
 }
 
@@ -257,6 +259,8 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
         }
         int_field(&settings, state, "obsPort", 1, 65535);
         int_field(&settings, state, "timelineOpeningSeconds", 30, 3600);
+        int_field(&settings, state, "openingCommentsSeconds", 0, 900);
+        int_field(&settings, state, "closingCommentsSeconds", 0, 900);
         int_field(&settings, state, "timelinePrepareLeadSeconds", 0, 300);
         int_field(&settings, state, "timelineSongCompletePercent", 50, 100);
         int_field(&settings, state, "timelinePrepareAfterHideSeconds", 0, 3600);
@@ -396,7 +400,7 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
             let allowed = ["cover","part","previousPart","nextPart","timer","timerPlayPause","speaker1",
                 "speaker2","speaker3","speaker4","hide","nextCue","openSearch","timelineStart",
                 "timelineReset","openPreflight","toggleMultiview","mediaPlayPause","mediaRewind10",
-                "mediaForward15","mediaStop","mediaTitle"];
+                "mediaForward15","mediaStop","mediaTitle","openingSongFlow"];
             let mut shortcuts = Vec::new();
             if let Some(list) = settings["shortcuts"].as_array() {
                 for item in list.iter().take(24) {

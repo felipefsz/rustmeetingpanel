@@ -281,7 +281,8 @@ pub fn default_state() -> Value {
             "meetingMode": "auto", "coverSourceMidweek": "publication",
             "coverSourceWeekend": "publication", "weekendOpeningSongs": {},
             "nextCueBehavior": "preview", "timelineEnabled": true,
-            "timelineAutomatic": true, "timelineOpeningSeconds": 300,
+            "timelineAutomatic": true, "timelineOpeningSeconds": 300, "openingCommentsSeconds": 0,
+            "closingCommentsSeconds": 180,
             "timelineAutoPrepare": true, "timelineAutoStartOnHide": true,
             "mediaDownloadEnabled": true, "timelinePrepareLeadSeconds": 15,
             "timelineSongCompletePercent": 90,
@@ -616,6 +617,10 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
             bool_field(settings, field);
         }
         clamp_field(settings, "timelineOpeningSeconds", 30, 3600);
+        // 0 opening = official program duration (1 min); 0 closing hides
+        // the closing-comments block.
+        clamp_field(settings, "openingCommentsSeconds", 0, 900);
+        clamp_field(settings, "closingCommentsSeconds", 0, 900);
         clamp_field(settings, "timelinePrepareLeadSeconds", 0, 300);
         clamp_field(settings, "timelineSongCompletePercent", 50, 100);
         clamp_field(settings, "timelinePrepareAfterHideSeconds", 0, 3600);

@@ -20,10 +20,18 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-const RELEASES_URL: &str =
-    "https://api.github.com/repos/felipefsz/rustmeetingpanel/releases/latest";
+/// One list request serves BOTH stable and dev (stable = newest
+/// non-prerelease in the list): half the API calls of the old
+/// latest+list pair, and one shared cache entry.
 const RELEASES_LIST_URL: &str =
-    "https://api.github.com/repos/felipefsz/rustmeetingpanel/releases?per_page=30";
+    "https://api.github.com/repos/felipefsz/rustmeetingpanel/releases?per_page=50";
+/// Unauthenticated GitHub API allows 60 requests/hour per IP; the app
+/// window checks on open, so an uncached check burns the quota fast
+/// (shared/NAT IPs sooner). Cached answers are reused for this long,
+/// then revalidated with ETag (304), and a rate-limit answer starts a
+/// backoff during which the stale cache is served instead of asking
+/// again. No token is ever embedded to raise the limit.
+const UPDATE_CACHE_TTL_SECS: u64 = 300;
 /// Alpha metadata: public repo, no token. The workflow file name in the
 /// path pins the runs to `rust.yml`; branch/event/status filters are
 /// re-checked in code (`select_alpha_runs`).
@@ -244,15 +252,41 @@ struct FetchError {
     message: String,
     empty: bool,
     stable_version: Option<String>,
+    /// Seconds until GitHub will accept API calls again, when the
+    /// failure is a rate limit (drives the friendly message and the
+    /// `retryAfterSeconds`/`errorCode` fields of the response).
+    retry_after_secs: Option<u64>,
 }
 
 impl FetchError {
     fn failed(message: String) -> Self {
-        Self { message, empty: false, stable_version: None }
+        Self { message, empty: false, stable_version: None, retry_after_secs: None }
     }
     fn empty(message: String, stable_version: Option<String>) -> Self {
-        Self { message, empty: true, stable_version }
+        Self { message, empty: true, stable_version, retry_after_secs: None }
     }
+    fn rate_limited(retry_after_secs: u64) -> Self {
+        Self {
+            message: rate_limit_message(retry_after_secs),
+            empty: false,
+            stable_version: None,
+            retry_after_secs: Some(retry_after_secs),
+        }
+    }
+}
+
+/// Friendly rate-limit text (the raw reqwest error dumped the API URL
+/// and "403 rate limit exceeded" at the operator). PT like the other
+/// server messages; `errorCode: "githubRateLimited"` +
+/// `retryAfterSeconds` ride along for the panel to localize.
+fn rate_limit_message(retry_after_secs: u64) -> String {
+    let wait = if retry_after_secs <= 90 {
+        "cerca de 1 minuto".to_string()
+    } else {
+        format!("cerca de {} minutos", retry_after_secs.div_ceil(60))
+    };
+    format!(
+        "O GitHub limitou as consultas de atualização deste computador por um tempo (limite de consultas sem login). Tente de novo em {wait}; a reunião não é afetada.")
 }
 
 impl From<String> for FetchError {
@@ -261,32 +295,223 @@ impl From<String> for FetchError {
     }
 }
 
-async fn fetch_json(url: &str) -> Result<Value, String> {
-    let text = client().get(url)
-        .header("Accept", "application/vnd.github+json")
-        .send().await.map_err(|e| format!("Sem conexão com o GitHub: {e}"))?
-        .error_for_status().map_err(|e| format!("GitHub respondeu erro: {e}"))?
-        .text().await.map_err(|e| format!("Resposta inválida do GitHub: {e}"))?;
-    serde_json::from_str(&text)
-        .map_err(|e| format!("Resposta inválida do GitHub: {e}"))
+fn now_epoch() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
-async fn fetch_latest() -> Result<Offer, FetchError> {
-    let value = fetch_json(RELEASES_URL).await?;
-    let version = value["tag_name"].as_str().unwrap_or("").trim().to_string();
-    if version.is_empty() {
-        return Err(FetchError::empty(
-            "Nenhuma versão estável publicada no GitHub ainda.".into(), None));
+/// On-disk update cache (`storage/runtime/update-cache.json`): survives
+/// restarts, so reopening the app does not re-ask GitHub. Shape:
+/// `{ "rateLimitedUntil": epoch, "entries": { url: {etag, fetchedAt,
+/// body} } }`. Any read/parse failure is just a cold cache.
+fn update_cache_path(root: &Path) -> PathBuf {
+    root.join("storage/runtime/update-cache.json")
+}
+
+fn load_update_cache(root: &Path) -> Value {
+    std::fs::read_to_string(update_cache_path(root))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({ "entries": {} }))
+}
+
+/// Serializes whole cache read-modify-write cycles (fetch_json holds
+/// it across the request): two concurrent checks must not lose each
+/// other's entries or fight over the same tmp file.
+fn update_cache_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+/// Bound the cache: the two fixed URLs (releases list, runs list) plus
+/// the newest per-run Alpha artifact entries. Without this every run
+/// ever checked left an entry behind forever. A future `fetchedAt`
+/// (clock moved) counts as now, never as eternal freshness.
+fn prune_update_cache(cache: &mut Value, now: u64) {
+    const KEEP_ARTIFACT_ENTRIES: usize = 8;
+    let Some(entries) = cache["entries"].as_object_mut() else { return };
+    let mut artifacts: Vec<(u64, String)> = entries.iter()
+        .filter(|(url, _)| url.contains("/actions/runs/") && url.ends_with("/artifacts"))
+        .map(|(url, entry)| {
+            (entry["fetchedAt"].as_u64().unwrap_or(0).min(now), url.clone())
+        })
+        .collect();
+    artifacts.sort();
+    let excess = artifacts.len().saturating_sub(KEEP_ARTIFACT_ENTRIES);
+    for (_, url) in artifacts.into_iter().take(excess) {
+        entries.remove(&url);
     }
-    // Stable channel fails closed if a dev build was ever published as
-    // the "latest" release by mistake: it must never reach stable
-    // installs (GitHub's /latest normally excludes prereleases).
-    if parse_semver(&version).is_some_and(|v| v.dev.is_some()) {
-        return Err(format!(
-            "A versão mais recente publicada ({version}) é de teste; o canal estável não a oferece.").into());
+}
+
+fn save_update_cache(root: &Path, cache: &Value) {
+    let path = update_cache_path(root);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
     }
-    release_from_value(&value)
-        .ok_or_else(|| FetchError::failed(format!("A versão {version} não tem {ASSET_NAME} anexado.")))
+    let mut cache = cache.clone();
+    prune_update_cache(&mut cache, now_epoch());
+    // Unique tmp per writer: a fixed name let concurrent saves rename
+    // each other's half-written file into place.
+    static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let unique = TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos()).unwrap_or(0);
+    let tmp = path.with_extension(format!(
+        "json.tmp-{}-{nanos}-{unique}", std::process::id()));
+    if std::fs::write(&tmp, cache.to_string()).is_ok()
+        && std::fs::rename(&tmp, &path).is_err()
+    {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+/// Only a real rate limit earns the long backoff: 429 always, 403 only
+/// with GitHub's rate-limit signals (remaining=0, Retry-After, or the
+/// "rate limit" body). A plain 403 (abuse/permission) is a normal
+/// error and must not mute checks for an hour.
+fn is_rate_limit(status: reqwest::StatusCode, headers: &reqwest::header::HeaderMap, body: &str) -> bool {
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return true;
+    }
+    if status != reqwest::StatusCode::FORBIDDEN {
+        return false;
+    }
+    header_str(headers, "x-ratelimit-remaining") == Some("0")
+        || headers.contains_key("retry-after")
+        || body.to_ascii_lowercase().contains("rate limit")
+}
+
+/// Wait demanded by a 403/429, pure for tests: `Retry-After` (seconds)
+/// wins, else `X-RateLimit-Reset` (epoch) minus now, else a sane
+/// default. Capped so a bogus header cannot mute checks for a day.
+fn rate_limit_wait(retry_after: Option<&str>, reset: Option<&str>, now: u64) -> u64 {
+    let from_retry = retry_after.and_then(|v| v.trim().parse::<u64>().ok());
+    let from_reset = reset
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map(|epoch| epoch.saturating_sub(now));
+    from_retry.or(from_reset).unwrap_or(600).clamp(30, 3600)
+}
+
+fn header_str<'a>(headers: &'a reqwest::header::HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name).and_then(|v| v.to_str().ok())
+}
+
+/// Cached GitHub JSON: fresh cache answers without a request; stale
+/// cache revalidates with `If-None-Match` (a 304 refreshes the entry
+/// without a body download); a rate-limit answer (or an active
+/// backoff) serves the stale cache when there is one and only errors
+/// — friendly, with the wait — when there is nothing cached.
+async fn fetch_json(root: &Path, url: &str) -> Result<Value, FetchError> {
+    let _guard = update_cache_lock().lock().await;
+    let mut cache = load_update_cache(root);
+    let now = now_epoch();
+    let entry = cache["entries"][url].clone();
+    let cached_body = entry["body"].clone();
+    let has_cache = !cached_body.is_null();
+    // Clamp a future fetchedAt (clock moved backwards / hand-edited
+    // cache): it must age from now, not freeze the entry as fresh.
+    let fetched_at = entry["fetchedAt"].as_u64().unwrap_or(0).min(now);
+    if has_cache && fetched_at > 0 && now - fetched_at < UPDATE_CACHE_TTL_SECS {
+        return Ok(cached_body);
+    }
+    // Same clamp for the backoff: never longer than the 1h cap.
+    let limited_until = cache["rateLimitedUntil"].as_u64().unwrap_or(0).min(now + 3600);
+    if limited_until > now {
+        if has_cache {
+            return Ok(cached_body);
+        }
+        return Err(FetchError::rate_limited(limited_until - now));
+    }
+    let mut request = client().get(url)
+        .header("Accept", "application/vnd.github+json");
+    if let Some(etag) = entry["etag"].as_str().filter(|etag| !etag.is_empty()) {
+        request = request.header("If-None-Match", etag);
+    }
+    let response = match request.send().await {
+        Ok(response) => response,
+        Err(e) => {
+            if has_cache {
+                return Ok(cached_body);
+            }
+            return Err(FetchError::failed(format!("Sem conexão com o GitHub: {e}")));
+        }
+    };
+    let status = response.status();
+    if status == reqwest::StatusCode::NOT_MODIFIED && has_cache {
+        cache["entries"][url]["fetchedAt"] = json!(now);
+        save_update_cache(root, &cache);
+        return Ok(cached_body);
+    }
+    if status == reqwest::StatusCode::FORBIDDEN
+        || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+    {
+        let headers = response.headers().clone();
+        let body_text = response.text().await.unwrap_or_default();
+        if is_rate_limit(status, &headers, &body_text) {
+            let wait = rate_limit_wait(
+                header_str(&headers, "retry-after"),
+                header_str(&headers, "x-ratelimit-reset"),
+                now,
+            );
+            cache["rateLimitedUntil"] = json!(now + wait);
+            save_update_cache(root, &cache);
+            if has_cache {
+                return Ok(cached_body);
+            }
+            return Err(FetchError::rate_limited(wait));
+        }
+        // Plain 403: no backoff, stale cache still serves.
+        if has_cache {
+            return Ok(cached_body);
+        }
+        return Err(FetchError::failed(
+            "GitHub respondeu erro (HTTP 403). Tente de novo em alguns minutos.".into()));
+    }
+    if !status.is_success() {
+        if has_cache && status.is_server_error() {
+            return Ok(cached_body);
+        }
+        return Err(FetchError::failed(format!(
+            "GitHub respondeu erro (HTTP {}). Tente de novo em alguns minutos.",
+            status.as_u16())));
+    }
+    let etag = header_str(response.headers(), "etag").map(str::to_string);
+    let text = response.text().await
+        .map_err(|e| FetchError::failed(format!("Resposta inválida do GitHub: {e}")))?;
+    let body: Value = serde_json::from_str(&text)
+        .map_err(|e| FetchError::failed(format!("Resposta inválida do GitHub: {e}")))?;
+    cache["entries"][url] = json!({
+        "etag": etag, "fetchedAt": now, "body": body,
+    });
+    if let Some(object) = cache.as_object_mut() {
+        object.remove("rateLimitedUntil");
+    }
+    save_update_cache(root, &cache);
+    Ok(body)
+}
+
+/// Stable selection from the shared releases list, pure for tests:
+/// newest non-draft, non-prerelease vX.Y.Z with the exe attached. A dev
+/// build can never be picked here, even if published as "latest" by
+/// mistake.
+fn select_stable_release(list: &Value) -> Option<Offer> {
+    list.as_array()?.iter()
+        .filter(|value| value["draft"] != json!(true)
+            && value["prerelease"] != json!(true))
+        .filter(|value| valid_release_tag(value["tag_name"].as_str().unwrap_or("")))
+        .filter_map(release_from_value)
+        .filter(|offer| offer.source == "stable")
+        .max_by_key(|offer| parse_semver(&offer.version))
+}
+
+async fn fetch_latest(root: &Path) -> Result<Offer, FetchError> {
+    let list = fetch_json(root, RELEASES_LIST_URL).await?;
+    select_stable_release(&list).ok_or_else(|| FetchError::empty(
+        "Nenhuma versão estável publicada no GitHub ainda.".into(), None))
 }
 
 /// Dev channel selection, pure for tests: ignore drafts and tags outside
@@ -309,8 +534,8 @@ fn select_dev_release(list: &Value) -> (Option<Offer>, Option<String>, bool) {
     (best, stable_version, any_dev)
 }
 
-async fn fetch_dev(current: &str) -> Result<Offer, FetchError> {
-    let list = fetch_json(RELEASES_LIST_URL).await?;
+async fn fetch_dev(root: &Path, current: &str) -> Result<Offer, FetchError> {
+    let list = fetch_json(root, RELEASES_LIST_URL).await?;
     let (best, stable_version, any_dev) = select_dev_release(&list);
     // No pre-release published yet: say so plainly (with the stable
     // version and where newer code builds live) instead of a generic
@@ -404,8 +629,8 @@ fn parse_cargo_version(text: &str) -> Option<String> {
     None
 }
 
-async fn fetch_alpha() -> Result<Offer, FetchError> {
-    let list = fetch_json(ACTIONS_RUNS_URL).await?;
+async fn fetch_alpha(root: &Path) -> Result<Offer, FetchError> {
+    let list = fetch_json(root, ACTIONS_RUNS_URL).await?;
     let runs = select_alpha_runs(&list);
     // Newest green run whose Windows artifact is still alive; expired
     // artifacts (GitHub keeps them ~90 days) fall back to older runs.
@@ -414,7 +639,17 @@ async fn fetch_alpha() -> Result<Offer, FetchError> {
         let url = format!(
             "https://api.github.com/repos/felipefsz/rustmeetingpanel/actions/runs/{}/artifacts",
             run.id);
-        let Ok(artifacts) = fetch_json(&url).await else { continue };
+        let artifacts = match fetch_json(root, &url).await {
+            Ok(artifacts) => artifacts,
+            // Rate limited with nothing cached for this run: stop
+            // instead of walking the remaining runs (the backoff in
+            // fetch_json already prevents new requests, but the
+            // operator needs the wait, not a generic empty channel).
+            Err(failure) if failure.retry_after_secs.is_some() && fallback.is_none() => {
+                return Err(failure);
+            }
+            Err(_) => continue,
+        };
         let Some((size, digest)) = alpha_artifact(&artifacts) else { continue };
         let offer = Offer {
             source: "alpha",
@@ -466,11 +701,13 @@ async fn with_alpha_version(mut offer: Offer) -> Offer {
 
 /// The server decides the channel from the saved preference; the client
 /// never picks a tag or channel in the check/apply request.
-async fn fetch_for_channel(channel: &str, current: &str) -> Result<Offer, FetchError> {
+async fn fetch_for_channel(
+    root: &Path, channel: &str, current: &str,
+) -> Result<Offer, FetchError> {
     match channel {
-        "dev" => fetch_dev(current).await,
-        "alpha" => fetch_alpha().await,
-        _ => fetch_latest().await,
+        "dev" => fetch_dev(root, current).await,
+        "alpha" => fetch_alpha(root).await,
+        _ => fetch_latest(root).await,
     }
 }
 
@@ -610,6 +847,24 @@ fn error(status: StatusCode, message: String) -> axum::response::Response {
     (status, Json(json!({ "ok": false, "error": message, "errorCode": crate::error_code(&message) }))).into_response()
 }
 
+/// Check failure as JSON: rate limits carry a stable code + wait so
+/// the panel can localize instead of showing the raw server text.
+fn fetch_error_response(failure: &FetchError) -> axum::response::Response {
+    let mut body = json!({
+        "ok": false,
+        "error": failure.message,
+        "errorCode": if failure.retry_after_secs.is_some() {
+            "githubRateLimited"
+        } else {
+            crate::error_code(&failure.message)
+        },
+    });
+    if let Some(wait) = failure.retry_after_secs {
+        body["retryAfterSeconds"] = json!(wait);
+    }
+    (StatusCode::BAD_GATEWAY, Json(body)).into_response()
+}
+
 pub async fn check(State(app): State<Arc<crate::AppState>>) -> axum::response::Response {
     let current = env!("CARGO_PKG_VERSION");
     let snapshot = app.store.snapshot().await;
@@ -625,7 +880,7 @@ pub async fn check(State(app): State<Arc<crate::AppState>>) -> axum::response::R
         "buildSha": build_sha(),
         "buildRunId": build_run_id(),
     });
-    match fetch_for_channel(channel, current).await {
+    match fetch_for_channel(&app.root, channel, current).await {
         Ok(offer) => {
             let available = update_offered(&offer, current, channel, &installed);
             let mut body = base;
@@ -655,7 +910,7 @@ pub async fn check(State(app): State<Arc<crate::AppState>>) -> axum::response::R
             body["stableVersion"] = json!(failure.stable_version);
             Json(body).into_response()
         }
-        Err(failure) => error(StatusCode::BAD_GATEWAY, failure.message),
+        Err(failure) => fetch_error_response(&failure),
     }
 }
 
@@ -998,7 +1253,7 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
     let snapshot = state.store.snapshot().await;
     let channel = channel_of(&snapshot);
     let installed = installed_identity(&state.root, current);
-    let offer = fetch_for_channel(channel, current).await
+    let offer = fetch_for_channel(&state.root, channel, current).await
         .map_err(|failure| failure.message)?;
     if !update_offered(&offer, current, channel, &installed) {
         return Err(if channel == "alpha" {
@@ -1511,6 +1766,101 @@ mod tests {
         // Every candidate taken: fail closed after the bounded retries.
         assert!(create_unique_dir(&parent, |_| "taken".into()).is_err());
         let _ = std::fs::remove_dir_all(&parent);
+    }
+
+    #[test]
+    fn rate_limit_wait_and_message() {
+        // Retry-After wins; reset epoch is relative; default + clamps.
+        assert_eq!(rate_limit_wait(Some("120"), Some("9999999999"), 1000), 120);
+        assert_eq!(rate_limit_wait(None, Some("1600"), 1000), 600);
+        assert_eq!(rate_limit_wait(None, Some("900"), 1000), 30);
+        assert_eq!(rate_limit_wait(None, None, 1000), 600);
+        assert_eq!(rate_limit_wait(Some("999999"), None, 1000), 3600);
+        assert_eq!(rate_limit_wait(Some("junk"), None, 1000), 600);
+        let message = rate_limit_message(1500);
+        assert!(message.contains("25 minutos"), "{message}");
+        assert!(!message.contains("403") && !message.contains("api.github.com"));
+        assert!(rate_limit_message(45).contains("1 minuto"));
+        let failure = FetchError::rate_limited(1500);
+        assert_eq!(failure.retry_after_secs, Some(1500));
+        assert!(!failure.empty);
+    }
+
+    #[test]
+    fn stable_selection_from_shared_list() {
+        let asset = json!([{"name": "meetingpanel.exe",
+            "browser_download_url": "https://github.com/x/meetingpanel.exe",
+            "size": 10, "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]);
+        let list = json!([
+            {"tag_name": "v2.7.0-dev.3", "draft": false, "prerelease": true, "assets": asset},
+            {"tag_name": "v2.7.0", "draft": true, "prerelease": false, "assets": asset},
+            {"tag_name": "v2.6.0", "draft": false, "prerelease": false, "assets": asset},
+            {"tag_name": "v2.5.0", "draft": false, "prerelease": false, "assets": asset}
+        ]);
+        // Dev/draft never reach stable; newest stable wins.
+        assert_eq!(select_stable_release(&list).unwrap().version, "v2.6.0");
+        assert!(select_stable_release(&json!([])).is_none());
+    }
+
+    #[test]
+    fn update_cache_roundtrip() {
+        let root = std::env::temp_dir().join(format!(
+            "meetingpanel-update-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        assert!(load_update_cache(&root)["entries"].is_object());
+        let cache = json!({
+            "rateLimitedUntil": 123,
+            "entries": { "https://example.test/x": {
+                "etag": "\"abc\"", "fetchedAt": 100, "body": {"ok": true} } }
+        });
+        save_update_cache(&root, &cache);
+        let loaded = load_update_cache(&root);
+        assert_eq!(loaded["rateLimitedUntil"], json!(123));
+        assert_eq!(loaded["entries"]["https://example.test/x"]["body"]["ok"], json!(true));
+        // Corrupt cache is a cold cache, never a crash.
+        std::fs::write(update_cache_path(&root), "not json").unwrap();
+        assert!(load_update_cache(&root)["entries"].is_object());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn update_cache_prunes_alpha_entries() {
+        let now = 1_000_000u64;
+        let mut entries = serde_json::Map::new();
+        entries.insert(RELEASES_LIST_URL.into(), json!({"fetchedAt": 1, "body": {}}));
+        for run in 0..12u64 {
+            entries.insert(
+                format!("https://api.github.com/repos/x/actions/runs/{run}/artifacts"),
+                json!({"fetchedAt": now - 100 + run, "body": {}}));
+        }
+        entries.insert("https://example.test/old".into(),
+            json!({"fetchedAt": 1, "body": {}}));
+        let mut cache = json!({ "entries": entries });
+        prune_update_cache(&mut cache, now);
+        let kept = cache["entries"].as_object().unwrap();
+        assert!(kept.contains_key(RELEASES_LIST_URL));
+assert!(kept.contains_key("https://example.test/old"));
+        let artifacts = kept.keys().filter(|u| u.ends_with("/artifacts")).count();
+        assert_eq!(artifacts, 8);
+        // Newest runs survive, oldest are pruned.
+        assert!(kept.keys().any(|u| u.contains("/runs/11/")));
+        assert!(!kept.keys().any(|u| u.contains("/runs/0/")));
+    }
+
+    #[test]
+    fn only_real_rate_limit_backs_off() {
+        use reqwest::header::{HeaderMap, HeaderValue};
+        let mut headers = HeaderMap::new();
+        assert!(!is_rate_limit(reqwest::StatusCode::FORBIDDEN, &headers, "Forbidden"));
+        assert!(is_rate_limit(reqwest::StatusCode::FORBIDDEN, &headers,
+            "API rate limit exceeded"));
+        headers.insert("x-ratelimit-remaining", HeaderValue::from_static("0"));
+        assert!(is_rate_limit(reqwest::StatusCode::FORBIDDEN, &headers, ""));
+        assert!(is_rate_limit(reqwest::StatusCode::TOO_MANY_REQUESTS,
+            &HeaderMap::new(), ""));
+        assert!(!is_rate_limit(reqwest::StatusCode::NOT_FOUND,
+            &HeaderMap::new(), "rate limit"));
     }
 
     #[test]

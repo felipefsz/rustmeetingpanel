@@ -4,6 +4,16 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.7.0 (em desenvolvimento; versão pública: 2.6.0)
 
+- Rodada de correções do teste real: atualização automática com cache
+  ETag/backoff (fim do 403 rate limit em todos os canais) e confirmação
+  do Alpha no modal padrão; lower thirds não ficam mais brancas vazias
+  ao fim da animação e textos do overlay maiores p/ TV 50–70" a
+  10–20 m; barra Exibir/Exibir título dentro do card em qualquer
+  descrição/largura, Detalhes em modal, atalhos laterais colorem o card
+  na tela; congresso/assembleia só marcam data confirmada (sem varrer o
+  estado); vídeo baixado vence o online também na prévia; timeline
+  começa no cântico (overlay → cronômetro de 5 min) e comentários
+  finais de 3 min após o estudo bíblico, configuráveis como os iniciais.
 - Overlay: lower thirds e título de mídia com nova coreografia — barra
   colorida surge do meio para as pontas, card revela da esquerda para a
   direita a partir da barra, texto em cascata e saída pelo caminho

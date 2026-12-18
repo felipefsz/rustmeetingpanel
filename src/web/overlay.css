@@ -167,7 +167,7 @@ body[data-online-fonts="true"] {
 
 .cover-reading > p {
     color: #737373;
-    font-size: calc(clamp(calc(19px * var(--resolution-scale)), 1.35vw, calc(26px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(clamp(calc(21px * var(--resolution-scale)), 1.5vw, calc(29px * var(--resolution-scale))) * var(--user-type-scale));
 }
 
 .cover-label {
@@ -197,7 +197,7 @@ body[data-online-fonts="true"] {
 
 .cover-publication {
     color: #737373;
-    font-size: calc(clamp(calc(20px * var(--resolution-scale)), 1.42vw, calc(27px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(clamp(calc(22px * var(--resolution-scale)), 1.6vw, calc(31px * var(--resolution-scale))) * var(--user-type-scale));
 }
 
 .cover-art-wrap {
@@ -290,9 +290,13 @@ body.has-jw-icons .official-icon-glyph {
     display: block;
 }
 
-body.has-jw-icons .icon-fallback {
-    display: none;
-}
+/* Fallback never fully disappears: if the JW icon font loads but a glyph
+   is missing/blank, the drawn icon still shows underneath. */
+.section-icon { position: relative; }
+.official-icon-glyph { position: relative; z-index: 1; }
+.icon-fallback { position: absolute; inset: 13%; width: auto; height: auto; }
+body.has-jw-icons .icon-fallback { opacity: .28; }
+body:not(.has-jw-icons) .icon-fallback { opacity: 1; }
 
 .section-icon[data-section="treasures"] .official-icon-glyph::before {
     content: "\e720";
@@ -330,14 +334,18 @@ body.has-jw-icons .icon-fallback {
 
 .section-heading p {
     flex: 0 1 auto;
-    max-width: min(calc(430px * var(--resolution-scale)), 35vw);
+    max-width: min(calc(580px * var(--resolution-scale)), 42vw);
     margin: 0;
     color: var(--section-color);
     font-family: var(--sans);
-    font-size: calc(clamp(calc(27px * var(--resolution-scale)), 2.2vw, calc(42px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(clamp(calc(30px * var(--resolution-scale)), 2.4vw, calc(46px * var(--resolution-scale))) * var(--user-type-scale));
     font-weight: 700;
     letter-spacing: 0.015em;
     line-height: 1.02;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
     text-transform: uppercase;
     overflow-wrap: anywhere;
 }
@@ -388,8 +396,8 @@ body.has-jw-icons .icon-fallback {
 .part-duration {
     margin: 0 0 clamp(calc(12px * var(--resolution-scale)), 1.5vh, calc(18px * var(--resolution-scale)));
     font-family: var(--sans);
-    font-size: calc(clamp(calc(30px * var(--resolution-scale)), 2.25vw, calc(43px * var(--resolution-scale))) * var(--user-type-scale));
-    font-weight: 700;
+    font-size: calc(clamp(calc(32px * var(--resolution-scale)), 2.4vw, calc(46px * var(--resolution-scale))) * var(--user-type-scale));
+    font-weight: 800;
     line-height: 1.1;
 }
 
@@ -405,7 +413,7 @@ body.has-jw-icons .icon-fallback {
     margin: 0;
     color: var(--ink);
     font-family: var(--sans);
-    font-size: calc(clamp(calc(31px * var(--resolution-scale)), 2.5vw, calc(47px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(clamp(calc(34px * var(--resolution-scale)), 2.7vw, calc(52px * var(--resolution-scale))) * var(--user-type-scale));
     font-weight: 400;
     letter-spacing: -0.012em;
     line-height: 1.28;
@@ -475,7 +483,7 @@ body.has-jw-icons .icon-fallback {
 .part-inline-qr[hidden] { display: none; }
 .part-inline-qr > div { display: grid; min-width: 0; min-height: 0; max-width: 100%; max-height: 100%; place-items: center; overflow: hidden; }
 .part-inline-qr svg { display: block; width: auto; max-width: 100%; height: auto; max-height: min(46vh, calc(430px * var(--resolution-scale))); }
-.part-inline-qr p { margin: 20px 0 0; color: var(--month-meta); font-family: var(--sans); font-size: calc(clamp(calc(16px * var(--resolution-scale)), 1.3vw, calc(24px * var(--resolution-scale))) * var(--user-type-scale)); font-weight: 700; letter-spacing: 0.1em; line-height: 1.12; overflow-wrap: anywhere; text-align: center; text-transform: uppercase; }
+.part-inline-qr p { margin: 20px 0 0; color: var(--month-meta); font-family: var(--sans); font-size: calc(clamp(calc(19px * var(--resolution-scale)), 1.5vw, calc(28px * var(--resolution-scale))) * var(--user-type-scale)); font-weight: 700; letter-spacing: 0.1em; line-height: 1.12; overflow-wrap: anywhere; text-align: center; text-transform: uppercase; }
 .part-layout[data-media="qr"] .part-image-wrap {
     display: grid;
     height: 100%;
@@ -519,7 +527,7 @@ body.has-jw-icons .icon-fallback {
     align-self: stretch;
 }
 .part-layout[data-media="image-qr"] .part-inline-qr p {
-    font-size: calc(clamp(calc(16px * var(--resolution-scale)), 1.2vw, calc(22px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(clamp(calc(19px * var(--resolution-scale)), 1.4vw, calc(27px * var(--resolution-scale))) * var(--user-type-scale));
 }
 
 .study-copy { min-width: 0; }
@@ -528,7 +536,7 @@ body.has-jw-icons .icon-fallback {
     margin: 0;
     color: var(--month-meta);
     font-family: var(--sans);
-    font-size: calc(clamp(calc(22px * var(--resolution-scale)), 1.78vw, calc(34px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(clamp(calc(25px * var(--resolution-scale)), 2vw, calc(38px * var(--resolution-scale))) * var(--user-type-scale));
     font-weight: 700;
     letter-spacing: 0.08em;
     line-height: 1.15;
@@ -587,8 +595,8 @@ body.has-jw-icons .icon-fallback {
 .timer-scene-label {
     margin: 0;
     color: var(--cover-teal);
-    font-size: calc(clamp(calc(25px * var(--resolution-scale)), 1.85vw, calc(35px * var(--resolution-scale))) * var(--user-type-scale));
-    font-weight: 700;
+    font-size: calc(clamp(calc(32px * var(--resolution-scale)), 2.4vw, calc(46px * var(--resolution-scale))) * var(--user-type-scale));
+    font-weight: 800;
     letter-spacing: 0.18em;
     line-height: 1.1;
 }
@@ -615,7 +623,7 @@ body.has-jw-icons .icon-fallback {
 .timer-scene-caption {
     margin: clamp(calc(30px * var(--resolution-scale)), 4vh, calc(48px * var(--resolution-scale))) 0 0;
     color: #737373;
-    font-size: calc(clamp(calc(20px * var(--resolution-scale)), 1.45vw, calc(28px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(clamp(calc(26px * var(--resolution-scale)), 1.9vw, calc(36px * var(--resolution-scale))) * var(--user-type-scale));
     font-weight: 700;
     letter-spacing: 0.12em;
     text-transform: uppercase;
@@ -675,7 +683,7 @@ body.has-jw-icons .icon-fallback {
 
 .speaker-label {
     color: var(--cover-teal);
-    font-size: calc(clamp(calc(16px * var(--resolution-scale)), 1.15vw, calc(21px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(clamp(calc(18px * var(--resolution-scale)), 1.3vw, calc(24px * var(--resolution-scale))) * var(--user-type-scale));
 }
 
 .speaker-rule {
@@ -832,7 +840,7 @@ body:not([data-motion="off"]) .scene.is-exiting {
 .qr-label {
     margin: 0 0 20px;
     color: var(--month-accent);
-    font-size: calc(clamp(calc(20px * var(--resolution-scale)), 1.45vw, calc(28px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(clamp(calc(23px * var(--resolution-scale)), 1.7vw, calc(32px * var(--resolution-scale))) * var(--user-type-scale));
     font-weight: 700;
     letter-spacing: 0.14em;
     text-transform: uppercase;
@@ -855,11 +863,11 @@ body:not([data-motion="off"]) .scene.is-exiting {
 }
 
 .qr-rule { width: calc(220px * var(--resolution-scale)); height: 4px; margin: 34px 0 25px; background: var(--cover-teal); }
-.qr-copy > p:last-child { margin: 0; color: var(--month-meta); font-size: calc(clamp(calc(23px * var(--resolution-scale)), 1.9vw, calc(36px * var(--resolution-scale))) * var(--user-type-scale)); line-height: 1.35; }
+.qr-copy > p:last-child { margin: 0; color: var(--month-meta); font-size: calc(clamp(calc(26px * var(--resolution-scale)), 2.1vw, calc(40px * var(--resolution-scale))) * var(--user-type-scale)); line-height: 1.35; }
 .qr-card { position: relative; overflow: hidden; margin: 0; padding: clamp(calc(34px * var(--resolution-scale)), 3.1vw, calc(50px * var(--resolution-scale))) clamp(calc(34px * var(--resolution-scale)), 3.1vw, calc(50px * var(--resolution-scale))) clamp(calc(26px * var(--resolution-scale)), 2vw, calc(34px * var(--resolution-scale))); border: 1px solid rgba(41,41,41,.14); background: #fff; }
 .qr-accent { position: absolute; inset: 0 auto 0 0; width: 10px; background: var(--cover-teal); }
 .qr-card svg { display: block; width: 100%; height: auto; }
-.qr-card figcaption { margin-top: 20px; color: var(--month-meta); font-size: calc(18px * var(--type-scale)); font-weight: 700; letter-spacing: .13em; text-align: center; text-transform: uppercase; }
+.qr-card figcaption { margin-top: 20px; color: var(--month-meta); font-size: calc(28px * var(--type-scale)); font-weight: 700; letter-spacing: .13em; text-align: center; text-transform: uppercase; }
 
 .speaker-card.is-updating .speaker-copy {
     animation: speaker-update var(--motion-duration-standard) var(--motion-ease) both;
@@ -1155,19 +1163,49 @@ body[data-motion-engine="css"][data-motion="reduced"] .speaker-card.is-exiting {
 }
 
 .part-duration {
-    font-size: calc(clamp(calc(30px * var(--resolution-scale)), 2.25vw, calc(43px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(clamp(calc(28px * var(--resolution-scale)), 2.1vw, calc(40px * var(--resolution-scale))) * var(--user-type-scale));
 }
 
 .part-detail {
-    font-size: calc(clamp(calc(31px * var(--resolution-scale)), 2.5vw, calc(47px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(clamp(calc(34px * var(--resolution-scale)), 2.7vw, calc(52px * var(--resolution-scale))) * var(--user-type-scale));
 }
 
 .speaker-copy h2 {
-    font-size: calc(clamp(calc(29px * var(--resolution-scale)), 2.65vw, calc(50px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(clamp(calc(34px * var(--resolution-scale)), 3.1vw, calc(60px * var(--resolution-scale))) * var(--user-type-scale));
 }
 
 .speaker-copy p:last-child {
-    font-size: calc(clamp(calc(17px * var(--resolution-scale)), 1.15vw, calc(22px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(clamp(calc(20px * var(--resolution-scale)), 1.45vw, calc(28px * var(--resolution-scale))) * var(--user-type-scale));
+}
+
+/* TV a 10-20 m: uma lower third pode ser grande; 3-4 dividem a largura.
+   Descrição legível de longe: ~38px com 1 ativa, proporcional nas demais. */
+.speaker-scene[data-count="1"] .speaker-copy h2 {
+    font-size: calc(clamp(calc(40px * var(--resolution-scale)), 3.6vw, calc(70px * var(--resolution-scale))) * var(--user-type-scale));
+}
+.speaker-scene[data-count="1"] .speaker-copy p:last-child {
+    font-size: calc(clamp(calc(26px * var(--resolution-scale)), 2vw, calc(38px * var(--resolution-scale))) * var(--user-type-scale));
+}
+.speaker-scene[data-count="2"] .speaker-copy p:last-child {
+    font-size: calc(clamp(calc(23px * var(--resolution-scale)), 1.75vw, calc(33px * var(--resolution-scale))) * var(--user-type-scale));
+}
+.speaker-scene[data-count="3"] .speaker-copy h2,
+.speaker-scene[data-count="4"] .speaker-copy h2 {
+    font-size: calc(clamp(calc(30px * var(--resolution-scale)), 2.7vw, calc(52px * var(--resolution-scale))) * var(--user-type-scale));
+}
+.speaker-scene[data-count="3"] .speaker-copy p:last-child,
+.speaker-scene[data-count="4"] .speaker-copy p:last-child {
+    font-size: calc(clamp(calc(20px * var(--resolution-scale)), 1.45vw, calc(27px * var(--resolution-scale))) * var(--user-type-scale));
+}
+/* Fileira de 3-4: alturas iguais (stretch) e acento mais largo p/ TV. */
+.speaker-scene[data-count="3"] .speaker-stack,
+.speaker-scene[data-count="4"] .speaker-stack { align-items: stretch; }
+.speaker-scene[data-count="3"] .speaker-card,
+.speaker-scene[data-count="4"] .speaker-card { height: 100%; }
+.speaker-card { grid-template-columns: calc(12px * var(--resolution-scale)) minmax(0, 1fr); }
+.media-title-lower-third { grid-template-columns: calc(12px * var(--resolution-scale)) minmax(0, 1fr); }
+.speaker-scene[data-long-name="grow"] .speaker-copy h2 {
+    font-size: calc(clamp(calc(30px * var(--resolution-scale)), 2.6vw, calc(52px * var(--resolution-scale))) * var(--user-type-scale));
 }
 
 @media (max-width: 1180px) {
@@ -1218,7 +1256,7 @@ body[data-motion-engine="css"][data-motion="reduced"] .speaker-card.is-exiting {
     overflow: hidden;
     margin: 0;
     color: var(--media-title-section, var(--cover-teal));
-    font-size: calc(clamp(calc(13px * var(--resolution-scale)), 1.05vw, calc(19px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(clamp(calc(24px * var(--resolution-scale)), 1.9vw, calc(36px * var(--resolution-scale))) * var(--user-type-scale));
     font-weight: 800;
     letter-spacing: .08em;
     line-height: 1.15;
@@ -1232,7 +1270,7 @@ body[data-motion-engine="css"][data-motion="reduced"] .speaker-card.is-exiting {
     max-width: 100%;
     margin: 0;
     overflow: hidden;
-    font-size: calc(clamp(calc(19px * var(--resolution-scale)), 1.75vw, calc(32px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(clamp(calc(24px * var(--resolution-scale)), 2.3vw, calc(44px * var(--resolution-scale))) * var(--user-type-scale));
     line-height: 1.12;
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;

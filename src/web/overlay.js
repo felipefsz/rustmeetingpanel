@@ -656,7 +656,10 @@ function renderSpeakers(display, settings, animationLevel) {
             const timer = speakerExitTimers.get(card);
             if (timer) window.clearTimeout(timer);
             speakerExitTimers.delete(card);
-            window.PanelMotion?.cancel(card);
+            // Only cancel when re-entering from an exit. Cancelling on
+            // every sync (timer tick, SSE) raced the entrance animation
+            // and could leave the card as an empty white box.
+            if (wasExiting || !wasActive) window.PanelMotion?.cancel(card);
             card.classList.remove("is-exiting");
             card.classList.add("is-visible");
         }

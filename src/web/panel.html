@@ -487,8 +487,7 @@
                     <p class="eyebrow">Mídia selecionada</p>
                     <strong id="mediaPreviewTitle">Nenhuma mídia selecionada</strong>
                     <p class="control-help" id="mediaPreviewSource" data-i18n="addMediaHelp">Adicione uma imagem ou vídeo, ou escolha um material oficial.</p>
-                    <button class="preview-expand-toggle" id="mediaPreviewToggle" type="button" aria-expanded="false" aria-controls="mediaPreviewDetails"><span class="preview-expand-label" data-i18n="expandPreview">Detalhes</span><svg class="ui-collapsible-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
-                    <div class="preview-details media-overview-details" id="mediaPreviewDetails" role="region" aria-labelledby="mediaPreviewToggle" hidden></div>
+                    <button class="preview-expand-toggle" id="mediaPreviewToggle" type="button" aria-haspopup="dialog" aria-controls="mediaDetailsDialog"><span class="preview-expand-label" data-i18n="expandPreview">Detalhes</span></button>
                 </div>
                 <div class="media-show-bar" role="group" aria-label="Exibir mídia selecionada">
                     <button class="scene-button scene-cover media-show-button" id="mediaShowBtn" type="button" aria-pressed="false">
@@ -929,7 +928,9 @@
                 <p class="settings-group-heading" data-i18n="settingsGroupTimeline">Linha do tempo e ritmo</p>
                 <label><span data-i18n="timelineEnabledLabel">Linha do tempo</span><select id="timelineEnabled" name="timelineEnabled"><option value="true" data-i18n="enabled">Ativada</option><option value="false" data-i18n="disabled">Desativada</option></select></label>
                 <label><span data-i18n="timelineAutomaticLabel">Ritmo automático</span><select id="timelineAutomatic" name="timelineAutomatic"><option value="true" data-i18n="enabled">Ativado</option><option value="false" data-i18n="disabled">Desativado</option></select></label>
-                <label><span data-i18n="timelineOpeningLabel">Comentários iniciais</span><span class="settings-number-field"><input id="timelineOpeningSeconds" name="timelineOpeningSeconds" type="number" min="30" max="3600" step="30" inputmode="numeric"><span data-i18n="seconds">segundos</span></span></label>
+                <label><span data-i18n="timelineOpeningLabel">Cronômetro pré-reunião</span><span class="settings-number-field"><input id="timelineOpeningSeconds" name="timelineOpeningSeconds" type="number" min="30" max="3600" step="30" inputmode="numeric"><span data-i18n="seconds">segundos</span></span></label>
+                <label><span data-i18n="timelineOpeningCommentsLabel">Comentários iniciais</span><span class="settings-number-field"><input id="openingCommentsSeconds" name="openingCommentsSeconds" type="number" min="0" max="900" step="30" inputmode="numeric"><span data-i18n="seconds">segundos</span></span><small class="field-help" data-i18n="timelineOpeningCommentsHelp">Tempo dos comentários de abertura na linha do tempo. 0 usa o oficial: 1 minuto.</small></label>
+                <label><span data-i18n="timelineClosingCommentsLabel">Comentários finais</span><span class="settings-number-field"><input id="closingCommentsSeconds" name="closingCommentsSeconds" type="number" min="0" max="900" step="30" inputmode="numeric"><span data-i18n="seconds">segundos</span></span><small class="field-help" data-i18n="timelineClosingCommentsHelp">Tempo após o estudo bíblico na linha do tempo. 0 oculta esse bloco.</small></label>
                 <label><span data-i18n="timelineAutoPrepareLabel">Preparação automática</span><select id="timelineAutoPrepare" name="timelineAutoPrepare"><option value="true" data-i18n="enabled">Ativada</option><option value="false" data-i18n="disabled">Desativada</option></select></label>
                 <label><span data-i18n="timelineAutoStartOnHideLabel">Contar a parte ao ocultar a cena</span><select id="timelineAutoStartOnHide" name="timelineAutoStartOnHide"><option value="true" data-i18n="enabled">Ativada</option><option value="false" data-i18n="disabled">Desativada</option></select></label>
                 <label><span data-i18n="timelinePrepareLeadLabel">Antecedência do cântico</span><span class="settings-number-field"><input id="timelinePrepareLeadSeconds" name="timelinePrepareLeadSeconds" type="number" min="0" max="300" step="1" inputmode="numeric"><span data-i18n="seconds">segundos</span></span></label>
@@ -1240,6 +1241,16 @@
             <button type="button" class="button button-secondary" id="historyExport" data-i18n="historyExport">Exportar histórico (.txt)</button>
             <button type="button" class="button button-danger" id="historyClear" data-i18n="historyClear">Apagar histórico deste perfil</button>
             <button type="button" class="button button-modal-cancel" id="historyCancel" data-i18n="back">Voltar</button>
+        </footer>
+    </dialog>
+    <dialog id="mediaDetailsDialog" class="modal media-details-dialog" aria-labelledby="mediaDetailsTitle">
+        <header class="modal-heading">
+            <div><p class="eyebrow" data-i18n="expandPreview">Detalhes</p><h2 id="mediaDetailsTitle">Mídia selecionada</h2></div>
+            <button type="button" class="icon-button modal-close" id="mediaDetailsClose" aria-label="Fechar detalhes"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+        </header>
+        <div class="preview-details media-overview-details media-details-body" id="mediaPreviewDetails"></div>
+        <footer class="modal-actions">
+            <button type="button" class="button button-modal-cancel" id="mediaDetailsCancel" data-i18n="back">Voltar</button>
         </footer>
     </dialog>
     <section id="printSheet"></section>

@@ -96,6 +96,20 @@ async function writeSettings(settings) {
         assert.equal(activeNavigation.active, "program");
         assert(activeNavigation.top >= 55 && activeNavigation.top < 210, `Program shortcut did not reveal its card: ${activeNavigation.top}`);
         assert.equal(activeNavigation.markerColor, activeNavigation.buttonColor, "Rail marker must inherit the active section color");
+        const railScrollspy = await page.evaluate(() => ({
+            visible: [...document.querySelectorAll("#sectionRail [data-section-target].is-visible")].map(b => b.dataset.sectionTarget),
+            active: document.querySelector("#sectionRail .is-active")?.dataset.sectionTarget,
+            detailsDialog: Boolean(document.querySelector("#mediaDetailsDialog")),
+            barInside: (() => {
+                const sec = document.querySelector('[data-section-id="media"]').getBoundingClientRect();
+                const bar = document.querySelector(".media-show-bar").getBoundingClientRect();
+                return bar.bottom <= sec.bottom + 1 && bar.left >= sec.left - 1 && bar.right <= sec.right + 1;
+            })()
+        }));
+        assert(railScrollspy.visible.length >= 2, `Cards on screen must be colored in the rail: ${railScrollspy.visible}`);
+        assert.equal(railScrollspy.active, "program", "Clicked rail shortcut stays the selected highlight");
+        assert.equal(railScrollspy.detailsDialog, true, "Media details must be a standard modal");
+        assert.equal(railScrollspy.barInside, true, "Exibir bar must stay inside the media card");
 
         const presentation = page.locator('[data-section-id="presentation"]');
         await presentation.scrollIntoViewIfNeeded();
