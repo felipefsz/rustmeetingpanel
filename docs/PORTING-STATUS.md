@@ -31,5 +31,5 @@ remote no celular funcionando. CI verde; cargo test 95/95; clippy limpo.
 Rust oficial, Cargo na raiz, PS1 em `legacy/ps1/`. O corte foi a
 **v2.0.0**; a v2.0.1 foi a Camada 0 (correções pós-corte). Releases no
 GitHub (sem pasta `releases/` no repo): `v2.0.0`/`v2.0.1` (exe+Linux) e
-`v1.1.0-ps1` (legado). Depois: 2.2.0, 2.3.0, 2.4.0, 2.5.0 publicadas; 2.6.0 em
+`v1.1.0-ps1` (legado). Depois: 2.2.0, 2.3.0, 2.4.0, 2.5.0 e 2.6.0 publicadas; 2.7.0 em
 desenvolvimento.

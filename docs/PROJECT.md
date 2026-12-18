@@ -495,7 +495,7 @@ Documenta arquitetura completa de vídeo.
 ## 13. Roadmap Futuro
 
 > Resumo vivo em docs/ROADMAP.md. Desde esta seção: backend Rust
-> completo (branch `rust-migration`, aguardando corte), SSE, LAN
+> completo e oficial na `main` (corte feito na v2.0.0), SSE, LAN
 > autenticada com pareamento QR, remote mobile/PWA, janela do exe,
 > self-update e obs-websocket opcional — ou seja, o "compartilhamento
 > em rede local" da Fase 5 já existe no Rust.
@@ -547,7 +547,7 @@ Documenta arquitetura completa de vídeo.
 
 ### Project Quick Start
 - Path: `<repo-root>`
-- Current version: 2.6.0 (public: 2.5.0)
+- Current version: 2.7.0 in development (public: 2.6.0)
 - Port: 9387
 - Language: Rust (backend oficial na main, `src/*.rs`; PS1 legado em `legacy/ps1/`), HTML/CSS/JS (frontend)
 - No runtime frameworks; npm is used for checks and tests only

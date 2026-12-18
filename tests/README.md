@@ -39,9 +39,9 @@ para `tests/scratch/` e não é commitado). Scripts em `package.json`.
 
 ## Rust
 
-- Unitários no próprio crate (`#[cfg(test)]` em `src/**/*.rs`, 180 testes
-  anotados — 169 `#[test]` + 11 `#[tokio::test]` — contados em
-  2026-12-16): `cargo test --locked` na raiz.
+- Unitários no próprio crate (`#[cfg(test)]` em `src/**/*.rs`, 201 testes
+  anotados — 189 `#[test]` + 12 `#[tokio::test]` — contados em
+  2026-12-17): `cargo test --locked` na raiz.
 - `rust-parity.sh`: smoke de contrato contra o binário debug (health,
   state, timer, action, upload, calendar, sources/catalog status, 404/405).
 - CI `.github/workflows/rust.yml`: jobs `build-test` (build release + test

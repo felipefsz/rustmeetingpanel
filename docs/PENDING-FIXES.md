@@ -46,7 +46,7 @@ foram verificados no código/testes; o restante é o que falta de verdade.
       docs/SOAK-AND-VISUAL-CI.md e disparar `update_baselines`
       uma vez; PNG de baseline não viaja no push da integração
       (só texto/UTF-8), baseline nasce no CI como artefato.
-- [ ] Soak de 2h em release antes de publicar a 2.6.0:
+- [ ] Soak de 2h em release antes de publicar a 2.7.0 (reenquadrado; 2.6.0 já publicada sem ele):
       `cargo build --release --locked && npm run test:soak:long`
       (rodar no Linux; RSS/FD via /proc). Rodada de 20 min limpa
       em 2026-12-16: 30.204 ciclos, 0 falhas, sem vazamento.

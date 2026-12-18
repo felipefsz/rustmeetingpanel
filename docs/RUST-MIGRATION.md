@@ -11,7 +11,9 @@
 > `rust-migration` (95/95 testes, CI Windows+Ubuntu). Falta a validação
 > do Andrey no Windows/OBS, o ZIP de distribuição e a aprovação do
 > corte — até lá o PowerShell segue oficial em `main`. Estado vivo em
-> docs/PORTING-STATUS.md; pendências em docs/PENDING-FIXES.md. Além do
+> docs/PORTING-STATUS.md; pendências em docs/PENDING-FIXES.md.
+> **Hoje: corte feito, Rust oficial na `main` desde a v2.0.0**
+> (pública 2.6.0, dev 2.7.0); o bloco acima é registro datado. Além do
 > plano original entraram: SSE, janela do exe + tray, LAN com
 > pareamento QR/autenticação, remote mobile/PWA, self-update pelo
 > GitHub e obs-websocket opcional desligado por padrão.
@@ -254,7 +256,7 @@ upload. DESIGN.md corrigido: comentários iniciais = 1 min.
 
 Rust oficial na `main`, Cargo na raiz, PS1 em `legacy/ps1/`. O corte foi
 a **v2.0.0**; a v2.0.1 foi a Camada 0. Releases no GitHub (sem pasta
-`releases/`): 2.0.0, 2.0.1, 2.2.0, 2.3.0, 2.4.0 e 2.5.0 publicadas (Windows +
+`releases/`): 2.0.0, 2.0.1, 2.2.0, 2.3.0, 2.4.0, 2.5.0 e 2.6.0 publicadas (Windows +
 Linux); 2.7.0 em desenvolvimento. Notas do plano que **não** se
 confirmaram: `ts-rs`/`specta` não foram adotados (tipos seguem manuais
 dos dois lados) e há instalador (NSIS por usuário, Camada 5, além de

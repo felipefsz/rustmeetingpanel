@@ -16,6 +16,87 @@ configuração. Versão em desenvolvimento: v2.7.0 (pública: 2.6.0).
 > tudo coerente com a versão que vai sair. Nada de doc citando versão,
 > backend ou recurso que já mudou.**
 
+## Regras permanentes do Andrey
+
+- **Paleta intocável**: as cores atuais são exatamente o que Andrey quer;
+  melhore forma/comportamento, nunca a paleta. Referência visual: Astryx
+  (design system da Meta) + `DESIGN.md`; AWESOME DESIGN.MD só como
+  inspiração de padrões filtrada. Não é projeto oficial JW; mesma linha
+  editorial, inspiração em jw.org/wol/hub.
+- **Tudo sem custo**: nada de certificado/serviço pago; só alternativas
+  gratuitas. Dependência nova só segura, enxuta e justificada; usuário
+  comum não depende de rede além do necessário.
+- **Versões**: SemVer sem pular número nas releases; minor só com conteúdo
+  substancial (se estiver pouco, acumule na mesma versão). Release sempre
+  Windows+Linux juntos, texto PT e EN separados por uma linha `---`;
+  Andrey publica manualmente. Estado: pública **2.6.0**, dev **2.7.0**.
+- **Modo de trabalho**: "continuar" = sequência com subagentes em paralelo
+  + críticos de engenharia sênior e de design produto/UI/UX a cada fase,
+  testes no terminal sempre, push por bloco, não ignorar erros, funcional
+  primeiro. Respostas curtas (resultado, evidência, próximo passo);
+  rodadas pesadas conforme necessidade/pedido, sem desperdício de tokens.
+- **GitHub**: repo `felipefsz/rustmeetingpanel` (Andrey renomeia depois —
+  não renomeie nem mude o destino). Push por snapshot com card de
+  aprovação dele; a integração **não edita `.github/workflows/*` (403)** —
+  workflow só Andrey cola manualmente na `main`. Se o card expirar, nada
+  subiu: diga claramente e tente de novo com ele presente.
+- **Android pausado** ("app é luxo pra depois"): caminho futuro aprovado é
+  Tauri 2 mobile (reaproveita remote/app e Rust); Expo/Flutter descartados
+  pelo retrabalho, Capacitor é alternativa. Não retome sem ele liberar.
+- Não afirme verificação total sem ter feito: diga o que foi verificado,
+  o que não foi e o que só o CI ou o teste dele no PC/OBS/celular prova.
+
+## Ordem de leitura (agente novo)
+
+1. Este `AGENTS.md` inteiro. 2. `docs/ROADMAP.md` + `docs/PENDING-FIXES.md`
+(estado e pendências). 3. `docs/PROJECT.md` + `docs/DOMAIN-NOTES.md`
+(decisões e regras de domínio). 4. `docs/TECHNICAL-DOCUMENTATION.md`
+(contratos) antes de codar. 5. Visual: `DESIGN.md`, `PRODUCT.md`,
+`docs/UI-KIT.md`, `docs/ASTRYX-ADOPTION.md`. 6. Antes de release: todos
+os .md (regra no topo) + `CHANGELOG.md`. Legado PS1 e Android só se a
+tarefa pedir.
+
+## Índice de todos os .md
+
+Raiz: `AGENTS.md` (este mapa/regras) · `CLAUDE.md` (entrada Claude, aponta
+pra cá) · `README.md` (operar/instalar, estado) · `CHANGELOG.md` (por
+versão) · `DESIGN.md` (sistema visual/paleta) · `PRODUCT.md` (produto) ·
+`SECURITY.md` (segurança/LAN) · `THIRD-PARTY-NOTICES.md` (licenças).
+
+Docs: `docs/ROADMAP.md` (camadas/blocos por versão) ·
+`docs/PENDING-FIXES.md` (pendências dos críticos) · `docs/PROJECT.md`
+(decisões/documentação completa) · `docs/DOMAIN-NOTES.md` (regras de
+domínio JW/reunião) · `docs/TECHNICAL-DOCUMENTATION.md` (contratos) ·
+`docs/API-INVENTORY.md` (rotas /api/*) · `docs/UI-KIT.md` (componentes) ·
+`docs/ASTRYX-ADOPTION.md` (mapa Astryx) · `docs/APP-PLAN.md` (apps
+desktop/celular, decisão Tauri) · `docs/DISTRIBUTION.md` (distribuição
+grátis, canais, workflow por tag) · `docs/PACKAGING.md` (empacotamento) ·
+`docs/SIGNPATH.md` (assinatura gratuita, candidatura dele) ·
+`docs/DEPENDENCIES.md` (auditoria de dependências) ·
+`docs/EXTERNAL-REFERENCES.md` (repos/skills avaliados) ·
+`docs/JW-LIBRARY-NOTES.md` (interoperabilidade JW Library) ·
+`docs/DOWNLOAD-SPEC.md` (download de mídia) · `docs/REFRESH-SPEC.md`
+(pipeline /api/refresh) · `docs/TIMELINE-SPEC.md` (timeline automática) ·
+`docs/TIMER-SPEC.md` (temporizador) · `docs/REGEX-INVENTORY.md` (regex do
+porte) · `docs/PLAYLIST-FIXTURES.md` (fixtures .jwlplaylist) ·
+`docs/RUST-MIGRATION.md` (histórico da migração) ·
+`docs/PORTING-STATUS.md` (estado do porte, histórico) ·
+`docs/SOAK-AND-VISUAL-CI.md` (soak/baselines, visual.yml) ·
+`docs/STREAM-DECK.md` (automações locais).
+
+Outros: `legacy/ps1/README.md` (legado v1.1.0, sem manutenção) ·
+`packages/releases/README.md` (assets de release) · `tests/README.md`
+(testes por categoria) · `tests/fixtures/README.md` (fixtures de
+contrato) · `tests/fixtures/wol/README.md` (corpus WOL) ·
+`skills-muse/lean-panel-work/SKILL.md` (trabalho enxuto) ·
+`skills-muse/panel-design-critique/SKILL.md` (crítica de design) ·
+`apps/android/README.md` (scaffold Tauri guardado) ·
+`apps/android/HANDOFF-GOOGLE-AI.md` (dossiê Android) ·
+`apps/android-native/README.md` (Kotlin/Compose que funcionou) ·
+`apps/android-native/NOTICE.md` (avisos do nativo) ·
+`apps/android-native/public/assets/aistudio/HANDOFF-GOOGLE-AI_b88cd39e.md`
+(cópia do dossiê no app nativo).
+
 ## Mapa do projeto
 
 - `src/*.rs`: backend Rust oficial, um módulo por domínio (`main.rs`
@@ -94,7 +175,7 @@ local diferente.
   do GitHub do projeto com digest SHA-256 da API, health-check e
   rollback (`.old.exe`); sem digest, falha fechado; nenhum token
   embutido (Alpha baixa o ZIP via nightly.link).
-- Valide com `cargo test` na raiz (181/181 na última rodada) e clippy `-D warnings`;
+- Valide com `cargo test` na raiz (201/201 local na última rodada; CI pendente) e clippy `-D warnings`;
   dependência nova exige justificativa em `docs/DEPENDENCIES.md` e aviso em
   `THIRD-PARTY-NOTICES.md`.
 

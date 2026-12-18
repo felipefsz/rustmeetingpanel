@@ -1,4 +1,4 @@
-# Roteiro — Meeting Panel pós-v2.5.0
+# Roteiro — Meeting Panel (pública v2.6.0, dev v2.7.0)
 
 Atualizado 2026-12-16 (v2.6.0 publicada; v2.7.0 em desenvolvimento). Rust oficial na `main`, PS1 legado em `legacy/ps1/`. Camadas 0–5 fechadas no essencial. Funcional primeiro; Android é luxo pra depois (pausado).
 
@@ -68,13 +68,27 @@ sobe versão.
 - [x] Instalador Windows NSIS por usuário (packaging/meetingpanel.nsi).
 - [x] Pacote Linux .deb (scripts/package-deb.sh) e AppImage
       (scripts/package-appimage.sh) além do binário solto.
-- [x] CHANGELOG por versão. [x] Canal dev (pre-release) para
-      self-update ligado na v2.6.0 (SemVer com sufixo -dev, backup
-      antes do primeiro apply; automação por tag é texto pronto em
-      docs/DISTRIBUTION.md para colar no workflow).
+- [x] CHANGELOG por versão. [x] Canais de self-update: Estável,
+      Teste (pre-release, v2.6.0) e Alpha (build do Actions, v2.7.0),
+      backup antes do primeiro apply não-estável; automação por tag é
+      texto pronto em docs/DISTRIBUTION.md para colar no workflow.
 - [x] Página de download PT+EN (docs/download.html) com botões
       diretos, requisitos e aviso não-oficial; prints reais via
       scripts/screenshots.cjs (assets da release, fora do repo).
+
+## Bloco v2.7.0 (em desenvolvimento)
+- [x] Cânticos na timeline (tempo desde o play, último encerra, sem
+      duplicar inicial, nomenclatura "Cântico N. Nome"), preview
+      sincronizado com o overlay, mídias ao trocar de semana, cache
+      compartilhado entre congregações, vídeo sem legenda preferido.
+- [x] Mobile/app quase 1:1 (Mostrar mídias, lower thirds editáveis,
+      cântico inicial, botões flutuantes, preview no remote), semanas
+      atípicas marcadas no calendário com fluxo de confirmação, datas
+      de assembleia/Celebração/congresso automáticas do hub, WOL
+      atualiza ao iniciar, configurações reorganizadas.
+- [x] Canal Alpha (build do Actions) ao lado de Estável/Teste.
+- [ ] CI verde, teste do Andrey no PC/OBS/celular, conferência de
+      todos os .md e publicação por ele.
 
 ## Bloco v2.6.0 (publicada)
 - [x] Iniciar com o Windows/Linux (opt-in), SignPath (preparação),

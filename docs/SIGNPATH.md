@@ -35,7 +35,7 @@ publicar no momento certo. Contexto de custo/alternativas:
   (Plyr, qrcode-generator, Motion). Playwright é só teste (Apache-2.0,
   fora do runtime). Bibliotecas do sistema são permitidas.
 - [x] Já lançado na forma a assinar: `meetingpanel.exe` publicado nas
-  releases do GitHub (v2.5.0 pública); instalador NSIS por usuário em
+  releases do GitHub (v2.6.0 pública); instalador NSIS por usuário em
   `packaging/meetingpanel.nsi`. Artefatos a assinar: o exe e o
   instalador.
 - [x] Mantido ativamente e documentado: README, guia (`docs/guide.html`,
