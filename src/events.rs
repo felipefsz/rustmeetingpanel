@@ -34,12 +34,198 @@ use std::{
 const MAX_SSE_CLIENTS: usize = 64;
 static SSE_CLIENTS: AtomicUsize = AtomicUsize::new(0);
 
+/// Live overlay (OBS browser source) streams, identified by
+/// `?client=overlay&clientId=<random per page load>`. Exactly one
+/// client owns audio: the earliest eligible overlay still connected;
+/// every other overlay is a muted follower, and with no eligible
+/// overlay the panel preview owns it. Presence is only trusted from
+/// loopback with full snapshot access (the overlay page itself is
+/// localhost-only), so a paired view/operate device on the LAN can
+/// never steal audio by claiming `client=overlay`.
+#[derive(Clone)]
+struct OverlayClient {
+    id: String,
+    refs: usize,
+}
+
+static OVERLAY_CLIENTS: std::sync::LazyLock<
+    std::sync::Mutex<Vec<OverlayClient>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(Vec::new()));
+static PRESENCE_GENERATION: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
+#[derive(Clone)]
+pub struct AudioPresence {
+    pub clients: usize,
+    /// Elected overlay id, or "panel" when no overlay is eligible.
+    pub owner_client_id: String,
+    generation: u64,
+}
+
+impl AudioPresence {
+    pub fn owner(&self) -> &'static str {
+        if self.owner_client_id == "panel" { "panel" } else { "overlay" }
+    }
+}
+
+fn presence_snapshot(generation: u64) -> AudioPresence {
+    let clients = OVERLAY_CLIENTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    AudioPresence {
+        clients: clients.len(),
+        owner_client_id: clients.first()
+            .map(|client| client.id.clone())
+            .unwrap_or_else(|| "panel".to_string()),
+        generation,
+    }
+}
+
+pub fn audio_presence() -> AudioPresence {
+    presence_snapshot(PRESENCE_GENERATION.load(Ordering::SeqCst))
+}
+
+pub fn overlay_clients() -> usize {
+    audio_presence().clients
+}
+
+pub fn audio_owner() -> &'static str {
+    if overlay_clients() > 0 { "overlay" } else { "panel" }
+}
+
+pub fn audio_owner_client_id() -> String {
+    audio_presence().owner_client_id
+}
+
+pub fn is_overlay_client(id: &str) -> bool {
+    !id.is_empty() && OVERLAY_CLIENTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .any(|client| client.id == id)
+}
+
+fn valid_overlay_client_id(id: &str) -> bool {
+    (8..=64).contains(&id.len())
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+/// Overlay presence counts only from the local OBS/browser source:
+/// loopback, full snapshot, no paired session. Anything else (view or
+/// operate on the LAN, missing identity) is just a normal SSE client.
+fn overlay_eligible(
+    client: Option<&str>,
+    client_id: Option<&str>,
+    ip: Option<std::net::IpAddr>,
+    full_access: bool,
+    has_session: bool,
+) -> Option<String> {
+    if client != Some("overlay") || !full_access || has_session
+        || !ip.is_some_and(|ip| ip.is_loopback())
+    {
+        return None;
+    }
+    client_id.filter(|id| valid_overlay_client_id(id)).map(str::to_string)
+}
+
+fn register_overlay(id: &str) -> AudioPresence {
+    {
+        let mut clients = OVERLAY_CLIENTS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Same page reconnecting (EventSource retry) keeps its place
+        // in line; refcount covers old/new stream overlap.
+        if let Some(client) = clients.iter_mut().find(|client| client.id == id) {
+            client.refs += 1;
+        } else {
+            clients.push(OverlayClient { id: id.to_string(), refs: 1 });
+        }
+    }
+    let generation = PRESENCE_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    presence_snapshot(generation)
+}
+
+fn unregister_overlay(id: &str) -> AudioPresence {
+    {
+        let mut clients = OVERLAY_CLIENTS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(pos) = clients.iter().position(|client| client.id == id) {
+            clients[pos].refs = clients[pos].refs.saturating_sub(1);
+            if clients[pos].refs == 0 {
+                clients.remove(pos);
+            }
+        }
+    }
+    let generation = PRESENCE_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    presence_snapshot(generation)
+}
+
+/// Publish a presence change. Rapid open/close spawns several of
+/// these; the generation check inside the store lock makes every
+/// stale one a no-op, so an old "panel owns" can never land after a
+/// newer "overlay owns" (or vice versa). The position is frozen only
+/// on a real owner transition, extrapolated from the outgoing
+/// owner's last telemetry, so the incoming owner seeks to the same
+/// timestamp instead of the initial seekPosition or a repeated slice.
+fn publish_audio_owner(app: Arc<AppState>, presence: AudioPresence) {
+    tokio::spawn(async move {
+        app.store.update_quiet(|state| {
+            if presence.generation != PRESENCE_GENERATION.load(Ordering::SeqCst) {
+                return;
+            }
+            let video = &mut state["overlay"]["video"];
+            if !video.is_object() {
+                *video = serde_json::json!({});
+            }
+            let previous_owner = video["audioOwnerClientId"].as_str()
+                .filter(|id| !id.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| {
+                    if video["audioOwner"] == "overlay" {
+                        String::new()
+                    } else {
+                        "panel".to_string()
+                    }
+                });
+            if previous_owner != presence.owner_client_id
+                && video["playing"] == true
+                && video["status"] == "playing"
+            {
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64).unwrap_or(0);
+                let reported = video["telemetryAt"].as_i64().unwrap_or(0);
+                let elapsed = if reported > 0 {
+                    ((now_ms - reported) as f64 / 1000.0).clamp(0.0, 3.0)
+                } else { 0.0 };
+                let duration = video["duration"].as_f64().unwrap_or(0.0);
+                let mut position = video["currentTime"].as_f64().unwrap_or(0.0) + elapsed;
+                if duration > 0.0 { position = position.min(duration); }
+                video["currentTime"] = serde_json::json!(position);
+                video["telemetryAt"] = serde_json::json!(now_ms);
+            }
+            video["overlayClients"] = serde_json::json!(presence.clients);
+            video["audioOwner"] = serde_json::json!(presence.owner());
+            video["audioOwnerClientId"] = serde_json::json!(presence.owner_client_id);
+        }).await;
+    });
+}
+
 struct SseGuard {
     ip: std::net::IpAddr,
+    overlay_id: Option<String>,
+    app: Option<Arc<AppState>>,
 }
 impl Drop for SseGuard {
     fn drop(&mut self) {
         SSE_CLIENTS.fetch_sub(1, Ordering::SeqCst);
+        if let Some(id) = self.overlay_id.take() {
+            let presence = unregister_overlay(&id);
+            if let Some(app) = self.app.take() {
+                publish_audio_owner(app, presence);
+            }
+        }
         if let Ok(mut map) = SSE_PER_IP.lock() {
             if let Some(count) = map.get_mut(&self.ip) {
                 *count = count.saturating_sub(1);
@@ -70,6 +256,8 @@ fn reauth(session: Option<&str>, role: Option<&str>, current_reduced: bool) -> O
 
 pub async fn events(
     State(app): State<Arc<AppState>>,
+    axum::extract::Query(params): axum::extract::Query<
+        std::collections::HashMap<String, String>>,
     connect: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
     access: Option<Extension<crate::auth::SnapshotAccess>>,
     session: Option<Extension<crate::auth::SessionToken>>,
@@ -77,9 +265,15 @@ pub async fn events(
     // Paired "view" (or unknown role / missing extension, fail-closed)
     // streams the reduced projection; operate/loopback the full state.
     let reduced = access.map(|Extension(a)| a) != Some(crate::auth::SnapshotAccess::Full);
-    let ip = connect.map_or(std::net::IpAddr::from([127, 0, 0, 1]), |Extension(ConnectInfo(addr))| {
-        addr.ip()
-    });
+    let connect_ip = connect.as_ref().map(|Extension(ConnectInfo(addr))| addr.ip());
+    let overlay_id = overlay_eligible(
+        params.get("client").map(String::as_str),
+        params.get("clientId").map(String::as_str),
+        connect_ip,
+        !reduced,
+        session.is_some(),
+    );
+    let ip = connect_ip.unwrap_or_else(|| std::net::IpAddr::from([127, 0, 0, 1]));
     let per_ip_cap = if ip.is_loopback() { 32 } else { 8 };
     {
         let mut map = SSE_PER_IP
@@ -100,7 +294,11 @@ pub async fn events(
         }
         return (axum::http::StatusCode::TOO_MANY_REQUESTS, "Muitas conexões ao vivo.").into_response();
     }
-    let guard = SseGuard { ip };
+    if let Some(id) = &overlay_id {
+        let presence = register_overlay(id);
+        publish_audio_owner(app.clone(), presence);
+    }
+    let guard = SseGuard { ip, overlay_id, app: Some(app.clone()) };
     let session = session.map(|Extension(token)| token.0);
     // (receiver, last revision sent, first emission pending, reduced)
     // One stream: state/video on publish, ping every 15 s of quiet.
@@ -168,7 +366,46 @@ pub async fn events(
 }
 #[cfg(test)]
 mod tests {
-    use super::reauth;
+    use super::{overlay_eligible, reauth, register_overlay, unregister_overlay};
+
+    #[test]
+    fn overlay_election_first_wins_and_refcounts() {
+        let a = register_overlay("overlay-a-test");
+        assert_eq!(a.owner_client_id, "overlay-a-test");
+        let b = register_overlay("overlay-b-test");
+        assert_eq!(b.owner_client_id, "overlay-a-test", "second overlay is muted follower");
+        assert_eq!(b.clients, a.clients + 1);
+        // Reconnect overlap of the owner keeps its place.
+        let again = register_overlay("overlay-a-test");
+        assert_eq!(again.owner_client_id, "overlay-a-test");
+        let after_one_drop = unregister_overlay("overlay-a-test");
+        assert_eq!(after_one_drop.owner_client_id, "overlay-a-test");
+        let promoted = unregister_overlay("overlay-a-test");
+        assert_eq!(promoted.owner_client_id, "overlay-b-test");
+        let gone = unregister_overlay("overlay-b-test");
+        assert_eq!(gone.owner_client_id, "panel");
+        assert!(gone.generation > promoted.generation);
+    }
+
+    #[test]
+    fn overlay_presence_requires_local_full_access() {
+        let loopback: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+        let lan: std::net::IpAddr = "192.168.1.20".parse().unwrap();
+        assert_eq!(overlay_eligible(Some("overlay"), Some("client-123"),
+            Some(loopback), true, false).as_deref(), Some("client-123"));
+        // Só-ver / operate on the LAN, paired session, missing identity
+        // or missing connect info never steal audio.
+        assert!(overlay_eligible(Some("overlay"), Some("client-123"),
+            Some(lan), false, true).is_none());
+        assert!(overlay_eligible(Some("overlay"), Some("client-123"),
+            Some(lan), true, true).is_none());
+        assert!(overlay_eligible(Some("overlay"), None,
+            Some(loopback), true, false).is_none());
+        assert!(overlay_eligible(Some("overlay"), Some("client-123"),
+            None, true, false).is_none());
+        assert!(overlay_eligible(Some("panel"), Some("client-123"),
+            Some(loopback), true, false).is_none());
+    }
 
     #[test]
     fn reauth_ends_revoked_and_downgrades_role() {

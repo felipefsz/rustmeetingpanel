@@ -11,7 +11,6 @@ let mediaListSignature = "";
 let mediaPreviewSelectionId = null;
 let playlistReviewItems = [];
 let playlistReviewToken = "";
-let mediaSelectionNeedsPlay = false;
 let mediaOverviewDeleteMode = false;
 let pendingMediaDeleteIds = [];
 let mediaOverviewPage = 0;
@@ -348,16 +347,27 @@ function selectedMedia() {
     return availableMedia().find(item => item.id === mediaElements.mediaSource.value);
 }
 
+// Media really on air: visible video/image scene with a live session.
+// A residual url (hidden / scene switched) must not turn Exibir into
+// Atualizar nor mark an item active.
+function mediaOnAir() {
+    const ov = state?.overlay || {};
+    const video = ov.video || {};
+    return Boolean(ov.visible && (ov.mode === "video" || ov.mode === "image")
+        && video.url && video.sessionId
+        && !["idle", "ended", "error"].includes(String(video.status || "")));
+}
+
 function isSelectedMediaActive() {
     const item = selectedMedia();
     const active = state?.overlay?.video;
-    if (!item || !active?.url) return false;
+    if (!item || !mediaOnAir()) return false;
     return active.sourceId ? active.sourceId === item.id : active.url === item.url;
 }
 
 function isMediaItemActive(item) {
     const active = state?.overlay?.video;
-    if (!item || !active?.url) return false;
+    if (!item || !mediaOnAir()) return false;
     return active.sourceId ? active.sourceId === item.id : active.url === item.url;
 }
 
@@ -473,13 +483,21 @@ function renderMediaShowBar(item, active) {
     show.disabled = !item || item.available === false || !item.url;
     show.classList.toggle("is-active", active);
     show.setAttribute("aria-pressed", String(active));
+    // Arrows/select only choose while something is on air (lower-third
+    // pattern): Exibir becomes Atualizar and swaps the output on click.
+    const pendingUpdate = Boolean(!active && item && mediaOnAir());
+    show.classList.toggle("is-pending-update", pendingUpdate);
     if (mediaElements.mediaShowLabel) {
-        mediaElements.mediaShowLabel.textContent = active ? uiText("onAir", "No ar") : uiText("show", "Exibir");
+        mediaElements.mediaShowLabel.textContent = active
+            ? uiText("onAir", "No ar")
+            : pendingUpdate ? uiText("updateOnAir", "Atualizar") : uiText("show", "Exibir");
     }
     if (mediaElements.mediaShowHint) {
         mediaElements.mediaShowHint.textContent = active
             ? uiText("clickToHide", "Clique para tirar do ar")
-            : item?.title || uiText("selectedMediaOnObs", "Mídia selecionada no OBS");
+            : pendingUpdate
+                ? uiText("clickToUpdateOnAir", "Clique para trocar o que está no ar")
+                : item?.title || uiText("selectedMediaOnObs", "Mídia selecionada no OBS");
     }
     const isImage = item?.type === "image" && item.available !== false && Boolean(item.url);
     const titleOn = Boolean(active && isImage && state?.overlay?.video?.showTitle === true);
@@ -1026,7 +1044,11 @@ function renderMediaOverview() {
             show.className = "button button-modal-save media-overview-show";
             show.classList.toggle("is-active", active);
             show.setAttribute("aria-pressed", String(active));
-            show.textContent = active ? uiText("onAirClickHide", "No ar · clique para ocultar") : uiText("showOnObs", "Exibir no OBS");
+            show.textContent = active
+                ? uiText("onAirClickHide", "No ar · clique para ocultar")
+                : mediaOnAir()
+                    ? uiText("updateOnObs", "Atualizar no OBS")
+                    : uiText("showOnObs", "Exibir no OBS");
             show.disabled = item.available === false || !item.url;
             show.addEventListener("click", async event => {
                 event.stopPropagation();
@@ -1040,9 +1062,15 @@ function renderMediaOverview() {
                 titleToggle.className = "button button-secondary media-overview-title-toggle";
                 const titleActive = isActiveImage(item) && state?.overlay?.video?.showTitle === true;
                 titleToggle.setAttribute("aria-pressed", String(titleActive));
-                titleToggle.textContent = titleActive ? uiText("imageTitleOn", "Título visível") : uiText("imageTitleOff", "Título oculto");
+                titleToggle.textContent = titleActive
+                    ? uiText("imageTitleOn", "Título visível")
+                    : isActiveImage(item)
+                        ? uiText("imageTitleOff", "Título oculto")
+                        : uiText("showMediaTitle", "Exibir título");
                 titleToggle.title = uiText("toggleImageTitle", "Mostrar ou ocultar o título da imagem");
-                titleToggle.disabled = !isActiveImage(item);
+                // Same as outside the modal: title works off air too
+                // (setActiveImageTitle puts the image on, then titles).
+                titleToggle.disabled = item.available === false || !item.url;
                 titleToggle.addEventListener("click", async event => {
                     event.stopPropagation();
                     titleToggle.disabled = true;
@@ -1057,6 +1085,16 @@ function renderMediaOverview() {
                 });
                 actions.append(titleToggle);
             }
+            const detailsButton = document.createElement("button");
+            detailsButton.type = "button";
+            detailsButton.className = "button button-secondary media-overview-details-button";
+            detailsButton.textContent = uiText("expandPreview", "Detalhes");
+            detailsButton.setAttribute("aria-haspopup", "dialog");
+            detailsButton.addEventListener("click", event => {
+                event.stopPropagation();
+                openOverviewMediaDetails(item, context, detailsButton);
+            });
+            actions.append(detailsButton);
         }
         row.append(check, trigger);
         if (actions.childElementCount) row.append(actions);
@@ -1222,13 +1260,14 @@ async function playSelectedMedia() {
         renderMediaSource();
     }
 }
-async function changeMedia(offset) {
+function changeMedia(offset) {
     const items = availableMedia();
     if (!items.length) return;
     const index = items.findIndex(item => item.id === mediaElements.mediaSource.value);
     mediaElements.mediaSource.value = items[(index + offset + items.length) % items.length].id;
+    // Select only: with media on air the show bar becomes Atualizar;
+    // nothing swaps until the operator clicks it.
     renderMediaSource();
-    if (state?.overlay?.video?.url) await playSelectedMedia();
 }
 
 document.getElementById("mediaAdd").addEventListener("click", event => openMediaEditor(null, event.currentTarget));
@@ -1428,23 +1467,12 @@ mediaElements.mediaDeleteConfirmForm.addEventListener("submit", async event => {
 mediaElements.mediaPrevious.addEventListener("click", () => changeMedia(-1));
 mediaElements.mediaNext.addEventListener("click", () => changeMedia(1));
 mediaElements.mediaSource.addEventListener("change", () => {
-    mediaSelectionNeedsPlay = true;
+    // Select only, even with media on air: Exibir becomes Atualizar.
     renderMediaSource();
-    if (state?.overlay?.video?.url) {
-        // Selection changes already replace the active output. Do not leave
-        // the click guard armed after that automatic replacement.
-        mediaSelectionNeedsPlay = false;
-        void playSelectedMedia();
-    }
 });
 function toggleSelectedMediaShow() {
-    // A selection change may already be replacing the active item. Do not let
-    // the click that follows it cancel that replacement with an old stop.
-    if (mediaSelectionNeedsPlay) {
-        mediaSelectionNeedsPlay = false;
-        if (!isSelectedMediaActive()) void playSelectedMedia();
-        return;
-    }
+    // Active item: hide. Selected different item with output on air:
+    // Atualizar swaps it in. Nothing on air: Exibir puts it on.
     void (isSelectedMediaActive() ? videoAction("stop") : playSelectedMedia());
 }
 mediaElements.mediaShowBtn?.addEventListener("click", toggleSelectedMediaShow);
@@ -1470,6 +1498,29 @@ window.PanelI18n?.onChange(() => {
     renderMediaSource();
     if (mediaElements.mediaOverviewDialog?.open) renderMediaOverview();
 });
+
+// Panel is the audio/position owner only while no overlay client is
+// open (server: overlay.video.audioOwner). While owner, report the
+// preview clock so an overlay opening mid-song resumes at the same
+// timestamp; the server ignores reports from the non-owner.
+let panelTelemetryPending = false;
+window.setInterval(() => {
+    const video = state?.overlay?.video;
+    const element = document.getElementById("panelVideo");
+    if (panelTelemetryPending || !element || !video?.url
+        || video.mediaType === "image" || video.audioOwner !== "panel"
+        || !video.sessionId) return;
+    panelTelemetryPending = true;
+    request("/api/video", { method: "POST", body: JSON.stringify({
+        action: element.ended ? "ended" : "sync",
+        source: "panel",
+        sessionId: video.sessionId,
+        commandRevision: video.commandRevision || 0,
+        currentTime: element.currentTime || 0,
+        duration: Number.isFinite(element.duration) ? element.duration : 0,
+        status: element.paused ? "paused" : "playing"
+    }) }).catch(() => {}).finally(() => { panelTelemetryPending = false; });
+}, 250);
 
 document.getElementById("videoFileInput").addEventListener("change", event => {
     const file = event.target.files?.[0];

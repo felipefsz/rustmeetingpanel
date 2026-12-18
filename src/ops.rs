@@ -347,7 +347,10 @@ pub fn stop_video(state: &mut Value) {
         "volume": if volume.is_null() { json!(100) } else { volume },
         "sessionId": "", "commandRevision": 0, "status": "idle",
         "desiredPlaying": false, "observedStatus": "idle", "error": "",
-        "showTitle": false, "sectionKey": "neutral", "partId": ""
+        "showTitle": false, "sectionKey": "neutral", "partId": "",
+        "overlayClients": crate::events::overlay_clients(),
+        "audioOwner": crate::events::audio_owner(),
+        "audioOwnerClientId": crate::events::audio_owner_client_id()
     });
     if mode == "video" || mode == "image" {
         state["overlay"]["visible"] = json!(false);
@@ -613,26 +616,26 @@ mod tests {
         sim.advance(120);
         assert_eq!(timeline::elapsed_seconds(&st, &sim.now()), 0);
 
-        // Remove cover: 1 min opening comments; PC clock steps +1 h.
-        assert!(timeline::start_opening_comments(&mut st, sim.now(), "sess"));
-        sim.advance(30);
-        sim.step_pc_clock(3600);
-        sim.advance(30);
-        assert_eq!(timeline::elapsed_seconds(&st, &sim.now()), 60);
-
-        // Song play completes comments at exactly 60 and counts from play.
+        // Operator starts the song media; it counts from the play press.
         st["overlay"]["visible"] = json!(true);
         st["overlay"]["video"] = json!({"url": "/cache/song.mp4", "mediaType": "video",
             "sessionId": "vid1", "duration": 200, "currentTime": 0,
             "playing": true, "status": "loading", "sourceId": "song-open"});
         let media = json!({"role": "song", "number": 49, "occurrence": 0, "sourceId": "song-open"});
         assert!(timeline::set_automatic_media(&mut st, &media, sim.now(), "sess"));
-        assert_eq!(st["operation"]["timeline"]["actualCompletedSeconds"], 60);
         sim.advance(200);
         assert_eq!(timeline::elapsed_seconds(&st, &sim.now()), 200);
         st["overlay"]["video"]["currentTime"] = json!(200);
         st["overlay"]["video"]["status"] = json!("playing");
         assert!(timeline::sync_song_with_video(&mut st, sim.now()));
+        // Song ended: 1 min opening comments auto-start; PC clock +1 h.
+        assert_eq!(st["operation"]["timeline"]["activeItemId"], "opening-comments");
+        assert_eq!(st["operation"]["timeline"]["phase"], "running");
+        sim.advance(30);
+        sim.step_pc_clock(3600);
+        sim.advance(30);
+        assert_eq!(timeline::elapsed_seconds(&st, &sim.now()), 60);
+        assert!(timeline::complete_segment(&mut st, sim.now()));
         assert_eq!(st["operation"]["timeline"]["activeItemId"], "p1");
         assert_eq!(st["operation"]["timeline"]["phase"], "ready");
 

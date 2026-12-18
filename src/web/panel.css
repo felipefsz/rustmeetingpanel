@@ -6342,3 +6342,119 @@ dialog.media-details-dialog .modal-actions { padding-top: 14px; }
     color: var(--ink-soft, #686868); font-weight: 600;
 }
 .timeline-actions .button-quiet:hover { border-color: var(--line); }
+
+/* Overview/details modals: scrolled content must not leak above the
+   sticky heading (form padding left a transparent strip on top). */
+#mediaOverviewDialog .modal-heading {
+    margin-top: -24px;
+    padding-top: 24px;
+    background: var(--surface);
+}
+#mediaDetailsDialog .modal-heading {
+    margin-top: -20px;
+    padding-top: 20px;
+    background: var(--surface);
+}
+#mediaOverviewDialog > form { overflow: hidden; }
+#mediaOverviewDialog .media-overview-list { overscroll-behavior: contain; }
+.media-overview-details-button { min-height: 30px; padding: 6px 8px; white-space: nowrap; font-size: .68rem; }
+
+/* Rodada fluxo: Reiniciar com cor (discreto, não invisível). */
+.timeline-actions .button-quiet {
+    background: var(--month-accent-soft, var(--surface-soft));
+    border: 1px solid color-mix(in srgb, var(--month-line) 45%, var(--line));
+    color: var(--month-title);
+    font-weight: 750;
+}
+.timeline-actions .button-quiet:hover { border-color: var(--month-line); }
+/* Pre-selected = dashed only; solid is the active segment alone. */
+.timeline-segment[data-expected="true"] {
+    outline: 2px dashed color-mix(in srgb, var(--month-line) 80%, var(--line));
+    outline-offset: -3px;
+    background: var(--surface);
+    box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--month-line) 45%, transparent);
+}
+.timeline-segment[aria-current="step"] {
+    background: color-mix(in srgb, var(--month-line) 26%, var(--surface));
+}
+/* Half screen: meeting segmented aligned in one row with week picker. */
+@media (min-width: 761px) and (max-width: 1180px) {
+    .meeting-toolbar { flex-wrap: nowrap; gap: 10px; }
+    .meeting-type-label { display: none; }
+    .meeting-type-nav { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; }
+    .meeting-type-options { flex: 1 1 auto; }
+    .meeting-type-option { flex: 1 1 0; min-width: 0; padding-inline: 6px; white-space: nowrap; }
+    .meeting-type-nav .control-help { max-width: 92px; }
+    .meeting-toolbar .summary-actions { flex: 0 0 auto; flex-wrap: nowrap; }
+    .meeting-toolbar .summary-actions > .button,
+    .meeting-toolbar .week-picker > :is(summary, [data-ui-trigger]) {
+        min-height: 44px; padding-inline: 10px; white-space: nowrap;
+    }
+}
+
+/* ---- Rodada 4 final: timeline signal, toasts, reset, details ---- */
+/* Active segment: the ONE solid signal, unequivocal at a glance. */
+.timeline-segment[data-active="true"] {
+    color: var(--ink);
+    background: color-mix(in srgb, var(--month-line) 34%, var(--surface));
+    outline: 2px solid var(--month-line);
+    outline-offset: -2px;
+    box-shadow: inset 0 -4px 0 var(--month-line);
+}
+.timeline-segment[data-active="true"] .timeline-segment-title { font-weight: 900; }
+.timeline-segment-hint.is-counting {
+    width: fit-content;
+    padding: 1px 7px;
+    border-radius: 999px;
+    color: var(--surface);
+    background: var(--month-line);
+    font-size: .64rem;
+    letter-spacing: .02em;
+}
+/* Pre-selected: dashed only, no fill/shadow competing with active. */
+.timeline-segment[data-expected="true"] {
+    background: transparent;
+    outline: 2px dashed color-mix(in srgb, var(--month-line) 65%, var(--line));
+    outline-offset: -3px;
+    box-shadow: none;
+}
+.timeline-segment[data-expected="true"].is-closing-flow {
+    outline: 2px dashed color-mix(in srgb, var(--life, var(--month-line)) 65%, var(--line));
+    outline-offset: -3px;
+}
+/* Action labels wrap instead of truncating ("Mostrar cron…"). */
+.timeline-segment.is-opening-flow { min-width: 136px; }
+.timeline-segment-hint {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: break-word;
+    line-height: 1.25;
+    text-overflow: clip;
+}
+/* Toasts: short stack, never a pile over the cover/top of the panel. */
+.toast-region { max-height: min(42dvh, 320px); overflow: hidden; }
+@media (max-width: 1100px) {
+    .toast-region, #priorityHud .toast-region {
+        top: calc(var(--live-hud-top, 0px) + 76px);
+        max-height: min(34dvh, 260px);
+    }
+}
+body:has(.week-picker[open]) .toast-region { max-height: min(34dvh, 260px); }
+/* Reiniciar: real color, discreet but never invisible/gray. */
+.timeline-actions .button-quiet {
+    background: color-mix(in srgb, var(--gold) 24%, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--gold) 72%, var(--line));
+    color: var(--ink);
+    font-weight: 800;
+}
+.timeline-actions .button-quiet:hover,
+.timeline-actions .button-quiet:focus-visible {
+    background: color-mix(in srgb, var(--gold) 36%, var(--surface));
+    border-color: var(--gold);
+}
+/* Details buttons: 44px touch target everywhere. */
+.preview-expand-toggle,
+.media-overview-details-button {
+    min-height: 44px;
+    padding: 8px 14px;
+}

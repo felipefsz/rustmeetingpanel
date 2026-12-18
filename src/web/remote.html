@@ -232,7 +232,7 @@
   #thumbPart.active{background:var(--gold);border-color:var(--gold);color:#292929;box-shadow:none}
   #thumbHide.active{background:#6f6b66;border-color:#6f6b66;color:#fff;box-shadow:none}
 
-  .toast{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:9;
+  .toast{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:12;
     max-width:612px;margin:0 auto;display:flex;align-items:center;gap:10px;
     background:var(--surface);color:var(--ink);border:1px solid var(--line);border-left:3px solid var(--wine);
     border-radius:var(--ui-radius-element);padding:8px 6px 8px 14px;font-weight:600;box-shadow:var(--ui-shadow-popover);
@@ -241,7 +241,8 @@
   .toast span{flex:1;min-width:0}
   .toast button{width:44px;height:44px;min-height:44px;padding:0;border:0;background:transparent;color:var(--ink-soft)}
   body.dock-on .toast{bottom:calc(148px + env(safe-area-inset-bottom))}
-  body[data-view="media"] .toast{bottom:calc(160px + env(safe-area-inset-bottom))}
+  body[data-view="media"] .toast{bottom:calc(168px + env(safe-area-inset-bottom))}
+  @media(min-width:768px){body[data-view="media"] .toast{bottom:calc(188px + env(safe-area-inset-bottom))}}
   .toast.ok{border-left-color:var(--ok)}
   .toast.info{border-left-color:var(--teal)}
   .toast.info svg{stroke:var(--accent-text)}
@@ -328,8 +329,10 @@
     box-shadow:inset 0 0 0 1px var(--accent-text)}
   .media-state-indicator{flex:1 1 auto;min-width:0;display:inline-flex;align-items:center;
     justify-content:center;min-height:44px;padding:8px 10px;font-size:.84375rem;font-weight:700;
-    color:var(--ink-soft);background:var(--surface-soft);border:1px dashed var(--line);
+    color:var(--ink);background:var(--surface-soft);border:1px solid var(--line);
     border-radius:var(--ui-radius-inner)}
+  .media-state-indicator.is-on{background:var(--teal-soft);border-color:var(--accent-text);
+    box-shadow:inset 0 0 0 1px var(--accent-text)}
   .media-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 10px}
   .media-actions .primary{grid-column:1/-1}
   .media-actions button.danger{color:var(--danger-text);border-color:color-mix(in oklch,var(--wine) 45%,var(--line))}
@@ -745,8 +748,8 @@
 <nav class="tabbar" id="tabbar" aria-label="Seções do controle">
   <span class="tab-thumb" aria-hidden="true"></span>
   <button type="button" data-tab="home" aria-current="page"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 11 8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg>Início</button>
-  <button type="button" data-tab="parts"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>Partes<span class="tab-badge" id="badgeParts" hidden aria-label="parte no ar"></span></button>
-  <button type="button" data-tab="media"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>Mídias<span class="tab-badge" id="badgeMedia" hidden aria-label="mídia no ar"></span></button>
+  <button type="button" data-tab="parts"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>Partes<span class="tab-badge" id="badgeParts" hidden aria-label="parte no ar" title="Parte no ar">✓</span></button>
+  <button type="button" data-tab="media"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>Mídias<span class="tab-badge" id="badgeMedia" hidden aria-label="mídia no ar" title="Mídia no ar">▶</span></button>
   <button type="button" data-tab="more"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>Mais<span class="tab-badge" id="badgeMore" hidden aria-label="modo ensaio" style="background:var(--gold);color:#292929">!</span></button>
 </nav>
 
@@ -873,6 +876,7 @@
 <script src="/ui-kit.js"></script>
 <script>
 "use strict";
+let guidedStep = null;
 let state = null, revision = -1, toastTimer = 0, connState = "connecting", browserOffline = false, readonly = true, sessionKnown = false, currentView = "home";
 let selectedMediaId = "", editingMediaItem = null, editingSpeakerIndex = -1;
 let songCatalog = [], songCatalogStatus = "idle", selectedSongNumber = 0;
@@ -922,7 +926,7 @@ function applyConnButtons() {
   document.querySelectorAll("section button, .thumbbar button").forEach((b) => {
     if (b.closest("[data-theme-seg], [data-lang-seg], [data-font-seg]") || b.id === "moreReconnect" || b.id === "miniStage") return;
     let off = connState === "down" || readonly;
-    if (b.id === "songPause" || b.id === "songStop") off = off || !state?.overlay?.video?.url;
+    if (b.id === "songPause" || b.id === "songStop") off = off || !mediaOnAir();
     if (b.id === "mediaShowTitleBtn") off = off || !mediaTitleTarget();
     if (b.id === "mediaPrevBtn" || b.id === "mediaNextBtn") off = off || mediaItems().length < 2;
     if (b.id === "mediaShowBtn" || b.id === "mediaEditBtn" || b.id === "mediaDeleteBtn") {
@@ -930,9 +934,10 @@ function applyConnButtons() {
     }
     if (b.id === "mediaDeleteBtn") off = off || Boolean(selectedMediaItem()?.official);
     if (b.id === "ltBatchShow") off = off || !ltBatchSelection.size;
-    if (b.id === "homeNext" || b.id === "nextPart" || b.id === "thumbNext") {
+    if (b.id === "nextPart" || b.id === "thumbNext") {
       off = off || !programParts()[selectedIdx() + 1];
     }
+    if (b.id === "homeNext") off = off || !guidedStep || guidedStep.disabled;
     if (b.id === "prevPart") off = off || selectedIdx() <= 0;
     if (b.id === "partBtn" || b.id === "thumbPart") off = off || !programParts().length;
     if (["timerToggle", "timerMinus", "timerPlus", "timerReset", "thumbTimer"].includes(b.id)) {
@@ -1363,7 +1368,7 @@ function openActions(eyebrow, title, actions) {
   if ($("actionsDialog").open) return;
   if (readonly) {
     actions = actions.filter((a) => a
-      && !/^(Exibir|Tocar|Tirar|Parar|Editar|Excluir|Usar como)/.test(a[0]));
+      && !/^(Exibir|Tocar|Tirar|Parar|Editar|Excluir|Usar como|Iniciar|Mostrar)/.test(a[0]));
     if (!actions.length) return;
   }
   $("actionsEyebrow").textContent = eyebrow;
@@ -1445,13 +1450,22 @@ $("partsSearchClear").addEventListener("click", () => {
 // O que está na tela, nomeado e coerente em mini-stage, selo e badges:
 // lower third conta, vídeo pausado é qualificado e ensaio nunca diz
 // "No ar" — diz "Ensaio: X".
+// Mídia realmente no ar: cena de vídeo/imagem visível com sessão viva.
+// URL residual (ocultada/trocada de cena) não conta — é o que decide
+// Exibir x Atualizar, badges e Pausar/Parar.
+function mediaOnAir() {
+  const ov = state?.overlay || {}, video = ov.video || {};
+  return Boolean(ov.visible && (ov.mode === "video" || ov.mode === "image")
+    && video.url && video.sessionId
+    && !["idle", "ended", "error"].includes(String(video.status || "")));
+}
 function airDescriptor() {
   const ov = state?.overlay || {}, video = ov.video || {};
   const rehearsal = Boolean(state?.operation?.rehearsal);
   const speakerNames = (ov.activeSpeakerIndices || [])
     .map((i) => ov.speakers?.[i]?.name).filter(Boolean);
   let d;
-  if (video.url) {
+  if (mediaOnAir()) {
     const paused = video.playing === false;
     d = { kind: "video", mode: paused ? "Vídeo pausado" : "Vídeo", title: video.title || "Vídeo", tab: "media", paused, short: video.title || "Vídeo" };
   } else if (speakerNames.length) {
@@ -1536,6 +1550,181 @@ function timelineKindLabel(kind) {
   return { song: "Cântico", opening: "Comentários iniciais", closing: "Comentários finais",
     part: "Parte", timer: "Cronômetro" }[kind] || "Parte";
 }
+// Parte no ar: tocar outra só seleciona; o botão Parte vira Atualizar
+// (mesma lógica do painel/lower thirds). Sem parte no ar, toque exibe.
+function partOnAir() {
+  const ov = state?.overlay || {};
+  return Boolean(ov.visible && ov.mode === "part" && ov.activePartId);
+}
+function tapPart(part, btn) {
+  if (partOnAir() && part.id !== state.overlay.activePartId) {
+    post("/api/action", { action: "select", partId: part.id },
+      { button: btn, toastLabel: true,
+        plan: () => ({ body: { action: "select", partId: part.id },
+          patch: { selectedPartId: part.id },
+          label: "Selecionada: " + (part.title || "Parte") + " — toque Atualizar parte" }) });
+  } else sendScene({ kind: "part", partId: part.id }, btn);
+}
+async function startCommentsRemote(kind, btn) {
+  if (readonly) { toast("Somente leitura neste aparelho."); return; }
+  const tl = state?.operation?.timeline || {};
+  if (tl.activeItemId === kind + "-comments" && tl.phase === "running") {
+    toast(kind === "closing" ? "Comentários finais já estão contando."
+      : "Comentários iniciais já estão contando.", { ok: true, duration: 3000 });
+    return;
+  }
+  // Backend first (same as panel): opening uses timelineOpeningStart,
+  // closing timelineClosingStart — the card timer only starts after
+  // the segment is armed, so time lands on the right row.
+  const armed = await post("/api/action",
+    { action: kind === "closing" ? "timelineClosingStart" : "timelineOpeningStart" },
+    { button: btn });
+  if (!armed) return;
+  const seconds = kind === "closing"
+    ? Math.max(1, Math.min(900, Number(state?.settings?.closingCommentsSeconds) || 180))
+    : Math.max(1, Math.min(900, Number(state?.settings?.openingCommentsSeconds) || 60));
+  await post("/api/timer", { action: "setDuration", value: seconds }, { button: btn });
+  await post("/api/timer", { action: "start" },
+    { button: btn, log: kind === "closing" ? "Comentários finais contando" : "Comentários iniciais contando" });
+}
+// Fluxo guiado (mesma ordem do painel): Mostrar cronômetro ->
+// Iniciar cronômetro -> capa -> Iniciar mídia -> comentários ->
+// próxima parte -> comentários finais -> cântico final.
+function timelineItemsRemote() {
+  const tl = state?.operation?.timeline || {};
+  return (Array.isArray(tl.schedule) ? tl.schedule : []).filter((i) => i && i.id);
+}
+function songForTimelineItem(item) {
+  const list = songs();
+  if (!item) return list[0] || null;
+  return list.find((sg) => item.id && (sg.id === item.id || sg.sourceId === item.id))
+    || list.find((sg) => Number(sg.number) === Number(item.number)
+      && (item.occurrence == null || Number(sg.occurrence ?? 0) === Number(item.occurrence)
+        || (Number(item.occurrence) === 0 && Number(sg.occurrence) === 1)))
+    || null;
+}
+function playSongRemote(song, btn) {
+  if (!song) { tabsCtl.show("media"); toast("Sem cântico carregado. Escolha um cântico na aba Mídias."); return; }
+  const title = song.title || ("Cântico " + song.number);
+  post("/api/video", {
+    action: "play", id: song.id || "", sourceId: song.sourceId || song.id || "",
+    url: song.url || song.videoUrl || "", title,
+    poster: song.poster || song.videoPoster || "",
+    duration: Number(song.duration) || 0, sectionKey: "song"
+  }, { button: btn });
+}
+function guidedStepFor() {
+  const ov = state?.overlay || {};
+  const tl = state?.operation?.timeline || {};
+  const phase = String(tl.phase || "idle");
+  const activeId = String(tl.activeItemId || "");
+  const expectedId = String(tl.expectedItemId || "");
+  const items = timelineItemsRemote();
+  const active = items.find((i) => i.id === activeId);
+  const expected = items.find((i) => i.id === expectedId);
+  const program = programParts();
+  const nextPart = program[selectedIdx() + 1];
+  const timerOn = Boolean(ov.visible && ov.mode === "timer");
+  const coverOn = Boolean(ov.visible && ov.mode === "cover");
+  const hasTimerStep = state?.settings?.timelineTimerStepEnabled !== false
+    && items.some((i) => i.id === "pre-meeting-timer");
+  const openingSong = songForTimelineItem(items.find((i) => i.kind === "song"));
+  const mediaStep = { kind: "media", label: "Iniciar mídia",
+    sub: openingSong ? (openingSong.title || "Cântico " + openingSong.number)
+      : "Sem cântico carregado" };
+  if (!state?.meeting || !program.length) {
+    return { kind: "week", label: "Escolher semana", sub: "Nenhuma reunião carregada" };
+  }
+  if (phase === "complete") {
+    return { kind: "done", label: "Reunião concluída", sub: "Linha do tempo encerrada", disabled: true };
+  }
+  if (phase === "idle") {
+    if (hasTimerStep) {
+      if (state?.timer?.status === "running") return mediaStep;
+      return timerOn
+        ? { kind: "startTimer", label: "Iniciar cronômetro", sub: "Contagem pré-reunião" }
+        : { kind: "showTimer", label: "Mostrar cronômetro", sub: "Antes do cântico inicial" };
+    }
+    return coverOn ? mediaStep
+      : { kind: "cover", label: "Mostrar capa", sub: mediaStep.sub };
+  }
+  if (activeId === "pre-meeting-timer") {
+    return phase === "running" ? mediaStep
+      : { kind: "startTimer", label: "Iniciar cronômetro", sub: "Contagem pré-reunião" };
+  }
+  if (phase === "waiting" && active?.kind === "song") {
+    return coverOn ? mediaStep
+      : { kind: "cover", label: "Mostrar capa", sub: mediaStep.sub };
+  }
+  if (activeId === "opening-comments" && phase !== "running") {
+    return { kind: "opening", label: "Iniciar comentários iniciais", sub: "1 minuto" };
+  }
+  const closingIdx = items.findIndex((i) => i.id === "closing-comments");
+  const idxOf = (id) => items.findIndex((i) => i.id === id);
+  const closingUnlocked = closingIdx > 0 && (
+    (tl.completedItemIds || []).some((id) => idxOf(id) >= closingIdx - 1)
+    || idxOf(tl.lastCompletedItemId) > closingIdx - 1
+    || idxOf(activeId) > closingIdx - 1
+    || idxOf(expectedId) > closingIdx);
+  if (closingUnlocked && phase !== "running"
+      && (activeId === "closing-comments" || expectedId === "closing-comments")) {
+    return { kind: "closing", label: "Iniciar comentários finais", sub: "Depois do estudo bíblico" };
+  }
+  if (partOnAir()) {
+    return { kind: "hidePart", label: "Ocultar parte",
+      sub: nextPart ? "Próxima: " + (nextPart.title || "Parte") : "Fim do programa" };
+  }
+  const songItem = expected?.kind === "song" ? expected
+    : active?.kind === "song" && phase !== "media" ? active : null;
+  if (songItem && !mediaOnAir()) {
+    const song = songForTimelineItem(songItem);
+    return { kind: "song", label: "Exibir mídia", item: songItem,
+      sub: song ? (song.title || "Cântico " + song.number) : "Sem cântico carregado" };
+  }
+  const target = program[selectedIdx()] || nextPart;
+  return { kind: "part", label: "Mostrar próxima parte",
+    sub: target ? (target.title || "Parte") : "Nenhuma — fim do programa",
+    disabled: !target };
+}
+async function runGuidedStep(btn) {
+  const step = guidedStepFor();
+  if (!step || step.disabled) return;
+  if (step.kind === "week") { $("chooseWeekBtn").click(); return; }
+  if (readonly) { toast("Somente leitura neste aparelho."); return; }
+  if (step.kind === "showTimer" || step.kind === "cover") {
+    sendScene({ kind: step.kind === "cover" ? "cover" : "timer" }, btn);
+  } else if (step.kind === "startTimer") {
+    if (!sceneIsActive("timer")) await sendScene({ kind: "timer" }, btn);
+    if (!(Number(state?.timer?.durationSeconds) > 0)) {
+      await post("/api/timer", { action: "setDuration",
+        value: Number(state?.settings?.timelineOpeningSeconds) || 300 }, { button: btn });
+    }
+    await post("/api/timer", { action: "start" },
+      { button: btn, log: "Cronômetro pré-reunião contando" });
+  } else if (step.kind === "media") {
+    playSongRemote(songForTimelineItem(
+      timelineItemsRemote().find((i) => i.kind === "song")), btn);
+  } else if (step.kind === "song") {
+    playSongRemote(songForTimelineItem(step.item), btn);
+  } else if (step.kind === "opening" || step.kind === "closing") {
+    startCommentsRemote(step.kind, btn);
+  } else if (step.kind === "hidePart") {
+    const program = programParts();
+    const idx = program.findIndex((part) => part.id === state?.overlay?.activePartId);
+    const hidden = await sendScene({ kind: "hide" }, btn);
+    const next = idx >= 0 ? program[idx + 1] : null;
+    if (hidden && next) {
+      post("/api/action", { action: "select", partId: next.id },
+        { button: btn, toastLabel: true,
+          plan: () => ({ body: { action: "select", partId: next.id },
+            patch: { selectedPartId: next.id },
+            label: "Selecionada: " + (next.title || "Parte") }) });
+    }
+  } else if (step.kind === "part") {
+    const target = programParts()[selectedIdx()] || programParts()[selectedIdx() + 1];
+    if (target) sendScene({ kind: "part", partId: target.id }, btn);
+  }
+}
 function renderTimeline() {
   const tl = state?.operation?.timeline || {};
   const items = (Array.isArray(tl.schedule) ? tl.schedule : []).filter((i) => i && i.id);
@@ -1559,17 +1748,32 @@ function renderTimeline() {
         const status = item.id === activeId ? "agora"
           : completed.has(item.id) ? "feito"
           : item.id === selectedId ? "primeiro" : "";
+        const actionable = item.kind === "song"
+          || (!readonly && (Boolean(part) || ["opening-comments", "closing-comments",
+          "pre-meeting-timer"].includes(item.id)));
         const btn = itemButton(title,
           [timelineKindLabel(item.kind), dur ? fmt(dur) : "", status].filter(Boolean).join(" · "),
           item.id === activeId,
-          (b) => { if (part) sendScene({ kind: "part", partId: part.id }, b); },
+          (b) => {
+            if (part) tapPart(part, b);
+            else if (item.id === "closing-comments") startCommentsRemote("closing", b);
+            else if (item.id === "opening-comments") startCommentsRemote("opening", b);
+            else if (item.id === "pre-meeting-timer") sendScene({ kind: "timer" }, b);
+            else if (item.kind === "song") tabsCtl.show("media");
+          },
           item.kind === "song" ? "song" : "media",
-          { selected: item.id === selectedId, airLabel: "agora", static: !part });
+          { selected: item.id === selectedId, airLabel: "agora", static: !actionable });
         btn.classList.add("tl-item");
         if (completed.has(item.id)) btn.classList.add("done");
         btn.dataset.key = "tl:" + item.id;
         attachLongPress(btn, () => openActions("Linha do tempo", title, [
-          part && ["Exibir parte no OBS", () => sendScene({ kind: "part", partId: part.id }, btn)],
+          part && !readonly && ["Exibir parte no OBS", () => sendScene({ kind: "part", partId: part.id }, btn)],
+          item.id === "closing-comments" && !readonly &&
+            ["Iniciar comentários finais", () => startCommentsRemote("closing", btn)],
+          item.id === "opening-comments" && !readonly &&
+            ["Iniciar comentários iniciais", () => startCommentsRemote("opening", btn)],
+          item.id === "opening-comments" && !readonly && ["Mostrar capa", () => sendScene({ kind: "cover" }, btn)],
+          item.id === "pre-meeting-timer" && !readonly && ["Mostrar/ocultar cronômetro", () => sendScene({ kind: "timer" }, btn)],
           item.kind === "song" && ["Ver cânticos", () => tabsCtl.show("media")],
           !readonly && ["Editar cronômetro", () => {
             tabsCtl.show("home"); $("timerMinutes").focus({ preventScroll: false });
@@ -1602,13 +1806,15 @@ function render() {
   $("rehearsalSeal").hidden = !d.rehearsal;
   const badgeMore = $("badgeMore");
   badgeMore.hidden = !(d.rehearsal || (ov.activeSpeakerIndices || []).length);
-  badgeMore.textContent = d.rehearsal ? "!" : "";
+  badgeMore.textContent = d.rehearsal ? "!" : "LT";
   badgeMore.style.cssText = d.rehearsal ? "background:var(--gold);color:#292929" : "";
   badgeMore.setAttribute("aria-label", d.rehearsal ? "modo ensaio" : "lower third no ar");
   $("badgeParts").hidden = !(ov.visible && ov.mode === "part");
-  $("badgeMedia").hidden = !video.url;
+  $("badgeMedia").hidden = !mediaOnAir();
+  $("badgeMedia").textContent = video.playing === false ? "❚❚" : "▶";
   $("badgeMedia").setAttribute("aria-label", video.playing === false ? "mídia pausada" : "mídia no ar");
-  $("songPauseLabel").textContent = video.url && video.playing === false ? "Retomar" : "Pausar";
+  $("badgeMedia").title = video.playing === false ? "Mídia pausada" : "Mídia no ar";
+  $("songPauseLabel").textContent = mediaOnAir() && video.playing === false ? "Retomar" : "Pausar";
 
   const stage = $("miniStage");
   stage.dataset.kind = d.kind;
@@ -1634,7 +1840,12 @@ function render() {
   $("coverHint").textContent = sceneOn.cover ? "No ar · toque para ocultar" : "Data e leitura";
   $("hideHint").textContent = sceneOn.hide ? "Oculto · nada no ar" : "Tela transparente";
   $("timerHint").textContent = sceneOn.timer ? "No ar · toque para ocultar" : "Relógio da reunião";
-  $("partHint").textContent = sceneOn.part
+  const partNeedsUpdate = partOnAir() && selected && selected.id !== ov.activePartId;
+  document.querySelector("#partBtn .scene-label").textContent =
+    partNeedsUpdate ? "Atualizar parte" : "Parte";
+  $("partHint").textContent = partNeedsUpdate
+    ? "Selecionada: " + (selected.title || "Parte") + " · toque para atualizar"
+    : sceneOn.part
     ? "No ar · " + (selected?.title || "Programa selecionado")
     : selected?.title || "Programa selecionado";
   $("qrHint").textContent = sceneOn.qr
@@ -1646,8 +1857,11 @@ function render() {
   const nextPart = program[currentIdx + 1];
   const behavior = nextCueBehavior();
   const verb = !nextPart ? "" : behavior === "air" ? "exibir" : behavior === "preview" ? "preparar" : "";
-  $("homeNextKind").textContent = verb ? "Próxima parte · " + verb : "Próxima parte";
-  $("homeNextLabel").textContent = nextPart ? (nextPart.title || "Parte") : "Nenhuma — fim do programa";
+  guidedStep = guidedStepFor();
+  $("homeNextKind").textContent = guidedStep.label;
+  $("homeNextLabel").textContent = guidedStep.sub || "";
+  $("homeNext").setAttribute("aria-label",
+    guidedStep.label + (guidedStep.sub ? ": " + guidedStep.sub : ""));
   const nextLabel = nextPart
     ? (verb ? verb[0].toUpperCase() + verb.slice(1) + " próxima: " : "Próxima: ") + (nextPart.title || "parte")
     : "Próxima";
@@ -1670,12 +1884,12 @@ function render() {
         const status = i === currentIdx + 1 ? "próxima" : currentIdx >= 0 && i < currentIdx ? "concluída" : "";
         const meta = [status, part.duration, part.section].filter(Boolean).join(" · ");
         const btn = itemButton(part.title || "Parte", meta, active,
-          (b) => sendScene({ kind: "part", partId: part.id }, b), i + 1,
+          (b) => tapPart(part, b), i + 1,
           { selected: part.id === ov.selectedPartId });
         if (status === "concluída") btn.classList.add("done");
         if (status === "próxima") btn.classList.add("next");
         attachLongPress(btn, () => openActions("Parte", part.title || "Parte", [
-          ["Exibir parte no OBS", () => sendScene({ kind: "part", partId: part.id }, btn)],
+          !readonly && ["Exibir parte no OBS", () => sendScene({ kind: "part", partId: part.id }, btn)],
           ["Ver mídias desta parte", () => {
             tabsCtl.show("media");
             $("mediaSearch").value = part.title || ""; applyMediaFilter();
@@ -1693,11 +1907,11 @@ function render() {
   const songList = songs();
   renderList("songs",
     JSON.stringify([songList.map((s) => [s.id, s.sourceId, s.number, s.title, s.url || s.videoUrl]),
-      video.url, video.sourceId]),
+      video.url, video.sourceId, mediaOnAir()]),
     () => {
       const songBox = $("songs"); songBox.replaceChildren();
       songList.forEach((song) => {
-        const active = Boolean(video.url) && (video.sourceId === (song.id || song.sourceId) || video.url === (song.url || song.videoUrl));
+        const active = mediaOnAir() && (video.sourceId === (song.id || song.sourceId) || video.url === (song.url || song.videoUrl));
         const title = song.title || ("Cântico " + song.number);
         const btn = itemButton(title, "", active, (b) => post("/api/video", {
           action: "play", id: song.id || "", sourceId: song.sourceId || song.id || "",
@@ -1705,9 +1919,9 @@ function render() {
           duration: Number(song.duration) || 0, sectionKey: "song"
         }, { button: b }), "song", { airLabel: "tocando" });
         attachLongPress(btn, () => openActions("Cântico", title, [
-          ["Tocar agora", () => btn.click()],
+          !readonly && ["Tocar agora", () => btn.click()],
           !readonly && meetingIsWeekend() && ["Usar como cântico inicial", () => openSongPicker()],
-          ["Parar reprodução", () => $("songStop").click()]
+          !readonly && ["Parar reprodução", () => $("songStop").click()]
         ]));
         btn.dataset.key = "song:" + (song.id || song.sourceId || song.number || title);
         songBox.append(btn);
@@ -1791,7 +2005,7 @@ $("hideBtn").addEventListener("click", (e) => sendScene({ kind: "hide" }, e.curr
 $("timerBtn").addEventListener("click", (e) => sendScene({ kind: "timer" }, e.currentTarget));
 $("qrBtn").addEventListener("click", (e) => sendScene({ kind: "qr" }, e.currentTarget));
 $("nextPart").addEventListener("click", (e) => sendScene({ kind: "next" }, e.currentTarget));
-$("homeNext").addEventListener("click", (e) => sendScene({ kind: "next" }, e.currentTarget));
+$("homeNext").addEventListener("click", (e) => runGuidedStep(e.currentTarget));
 $("prevPart").addEventListener("click", (e) => {
   // Anterior só seleciona (não coloca no ar), via action "select".
   post("/api/action", null, {
@@ -2002,7 +2216,7 @@ function mediaContextPayload(edited) {
 const mediaKey = (item) => String(item?.id || item?.sourceId || item?.url || item?.videoUrl || "");
 function isMediaActive(item) {
   const video = state?.overlay?.video || {};
-  if (!item || !video.url) return false;
+  if (!item || !mediaOnAir()) return false;
   return video.sourceId ? video.sourceId === (item.id || item.sourceId)
     : video.url === (item.url || item.videoUrl);
 }
@@ -2100,12 +2314,14 @@ function renderMedia(m, video) {
   const selected = selectedMediaItem();
   $("mediaMeta").textContent = items.length ? items.length + " itens" : "";
   const active = isMediaActive(selected);
-  const anyMediaOn = Boolean(video.url) && items.some(isMediaActive);
+  const anyMediaOn = mediaOnAir();
   const vis = $("mediaVisibilityBtn");
   vis.textContent = anyMediaOn ? "Exibindo" : "Oculto";
+  vis.classList.toggle("is-on", anyMediaOn);
   const titleOn = Boolean(active && selected?.type === "image" && video.showTitle === true);
   const titleBtn = $("mediaTitleBtn");
   titleBtn.textContent = titleOn ? "Título visível" : "Título oculto";
+  titleBtn.classList.toggle("is-on", titleOn);
   $("mediaPreviewTitle").textContent = selected?.title || selected?.name || "Nenhuma mídia selecionada";
   $("mediaPreviewMeta").textContent = selected
     ? [mediaTypeLabel(selected), selected.partTitle,
@@ -2121,8 +2337,9 @@ function renderMedia(m, video) {
   const showBtn = $("mediaShowBtn");
   showBtn.classList.toggle("active", active);
   showBtn.setAttribute("aria-pressed", String(active));
-  $("mediaShowLabel").textContent = active ? "No ar" : "Exibir";
+  $("mediaShowLabel").textContent = active ? "No ar" : anyMediaOn ? "Atualizar" : "Exibir";
   $("mediaShowHint").textContent = active ? "Toque para tirar do ar"
+    : anyMediaOn ? "Selecionada: " + (selected?.title || selected?.name || "Mídia") + " · toque para atualizar"
     : selected?.title || selected?.name || "Mídia selecionada no OBS";
   const showTitleBtn = $("mediaShowTitleBtn");
   showTitleBtn.classList.toggle("active", titleOn);
@@ -2132,7 +2349,7 @@ function renderMedia(m, video) {
     : titleOn ? "Toque para ocultar o título" : "Título oculto";
   renderList("media",
     JSON.stringify([items.map((i) => [i.id, i.sourceId, i.title, i.name, i.url || i.videoUrl,
-      i.partTitle, i.duration, i.type, i.available]), video.url, video.sourceId, selectedMediaId]),
+      i.partTitle, i.duration, i.type, i.available]), video.url, video.sourceId, mediaOnAir(), selectedMediaId]),
     () => {
       const box = $("media"); box.replaceChildren();
       items.forEach((item) => {
@@ -2144,7 +2361,7 @@ function renderMedia(m, video) {
           isActive, () => { selectedMediaId = mediaKey(item); render(); }, "media",
           { selected: mediaKey(item) === selectedMediaId });
         attachLongPress(btn, () => openActions("Mídia", item.title || item.name || "Mídia", [
-          [isMediaActive(item) ? "Tirar do ar" : "Exibir no OBS", () => {
+          !readonly && [isMediaActive(item) ? "Tirar do ar" : "Exibir no OBS", () => {
             selectedMediaId = mediaKey(item);
             if (isMediaActive(item)) post("/api/video", { action: "stop" }, { log: "Mídia ocultada" });
             else playMedia(item, $("mediaShowBtn"));
@@ -2181,9 +2398,12 @@ async function changeMediaRemote(offset, button) {
   const index = Math.max(0, items.findIndex((i) => mediaKey(i) === selectedMediaId));
   const next = items[(index + offset + items.length) % items.length];
   selectedMediaId = mediaKey(next);
-  // Como no painel: trocar com mídia no ar já exibe a nova.
-  if (items.some(isMediaActive)) await playMedia(next, button);
-  else render();
+  // Como no painel: seta só seleciona; Exibir vira Atualizar com mídia no ar.
+  render();
+  if (items.some(isMediaActive)) {
+    toast("Selecionada: " + (next.title || next.name || "Mídia") + " — toque Atualizar",
+      { ok: true, duration: 3000 });
+  }
 }
 $("mediaPrevBtn").addEventListener("click", (e) => changeMediaRemote(-1, e.currentTarget));
 $("mediaNextBtn").addEventListener("click", (e) => changeMediaRemote(1, e.currentTarget));
@@ -2747,6 +2967,47 @@ if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWor
 
 MobileKit.i18n({
   "Linha do tempo": "Timeline",
+  "Mostrar cronômetro": "Show timer",
+  "Iniciar cronômetro": "Start timer",
+  "Iniciar mídia": "Start media",
+  "Mostrar capa": "Show cover",
+  "Iniciar comentários iniciais": "Start opening comments",
+  "Iniciar comentários finais": "Start closing comments",
+  "Ocultar parte": "Hide part",
+  "Mostrar próxima parte": "Show next part",
+  "Exibir mídia": "Show media",
+  "Atualizar": "Update",
+  "Atualizar parte": "Update part",
+  "Nenhuma reunião carregada": "No meeting loaded",
+  "Reunião concluída": "Meeting complete",
+  "Linha do tempo encerrada": "Timeline finished",
+  "Contagem pré-reunião": "Pre-meeting countdown",
+  "Antes do cântico inicial": "Before the opening song",
+  "Sem cântico carregado": "No song loaded",
+  "Sem cântico carregado. Escolha um cântico na aba Mídias.": "No song loaded. Choose a song in the Media tab.",
+  "Cronômetro pré-reunião contando": "Pre-meeting timer counting",
+  "Comentários iniciais já estão contando.": "Opening comments are already counting.",
+  "Comentários finais já estão contando.": "Closing comments are already counting.",
+  "Comentários iniciais contando": "Opening comments counting",
+  "Comentários finais contando": "Closing comments counting",
+  "Depois do estudo bíblico": "After the Bible study",
+  "Fim do programa": "End of the program",
+  "Toque numa parte para exibir; segure um item para mais ações.": "Tap a part to show it; hold an item for more actions.",
+  "Anel dourado: selecionada · preenchido com ✓: no ar. Anterior só seleciona. Segure uma parte para mais ações.": "Gold ring: selected · filled with ✓: on air. Previous only selects. Hold a part for more actions.",
+  "parte no ar": "part on air",
+  "Parte no ar": "Part on air",
+  "Mídia pausada": "Media paused",
+  "Mídia no ar": "Media on air",
+  "Lower third no ar": "Lower third on air",
+  "Mostrar/ocultar cronômetro": "Show/hide timer",
+  "Ver cânticos": "View songs",
+  "Editar cronômetro": "Edit timer",
+  "antes de começar": "before starting",
+  "em andamento": "in progress",
+  "agora": "now",
+  "feito": "done",
+  "primeiro": "first",
+  "Linha do tempo aparece quando a semana carrega.": "The timeline appears when the week loads.",
   "Temporizador": "Countdown",
   "Relógio": "Clock",
   "Minutos": "Minutes",
@@ -3011,6 +3272,18 @@ MobileKit.i18n({
   "lower third no ar": "lower third on air",
   "modo ensaio": "rehearsal mode"
 }, [
+  [/^Selecionada: (.+) — toque Atualizar parte$/, "Selected: $1 — tap Update part"],
+  [/^Selecionada: (.+) — toque Atualizar$/, "Selected: $1 — tap Update"],
+  [/^Selecionada: (.+) · toque para atualizar$/, "Selected: $1 · tap to update"],
+  [/^Mostrar cronômetro: (.+)$/, "Show timer: $1"],
+  [/^Iniciar cronômetro: (.+)$/, "Start timer: $1"],
+  [/^Iniciar mídia: (.+)$/, "Start media: $1"],
+  [/^Mostrar capa: (.+)$/, "Show cover: $1"],
+  [/^Iniciar comentários iniciais: (.+)$/, "Start opening comments: $1"],
+  [/^Iniciar comentários finais: (.+)$/, "Start closing comments: $1"],
+  [/^Ocultar parte: (.+)$/, "Hide part: $1"],
+  [/^Mostrar próxima parte: (.+)$/, "Show next part: $1"],
+  [/^Exibir mídia: (.+)$/, "Show media: $1"],
   [/^Ensaio: Parte — (.+)$/, "Rehearsal: Part — $1"],
   [/^Ensaio: Próxima — (.+)$/, "Rehearsal: Next — $1"],
   [/^No ar: (.+)$/, "On air: $1"],

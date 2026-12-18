@@ -277,6 +277,23 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
             Ok(())
         }
 
+        "timelineOpeningStart" => {
+            if state["settings"]["timelineEnabled"] == false {
+                return Err("A linha do tempo está desativada nas configurações.");
+            }
+            if state["meeting"].is_null() {
+                return Err("Não há uma reunião carregada.");
+            }
+            if !timeline::start_opening_comments_manual(
+                state,
+                crate::clock::steady_now(),
+                &guid(),
+            ) {
+                return Err("Comentários iniciais indisponíveis agora.");
+            }
+            Ok(())
+        }
+
         "timelineClosingStart" => {
             if state["settings"]["timelineEnabled"] == false {
                 return Err("A linha do tempo está desativada nas configurações.");
@@ -289,7 +306,7 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
                 crate::clock::steady_now(),
                 &guid(),
             ) {
-                return Err("Comentários finais indisponíveis agora.");
+                return Err("Comentários finais só depois do estudo bíblico.");
             }
             Ok(())
         }

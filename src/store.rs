@@ -34,10 +34,15 @@ pub struct Published {
 fn video_fingerprint(state: &Value) -> String {
     let video = &state["overlay"]["video"];
     if video.is_null() || video["url"].as_str().unwrap_or("").is_empty() {
-        return String::new();
+        // Presence still matters with nothing on air: the panel must
+        // learn the overlay closed before the next play starts.
+        return format!("idle|{}|{}|{}",
+            video["audioOwner"].as_str().unwrap_or(""),
+            video["audioOwnerClientId"].as_str().unwrap_or(""),
+            video["overlayClients"].as_u64().unwrap_or(0));
     }
     format!(
-        "{}|{}|{}|{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
         video["sessionId"].as_str().unwrap_or(""),
         video["commandRevision"].as_i64().unwrap_or(0),
         video["status"].as_str().unwrap_or(""),
@@ -47,6 +52,9 @@ fn video_fingerprint(state: &Value) -> String {
         (video["currentTime"].as_f64().unwrap_or(0.0) * 4.0).floor() as i64,
         video["duration"].as_f64().unwrap_or(0.0).floor() as i64,
         video["volume"].as_i64().unwrap_or(0),
+        video["audioOwner"].as_str().unwrap_or(""),
+        video["audioOwnerClientId"].as_str().unwrap_or(""),
+        video["overlayClients"].as_u64().unwrap_or(0),
     )
 }
 
@@ -257,7 +265,9 @@ pub fn default_state() -> Value {
                 "playing": false, "title": "", "description": "",
                 "currentTime": 0, "volume": 100, "desiredPlaying": false,
                 "observedStatus": "idle", "showTitle": false,
-                "sectionKey": "neutral", "partId": ""}
+                "sectionKey": "neutral", "partId": "",
+                "overlayClients": 0, "audioOwner": "panel",
+                "audioOwnerClientId": "panel"}
         },
         "timer": {"displayMode": "timer", "durationSeconds": 300,
             "remainingSeconds": 300, "elapsedSeconds": 0, "elapsedMillis": 0,
@@ -585,6 +595,11 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
         video["desiredPlaying"] = json!(false);
         video["observedStatus"] = json!("idle");
         video["showTitle"] = json!(false);
+        // No overlay stream survives a restart; presence re-registers
+        // (and re-elects) when the OBS source reconnects.
+        video["overlayClients"] = json!(0);
+        video["audioOwner"] = json!("panel");
+        video["audioOwnerClientId"] = json!("panel");
         // Former "Padrão" (balanced) is the new complete profile.
         if overlay["performanceMode"] == "balanced" {
             overlay["performanceMode"] = json!("full");

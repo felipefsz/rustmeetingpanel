@@ -777,20 +777,16 @@ body:not([data-motion="off"]) .scene.is-changing .part-image-wrap {
 body:not([data-motion="off"]) .speaker-card.is-entering .speaker-accent {
     animation: lower-third-bar-in var(--motion-duration-standard) var(--motion-ease) both;
 }
-body:not([data-motion="off"]) .speaker-card.is-entering {
-    animation: lower-third-card-in var(--motion-duration-scene) var(--motion-stagger-medium) var(--motion-ease) backwards;
-}
 body:not([data-motion="off"]) .speaker-card.is-entering .speaker-copy {
-    animation: lower-third-body-in var(--motion-duration-scene) var(--motion-stagger-medium) var(--motion-ease) both;
+    animation: lower-third-card-in var(--motion-duration-scene) var(--motion-stagger-medium) var(--motion-ease) backwards,
+        lower-third-body-in var(--motion-duration-scene) var(--motion-stagger-medium) var(--motion-ease) both;
 }
 body:not([data-motion="off"]) .speaker-card.is-entering .speaker-rule {
     animation: rule-in var(--motion-duration-standard) var(--motion-duration-standard) var(--motion-ease) both;
 }
-body:not([data-motion="off"]) .speaker-card.is-exiting {
-    animation: lower-third-card-out var(--motion-duration-standard) var(--motion-ease-exit) both;
-}
 body:not([data-motion="off"]) .speaker-card.is-exiting .speaker-copy {
-    animation: lower-third-body-out var(--motion-duration-standard) var(--motion-ease-exit) both;
+    animation: lower-third-card-out var(--motion-duration-standard) var(--motion-ease-exit) both,
+        lower-third-body-out var(--motion-duration-standard) var(--motion-ease-exit) both;
 }
 body:not([data-motion="off"]) .speaker-card.is-exiting .speaker-accent {
     animation: lower-third-bar-out var(--motion-duration-quick) var(--motion-duration-standard) var(--motion-ease-exit) both;
@@ -1012,13 +1008,13 @@ body[data-motion="reduced"] .speaker-card.is-exiting {
 }
 
 @keyframes lower-third-card-in {
-    from { clip-path: inset(0 calc(100% - var(--accent-width, 12px)) 0 0); }
+    from { clip-path: inset(0 100% 0 0); }
     to { clip-path: inset(0 0% 0 0); }
 }
 
 @keyframes lower-third-card-out {
     from { clip-path: inset(0 0% 0 0); }
-    to { clip-path: inset(0 calc(100% - var(--accent-width, 12px)) 0 0); }
+    to { clip-path: inset(0 100% 0 0); }
 }
 
 @keyframes lower-third-body-in {
@@ -1229,7 +1225,11 @@ body[data-surface="overlay"] .media-title-lower-third {
     border: 1px solid rgba(41, 41, 41, 0.16);
     border-left: 0;
     border-radius: 0 var(--ui-radius-element, 12px) var(--ui-radius-element, 12px) 0;
-    box-shadow: 0 13px 28px rgba(30, 25, 20, 0.16);
+}
+/* Shadow follows the revealed alpha, so it grows with the card instead
+   of popping in when the clip finishes. */
+.speaker-card, .media-title-lower-third {
+    filter: drop-shadow(0 13px 28px rgba(30, 25, 20, 0.16));
 }
 .speaker-scene[data-long-name="grow"] .speaker-copy h2 {
     font-size: calc(clamp(calc(30px * var(--resolution-scale)), 2.6vw, calc(52px * var(--resolution-scale))) * var(--user-type-scale));
@@ -1304,14 +1304,11 @@ body[data-surface="overlay"] .media-title-lower-third {
     -webkit-line-clamp: 6;
 }
 body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-accent { animation: lower-third-bar-in var(--motion-duration-standard) var(--motion-ease) both; }
-body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) { animation: lower-third-card-in var(--motion-duration-scene) var(--motion-stagger-medium) var(--motion-ease) backwards; }
-body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-copy { animation: lower-third-body-in var(--motion-duration-scene) var(--motion-stagger-medium) var(--motion-ease) both; }
+body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-copy { animation: lower-third-card-in var(--motion-duration-scene) var(--motion-stagger-medium) var(--motion-ease) backwards, lower-third-body-in var(--motion-duration-scene) var(--motion-stagger-medium) var(--motion-ease) both; }
 body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-rule { animation: rule-in var(--motion-duration-standard) var(--motion-duration-standard) var(--motion-ease) both; }
-body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third.is-exiting:not([hidden]) {
-    animation: lower-third-card-out var(--motion-duration-standard) var(--motion-ease-exit) both;
-}
 body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third.is-exiting:not([hidden]) .media-title-copy {
-    animation: lower-third-body-out var(--motion-duration-standard) var(--motion-ease-exit) both;
+    animation: lower-third-card-out var(--motion-duration-standard) var(--motion-ease-exit) both,
+        lower-third-body-out var(--motion-duration-standard) var(--motion-ease-exit) both;
 }
 body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third.is-exiting:not([hidden]) .media-title-accent {
     animation: lower-third-bar-out var(--motion-duration-quick) var(--motion-duration-standard) var(--motion-ease-exit) both;
@@ -1555,4 +1552,78 @@ body[data-motion="reduced"] .speaker-card.is-exiting .speaker-rule {
     animation-delay: 0ms;
     transform: none !important;
     clip-path: none !important;
+}
+
+/* With a description the card was ~1/4 of the screen height. No-desc
+   metrics stay as approved; with desc, type/padding step down a notch
+   (still sized for a 50-70" TV at 15-20 m, and overlayScale small/large
+   keeps multiplying on top). Heights at 1920x1080, 1 lower: content
+   ~190px -> ~168px, grid ~230px -> ~196px. */
+.speaker-card[data-has-description="true"] .speaker-copy {
+    padding-top: clamp(calc(11px * var(--resolution-scale)), 1.4vh, calc(16px * var(--resolution-scale)));
+    padding-bottom: clamp(calc(12px * var(--resolution-scale)), 1.5vh, calc(17px * var(--resolution-scale)));
+}
+.speaker-card[data-has-description="true"] .speaker-rule { margin: 8px 0 10px; }
+.speaker-card[data-has-description="true"] .speaker-copy p:last-child { margin-top: 5px; }
+.speaker-scene[data-count="1"] .speaker-card[data-has-description="true"] .speaker-copy h2 {
+    font-size: calc(64px * var(--resolution-scale) * var(--user-type-scale));
+}
+.speaker-scene[data-count="1"] .speaker-card[data-has-description="true"] .speaker-copy p:last-child {
+    font-size: calc(34px * var(--resolution-scale) * var(--user-type-scale));
+}
+.speaker-scene[data-count="2"] .speaker-card[data-has-description="true"] .speaker-copy h2 {
+    font-size: calc(56px * var(--resolution-scale) * var(--user-type-scale));
+}
+.speaker-scene[data-count="2"] .speaker-card[data-has-description="true"] .speaker-copy p:last-child {
+    font-size: calc(30px * var(--resolution-scale) * var(--user-type-scale));
+}
+.speaker-scene[data-count="3"] .speaker-card[data-has-description="true"] .speaker-copy h2,
+.speaker-scene[data-count="4"] .speaker-card[data-has-description="true"] .speaker-copy h2 {
+    font-size: calc(48px * var(--resolution-scale) * var(--user-type-scale));
+}
+.speaker-scene[data-count="3"] .speaker-card[data-has-description="true"] .speaker-copy p:last-child,
+.speaker-scene[data-count="4"] .speaker-card[data-has-description="true"] .speaker-copy p:last-child {
+    font-size: calc(25px * var(--resolution-scale) * var(--user-type-scale));
+}
+.speaker-scene[data-width-layout="grid"] .speaker-card[data-has-description="true"] .speaker-copy {
+    padding-top: clamp(10px, 1.15vw, calc(22px * var(--resolution-scale)));
+    padding-bottom: clamp(10px, 1.15vw, calc(22px * var(--resolution-scale)));
+}
+.speaker-scene[data-width-layout="grid"][data-count="1"] .speaker-card[data-has-description="true"] .speaker-copy h2 {
+    font-size: calc(min(calc(76px * var(--resolution-scale)), 4vw) * var(--user-type-scale));
+}
+.speaker-scene[data-width-layout="grid"][data-count="1"] .speaker-card[data-has-description="true"] .speaker-copy p:last-child {
+    font-size: calc(min(calc(38px * var(--resolution-scale)), 2vw) * var(--user-type-scale));
+}
+.speaker-scene[data-width-layout="grid"][data-count="2"] .speaker-card[data-has-description="true"] .speaker-copy h2 {
+    font-size: calc(min(calc(64px * var(--resolution-scale)), 3.35vw) * var(--user-type-scale));
+}
+.speaker-scene[data-width-layout="grid"][data-count="2"] .speaker-card[data-has-description="true"] .speaker-copy p:last-child {
+    font-size: calc(min(calc(33px * var(--resolution-scale)), 1.75vw) * var(--user-type-scale));
+}
+
+/* ---- Rodada 4 final: lower description legibility at 15-20 m ---- */
+/* Description was the faintest text on the card: darker + heavier +
+   slight tracking (which also widens the shorter line, so the rule —
+   capped by the shorter text, Andrey's rule — can follow it). */
+.speaker-copy p:last-child {
+    color: #3d3a36;
+    font-weight: 600;
+    letter-spacing: .035em;
+}
+.speaker-rule { height: calc(4px * var(--resolution-scale)); min-height: 3px; }
+.speaker-accent { min-width: calc(8px * var(--resolution-scale)); }
+/* Grid (full division) must not read as an empty strip: type steps up
+   a notch within the height already approved for described cards. */
+.speaker-scene[data-width-layout="grid"][data-count="1"] .speaker-card[data-has-description="true"] .speaker-copy h2 {
+    font-size: calc(min(calc(82px * var(--resolution-scale)), 4.3vw) * var(--user-type-scale));
+}
+.speaker-scene[data-width-layout="grid"][data-count="1"] .speaker-card[data-has-description="true"] .speaker-copy p:last-child {
+    font-size: calc(min(calc(42px * var(--resolution-scale)), 2.2vw) * var(--user-type-scale));
+}
+.speaker-scene[data-width-layout="grid"][data-count="2"] .speaker-card[data-has-description="true"] .speaker-copy h2 {
+    font-size: calc(min(calc(68px * var(--resolution-scale)), 3.55vw) * var(--user-type-scale));
+}
+.speaker-scene[data-width-layout="grid"][data-count="2"] .speaker-card[data-has-description="true"] .speaker-copy p:last-child {
+    font-size: calc(min(calc(36px * var(--resolution-scale)), 1.9vw) * var(--user-type-scale));
 }

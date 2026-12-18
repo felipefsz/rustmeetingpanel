@@ -541,6 +541,7 @@ let programPreviewTimer = 0;
 let shortcutSignature = "";
 let programSignature = "";
 let timelineTrackSignature = "";
+let timelinePreselectedId = ""; // single-click pre-selection (dashed)
 let partPreviewDetailsSignature = "";
 let waveformMarkersSignature = "";
 let settingsGraphsSignature = "";
@@ -1182,7 +1183,7 @@ function notify(message, tone = "info", options = {}) {
         recentToasts.set(toastKey, nowMs);
     }
     if (isNew) {
-        while (elements.toastRegion.children.length >= 5) {
+        while (elements.toastRegion.children.length >= 3) {
             const victim = [...elements.toastRegion.children].find((child) => !child.dataset.toastKey)
                 || elements.toastRegion.firstElementChild;
             if (!victim) break;
@@ -1601,11 +1602,9 @@ function renderPartPreviewDetails(part) {
     if (signature === partPreviewDetailsSignature) return;
     partPreviewDetailsSignature = signature;
     details.replaceChildren();
-    if (!part) {
-        details.hidden = true;
-        toggle.setAttribute("aria-expanded", "false");
-        return;
-    }
+    const title = document.getElementById("partDetailsTitle");
+    if (title) title.textContent = part?.title || uiText("partTitle", "Título da parte");
+    if (!part) return;
     appendPreviewDetail(details, uiText("section", "Section"), part.section);
     appendPreviewDetail(details, uiText("partTitle", "Part title"), part.title);
     appendPreviewDetail(details, uiText("mediaPublication", "Publication"), part.publicationTitle || part.study?.book);
@@ -1614,21 +1613,15 @@ function renderPartPreviewDetails(part) {
     appendPreviewDetail(details, uiText("mediaDetails", "Details"), materials.length > 1 ? `${materials.length} ${uiText("media", "media")}` : "");
 }
 
-function togglePartPreviewDetails() {
-    const details = elements.partPreviewDetails;
-    const toggle = elements.partPreviewToggle;
-    if (!details || !toggle || !getSelectedPart()) return;
-    const expanded = toggle.getAttribute("aria-expanded") === "true";
-    toggle.setAttribute("aria-expanded", String(!expanded));
-    const toggleLabel = toggle.querySelector(".preview-expand-label");
-    if (toggleLabel) toggleLabel.textContent = uiText(expanded ? "expandPreview" : "collapsePreview", expanded ? "Details" : "Hide details");
-    if (expanded) {
-        const duration = window.PanelMotion?.collapseCard(details) || 0;
-        if (!duration) details.hidden = true;
-        return;
-    }
-    details.hidden = false;
-    if (!window.PanelMotion?.expandCard(details, true)) details.classList.add("is-expanded");
+function togglePartPreviewDetails(event) {
+    // Detalhes dos cards = modal igual ao Mostrar mídias/visão geral.
+    // A animação de estender (PanelMotion.expandCard) continua no
+    // banco: outros lugares ainda usam.
+    const part = getSelectedPart();
+    const dialog = document.getElementById("partDetailsDialog");
+    if (!part || !dialog) return;
+    renderPartPreviewDetails(part);
+    showDialog(dialog, event?.currentTarget || elements.partPreviewToggle);
 }
 
 function renderPartPreview() {
@@ -2364,12 +2357,18 @@ function renderActionState() {
         const active = visible && mode === button.dataset.mode;
         button.classList.toggle("is-active", active);
         button.setAttribute("aria-pressed", String(active));
-        if (button === elements.showTimer || button === elements.showProgramPart || button === elements.showResource) button.textContent = active ? uiText("onAirClickHide", "No ar · clique para ocultar") : button === elements.showResource ? uiText("showQrOnObs", "Exibir QR no OBS") : uiText("showOnObs", "Exibir no OBS");
+        const partPending = button === elements.showProgramPart && active
+            && state?.overlay?.activePartId
+            && state.overlay.selectedPartId !== state.overlay.activePartId;
+        if (button === elements.showTimer || button === elements.showProgramPart || button === elements.showResource) button.textContent = partPending ? uiText("updateOnAir", "Atualizar") : active ? uiText("onAirClickHide", "No ar · clique para ocultar") : button === elements.showResource ? uiText("showQrOnObs", "Exibir QR no OBS") : uiText("showOnObs", "Exibir no OBS");
         if (button === elements.showCover || button === elements.showSelectedPart) {
             const label = button.querySelector(".scene-button-label");
             const hint = button.querySelector(".scene-button-hint");
-            if (label) label.textContent = active ? uiText("onAir", "No ar") : button.dataset.mode === "cover" ? uiText("showCover", "Exibir capa") : uiText("showPart", "Exibir parte");
-            if (hint) hint.textContent = active ? uiText("clickToHide", "Clique para tirar do ar") : button.dataset.mode === "cover" ? uiText("dateAndReading", "Data e leitura") : uiText("selectedProgram", "Programa selecionado");
+            const scenePending = button.dataset.mode === "part" && active
+                && state?.overlay?.activePartId
+                && state.overlay.selectedPartId !== state.overlay.activePartId;
+            if (label) label.textContent = scenePending ? uiText("updateOnAir", "Atualizar") : active ? uiText("onAir", "No ar") : button.dataset.mode === "cover" ? uiText("showCover", "Exibir capa") : uiText("showPart", "Exibir parte");
+            if (hint) hint.textContent = scenePending ? uiText("selectedProgram", "Programa selecionado") : active ? uiText("clickToHide", "Clique para tirar do ar") : button.dataset.mode === "cover" ? uiText("dateAndReading", "Data e leitura") : uiText("selectedProgram", "Programa selecionado");
         }
     });
     elements.hideOverlay.classList.toggle("is-active", !visible);
@@ -3169,8 +3168,8 @@ function openingCommentsSeconds() {
 
 function timelineShortTitle(item) {
     const title = String(item.title || "").trim();
-    if (item.id === "opening-comments") return uiText("timelineOpeningShort", "Iniciais");
-    if (item.id === "closing-comments") return uiText("timelineClosingShort", "Finais");
+    if (item.id === "opening-comments") return uiText("timelineOpeningTitle", "Comentários iniciais");
+    if (item.id === "closing-comments") return uiText("timelineClosingTitle", "Comentários finais");
     if (item.kind === "song") {
         const match = title.match(/^((?:Cântico|Song)\s+\d+)/i);
         if (match) return match[1];
@@ -3377,17 +3376,22 @@ function openTimelineAirConfirm(item) {
         } else if (item.id === "closing-comments") {
             await startClosingComments();
         } else if (item.id === "opening-comments") {
-            if (!(state?.overlay?.visible && state.overlay.mode === "cover")) {
-                await togglePresentation("cover");
-            }
+            await startOpeningComments();
         }
     };
     pendingConfirmAction = () => { restoreConfirmLabels(); void run(); };
-    elements.confirmTitle.textContent = uiText("timelineAirConfirmTitle", "Pôr no ar?");
-    elements.confirmMessage.textContent = uiTextFormat("timelineAirConfirmMessage",
-        "“{title}” vai para o OBS agora.", { title: item.title });
+    const comments = item.id === "opening-comments" || item.id === "closing-comments";
+    elements.confirmTitle.textContent = comments
+        ? item.title : uiText("timelineAirConfirmTitle", "Pôr no ar?");
+    elements.confirmMessage.textContent = comments
+        ? uiTextFormat("timelineCommentsConfirmMessage",
+            "Iniciar o timer de “{title}” agora?", { title: item.title })
+        : uiTextFormat("timelineAirConfirmMessage",
+            "“{title}” vai para o OBS agora.", { title: item.title });
     if (elements.confirmAction) {
-        elements.confirmAction.textContent = uiText("timelineAirConfirmAction", "Pôr no ar");
+        elements.confirmAction.textContent = comments
+            ? uiText("timelineCommentsConfirmAction", "Iniciar timer")
+            : uiText("timelineAirConfirmAction", "Pôr no ar");
         elements.confirmAction.classList.remove("button-modal-danger");
     }
     if (elements.confirmCancel) {
@@ -3398,6 +3402,32 @@ function openTimelineAirConfirm(item) {
         if (pendingConfirmAction) pendingConfirmAction = null;
         restoreConfirmLabels();
     }, { once: true });
+}
+
+function preselectTimelineItem(id) {
+    timelinePreselectedId = String(id || "");
+    timelineTrackSignature = "";
+    renderTimelineTrack();
+}
+
+// Closing comments unlock only after the Bible study segment (the one
+// right before them) — exact mirror of the backend gate
+// (timeline::start_closing_comments): study completed, OR the meeting
+// already moved past it (study skipped: a later segment completed, or
+// last-completed/active past the study, or expected past closing).
+// Expected = closing while the study still runs does NOT unlock.
+function closingCommentsUnlocked() {
+    const timeline = state?.operation?.timeline || {};
+    if (timeline.activeItemId === "closing-comments" && timeline.phase === "running") return true;
+    const items = timelineItems();
+    const closingIndex = items.findIndex((item) => item.id === "closing-comments");
+    if (closingIndex <= 0) return false;
+    const predecessorIndex = closingIndex - 1;
+    const indexOf = (id) => items.findIndex((item) => item.id === id);
+    return (timeline.completedItemIds || []).some((id) => indexOf(id) >= predecessorIndex)
+        || [timeline.lastCompletedItemId, timeline.activeItemId]
+            .some((id) => indexOf(id) > predecessorIndex)
+        || indexOf(timeline.expectedItemId) > closingIndex;
 }
 
 function renderTimelineTrack() {
@@ -3412,7 +3442,11 @@ function renderTimelineTrack() {
         ? String(state?.operation?.timeline?.selectedItemId || "") : "";
     const activeId = String(state?.operation?.timeline?.activeItemId || "");
     const expectedId = String(state?.operation?.timeline?.expectedItemId || "");
-    const signature = JSON.stringify([interfaceLocale(), selectedId, timelineSelectedId, activeId, expectedId, timelinePhase, timerStepSeconds(),
+    if (timelinePreselectedId && (timelinePreselectedId === activeId || timelinePhase === "complete")) timelinePreselectedId = "";
+    const signature = JSON.stringify([interfaceLocale(), selectedId, timelineSelectedId, activeId, expectedId, timelinePhase, timerStepSeconds(), timelinePreselectedId,
+        Boolean(state?.overlay?.visible), state?.overlay?.mode || "", state?.overlay?.activePartId || "",
+        (state?.operation?.timeline?.completedItemIds || []).join(","),
+        state?.operation?.timeline?.lastCompletedItemId || "", closingCommentsUnlocked(),
         items.map((item) => [item.id, item.kind, item.title, item.duration, item.known, item.sectionKey || item.part?.sectionKey])]);
     if (signature === timelineTrackSignature && track.children.length) {
         track.hidden = !items.some((item) => item.kind === "part" || item.kind === "song");
@@ -3441,14 +3475,27 @@ function renderTimelineTrack() {
         segment.dataset.timelineId = item.id;
         if (item.kind === "part") segment.dataset.partId = item.id;
         segment.style.setProperty("--timeline-weight", String(Math.max(1, item.duration || 1)));
-        if (item.id === activeId) segment.setAttribute("aria-current", "step");
-        else if ((item.kind === "part" && item.id === selectedId)
-            || (timelineSelectedId && item.id === timelineSelectedId)
-            || (openingFlow && timelinePhase === "idle" && !activeId)) {
-            segment.setAttribute("aria-current", "location");
+        // One solid (active) + one dashed (pre-selected) at most:
+        // operator's single-click pick wins, then expected, then the
+        // idle default, then the prepared part. The prepared part is
+        // never painted solid alongside the active segment.
+        // While a segment is active the dashed pre-selection is only the
+        // operator's explicit pick or the expected next step — never the
+        // prepared part as well (two colored segments read as a bug).
+        const dashedId = timelinePreselectedId
+            || expectedId
+            || (activeId ? "" : timelineSelectedId)
+            || (timelinePhase === "idle" && !activeId
+                ? (items.find((candidate) => candidate.defaultSelected)?.id || "") : "")
+            || (activeId ? "" : selectedId);
+        if (item.id === activeId) {
+            segment.setAttribute("aria-current", "step");
+            segment.dataset.active = "true";
+        }
+        else if (item.id === dashedId) {
+            segment.dataset.expected = "true";
             segment.dataset.selected = "true";
         }
-        if (item.id === expectedId) segment.dataset.expected = "true";
         segment.title = item.title;
         segment.setAttribute("aria-label", `${item.title}${item.known ? `, ${formatTime(item.duration)}` : ""}`);
         const number = document.createElement("span");
@@ -3487,22 +3534,40 @@ function renderTimelineTrack() {
         else if (closingFlow) {
             segment.classList.add("is-opening-flow", "is-closing-flow");
             segment.dataset.counting = String(item.id === activeId && timelinePhase === "running");
-            segment.title = uiText("timelineClosingManual", "Comentários finais: só começam ao clicar (manual)");
+            segment.title = uiText("timelineClosingManual", "Comentários finais: clique duplo inicia o timer (manual, após o estudo)");
             const hint = document.createElement("span");
             hint.className = "timeline-segment-hint";
             hint.textContent = item.id === activeId && timelinePhase === "running"
                 ? `● ${uiText("timelineClosingCounting", "Contando")}`
-                : `▶ ${uiText("timelineStartClosingComments", "Iniciar comentários finais")}`;
+                : closingCommentsUnlocked()
+                    ? `▶ ${uiText("timelineStartClosingComments", "Iniciar comentários finais")}`
+                    : uiText("timelineClosingAfterStudy", "Após o estudo bíblico");
             segment.append(hint);
-            singleAction = () => void startClosingComments();
+            singleAction = () => preselectTimelineItem(item.id);
         }
         else if (songFlow) {
             segment.title = uiText("timelineSongHint", "Clique seleciona a mídia; clique duplo põe no ar");
             singleAction = () => selectTimelineSongMedia(item);
         }
         else if (commentsFlow) {
-            segment.title = uiText("timelineOpeningHint", "Clique mostra a capa; clique duplo põe no ar");
-            singleAction = () => void togglePresentation("cover");
+            segment.title = uiText("timelineOpeningHint", "Clique seleciona; clique duplo inicia o timer dos comentários iniciais");
+            const hint = document.createElement("span");
+            hint.className = "timeline-segment-hint";
+            hint.textContent = item.id === activeId && timelinePhase === "running"
+                ? `● ${uiText("timelineClosingCounting", "Contando")}`
+                : `▶ ${uiText("timelineStartOpeningComments", "Iniciar comentários iniciais")}`;
+            segment.append(hint);
+            singleAction = () => preselectTimelineItem(item.id);
+        }
+        if (item.id === activeId && !segment.querySelector(".timeline-segment-hint")) {
+            const hint = document.createElement("span");
+            hint.className = "timeline-segment-hint is-counting";
+            hint.textContent = timelinePhase === "running"
+                ? `● ${uiText("timelineClosingCounting", "Contando")}`
+                : `● ${uiText("onAirStatus", "Em exibição")}`;
+            segment.append(hint);
+        } else if (item.id === activeId) {
+            segment.querySelector(".timeline-segment-hint")?.classList.add("is-counting");
         }
         if (interactive && singleAction) {
             // Single click waits out the double-click window: a double
@@ -3714,7 +3779,11 @@ function updateTimelinePacing() {
         phase: phaseLabels[phase] || uiText("timelineRunningStatus", "Em andamento"),
         active: active?.title || uiText("timelineActiveLabel", "Nenhum bloco ativo"),
         expected: expected?.title || uiText("timelineExpectedLabel", "Fim da sequencia")
-    }) + (active?.known ? ` · ${formatTime(segmentElapsed)}/${formatTime(active.duration)}` : "");
+    }) + (active?.id === "pre-meeting-timer"
+        // Counting lives here (synced with the timer card); the
+        // segment itself only shows the planned duration.
+        ? ` · ${timerDisplayText(state?.timer || {})}`
+        : active?.known ? ` · ${formatTime(segmentElapsed)}/${formatTime(active.duration)}` : "");
     if (elements.timelineStatus.textContent !== statusText) elements.timelineStatus.textContent = statusText;
     const activeIndex = active ? items.indexOf(active) : -1;
     elements.timelineTrack?.querySelectorAll("[data-timeline-id]").forEach((segment) => {
@@ -3729,12 +3798,6 @@ function updateTimelinePacing() {
         }
         const pace = itemIndex === activeIndex ? paceClass.replace("is-", "") : "";
         if (segment.dataset.pace !== pace) segment.dataset.pace = pace;
-        if (item?.id === "pre-meeting-timer") {
-            // Same value as the timer card, every tick.
-            const label = segment.querySelector("small");
-            const text = timerDisplayText(state?.timer || {});
-            if (label && label.textContent !== text) label.textContent = text;
-        }
     });
 }
 
@@ -3928,9 +3991,8 @@ async function performNextCue() {
     notifyKey(behavior === "air" ? "nextCueOnAir" : "nextCuePrepared", behavior === "air" ? "Próxima parte no ar" : "Próxima parte preparada");
 }
 
-// Opening flow, in order: opening song media on the overlay first,
-// then the pre-meeting countdown (timelineOpeningSeconds, 5 min
-// default) starts. The song stays on air; the timer runs in the panel.
+// Opening flow: countdown -> cover -> operator starts the song media
+// here; when the song ends the opening comments auto-start (backend).
 let openingSongFlowRunning = false;
 async function runOpeningSongFlow() {
     if (openingSongFlowRunning) return null;
@@ -3959,11 +4021,7 @@ async function runOpeningSongFlowOnce() {
         if (typeof renderMediaSource === "function") renderMediaSource();
     }
     const played = await videoAction("play", item);
-    if (!played) return null;
-    const seconds = timerStepSeconds();
-    await timerAction("setDuration", seconds);
-    await timerAction("start");
-    return played;
+    return played || null;
 }
 
 // ---- Pre-meeting countdown step + generic next-step flow ----
@@ -4100,12 +4158,38 @@ async function runTimerStepFlow() {
         restoreConfirmLabels();
     }, { once: true });
 }
+async function startOpeningComments() {
+    if (timerStepBusy) return;
+    const phase = String(state?.operation?.timeline?.phase || "idle");
+    const activeId = String(state?.operation?.timeline?.activeItemId || "");
+    if (phase === "complete") {
+        notifyKey("timelineOpeningComplete", "Reunião concluída; reinicie a linha do tempo para usar os comentários iniciais.", "error");
+        return;
+    }
+    if (activeId === "opening-comments" && phase === "running") {
+        if (String(state?.timer?.status || "") !== "running") await timerAction("start");
+        notifyKey("timelineOpeningAlready", "Comentários iniciais já estão contando.");
+        return;
+    }
+    timerStepBusy = true;
+    try {
+        const armed = await sendOperationAction("timelineOpeningStart");
+        if (!armed) return;
+        await timerAction("setDuration", Math.max(1, Math.min(900, openingCommentsSeconds())));
+        await timerAction("start");
+        notifyKey("timelineOpeningStarted", "Comentários iniciais contando.");
+    } finally { timerStepBusy = false; }
+}
 async function startClosingComments() {
     if (timerStepBusy) return;
     const phase = String(state?.operation?.timeline?.phase || "idle");
     const activeId = String(state?.operation?.timeline?.activeItemId || "");
     if (phase === "complete") {
         notifyKey("timelineClosingComplete", "Reunião concluída; reinicie a linha do tempo para usar os comentários finais.", "error");
+        return;
+    }
+    if (activeId !== "closing-comments" && !closingCommentsUnlocked()) {
+        notifyKey("timelineClosingLocked", "Comentários finais só depois do estudo bíblico.", "error");
         return;
     }
     if (activeId === "closing-comments" && phase === "running") {
@@ -4203,17 +4287,34 @@ function nextTimelineStep() {
             ? { label: uiText("timelineStartMedia", "Iniciar mídia"), run: runOpeningSongFlow }
             : { label: uiText("timelineStartTimer", "Iniciar cronômetro"), run: runTimerStepFlow };
     }
+    if (phase === "waiting" && items.find((item) => item.id === activeId)?.kind === "song") {
+        // Cover on screen after the countdown: operator starts media.
+        return { label: uiText("timelineStartMedia", "Iniciar mídia"), run: runOpeningSongFlow };
+    }
     if (activeId === "opening-comments" && phase === "waiting") {
         return { label: uiText("timelineStartOpeningComments", "Iniciar comentários iniciais"),
-            run: () => togglePresentation("cover") };
+            run: startOpeningComments };
     }
     if (activeId === "closing-comments" && phase !== "running") {
         return { label: uiText("timelineStartClosingComments", "Iniciar comentários finais"),
             run: startClosingComments };
     }
-    if (expectedId === "closing-comments" && phase !== "running") {
+    if (expectedId === "closing-comments" && phase !== "running" && closingCommentsUnlocked()) {
         return { label: uiText("timelineStartClosingComments", "Iniciar comentários finais"),
             run: startClosingComments };
+    }
+    // Next step is a song (mid/final): the button offers its media,
+    // not "Mostrar próxima parte".
+    const expectedItem = items.find((item) => item.id === expectedId)
+        || items.find((item) => item.id === activeId);
+    const songOnAir = Boolean(state?.overlay?.visible
+        && state.overlay.mode === "video" && state?.overlay?.video?.url);
+    if (expectedItem?.kind === "song" && !songOnAir) {
+        return { label: uiText("timelineShowMedia", "Exibir mídia"),
+            run: async () => {
+                const media = selectTimelineSongMedia(expectedItem);
+                if (media) await videoAction("play", media);
+            } };
     }
     const onAir = Boolean(state?.overlay?.visible && state.overlay.mode === "part");
     return {
@@ -4229,7 +4330,7 @@ async function hidePartAndSelectNext() {
     const parts = state?.meeting?.program || [];
     const currentId = String(state?.overlay?.activePartId || state?.overlay?.selectedPartId || "");
     const index = parts.findIndex((part) => part.id === currentId);
-    const hidden = await togglePresentation("part");
+    const hidden = await sendOutputAction("hide");
     if (!hidden) return;
     const next = index >= 0 ? parts[index + 1] : null;
     if (next) selectProgramPart(next);
@@ -5652,7 +5753,12 @@ function renderState(nextState) {
         renderMediaOverview();
     }
     syncMeetingModeControls(settings.meetingMode || "auto");
-    document.getElementById("meetingModeStatus").textContent = meeting?.type === "weekend" && meeting.program?.some(p => p.id.startsWith("weekend-")) ? uiText("weekend", "Fim de semana") : uiText("midweek", "Meio de semana");
+    const meetingModeStatus = document.getElementById("meetingModeStatus");
+    const autoMode = (settings.meetingMode || "auto") === "auto";
+    meetingModeStatus.hidden = !autoMode;
+    meetingModeStatus.textContent = autoMode
+        ? (meeting?.type === "weekend" && meeting.program?.some(p => p.id.startsWith("weekend-")) ? uiText("weekend", "Fim de semana") : uiText("midweek", "Meio de semana"))
+        : "";
     renderWeekendSongControl();
     if (elements.meetingCoverPreview) {
         elements.meetingCoverPreview.hidden = !meeting;
@@ -6123,6 +6229,24 @@ function renderTimelineNextPart(timelineEnabled) {
 }
 
 async function togglePresentationNow(mode) {
+    if (mode === "part" && state?.overlay?.visible && state.overlay.mode === "part"
+        && state.overlay.activePartId
+        && state.overlay.selectedPartId !== state.overlay.activePartId) {
+        // Atualizar: swap the shown part only, no timeline booking.
+        const part = getSelectedPart();
+        const resource = resourceForPart(part);
+        const showQr = state?.settings?.qrInPartEnabled !== false && (state?.settings?.partQrIds || []).includes(part?.id);
+        const shown = await sendOutputActionNow("part", {
+            partId: part?.id || "",
+            studyMaterialIndex: 0,
+            resource: resource && showQr
+                ? { label: resource.label, title: resource.title, subtitle: resource.subtitle, url: resource.url, caption: resource.caption }
+                : { label: "", title: "", subtitle: "", url: "", caption: "" },
+            displayOnly: true
+        });
+        if (shown) notifyKey("partOnAir", "Parte no ar");
+        return shown;
+    }
     if (state?.overlay?.visible && state.overlay.mode === mode) {
         const hidden = await sendOutputActionNow("hide");
         if (hidden) notifyKey("presentationHidden", "Apresentação ocultada");
@@ -6307,19 +6431,12 @@ function selectProgramPart(part) {
         : { label: "", title: "", subtitle: "", url: "", caption: "" };
     const onAirPart = Boolean(state?.overlay?.visible && state.overlay.mode === "part");
     if (onAirPart && state.overlay.activePartId !== part.id) {
-        // Arrow/selection change while a part is on air updates the OBS
-        // immediately (like lower thirds) — no hide + show again.
-        void enqueuePresentation(async () => {
-            if (!await saveOverlayNow(prepareOverlayPatch(patch))) return null;
-            return sendOutputActionNow("part", {
-                partId: part.id,
-                studyMaterialIndex: 0,
-                resource: patch.resource,
-                // Browsing with the arrows only changes what is shown;
-                // it must not book/close timeline segments.
-                displayOnly: true
-            });
-        });
+        // Arrow/menu only selects while a part is on air (like lower
+        // thirds): the OBS keeps showing the active part until the
+        // operator presses Atualizar. Resource/material of the active
+        // part must not change either, so patch selection only.
+        saveOverlay({ selectedPartId: part.id });
+        renderActionState();
         return;
     }
     saveOverlay(patch);
@@ -8330,6 +8447,8 @@ elements.sourceLink.addEventListener("click", (event) => {
 });
 
 elements.partPreviewToggle?.addEventListener("click", togglePartPreviewDetails);
+document.getElementById("partDetailsClose")?.addEventListener("click", () => closeDialog(document.getElementById("partDetailsDialog")));
+document.getElementById("partDetailsCancel")?.addEventListener("click", () => closeDialog(document.getElementById("partDetailsDialog")));
 document.addEventListener("keydown", (event) => {
     // Open-search reads the configured shortcut (remapping works, and
     // deleting it disables it); the same key toggles the palette shut.
@@ -8603,6 +8722,11 @@ function previewSyncRate(drift, playing) {
 
 let videoState = { url: "", poster: "", duration: 0, playing: false, title: "", currentTime: 0, volume: 100 };
 let panelVideoSyncLock = false;
+let panelAppliedAudioOwnerId = "panel";
+let panelAudioOwnerSince = 0;
+let panelAudioUnmuteTimer = 0;
+let panelPreviewSessionId = "";
+let panelAppliedSeekRevision = -1;
 let panelPlyr = null;
 let panelPlayerEngine = "";
 
@@ -8704,22 +8828,64 @@ function syncPanelPreview() {
 
     panelVideoSyncLock = true;
     try {
-        panelVideo.muted = true;
-        panelVideo.defaultMuted = true;
-        panelVideo.volume = 0;
-        if (panelPlyr) { panelPlyr.muted = true; panelPlyr.volume = 0; }
+        // Exactly one audio owner (server-elected
+        // overlay.video.audioOwnerClientId): panel sounds only while
+        // it is the owner; an elected overlay assumes audio at the
+        // same timestamp and this preview goes silent. Unknown owner
+        // = silent (fail-safe). On handoff back to the panel, wait a
+        // beat muted so the overlay processes its mute first.
+        const ownerId = videoState.audioOwnerClientId
+            || (videoState.audioOwner === "panel" ? "panel" : "");
+        const ownsAudio = ownerId === "panel";
+        const ownerChanged = panelAppliedAudioOwnerId !== ownerId;
+        if (ownerChanged) {
+            panelAppliedAudioOwnerId = ownerId;
+            panelAudioOwnerSince = ownsAudio ? Date.now() : 0;
+            window.clearTimeout(panelAudioUnmuteTimer);
+            if (ownsAudio) {
+                panelAudioUnmuteTimer = window.setTimeout(syncPanelPreview, 120);
+            }
+        }
+        const audible = ownsAudio && Date.now() - panelAudioOwnerSince >= 120;
+        const audibleVolume = audible
+            ? Math.max(0, Math.min(100, Number(videoState.volume ?? 100))) / 100 : 0;
+        panelVideo.muted = !audible;
+        panelVideo.defaultMuted = !audible;
+        panelVideo.volume = audibleVolume;
+        if (panelPlyr) { panelPlyr.muted = !audible; panelPlyr.volume = audibleVolume; }
+        const sessionChanged = panelPreviewSessionId !== (videoState.sessionId || "");
+        const seekChanged = panelAppliedSeekRevision !== -1
+            && panelAppliedSeekRevision !== (videoState.seekRevision || 0);
+        let sourceChanged = false;
         if (panelVideo.src !== new URL(videoState.url, window.location.href).href) {
             panelVideo.src = videoState.url;
+            sourceChanged = true;
             if (videoState.poster) panelVideo.poster = videoState.poster;
             else panelVideo.removeAttribute("poster");
         }
+        panelPreviewSessionId = videoState.sessionId || "";
+        panelVideo.dataset.sessionId = panelPreviewSessionId;
+        panelVideo.dataset.commandRevision = String(videoState.commandRevision || 0);
         if (videoState.poster && panelVideo.getAttribute("poster") !== videoState.poster) panelVideo.poster = videoState.poster;
-        const target = videoPositionNow();
+        const target = seekChanged
+            ? Math.max(0, Number(videoState.seekPosition) || 0)
+            : videoPositionNow();
         const drift = (panelVideo.currentTime || 0) - target;
-        // Paused, playbackRate cannot converge: any drift past the
-        // 0.15 s deadband seeks straight to the overlay frame.
-        const seekThreshold = videoState.playing ? 0.6 : 0.15;
-        if (Math.abs(drift) > seekThreshold) {
+        // The audible owner is the clock: never seek it back to its
+        // own stale telemetry. Seek for a new session/source, an
+        // explicit seek, paused drift, follower drift, or drift
+        // correction at the moment ownership returns to the panel.
+        const seekThreshold = !videoState.playing ? 0.15
+            : ownerChanged && ownsAudio ? 0.25 : 0.6;
+        const shouldSeek = seekChanged || sessionChanged || sourceChanged
+            || (!ownsAudio && Math.abs(drift) > seekThreshold)
+            || (ownsAudio && ownerChanged && Math.abs(drift) > seekThreshold)
+            || (!videoState.playing && Math.abs(drift) > seekThreshold);
+        if (sessionChanged || sourceChanged) {
+            panelAppliedSeekRevision = videoState.seekRevision || 0;
+        }
+        if (shouldSeek && Math.abs(drift) > 0.05) {
+            panelAppliedSeekRevision = videoState.seekRevision || 0;
             // Big error (seek/start), or paused drift: jump. Small
             // playing drift is nudged with playbackRate below instead
             // of a visible seek stutter.
@@ -8728,7 +8894,10 @@ function syncPanelPreview() {
             try { panelVideo.currentTime = Math.min(target, limit); } catch (_) {}
             panelVideo.playbackRate = 1;
         } else {
-            panelVideo.playbackRate = previewSyncRate(drift, Boolean(videoState.playing));
+            // Rate nudging is for the muted follower only; the audible
+            // owner is the clock and always plays at 1x.
+            panelVideo.playbackRate = ownsAudio
+                ? 1 : previewSyncRate(drift, Boolean(videoState.playing));
         }
         if (videoState.playing) {
             const promise = panelVideo.play();
@@ -8957,9 +9126,30 @@ if (panelVideoElement) {
     panelVideoElement.addEventListener("click", () => {
         if (!panelVideoSyncLock) videoAction(videoState.playing ? "pause" : "resume");
     });
-    // Never allow the local preview to produce audio, even after browser/media state changes.
+    // Local preview audio only while the panel owns it (no overlay
+    // client); any other state re-mutes immediately.
+    // Panel-owner end: report immediately (source:"panel") so the
+    // timeline closes the song and starts opening comments even with
+    // no overlay open. Session-bound: a stale element cannot end a
+    // newer session (server also sanity-checks the position).
+    panelVideoElement.addEventListener("ended", () => {
+        if (videoState.audioOwner !== "panel"
+            || !panelVideoElement.dataset.sessionId
+            || panelVideoElement.dataset.sessionId !== videoState.sessionId) return;
+        request("/api/video", { method: "POST", body: JSON.stringify({
+            action: "ended", source: "panel",
+            sessionId: panelVideoElement.dataset.sessionId,
+            commandRevision: Number(panelVideoElement.dataset.commandRevision || 0),
+            currentTime: panelVideoElement.currentTime || 0,
+            duration: Number.isFinite(panelVideoElement.duration) ? panelVideoElement.duration : 0,
+            status: "ended"
+        }) }).then(next => { if (next) renderState(next); }).catch(() => {});
+    });
     panelVideoElement.addEventListener("volumechange", () => {
-        if (!panelVideoElement.muted || panelVideoElement.volume !== 0) {
+        const audible = videoState.audioOwner === "panel"
+            && Date.now() - panelAudioOwnerSince >= 120;
+        if (!audible
+            && (!panelVideoElement.muted || panelVideoElement.volume !== 0)) {
             panelVideoSyncLock = true;
             panelVideoElement.muted = true;
             panelVideoElement.volume = 0;

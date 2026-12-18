@@ -56,6 +56,13 @@ let timerAnchor = null;
 let currentState = null;
 let pollTimer = null;
 let eventSource = null;
+// Random per page load (never persisted: a duplicated tab must not
+// share identity). The server elects the earliest eligible overlay
+// as the single audio owner; this id is how we know it is us.
+const overlayClientId = (window.crypto?.randomUUID
+    ? window.crypto.randomUUID()
+    : `overlay-${Date.now()}-${Math.random().toString(16).slice(2)}`)
+    .replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
 let sseConnected = false;
 let sseEverOpened = false;
 let sseRetryTimer = null;
@@ -1171,7 +1178,7 @@ function connectEventStream() {
     if (typeof window.EventSource !== "function") { startFallbackPolling(); return; }
     window.clearTimeout(sseRetryTimer);
     eventSource?.close();
-    const source = new window.EventSource("/api/events");
+    const source = new window.EventSource(`/api/events?client=overlay&clientId=${encodeURIComponent(overlayClientId)}`);
     eventSource = source;
     armSseWatchdog(source);
     source.addEventListener("open", () => {
@@ -1264,7 +1271,8 @@ nodes.mediaImage.addEventListener("error", () => {
     nodes.mediaImageTitle.textContent = video.title || video.description || "";
     if (nodes.mediaImageTitle.textContent) revealMediaTitleLowerThird(video.sessionId);
     void fetch("/api/video", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({
-        action:"error", sessionId:video.sessionId,
+        action:"error", source:"overlay", sourceClientId:overlayClientId,
+        sessionId:video.sessionId,
         commandRevision:video.commandRevision || 0
     })}).catch(() => {});
 });
@@ -1311,6 +1319,10 @@ function markMediaFailed(video) {
     failedMediaRevision = video.commandRevision || 0;
 }
 let appliedVideoCommand = -1;
+let appliedAudioOwner = "";
+let audioUnmuteTimer = null;
+let audioOwnerSince = 0;
+let initialSeekApplied = false;
 let appliedSeekRevision = -1;
 let videoSyncTimer = null;
 let videoTelemetryPending = false;
@@ -1498,16 +1510,76 @@ function resolveMediaUrl(value) {
 
 function applyVideoCommand(video, force = false) {
     if (!video || !overlayVideoElement || video.sessionId !== activeVideoSession) return;
-    if (force || appliedVideoCommand !== video.commandRevision) {
+    const ownerId = video.audioOwnerClientId || "";
+    const ownerChanged = appliedAudioOwner !== ownerId;
+    const commandChanged = appliedVideoCommand !== video.commandRevision;
+    const seekChanged = appliedSeekRevision !== -1
+        && appliedSeekRevision !== video.seekRevision;
+    if (force || commandChanged || ownerChanged) {
         appliedVideoCommand = video.commandRevision;
-        overlayVideoElement.volume = Math.max(0,Math.min(100, Number(video.volume ?? 100))) / 100;
-        // A volume/pause command must not rewind to a stale telemetry sample.
-        if (force || video.seekRevision !== appliedSeekRevision) {
-            if (overlayVideoElement.readyState >= 1) {
-                const target = Math.min(Number(force ? video.currentTime : video.seekPosition) || 0, overlayVideoElement.duration || Infinity);
-                overlayVideoElement.currentTime = target;
+        appliedAudioOwner = ownerId;
+        // Exactly one audio owner, elected by the server: only the
+        // overlay whose id matches sounds. A second overlay, an
+        // overlay opened while the panel owns, and any overlay that
+        // has not been elected yet stay muted. On a handoff the
+        // incoming owner waits a beat muted so the outgoing side
+        // processes its mute first (no double audio, tiny gap).
+        const ownsAudio = ownerId === overlayClientId;
+        if (ownerChanged) audioOwnerSince = ownsAudio ? Date.now() : 0;
+        const audibleVolume = Math.max(0, Math.min(100, Number(video.volume ?? 100))) / 100;
+        window.clearTimeout(audioUnmuteTimer);
+        audioUnmuteTimer = null;
+        if (ownsAudio && Date.now() - audioOwnerSince >= 120) {
+            overlayVideoElement.muted = false;
+            overlayVideoElement.volume = audibleVolume;
+        } else {
+            overlayVideoElement.muted = true;
+            overlayVideoElement.volume = 0;
+            if (ownsAudio) {
+                const sessionId = video.sessionId;
+                audioUnmuteTimer = window.setTimeout(() => {
+                    audioUnmuteTimer = null;
+                    const current = currentState?.overlay?.video;
+                    if (overlayVideoElement && current?.sessionId === sessionId
+                        && current.audioOwnerClientId === overlayClientId) {
+                        overlayVideoElement.muted = false;
+                        overlayVideoElement.volume = Math.max(0,
+                            Math.min(100, Number(current.volume ?? 100))) / 100;
+                    }
+                }, Math.max(0, 120 - (Date.now() - audioOwnerSince)));
             }
-            appliedSeekRevision = video.seekRevision;
+        }
+        // Seek only for a real reason: explicit seek command, first
+        // metadata (joining mid-song at the frozen currentTime, never
+        // the initial seekPosition), or becoming owner with drift.
+        // Volume/pause/resume never rewind to a stale sample.
+        const joining = appliedSeekRevision === -1;
+        if (seekChanged || force || joining || (ownerChanged && ownsAudio)) {
+            if (overlayVideoElement.readyState >= 1) {
+                let target;
+                if (seekChanged && !force) {
+                    target = Number(video.seekPosition) || 0;
+                } else {
+                    const reportedAt = Number(video.telemetryAt) || 0;
+                    const elapsed = video.playing && video.status === "playing" && reportedAt
+                        ? Math.min(3, Math.max(0, (Date.now() - reportedAt) / 1000)) : 0;
+                    target = (Number(video.currentTime) || 0) + elapsed;
+                }
+                target = Math.min(target, overlayVideoElement.duration || Infinity);
+                const drift = Math.abs((overlayVideoElement.currentTime || 0) - target);
+                if (seekChanged || joining || drift > 0.35) {
+                    overlayVideoElement.currentTime = target;
+                }
+                appliedSeekRevision = video.seekRevision;
+                initialSeekApplied = true;
+            } else if (!seekChanged) {
+                // Metadata pending: loadedmetadata re-applies with
+                // force and lands on the then-current frozen position.
+                appliedSeekRevision = video.seekRevision;
+            }
+            // Explicit seek before metadata stays pending (seekChanged
+            // remains true) until loadedmetadata force applies it via
+            // currentTime, which the seek command also updated.
         }
     }
     overlayVideoElement.autoplay = Boolean(video.playing);
@@ -1577,6 +1649,8 @@ function renderVideoState(video, visible) {
         activeVideoSession = video.sessionId;
         appliedVideoCommand = -1;
         appliedSeekRevision = -1;
+        appliedAudioOwner = "";
+        initialSeekApplied = false;
         videoPlayRetries = 0;
         // The overlay must reveal the decoded video, not its poster thumbnail.
         // Posters remain available to the panel preview and media overview.
@@ -1590,6 +1664,11 @@ function renderVideoState(video, visible) {
 async function sendVideoTelemetry(action = "sync") {
     const video = currentState?.overlay?.video;
     if (!activeVideoSession || !video || !overlayVideoElement || video.mediaType === "image" || video.sessionId !== activeVideoSession || (videoTelemetryPending && action === "sync")) return;
+    // Never report the pre-seek clock: joining mid-song, this element
+    // sits at 0 until the frozen position is applied; reporting it
+    // would rewind everyone. Ended/error still go through.
+    if (action === "sync" && (!initialSeekApplied
+        || overlayVideoElement.readyState < 1 || overlayVideoElement.seeking)) return;
     if (action === "error") {
         if (mediaFailed(video)) return;
         markMediaFailed(video);
@@ -1597,7 +1676,8 @@ async function sendVideoTelemetry(action = "sync") {
     videoTelemetryPending = true;
     try {
         await fetch("/api/video", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({
-            action, sessionId:activeVideoSession, commandRevision:appliedVideoCommand,
+            action, source:"overlay", sourceClientId:overlayClientId,
+            sessionId:activeVideoSession, commandRevision:appliedVideoCommand,
             currentTime: overlayVideoElement.currentTime || 0,
             duration: Number.isFinite(overlayVideoElement.duration) ? overlayVideoElement.duration : 0,
             status: video.playing && overlayVideoElement.dataset.autoplay === "blocked" ? "awaiting-autoplay"
@@ -1616,7 +1696,12 @@ function stopVideo() {
     hideOverlayImageScene();
     activeVideoSession = "";
     window.clearTimeout(videoPlayRetryTimer);
+    window.clearTimeout(audioUnmuteTimer);
+    audioUnmuteTimer = null;
     appliedVideoCommand = -1;
+    appliedAudioOwner = "";
+    appliedSeekRevision = -1;
+    initialSeekApplied = false;
     clearOverlayVideoElement();
 }
 

@@ -449,8 +449,7 @@
                     </label>
                 </div>
                 <article class="part-preview" id="partPreview">
-                    <button class="preview-expand-toggle" id="partPreviewToggle" type="button" aria-expanded="false" aria-controls="partPreviewDetails"><span class="preview-expand-label" data-i18n="expandPreview">Detalhes</span><svg class="ui-collapsible-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
-                    <div class="preview-details" id="partPreviewDetails" hidden></div>
+                    <button class="preview-expand-toggle" id="partPreviewToggle" type="button" aria-haspopup="dialog" aria-controls="partDetailsDialog"><span class="preview-expand-label" data-i18n="expandPreview">Detalhes</span></button>
                     <p class="section-chip" id="partSection">-</p>
                     <h3 id="partTitle">Nenhuma parte carregada</h3>
                     <p class="part-duration" id="partDuration"></p>
@@ -1270,6 +1269,16 @@
         <div class="preview-details media-overview-details media-details-body" id="mediaPreviewDetails"></div>
         <footer class="modal-actions">
             <button type="button" class="button button-modal-cancel" id="mediaDetailsCancel" data-i18n="back">Voltar</button>
+        </footer>
+    </dialog>
+    <dialog id="partDetailsDialog" class="modal media-details-dialog" aria-labelledby="partDetailsTitle">
+        <header class="modal-heading">
+            <div><p class="eyebrow" data-i18n="expandPreview">Detalhes</p><h2 id="partDetailsTitle">Parte selecionada</h2></div>
+            <button type="button" class="icon-button modal-close" id="partDetailsClose" aria-label="Fechar detalhes"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+        </header>
+        <div class="preview-details media-overview-details media-details-body" id="partPreviewDetails"></div>
+        <footer class="modal-actions">
+            <button type="button" class="button button-modal-cancel" id="partDetailsCancel" data-i18n="back">Voltar</button>
         </footer>
     </dialog>
     <section id="printSheet"></section>

@@ -76,6 +76,21 @@ fn telemetry_stale(video: &Value, action: &str, session: &str, command_revision:
         || command_revision != video["commandRevision"].as_i64().unwrap_or(0)
 }
 
+/// A report cannot teleport: position is bounded by the last seek
+/// target plus real elapsed time since the session started (small
+/// slack for clock/buffer jitter). This rejects a stale preview
+/// element reporting the previous song's clock/ended into a fresh
+/// session. Sessions without a start stamp (legacy/tests) pass.
+fn telemetry_position_plausible(video: &Value, position: f64, now_ms: i64) -> bool {
+    let started = video["sessionStartedAt"].as_i64().unwrap_or(0);
+    if started <= 0 || position <= 0.0 {
+        return true;
+    }
+    let age = ((now_ms - started) as f64 / 1000.0).max(0.0);
+    let seek = number(&video["seekPosition"]).max(0.0);
+    position <= seek + age + 2.0
+}
+
 /// Plain-language playback failure (PT source + stable i18n code).
 fn playback_error(media_type: &str) -> (&'static str, &'static str) {
     if media_type == "image" {
@@ -131,7 +146,60 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         // says "image on air" (dead screen, no plain-language warning).
         let stale = telemetry_stale(video, &action, &session,
             body["commandRevision"].as_i64().unwrap_or(0));
-        if stale {
+        // Only the elected audio owner reports position/end: a muted
+        // follower overlay (or the muted panel) must never fight the
+        // owner's clock or close the segment. Overlay reports carry
+        // the per-page clientId elected in events.rs; a second overlay
+        // is rejected even though audioOwner == "overlay". Image
+        // errors are the exception: any registered overlay (or a
+        // legacy loopback report) may surface a corrupt image.
+        let source = text(&body["source"]);
+        let source_client = text(&body["sourceClientId"]);
+        let presence = crate::events::audio_presence();
+        let owner_client = text(&video["audioOwnerClientId"]);
+        let owner_client = if owner_client.is_empty() {
+            presence.owner_client_id.clone()
+        } else {
+            owner_client
+        };
+        let is_owner = (source == "panel" && owner_client == "panel")
+            || (source == "overlay" && !source_client.is_empty()
+                && source_client == owner_client
+                && crate::events::is_overlay_client(&source_client));
+        let image_error = action == "error" && video["mediaType"] == "image"
+            && (source.is_empty()
+                || (source == "overlay"
+                    && crate::events::is_overlay_client(&source_client)));
+        if stale || !(is_owner || image_error) {
+            return Json(current).into_response();
+        }
+        // A stale preview element can fire `ended` for the previous
+        // song after a new session started. Reject an end that is
+        // nowhere near this session's duration; a real end reports
+        // currentTime/duration at (or past) the finish.
+        if matches!(action.as_str(), "sync" | "ended") {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64).unwrap_or(0);
+            if !telemetry_position_plausible(video, number(&body["currentTime"]), now_ms) {
+                return Json(current).into_response();
+            }
+        }
+        if action == "ended" {
+            let duration = number(&video["duration"]).max(number(&body["duration"]));
+            let position = number(&body["currentTime"]);
+            if duration > 0.0 && position > 0.0 && position < duration * 0.9 {
+                return Json(current).into_response();
+            }
+        }
+        // A just-opened owner still sits at 0 before its join seek
+        // lands; that report must not overwrite the frozen position
+        // (the panel then seeks back and the song repeats). Real
+        // positions never regress seconds without a seek command,
+        // and a seek command already moved state currentTime.
+        if action == "sync" && video["playing"] == true
+            && number(&body["currentTime"]) + 2.0 < number(&video["currentTime"])
+        {
             return Json(current).into_response();
         }
         if action == "sync" {
@@ -140,8 +208,9 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
             // preview (mini + maximized) frozen at 0:00.
             let session_id = session.clone();
             let command_revision = body["commandRevision"].as_i64().unwrap_or(0);
-            let current_time = number(&body["currentTime"]).max(0.0);
             let duration = number(&body["duration"]).max(0.0);
+            let mut current_time = number(&body["currentTime"]).max(0.0);
+            if duration > 0.0 { current_time = current_time.min(duration); }
             let status = text(&body["status"]);
             let state = app.store.update_quiet(|state| {
                 let video = &mut state["overlay"]["video"];
@@ -284,6 +353,15 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
             "showTitle": false,
             "sectionKey": if matches!(section.as_str(), "treasures" | "ministry" | "life" | "neutral") { section } else { "neutral".into() },
             "partId": field("partId"),
+            "overlayClients": crate::events::overlay_clients(),
+            "audioOwner": crate::events::audio_owner(),
+            "audioOwnerClientId": crate::events::audio_owner_client_id(),
+            "telemetryAt": std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64).unwrap_or(0),
+            "sessionStartedAt": std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64).unwrap_or(0),
         }));
     }
     match action.as_str() {
@@ -398,6 +476,19 @@ mod tests {
         assert!(!telemetry_stale(&video, "sync", "s1", 3));
         assert_eq!(playback_error("image").1, "imageDisplayFailed");
         assert_eq!(playback_error("video").1, "mediaPlaybackFailed");
+    }
+
+    #[test]
+    fn stale_element_cannot_teleport_into_fresh_session() {
+        let video = json!({"seekPosition": 0, "sessionStartedAt": 1_000_000});
+        // 1 s into the session, previous song's 100 s clock/ended: no.
+        assert!(!telemetry_position_plausible(&video, 100.0, 1_001_000));
+        assert!(telemetry_position_plausible(&video, 1.5, 1_001_000));
+        // After an explicit seek near the end, ended there is real.
+        let seeked = json!({"seekPosition": 110, "sessionStartedAt": 1_000_000});
+        assert!(telemetry_position_plausible(&seeked, 120.0, 1_011_000));
+        // Legacy session without a start stamp passes.
+        assert!(telemetry_position_plausible(&json!({}), 100.0, 1_001_000));
     }
 
     #[test]

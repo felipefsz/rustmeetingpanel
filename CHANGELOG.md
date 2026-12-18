@@ -4,6 +4,12 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.7.0 (em desenvolvimento; versão pública: 2.6.0)
 
+- Rodada 4 do teste real: áudio com dono único eleito (painel só sem
+  overlay, overlay entra na mesma minutagem), setas só selecionam e
+  Exibir vira Atualizar em mídia/parte, comentários iniciais automáticos
+  ao fim do cântico, finais só após o estudo, pontilhado de
+  pré-selecionado, detalhes em modal, lower com descrição mais baixa e
+  sombra crescendo, remote com fluxo guiado.
 - Rodada 3 do teste real: régua na cor da apostila/seção sem passar
   dos textos, lower em CSS puro (sem branca intermitente), grade cheia
   em qualquer resolução sem cortar letras, ícones de seção com
