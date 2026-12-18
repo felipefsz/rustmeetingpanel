@@ -423,10 +423,10 @@ pub fn build_schedule(state: &Value, catalog: &[Value], opening_label: &str) -> 
     // pacing/report totals. Absent setting = legacy schedule (the store
     // default turns it on for real states).
     let timer_step = state["settings"]["timelineTimerStepEnabled"] == true;
-    // Planned = the timer card's duration before the meeting (the same
-    // value the panel track shows); once the meeting is under way the
-    // already-planned value stands, because the card is then reused
-    // for opening/closing comments and must not rewrite the plan.
+    // Planned = configured duration (default 5 min); the card only
+    // overrides when the operator changed it explicitly. A stale card
+    // value (old builds borrowed it for closing comments: 3:00) never
+    // rewrites the plan. Once under way the planned value stands.
     let phase = ps(&state["operation"]["timeline"], &["phase"]);
     let active_id = ps(&state["operation"]["timeline"], &["activeItemId"]);
     let planned_existing = schedule(state).iter()
@@ -436,7 +436,7 @@ pub fn build_schedule(state: &Value, catalog: &[Value], opening_label: &str) -> 
     let timer_seconds = if !matches!(phase.as_str(), "idle" | "")
         && active_id != "pre-meeting-timer" && planned_existing > 0 {
         planned_existing.clamp(1, 3600)
-    } else if card_seconds > 0 {
+    } else if state["timer"]["preMeetingExplicit"] == true && card_seconds > 0 {
         card_seconds.clamp(1, 3600)
     } else {
         state["settings"]["timelineOpeningSeconds"]
@@ -1814,9 +1814,15 @@ mod tests {
         let closing = schedule.iter().find(|e| e["id"] == "closing-comments").unwrap();
         assert_eq!(closing["optional"], true);
         assert_eq!(closing["manualOnly"], true);
-        // Planned duration follows the timer card before the meeting,
-        // and is preserved once the card is reused mid-meeting.
+        // Stale card (old closing-comments borrow, no explicit flag)
+        // never rewrites the configured 5 min plan.
+        st["timer"]["durationSeconds"] = json!(180);
+        let schedule = build_schedule(&st, &[], "Comentários iniciais");
+        assert_eq!(schedule[0]["durationSeconds"], 300);
+        // Explicit card choice before the meeting wins, and is
+        // preserved once the meeting is under way.
         st["timer"]["durationSeconds"] = json!(420);
+        st["timer"]["preMeetingExplicit"] = json!(true);
         let schedule = build_schedule(&st, &[], "Comentários iniciais");
         assert_eq!(schedule[0]["durationSeconds"], 420);
         sync_schedule(&mut st, &[], "Comentários iniciais");

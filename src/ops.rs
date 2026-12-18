@@ -202,10 +202,16 @@ pub async fn timer(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoRes
             "setDuration" => {
                 let v = value.as_ref().and_then(Value::as_i64).unwrap_or(300);
                 timer["durationSeconds"] = json!(v);
+                if body["explicit"] == true {
+                    timer["preMeetingExplicit"] = json!(true);
+                }
                 timer_reset(timer);
             }
             "adjust" => {
                 let v = value.as_ref().and_then(Value::as_i64).unwrap_or(0);
+                if body["explicit"] == true {
+                    timer["preMeetingExplicit"] = json!(true);
+                }
                 timer_adjust(timer, &mode, v, &now);
             }
             "autoCover" => {

@@ -176,8 +176,6 @@
                 <p class="publication" id="meetingPublication">-</p>
                 <p class="calendar-badge" id="calendarBadge" hidden></p>
                 <p class="calendar-badge readiness-badge" id="readinessBadge" hidden></p>
-                <p class="calendar-badge" id="rehearsalBadge" hidden>ENSAIO — nada vai ao ar</p>
-                <button class="button button-compact" id="rehearsalToggle" type="button" data-i18n="rehearsalToggle">Modo ensaio</button>
                 <div class="startup-status" id="startupStatus" hidden>
                     <div class="startup-status-line"><span id="startupStatusMessage">Preparando dados...</span><strong id="startupStatusPercent">0%</strong></div>
                     <div class="startup-progress" id="startupProgress" role="progressbar" aria-label="Preparação dos dados" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="startupProgressBar"></span></div>
@@ -911,21 +909,8 @@
                 <p class="settings-group-heading" data-i18n="settingsGroupPerformance">Desempenho</p>
                 <label><span data-i18n="performanceProfile">Perfil de desempenho</span><select id="quickPerformanceMode"><option value="low">Leve</option><option value="normal">Normal</option><option value="full">Completo</option><option value="custom">Personalizado</option></select></label>
                 </div>
-                <div class="performance-custom settings-dependents" data-settings-dependents="performance" id="performanceCustom">
-                <p class="eyebrow">Ajustes do perfil</p>
-                <div class="settings-dialog-grid">
-                <label>Animações<select id="performanceAnimations"><option value="off">Desativadas</option><option value="reduced">Reduzidas</option><option value="full">Completas</option></select></label>
-                <label>Fontes online<select id="performanceOnlineFonts"><option value="true">Ativadas</option><option value="false">Desativadas</option></select></label>
-                <label>Atualização do overlay<select id="performanceFastUpdates"><option value="true">Rápida</option><option value="false">Econômica</option></select></label>
-                </div>
-                </div>
                 <div class="settings-dialog-grid">
                 <div class="settings-metrics" id="settingsMetrics"></div>
-                <div class="settings-chart" aria-label="Perfil de desempenho">
-                <div><span>Animações</span><i id="graphAnimations"></i></div>
-                <div><span>Fonte online</span><i id="graphFonts"></i></div>
-                <div><span>Atualização</span><i id="graphUpdates"></i></div>
-                </div>
                 <p class="settings-group-heading" data-i18n="settingsGroupPlayer">Player e resolução</p>
                 <label>Resolução da saída<select id="outputResolution"><option value="auto">Automática (OBS)</option><option value="720p">1280 x 720</option><option value="1080p">1920 x 1080</option><option value="4k">3840 x 2160</option></select></label>
                 <label>Player no painel<select id="panelVideoEngine"><option value="native">Padrão do navegador</option><option value="plyr">Plyr estilizado</option></select></label>
@@ -1273,8 +1258,8 @@
             <button type="button" class="button button-modal-cancel" id="historyCancel" data-i18n="back">Voltar</button>
         </footer>
     </dialog>
-    <dialog id="mediaDetailsDialog" class="modal media-details-dialog" aria-labelledby="mediaDetailsTitle">
-        <header class="modal-heading">
+    <dialog id="mediaDetailsDialog" class="modal media-details-dialog details-popup" aria-labelledby="mediaDetailsTitle">
+        <div class="details-popup-content">        <header class="modal-heading">
             <div><p class="eyebrow" data-i18n="expandPreview">Detalhes</p><h2 id="mediaDetailsTitle">Mídia selecionada</h2></div>
             <button type="button" class="icon-button modal-close" id="mediaDetailsClose" aria-label="Fechar detalhes"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
         </header>
@@ -1282,9 +1267,9 @@
         <footer class="modal-actions">
             <button type="button" class="button button-modal-cancel" id="mediaDetailsCancel" data-i18n="back">Voltar</button>
         </footer>
-    </dialog>
-    <dialog id="partDetailsDialog" class="modal media-details-dialog" aria-labelledby="partDetailsTitle">
-        <header class="modal-heading">
+        </div>    </dialog>
+    <dialog id="partDetailsDialog" class="modal media-details-dialog details-popup" aria-labelledby="partDetailsTitle">
+        <div class="details-popup-content">        <header class="modal-heading">
             <div><p class="eyebrow" data-i18n="expandPreview">Detalhes</p><h2 id="partDetailsTitle">Parte selecionada</h2></div>
             <button type="button" class="icon-button modal-close" id="partDetailsClose" aria-label="Fechar detalhes"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
         </header>
@@ -1292,7 +1277,7 @@
         <footer class="modal-actions">
             <button type="button" class="button button-modal-cancel" id="partDetailsCancel" data-i18n="back">Voltar</button>
         </footer>
-    </dialog>
+        </div>    </dialog>
     <section id="printSheet"></section>
     <script src="/vendor/motion/motion-mini.min.js"></script>
     <script src="/i18n.js"></script>

@@ -34,8 +34,9 @@
     --motion-duration-exit: 300ms;
     --motion-duration-dialog-exit: 180ms;
     --motion-duration-lower-third-exit: 340ms;
-    --motion-duration-lower-third: 520ms;
-    --motion-delay-lower-third: 110ms;
+    --motion-duration-lower-third: 560ms;
+    --motion-delay-lower-third: 60ms;
+    --motion-delay-lower-third-exit: 190ms;
     --motion-duration-loading: 1.35s;
     --motion-duration-live: 1.8s;
     --motion-duration-reduced-loop: 2.2s;
@@ -96,6 +97,8 @@ body[data-online-fonts="true"] {
     display: none;
     z-index: 0;
 }
+.scene.is-entering { z-index: 1; }
+.scene.is-exiting { z-index: 0; pointer-events: none; }
 
 .overlay:not(.is-hidden)[data-content-visible="true"][data-mode="cover"] .cover-scene,
 .overlay:not(.is-hidden)[data-content-visible="true"][data-mode="yeartext"] .yeartext-scene,
@@ -780,11 +783,18 @@ body:not([data-motion="off"]) .scene.is-changing .part-image-wrap {
 body:not([data-motion="off"]) .speaker-card.is-entering .speaker-accent {
     animation: lower-third-bar-in var(--motion-duration-standard) var(--motion-ease) both;
 }
-/* Bar grows first, then white + border + text are built together by
-   one clip expanding left-to-right: no static white layer under the
-   animation and no opacity fade ahead of the clip edge. */
+/* One synchronized build: the rounded bar grows middle-to-ends while,
+   overlapping it, white + border + shadow are revealed left-to-right
+   by a single clip and the text cascades inside that reveal. No
+   static white layer, no bar starting after the white. */
 body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-entering .speaker-copy {
     animation: lower-third-build-in var(--motion-duration-lower-third) var(--motion-delay-lower-third) cubic-bezier(0.33, 0.6, 0.3, 1) backwards;
+}
+body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-entering .speaker-name {
+    animation: lower-third-text-in var(--motion-duration-standard) var(--motion-stagger-medium) var(--motion-ease) backwards;
+}
+body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-entering .speaker-description {
+    animation: lower-third-text-in var(--motion-duration-standard) var(--motion-duration-standard) var(--motion-ease) backwards;
 }
 body:not([data-motion="off"]) .speaker-card.is-entering .speaker-rule {
     animation: rule-in var(--motion-duration-standard) var(--motion-duration-standard) var(--motion-ease) both;
@@ -792,8 +802,11 @@ body:not([data-motion="off"]) .speaker-card.is-entering .speaker-rule {
 body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-exiting .speaker-copy {
     animation: lower-third-build-out var(--motion-duration-standard) var(--motion-ease-exit) both;
 }
+body:not([data-motion="off"]) .speaker-card.is-exiting .speaker-rule {
+    animation: lower-third-rule-out var(--motion-duration-quick) var(--motion-ease-exit) both;
+}
 body:not([data-motion="off"]) .speaker-card.is-exiting .speaker-accent {
-    animation: lower-third-bar-out var(--motion-duration-quick) var(--motion-duration-standard) var(--motion-ease-exit) both;
+    animation: lower-third-bar-out var(--motion-duration-quick) var(--motion-delay-lower-third-exit) var(--motion-ease-exit) both;
 }
 
 
@@ -1026,6 +1039,22 @@ body[data-motion="reduced"] .speaker-card.is-exiting {
     to { clip-path: inset(0 100% 0 0); }
 }
 
+@keyframes lower-third-text-in {
+    from { opacity: 0; transform: translate3d(-10px, 0, 0); }
+    to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes lower-third-rule-out {
+    from { transform: scaleX(1); opacity: 1; }
+    to { transform: scaleX(0); opacity: 0; }
+}
+@keyframes media-fade-in {
+    from { opacity: 0; transform: scale(1.004); }
+    to { opacity: 1; transform: scale(1); }
+}
+@keyframes media-layer-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
 @keyframes lower-third-body-in {
     from {
         opacity: 0;
@@ -1199,10 +1228,10 @@ body[data-motion="reduced"] .speaker-card.is-exiting {
     font-size: calc(70px * var(--resolution-scale) * var(--user-type-scale));
 }
 .speaker-scene[data-count="1"] .speaker-copy p:last-child {
-    font-size: calc(38px * var(--resolution-scale) * var(--user-type-scale));
+    font-size: calc(34px * var(--resolution-scale) * var(--user-type-scale));
 }
 .speaker-scene[data-count="2"] .speaker-copy p:last-child {
-    font-size: calc(33px * var(--resolution-scale) * var(--user-type-scale));
+    font-size: calc(30px * var(--resolution-scale) * var(--user-type-scale));
 }
 .speaker-scene[data-count="3"] .speaker-copy h2,
 .speaker-scene[data-count="4"] .speaker-copy h2 {
@@ -1316,12 +1345,14 @@ body[data-surface="overlay"] .media-title-lower-third {
 }
 body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-accent { animation: lower-third-bar-in var(--motion-duration-standard) var(--motion-ease) both; }
 body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) .media-title-copy { animation: lower-third-build-in var(--motion-duration-lower-third) var(--motion-delay-lower-third) cubic-bezier(0.33, 0.6, 0.3, 1) backwards; }
+body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) .media-title-label { animation: lower-third-text-in var(--motion-duration-standard) var(--motion-stagger-medium) var(--motion-ease) backwards; }
+body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) .media-title-copy h2 { animation: lower-third-text-in var(--motion-duration-standard) var(--motion-duration-standard) var(--motion-ease) backwards; }
 body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-rule { animation: rule-in var(--motion-duration-standard) var(--motion-duration-standard) var(--motion-ease) both; }
 body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third.is-exiting:not([hidden]) .media-title-copy {
     animation: lower-third-build-out var(--motion-duration-standard) var(--motion-ease-exit) both;
 }
 body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third.is-exiting:not([hidden]) .media-title-accent {
-    animation: lower-third-bar-out var(--motion-duration-quick) var(--motion-duration-standard) var(--motion-ease-exit) both;
+    animation: lower-third-bar-out var(--motion-duration-quick) var(--motion-delay-lower-third-exit) var(--motion-ease-exit) both;
 }
 body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:not([hidden]) { animation: motion-fade-in var(--motion-duration-quick) var(--motion-ease) both; }
 @media (max-width: 560px) {
@@ -1538,7 +1569,7 @@ body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:n
     padding-inline: clamp(14px, 1.7vw, calc(32px * var(--resolution-scale)));
 }
 .media-title-lower-third[data-width-layout="grid"] .media-title-label {
-    font-size: calc(min(calc(42px * var(--resolution-scale)), 2.2vw) * var(--user-type-scale));
+    font-size: calc(min(calc(38px * var(--resolution-scale)), 2vw) * var(--user-type-scale));
 }
 .media-title-lower-third[data-width-layout="grid"] .media-title-copy h2 {
     font-size: calc(min(calc(58px * var(--resolution-scale)), 3vw) * var(--user-type-scale));
@@ -1622,18 +1653,50 @@ body[data-motion="reduced"] .speaker-card.is-exiting .speaker-rule {
     letter-spacing: .035em;
 }
 .speaker-rule { height: calc(4px * var(--resolution-scale)); min-height: 3px; }
-.speaker-accent { min-width: calc(8px * var(--resolution-scale)); }
+.speaker-accent, .media-title-accent { border-radius: calc(var(--accent-width, 12px) / 2); }
 /* Grid (full division) must not read as an empty strip: type steps up
    a notch within the height already approved for described cards. */
 .speaker-scene[data-width-layout="grid"][data-count="1"] .speaker-card[data-has-description="true"] .speaker-copy h2 {
     font-size: calc(min(calc(82px * var(--resolution-scale)), 4.3vw) * var(--user-type-scale));
 }
 .speaker-scene[data-width-layout="grid"][data-count="1"] .speaker-card[data-has-description="true"] .speaker-copy p:last-child {
-    font-size: calc(min(calc(42px * var(--resolution-scale)), 2.2vw) * var(--user-type-scale));
+    font-size: calc(min(calc(38px * var(--resolution-scale)), 2vw) * var(--user-type-scale));
 }
 .speaker-scene[data-width-layout="grid"][data-count="2"] .speaker-card[data-has-description="true"] .speaker-copy h2 {
     font-size: calc(min(calc(68px * var(--resolution-scale)), 3.55vw) * var(--user-type-scale));
 }
 .speaker-scene[data-width-layout="grid"][data-count="2"] .speaker-card[data-has-description="true"] .speaker-copy p:last-child {
     font-size: calc(min(calc(36px * var(--resolution-scale)), 1.9vw) * var(--user-type-scale));
+}
+
+/* Media/scene transitions: new media fades in without gating playback;
+   the outgoing frame (snapshot layer, overlay.js) fades out above it,
+   so media->media and media->scene never flash black. */
+.media-fade-in {
+    animation: media-fade-in var(--motion-duration-scene) var(--motion-ease) both;
+}
+body[data-motion="reduced"] .media-fade-in {
+    animation-duration: var(--motion-duration-quick);
+}
+body[data-motion="off"] .media-fade-in { animation: none; }
+.media-transition-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 100001;
+    overflow: hidden;
+    background: #000;
+    pointer-events: none;
+}
+.media-transition-layer > img,
+.media-transition-layer > canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+.media-transition-layer.is-fading {
+    animation: media-layer-out var(--motion-duration-exit) var(--motion-ease-exit) both;
+}
+body[data-motion="reduced"] .media-transition-layer.is-fading {
+    animation-duration: var(--motion-duration-quick);
 }

@@ -44,9 +44,8 @@ const nodes = {
 };
 
 // Year-text scene (Texto do Ano): built here so overlay.html stays
-// untouched. Dark editorial scene in the cover identity: gold rule,
-// small-caps label, centered serif quote, reference, discreet logo
-// placeholder (future file replaces it via coverYearTextLogoUrl).
+// untouched. White editorial scene in the cover identity: gold rule,
+// small-caps label, centered serif quote and reference. No logo.
 const yearTextScene = document.createElement("section");
 yearTextScene.className = "yeartext-scene scene";
 yearTextScene.id = "yearTextScene";
@@ -56,15 +55,12 @@ yearTextScene.innerHTML = `<div class="yeartext-layout">
     <div class="yeartext-rule" aria-hidden="true"></div>
     <blockquote class="yeartext-quote" id="yearTextQuote"></blockquote>
     <p class="yeartext-reference" id="yearTextReference"></p>
-    <div class="yeartext-logo" id="yearTextLogo" aria-hidden="true"><img id="yearTextLogoImg" alt="" hidden><span>logo</span></div>
 </div>`;
 overlay.append(yearTextScene);
 nodes.yearTextScene = yearTextScene;
 nodes.yearTextLabel = yearTextScene.querySelector("#yearTextLabel");
 nodes.yearTextQuote = yearTextScene.querySelector("#yearTextQuote");
 nodes.yearTextReference = yearTextScene.querySelector("#yearTextReference");
-nodes.yearTextLogo = yearTextScene.querySelector("#yearTextLogo");
-nodes.yearTextLogoImg = yearTextScene.querySelector("#yearTextLogoImg");
 
 function uiText(key, fallback = "") {
     return window.PanelI18n?.t(key, fallback) || fallback;
@@ -110,7 +106,7 @@ let fetchedYearText = "";
 let yearTextFetchAt = 0;
 let coverSequenceKey = "";
 let coverSequenceDeadline = 0;
-let coverYearTextDue = false;
+let coverSequencePhase = "cover";
 let coverSequenceTimer = null;
 
 window.PanelI18n?.onChange(() => {
@@ -393,9 +389,10 @@ function setPresentationVisibility(visible, mode, signature, animationLevel, has
             animatePartChange();
         }
         else {
-            // Editorial-to-editorial: crossfade, old scene exits under the new one.
-            // Video/image stay immediate and never wait for a transition.
-            if (wasVisible && previousMode !== mode && EDITORIAL_MODES.has(previousMode) && EDITORIAL_MODES.has(mode)) {
+            // Crossfade: the old editorial scene exits under the new
+            // one (including under incoming media, which fades in
+            // without ever gating playback).
+            if (wasVisible && previousMode !== mode && EDITORIAL_MODES.has(previousMode)) {
                 exitScene(previousScene, animationLevel);
             }
             else cancelSceneExitsExcept(sceneForMode(mode));
@@ -893,12 +890,45 @@ function syncSpeakerSceneVisibility() {
     if (!visibleCards.length && !isDisplayVisible && overlay.dataset.contentVisible === "false") hideNow();
 }
 
+// Adaptive lower layout: continuing cards FLIP from their previous
+// rect when count/layout/font-size/content changes (add/remove a
+// lower, switch division or overlay scale) instead of jumping.
+const speakerLayoutRects = new WeakMap();
+let speakerLayoutFrame = null;
+function animateSpeakerLayout(continuing) {
+    if (speakerLayoutFrame) window.cancelAnimationFrame(speakerLayoutFrame);
+    speakerLayoutFrame = window.requestAnimationFrame(() => {
+        speakerLayoutFrame = null;
+        for (const card of nodes.speakerCards) {
+            if (card.dataset.active !== "true" || !card.classList.contains("is-visible")) {
+                speakerLayoutRects.delete(card);
+                continue;
+            }
+            const rect = card.getBoundingClientRect();
+            const previous = speakerLayoutRects.get(card);
+            speakerLayoutRects.set(card, rect);
+            if (!previous || !continuing.has(card)
+                || card.classList.contains("is-entering") || card.classList.contains("is-exiting")
+                || document.body?.dataset.motion === "off") continue;
+            const dx = (previous.left + previous.width / 2) - (rect.left + rect.width / 2);
+            const dy = (previous.top + previous.height / 2) - (rect.top + rect.height / 2);
+            window.PanelMotion?.layoutShift(card, { x: dx, y: dy }, {
+                scaleX: rect.width ? previous.width / rect.width : 1,
+                scaleY: rect.height ? previous.height / rect.height : 1,
+                duration: 0.38
+            });
+        }
+    });
+}
+
 function finishSpeakerExit(card, token) {
     if (card.dataset.exitToken !== String(token) || card.dataset.active === "true") return;
     speakerExitTimers.delete(card);
     card.classList.remove("is-exiting", "is-visible", "is-entering", "is-updating");
     window.PanelMotion?.cancel(card);
     syncSpeakerSceneVisibility();
+    // Remaining cards reflow into the freed division: animate it.
+    animateSpeakerLayout(new Set(nodes.speakerCards.filter((item) => item.dataset.active === "true")));
 }
 
 function exitSpeakerCard(card, animationLevel) {
@@ -930,11 +960,13 @@ function renderSpeakers(display, settings, animationLevel) {
     // content = text width; grid = fill the whole division. The setting
     // key keeps its original name so saved profiles keep working.
     nodes.speakerScene.dataset.widthLayout = settings?.lowerThirdTwoLayout === "grid" ? "grid" : "content";
+    const continuing = new Set();
     nodes.speakerCards.forEach((card, index) => {
         const speaker = speakers[index] || (index === 0 ? display.speaker : {}) || {};
         const isActive = active.includes(index);
         const wasActive = card.dataset.active === "true";
         const wasExiting = card.classList.contains("is-exiting");
+        if (isActive && wasActive && !wasExiting) continuing.add(card);
         if (isActive) {
             const timer = speakerExitTimers.get(card);
             if (timer) window.clearTimeout(timer);
@@ -965,12 +997,17 @@ function renderSpeakers(display, settings, animationLevel) {
         if (isActive && !wasActive) card.dataset.enteredAt = String(Date.now());
         if (isActive && !wasActive && animationLevel !== "off") {
             if (!window.PanelMotion?.speakerEnter(card)) {
+                const enterToken = Number(card.dataset.enterToken || 0) + 1;
+                card.dataset.enterToken = String(enterToken);
                 card.classList.remove("is-entering");
                 void card.offsetWidth;
                 card.classList.add("is-entering");
-                // Build animation is delay 110ms + 520ms; removing the
-                // class earlier popped the full white card in at once.
-                window.setTimeout(() => card.classList.remove("is-entering"), 700);
+                // Build is 60ms delay + 560ms clip; removing the class
+                // earlier popped the full white card in at once. The
+                // token keeps a stale timer from cutting a re-entry.
+                window.setTimeout(() => {
+                    if (card.dataset.enterToken === String(enterToken)) card.classList.remove("is-entering");
+                }, 680);
             }
         }
         // No update dip right after entering: a signature change in the
@@ -986,6 +1023,7 @@ function renderSpeakers(display, settings, animationLevel) {
         }
     });
     syncSpeakerSceneVisibility();
+    animateSpeakerLayout(continuing);
     return nodes.speakerCards.some((card) => card.classList.contains("is-visible") || card.classList.contains("is-exiting"));
 }
 
@@ -1053,37 +1091,35 @@ function renderYearText(settings) {
     nodes.yearTextQuote.textContent = quote;
     nodes.yearTextReference.textContent = reference ? `— ${reference}` : "";
     nodes.yearTextReference.hidden = !reference;
-    const logoUrl = String(settings?.coverYearTextLogoUrl || "").trim();
-    if (logoUrl && nodes.yearTextLogoImg.getAttribute("src") !== logoUrl) {
-        nodes.yearTextLogoImg.src = logoUrl;
-    }
-    nodes.yearTextLogoImg.hidden = !logoUrl;
-    nodes.yearTextLogo.classList.toggle("has-logo", Boolean(logoUrl));
 }
-// Returns the effective mode for a cover request, arming/resetting
-// the cover -> year-text swap. Any other mode/hide resets it, so
-// re-showing the cover always starts from the cover again.
+// Returns the effective mode for a cover request. In cover-yeartext
+// the cover shows for the configured delay, then the year text for
+// the same delay, alternating in a loop. Any other mode/hide or a
+// settings/text change resets it, so re-showing starts from the cover.
+function scheduleCoverSequence(delay) {
+    window.clearTimeout(coverSequenceTimer);
+    coverSequenceDeadline = Date.now() + delay * 1000;
+    coverSequenceTimer = window.setTimeout(() => {
+        coverSequencePhase = coverSequencePhase === "cover" ? "yeartext" : "cover";
+        scheduleCoverSequence(delay);
+        if (currentState) render(currentState);
+    }, delay * 1000);
+}
 function coverSequenceMode(display, settings, visible) {
     const variant = coverVariant(display, settings);
     const delay = Math.min(120, Math.max(3, Number(settings?.coverYearTextDelaySeconds) || 10));
     const key = visible ? `${variant}:${delay}:${yearTextValue(settings)}` : "";
     if (key !== coverSequenceKey) {
         coverSequenceKey = key;
-        coverYearTextDue = false;
-        coverSequenceDeadline = Date.now() + delay * 1000;
+        coverSequencePhase = "cover";
         window.clearTimeout(coverSequenceTimer);
         coverSequenceTimer = null;
-        if (visible && variant === "cover-yeartext") {
-            coverSequenceTimer = window.setTimeout(() => {
-                coverYearTextDue = true;
-                if (currentState) render(currentState);
-            }, delay * 1000);
-        }
+        if (visible && variant === "cover-yeartext") scheduleCoverSequence(delay);
     }
     if (!visible || variant === "cover") return "cover";
     if (!yearTextValue(settings)) { void refreshYearText(); return "cover"; }
     if (variant === "yeartext") return "yeartext";
-    return coverYearTextDue || Date.now() >= coverSequenceDeadline ? "yeartext" : "cover";
+    return coverSequencePhase;
 }
 
 function render(nextState) {
@@ -1365,7 +1401,7 @@ nodes.mediaImage.addEventListener("load", () => {
     if (video?.mediaType !== "image" || video.sessionId !== activeVideoSession || !video.url) return;
     nodes.mediaImage.hidden = false;
     nodes.imageScene.hidden = false;
-    window.PanelMotion?.sceneEnter(nodes.imageScene, "image");
+    fadeInMedia(nodes.mediaImage);
     if (video.showTitle === true && Boolean(video.title || video.description)) revealMediaTitleLowerThird(video.sessionId);
     else hideMediaTitleLowerThird(true);
 });
@@ -1705,8 +1741,60 @@ function applyVideoCommand(video, force = false) {
     if (video.playing) requestVideoPlayback(video);
     else { window.clearTimeout(videoPlayRetryTimer); overlayVideoElement.pause(); }
 }
+// Outgoing-media snapshot: media->media, media->scene and hide fade
+// the last frame out above the incoming content instead of flashing
+// black. Playback of the new media is never delayed by it.
+let mediaTransitionLayer = null;
+let mediaTransitionTimer = null;
+function captureMediaTransition() {
+    if (!activeVideoSession || document.body?.dataset.motion === "off") return;
+    const imageVisible = nodes.imageScene && !nodes.imageScene.hidden
+        && nodes.mediaImage && !nodes.mediaImage.hidden && nodes.mediaImage.naturalWidth > 0;
+    const videoVisible = overlayVideoElement && overlayVideoElement.readyState >= 2
+        && !document.getElementById("videoScene")?.hidden;
+    if (!imageVisible && !videoVisible) return;
+    window.clearTimeout(mediaTransitionTimer);
+    mediaTransitionLayer?.remove();
+    const layer = document.createElement("div");
+    layer.className = "media-transition-layer";
+    layer.setAttribute("aria-hidden", "true");
+    if (imageVisible) {
+        const clone = document.createElement("img");
+        clone.alt = "";
+        clone.src = nodes.mediaImage.currentSrc || nodes.mediaImage.src;
+        layer.append(clone);
+    } else {
+        const canvas = document.createElement("canvas");
+        canvas.width = overlayVideoElement.videoWidth || 1280;
+        canvas.height = overlayVideoElement.videoHeight || 720;
+        try { canvas.getContext("2d")?.drawImage(overlayVideoElement, 0, 0, canvas.width, canvas.height); }
+        catch (_) { return; }
+        layer.append(canvas);
+    }
+    document.body.append(layer);
+    mediaTransitionLayer = layer;
+    window.requestAnimationFrame(() => layer.classList.add("is-fading"));
+    const duration = document.body?.dataset.motion === "reduced" ? 150 : 300;
+    mediaTransitionTimer = window.setTimeout(() => {
+        layer.remove();
+        if (mediaTransitionLayer === layer) mediaTransitionLayer = null;
+    }, duration + 40);
+}
+function fadeInMedia(element) {
+    if (!element || document.body?.dataset.motion === "off") return;
+    element.classList.remove("media-fade-in");
+    void element.offsetWidth;
+    element.classList.add("media-fade-in");
+    window.setTimeout(() => element.classList.remove("media-fade-in"), 520);
+}
+
 function renderVideoState(video, visible) {
-    if (!video?.url || !visible) { stopVideo(); return; }
+    if (!video?.url || !visible) {
+        if (activeVideoSession) captureMediaTransition();
+        stopVideo();
+        return;
+    }
+    if (activeVideoSession && video.sessionId !== activeVideoSession) captureMediaTransition();
     const mediaUrl = resolveMediaUrl(video.url);
     if (!mediaUrl) { stopVideo(); return; }
     if (video.mediaType === "image") {
@@ -1747,6 +1835,7 @@ function renderVideoState(video, visible) {
         if (failed) {
             if (titleVisible) revealMediaTitleLowerThird(video.sessionId);
         } else if (nodes.mediaImage.complete && nodes.mediaImage.naturalWidth > 0) {
+            if (nodes.mediaImage.hidden) fadeInMedia(nodes.mediaImage);
             nodes.mediaImage.hidden = false;
             scene.hidden = false;
             if (titleVisible) revealMediaTitleLowerThird(video.sessionId);
@@ -1777,6 +1866,7 @@ function renderVideoState(video, visible) {
         overlayVideoElement.src = mediaUrl;
         overlayVideoElement.load();
         overlayVideoElement.removeAttribute("poster");
+        fadeInMedia(document.getElementById("plyrOverlay"));
     }
     applyVideoCommand(video);
 }

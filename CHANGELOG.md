@@ -4,6 +4,10 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.7.0 (em desenvolvimento; versão pública: 2.6.0)
 
+- Rodada 6: lower crescendo esquerda→direita sincronizada e adaptativa,
+  texto do ano branco em loop com a capa sem logo, transições de
+  cena/mídia esmaecendo, painel harmônico (notificação, botões,
+  timeline baixa), temporizador 5 min, sem sliders/ensaio.
 - Rodada 5: temporizador inicial 5 min, estados reais na timeline,
   comentários no ritmo com absorção dos finais, cena Texto do Ano
   (capa ~10s → texto, configurável, ações rápidas painel/remote),

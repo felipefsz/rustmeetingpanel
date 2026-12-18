@@ -1230,3 +1230,69 @@ body:has(.tabbar) .timer-presets .ui-number > input {
 body:has(.tabbar) .timer-presets .ui-number-steppers {
     border-radius: 0 var(--ui-radius-action) var(--ui-radius-action) 0;
 }
+
+/* ---- Rodada harmonia: menor, bordas transparentes, raio único ---- */
+/* Acionamento rápido: sem fundo branco/claro atrás dos botões. */
+.scene-actions { background: transparent; gap: 6px; }
+.scene-button {
+    min-height: 54px; padding: 8px 11px;
+    border: 1px solid transparent; border-radius: var(--ui-radius-action);
+}
+body[data-panel-theme="dark"] .scene-button { background: var(--surface-soft); }
+/* Botões/multiseleção menores e harmônicos, raio consistente. */
+.button, .scene-button, .settings-nav-button, .section-rail-button,
+.meeting-type-option, .week-mode, .media-view-option, .media-filter-option,
+.ui-menu-item, .media-overview-show, .media-overview-details-button,
+.preview-expand-toggle, .speaker-batch-option, .speaker-batch-show {
+    min-height: 38px; border: 1px solid transparent;
+    border-radius: var(--ui-radius-action);
+}
+.speaker-batch-option { min-width: 40px; padding: 0 10px; }
+.speaker-batch-show { padding: 0 14px; }
+.icon-button, .modal-close, .header-icon-button, .toast-close {
+    min-width: 38px; min-height: 38px; border: 1px solid transparent;
+    border-radius: var(--ui-radius-action);
+}
+@media (max-width: 760px) {
+    .button, .scene-button, .meeting-type-option { min-height: 40px; }
+}
+/* Notificação no tamanho anterior: menor e discreta. */
+.toast-region { width: min(280px, calc(100vw - 24px)); }
+.toast-region .toast {
+    grid-template-columns: 16px minmax(0, 1fr) 32px;
+    max-height: 104px; padding: 8px 4px 8px 10px;
+    font-size: .74rem;
+}
+.toast-close { width: 32px; height: 32px; min-width: 32px; min-height: 32px; }
+body:has(dialog[open]) .toast-region,
+body:has(.week-picker[open]) .toast-region { width: min(280px, calc(100vw - 24px)); }
+/* Timeline mais baixa. */
+.timeline-track { min-height: 56px; margin: 9px 0; }
+.timeline-segment { padding: 5px 9px; gap: 2px; }
+.timeline-segment-title { font-size: .72rem; line-height: 1.2; }
+@media (max-width: 760px) { .timeline-track { min-height: 54px; } }
+/* Detalhes: pop-up inteiro anima (wrapper), título não anima sozinho. */
+dialog.details-popup { padding: 0; overflow: hidden; }
+.details-popup-content {
+    max-height: inherit; overflow: auto; overscroll-behavior: contain;
+    padding: 20px 22px 18px;
+}
+dialog.details-popup .modal-heading { margin-top: -20px; padding-top: 20px; background: var(--surface); }
+.scene-button-label { font-size: .78rem; line-height: 1.15; }
+.scene-button-hint { font-size: .62rem; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.timeline-track { height: 64px; }
+.timeline-segment { overflow: hidden; }
+.timeline-segment-title {
+    display: block; white-space: nowrap; text-overflow: ellipsis;
+    -webkit-line-clamp: 1;
+}
+.timeline-segment-hint { font-size: .6rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 760px) { .timeline-track { height: 60px; } }
+.scene-button-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scene-button-label { white-space: normal; overflow: visible; text-overflow: clip; }
+.timeline-track { height: 76px; }
+.timeline-segment-title {
+    display: -webkit-box; white-space: normal; overflow: hidden;
+    -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+@media (max-width: 760px) { .timeline-track { height: 72px; } }

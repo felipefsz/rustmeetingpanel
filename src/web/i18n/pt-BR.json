@@ -890,6 +890,8 @@
     "timelineClosingCommentsHelp": "Tempo após o estudo bíblico na linha do tempo. 0 oculta esse bloco.",
     "githubRateLimited": "GitHub limitou as consultas agora (rate limit). Tente de novo em cerca de {wait}.",
     "githubRateLimitedNoWait": "GitHub limitou as consultas agora (rate limit). Tente de novo daqui a pouco.",
+    "timelineOpeningFinished": "Comentários iniciais concluídos.",
+    "timelineClosingFinished": "Comentários finais concluídos.",
     "timelineClosingTitle": "Comentários finais",
     "updateChannelAlphaConfirmTitle": "Usar o canal Alpha?",
     "yearTextLabel": "Texto do ano",

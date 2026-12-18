@@ -890,6 +890,8 @@
     "timelineClosingCommentsHelp": "Time after the Bible study on the timeline. 0 hides this block.",
     "githubRateLimited": "GitHub rate-limited requests right now. Try again in about {wait}.",
     "githubRateLimitedNoWait": "GitHub rate-limited requests right now. Try again in a little while.",
+    "timelineOpeningFinished": "Opening comments finished.",
+    "timelineClosingFinished": "Closing comments finished.",
     "timelineClosingTitle": "Closing comments",
     "updateChannelAlphaConfirmTitle": "Use the Alpha channel?",
     "yearTextLabel": "Year text",

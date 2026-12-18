@@ -1587,19 +1587,12 @@ async function startCommentsRemote(kind, btn) {
       : "Comentários iniciais já estão contando.", { ok: true, duration: 3000 });
     return;
   }
-  // Backend first (same as panel): opening uses timelineOpeningStart,
-  // closing timelineClosingStart — the card timer only starts after
-  // the segment is armed, so time lands on the right row.
+  // Backend segment counts on its own; never borrow the timer card.
   const armed = await post("/api/action",
     { action: kind === "closing" ? "timelineClosingStart" : "timelineOpeningStart" },
     { button: btn });
   if (!armed) return;
-  const seconds = kind === "closing"
-    ? Math.max(1, Math.min(900, Number(state?.settings?.closingCommentsSeconds) || 180))
-    : Math.max(1, Math.min(900, Number(state?.settings?.openingCommentsSeconds) || 60));
-  await post("/api/timer", { action: "setDuration", value: seconds }, { button: btn });
-  await post("/api/timer", { action: "start" },
-    { button: btn, log: kind === "closing" ? "Comentários finais contando" : "Comentários iniciais contando" });
+  toast(kind === "closing" ? "Comentários finais contando" : "Comentários iniciais contando", { ok: true });
 }
 // Fluxo guiado (mesma ordem do painel): Mostrar cronômetro ->
 // Iniciar cronômetro -> capa -> Iniciar mídia -> comentários ->

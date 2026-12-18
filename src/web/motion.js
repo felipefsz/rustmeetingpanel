@@ -319,10 +319,11 @@
 
     function sceneTargets(scene, mode) {
         const selectors = {
-            cover: [".cover-copy", ".cover-art-wrap"],
             part: [".section-heading", ".part-copy", ".part-image-wrap"],
             timer: [".timer-layout"],
             qr: [".qr-layout"],
+            yeartext: [".yeartext-label", ".yeartext-quote", ".yeartext-reference"],
+            cover: [".cover-copy", ".cover-art-wrap"],
             image: ["#mediaImage"],
             video: []
         }[mode] || [];
@@ -384,23 +385,25 @@
         // included) so only the bar shows first; the last keyframe expands
         // past the box so the shadow is not clipped once settled.
         const accentWidth = Math.max(1, Math.round(accent.getBoundingClientRect().width) || 12);
+        // Same synchronized build as the CSS speaker lower: rounded
+        // bar middle-to-ends overlapping the left-to-right clip reveal.
         const body = animate(target, {
             clipPath: [`inset(0 calc(100% - ${accentWidth}px) 0 0)`, "inset(0 0% 0 0)", "inset(-60px -60px -60px -60px)"]
-        }, { duration: 0.4, delay: 0.12, times: [0, 0.88, 1] });
+        }, { duration: 0.56, delay: 0.06, times: [0, 0.88, 1] });
         const bar = animate(accent, {
             opacity: [1, 1],
             transform: ["scaleY(0)", "scaleY(1)"]
-        }, { duration: 0.2 });
+        }, { duration: POLICY.standard });
         animate(copy, {
             opacity: [0, 1],
-            transform: ["translateX(-8px)", "translateX(0)"]
-        }, { duration: 0.36, delay: 0.16 });
+            transform: ["translateX(-10px)", "translateX(0)"]
+        }, { duration: 0.4, delay: 0.12 });
         if (rule) {
             rule.style.transformOrigin = "0 50%";
             animate(rule, {
                 opacity: [1, 1],
                 transform: ["scaleX(0)", "scaleX(1)"]
-            }, { duration: 0.28, delay: 0.3 });
+            }, { duration: POLICY.standard, delay: POLICY.standard });
         }
         // No settle teardown: clearing the committed final frames
         // (clip-path/opacity/transform) forced a layer repaint in OBS
@@ -418,15 +421,15 @@
         const accentWidth = Math.max(1, Math.round(accent.getBoundingClientRect().width) || 12);
         animate(target, {
             clipPath: ["inset(-60px -60px -60px -60px)", "inset(0 0% 0 0)", `inset(0 calc(100% - ${accentWidth}px) 0 0)`]
-        }, { duration: 0.24, easing: POLICY.exitEasing, times: [0, 0.12, 1] });
+        }, { duration: POLICY.standard, easing: POLICY.exitEasing, times: [0, 0.12, 1] });
         animate(copy, {
             opacity: [1, 0],
-            transform: ["translateX(0)", "translateX(-8px)"]
+            transform: ["translateX(0)", "translateX(-10px)"]
         }, { duration: 0.2, easing: POLICY.exitEasing });
         animate(accent, {
             opacity: [1, 1],
             transform: ["scaleY(1)", "scaleY(0)"]
-        }, { duration: 0.16, delay: 0.18, easing: POLICY.exitEasing });
+        }, { duration: POLICY.quick, delay: 0.19, easing: POLICY.exitEasing });
         return Math.round(scaledDuration(POLICY.lowerThirdExit) * 1000);
     }
 

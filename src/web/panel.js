@@ -2730,7 +2730,6 @@ function buildCommandPaletteIndex() {
         ["printReport", uiText("commandPrintReport", "Imprimir relatório e checklist"), "", "imprimir print relatorio report checklist papel paper pdf"],
         ["exportReport", uiText("commandExportReport", "Exportar relatório em .txt"), "", "exportar export relatorio report txt arquivo file baixar download"],
         ["toggleTheme", uiText("commandTheme", "Alternar tema claro/escuro"), "", "tema theme claro escuro light dark modo mode"],
-        ["toggleRehearsal", uiText("commandRehearsal", "Modo ensaio"), "", "ensaio rehearsal teste test nada ao ar"],
         ["exportBackup", uiText("commandBackup", "Exportar backup"), "", "backup exportar export salvar save copia copy"],
         ["restoreBackup", uiText("commandRestoreBackup", "Restaurar backup de arquivo"), "", "backup restaurar restore importar import arquivo file"],
         ["openServerScreen", uiText("commandLanObs", "Rede local, celular e OBS (tela do servidor)"), "", "rede local lan celular phone parear pair qr obs servidor server wifi"],
@@ -2901,7 +2900,6 @@ function activateCommandPaletteResult(entry) {
             case "printReport": void printMeetingReport(); break;
             case "exportReport": void exportMeetingReportTxt(); break;
             case "toggleTheme": elements.themeToggle?.click(); break;
-            case "toggleRehearsal": document.getElementById("rehearsalToggle")?.click(); break;
             case "exportBackup": document.getElementById("exportBackup")?.click(); break;
             case "restoreBackup": window.setTimeout(() => { openSettingsDialog("backup"); document.getElementById("restoreBackup")?.focus(); }, 60); break;
             case "openServerScreen": window.open("/app", "_blank", "noopener"); break;
@@ -3150,25 +3148,25 @@ function timelineSongItems() {
     });
 }
 
-// Single source for the pre-meeting countdown: the timer card's own
-// duration. The timeline segment, show/start/auto all read this, so
-// changing the card (preset, +/-, typed) and the timeline never drift;
-// timelineOpeningSeconds is only the initial default before the card
-// has a duration.
+// Pre-meeting countdown: the configured duration (default 5 min) is
+// authoritative. The card only overrides it when the operator changed
+// the card explicitly (preMeetingExplicit); a stale card value left by
+// an old build (closing comments used to borrow the card: 3:00) never
+// rewrites the plan.
 function timerStepSeconds() {
-    // The card is reused for opening/closing comments mid-meeting; only
-    // before the meeting (or while the timer step itself is active) is
-    // its duration the countdown's. Later, the planned segment stands.
     const phase = String(state?.operation?.timeline?.phase || "idle");
     const activeId = String(state?.operation?.timeline?.activeItemId || "");
     const card = Number(state?.timer?.durationSeconds);
     if ((phase === "idle" || activeId === "pre-meeting-timer")
+        && state?.timer?.preMeetingExplicit === true
         && Number.isFinite(card) && card > 0) {
         return Math.max(1, Math.min(3600, Math.round(card)));
     }
     const planned = (state?.operation?.timeline?.schedule || [])
         .find((item) => item?.id === "pre-meeting-timer")?.durationSeconds;
-    if (Number(planned) > 0) return Math.round(Number(planned));
+    if (phase !== "idle" && activeId !== "pre-meeting-timer" && Number(planned) > 0) {
+        return Math.round(Number(planned));
+    }
     return operationSettings().timelineOpeningSeconds;
 }
 
@@ -3815,6 +3813,17 @@ function updateTimelinePacing() {
                 "Estudo bíblico concluído — comentários finais disponíveis.");
         }
     }
+    if ((active?.id === "opening-comments" || active?.id === "closing-comments")
+        && active?.known && segmentElapsed >= active.duration) {
+        const key = `${timeline.sessionId || ""}|${active.id}|done`;
+        if (studyFinishedNotifiedKey !== key) {
+            studyFinishedNotifiedKey = key;
+            notifyKey(active.id === "opening-comments"
+                ? "timelineOpeningFinished" : "timelineClosingFinished",
+                active.id === "opening-comments"
+                    ? "Comentários iniciais concluídos." : "Comentários finais concluídos.");
+        }
+    }
     const tolerance = settings.timelinePacingToleranceSeconds;
     const warning = Math.max(tolerance, settings.timelinePacingWarningSeconds);
     const phaseLabels = {
@@ -4121,10 +4130,11 @@ async function showTimerStep() {
     if (timerStepBusy) return;
     timerStepBusy = true;
     try {
-        // Card duration is authoritative; showing must not reset a
-        // duration the operator just changed on the card.
-        if (!timerClockMode() && !(Number(state?.timer?.durationSeconds) > 0)) {
-            await timerAction("setDuration", operationSettings().timelineOpeningSeconds);
+        // Sync the card to the planned countdown (settings/explicit),
+        // clearing any stale duration from a previous meeting.
+        if (!timerClockMode()
+            && Number(state?.timer?.durationSeconds) !== timerStepSeconds()) {
+            await timerAction("setDuration", timerStepSeconds());
         }
         if (!(state?.overlay?.visible && state.overlay.mode === "timer")) {
             await togglePresentation("timer");
@@ -4243,16 +4253,15 @@ async function startOpeningComments() {
         return;
     }
     if (activeId === "opening-comments" && phase === "running") {
-        if (String(state?.timer?.status || "") !== "running") await timerAction("start");
         notifyKey("timelineOpeningAlready", "Comentários iniciais já estão contando.");
         return;
     }
     timerStepBusy = true;
     try {
+        // Timeline segment counts on its own; never borrow the
+        // pre-meeting timer card.
         const armed = await sendOperationAction("timelineOpeningStart");
         if (!armed) return;
-        await timerAction("setDuration", Math.max(1, Math.min(900, openingCommentsSeconds())));
-        await timerAction("start");
         notifyKey("timelineOpeningStarted", "Comentários iniciais contando.");
     } finally { timerStepBusy = false; }
 }
@@ -4269,9 +4278,6 @@ async function startClosingComments() {
         return;
     }
     if (activeId === "closing-comments" && phase === "running") {
-        // Already counting: a stray click must not reset the 3 minutes.
-        // Only resume a paused card timer, keeping its remaining time.
-        if (String(state?.timer?.status || "") !== "running") await timerAction("start");
         notifyKey("timelineClosingAlready", "Comentários finais já estão contando.");
         return;
     }
@@ -4279,16 +4285,13 @@ async function startClosingComments() {
     try {
         // Manual only: nothing automatic ever starts this segment, but
         // the operator's click works from any phase — the backend
-        // books the previous segment and activates closing-comments
-        // before the card timer starts, so time lands on the right row.
+        // books the previous segment and activates closing-comments,
+        // so time lands on the right row.
         if (!(activeId === "closing-comments" && phase === "running")) {
             const armed = await sendOperationAction("timelineClosingStart");
             if (!armed) return;
         }
-        const seconds = Math.max(1, Math.min(900,
-            Number(state?.settings?.closingCommentsSeconds) || 180));
-        await timerAction("setDuration", seconds);
-        await timerAction("start");
+        // Timeline segment counts on its own; never borrow the card.
         notifyKey("timelineClosingStarted", "Comentários finais contando.");
     } finally { timerStepBusy = false; }
 }
@@ -4880,9 +4883,9 @@ function syncSettingsDraftForm() {
     if (elements.coverYearTextDelaySeconds) elements.coverYearTextDelaySeconds.value = String(Math.max(3, Math.min(120, Number(settings.coverYearTextDelaySeconds) || 10)));
     if (elements.coverYearTextManual) elements.coverYearTextManual.value = settings.coverYearTextManual || "";
     const performanceOptions = performanceOptionsFor(settingsDraft.performanceMode, settings);
-    elements.performanceAnimations.value = performanceOptions.animations;
-    elements.performanceOnlineFonts.value = String(performanceOptions.onlineFonts);
-    elements.performanceFastUpdates.value = String(performanceOptions.fastUpdates);
+    if (elements.performanceAnimations) elements.performanceAnimations.value = performanceOptions.animations;
+    if (elements.performanceOnlineFonts) elements.performanceOnlineFonts.value = String(performanceOptions.onlineFonts);
+    if (elements.performanceFastUpdates) elements.performanceFastUpdates.value = String(performanceOptions.fastUpdates);
     if (elements.qrPanelEnabled) elements.qrPanelEnabled.value = String(qrCardVisible(settings));
     elements.qrSelectionMode.value = settings.qrSelectionMode === "selected" ? "selected" : "all";
     elements.qrDisplayMode.value = settings.qrDisplayMode === "simple" ? "simple" : "detailed";
@@ -5754,14 +5757,6 @@ function renderSettingsGraphs() {
         item.append(labelElement, valueElement);
         return item;
     }));
-    const levels = {
-        animations: options.animations === "full" ? 100 : options.animations === "reduced" ? 58 : 12,
-        fonts: options.onlineFonts ? 82 : 22,
-        updates: options.fastUpdates ? 92 : 44
-    };
-    elements.graphAnimations.style.setProperty("--graph-level", `${levels.animations}%`);
-    elements.graphFonts.style.setProperty("--graph-level", `${levels.fonts}%`);
-    elements.graphUpdates.style.setProperty("--graph-level", `${levels.updates}%`);
 }
 
 
@@ -5930,7 +5925,7 @@ function renderState(nextState) {
             : onlineStatus === "cached" ? `${uiText("statusCache", "Cache")}${cacheAge ? ` · ${cacheAge}` : ""}`
             : uiText("statusOffline", "Sem fonte online");
         readiness.textContent = label;
-        document.getElementById("rehearsalBadge").hidden = !(state.operation?.rehearsal);
+        const rehearsalBadge = document.getElementById("rehearsalBadge"); if (rehearsalBadge) rehearsalBadge.hidden = !(state.operation?.rehearsal);
         readiness.hidden = false;
     }
     // Walking/rewriting every text node on each poll (260-650ms) flickers the
@@ -6602,12 +6597,13 @@ function parseDuration(value) {
     return 0;
 }
 
-async function timerActionNow(action, value) {
+async function timerActionNow(action, value, options = {}) {
     // Resolve play/pause at execution time: two fast shortcut presses
     // must toggle twice, not send the same action twice.
     if (action === "playPause") action = state?.timer?.status === "running" ? "pause" : "start";
     try {
         const body = value === undefined ? { action } : { action, value };
+        if (options.explicit) body.explicit = true;
         const payload = await request("/api/timer", { method: "POST", body: JSON.stringify(body) });
         renderState(requireStatePayload(payload));
         if (action === "start") notifyKey("clockStarted", "Relógio iniciado");
@@ -6620,8 +6616,8 @@ async function timerActionNow(action, value) {
     }
 }
 
-function timerAction(action, value) {
-    return enqueuePresentation(() => timerActionNow(action, value));
+function timerAction(action, value, options) {
+    return enqueuePresentation(() => timerActionNow(action, value, options));
 }
 
 async function refreshWeek(payload = {}) {
@@ -7799,16 +7795,16 @@ function customizePerformance() {
     if (!settingsDraft) return;
     settingsDraft.performanceMode = "custom";
     settingsDraft.settings.performanceOptions = {
-        animations: elements.performanceAnimations.value,
-        onlineFonts: elements.performanceOnlineFonts.value === "true",
-        fastUpdates: elements.performanceFastUpdates.value === "true"
+        animations: elements.performanceAnimations?.value || "full",
+        onlineFonts: elements.performanceOnlineFonts ? elements.performanceOnlineFonts.value === "true" : true,
+        fastUpdates: elements.performanceFastUpdates ? elements.performanceFastUpdates.value === "true" : true
     };
     elements.quickPerformanceMode.value = "custom";
     markSettingsDraft();
 }
-elements.performanceAnimations.addEventListener("change", customizePerformance);
-elements.performanceOnlineFonts.addEventListener("change", customizePerformance);
-elements.performanceFastUpdates.addEventListener("change", customizePerformance);
+elements.performanceAnimations?.addEventListener("change", customizePerformance);
+elements.performanceOnlineFonts?.addEventListener("change", customizePerformance);
+elements.performanceFastUpdates?.addEventListener("change", customizePerformance);
 elements.nextCueBehavior?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.nextCueBehavior = elements.nextCueBehavior.value === "air" ? "air" : "preview"; markSettingsDraft(); } });
 elements.timelineEnabled?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.timelineEnabled = elements.timelineEnabled.value === "true"; markSettingsDraft(); } });
 elements.timelineAutomatic?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.timelineAutomatic = elements.timelineAutomatic.value === "true"; markSettingsDraft(); } });
@@ -8131,31 +8127,6 @@ document.getElementById("cachePrune").addEventListener("click", async () => {
     const result = await request("/api/cache/prune", { method: "POST", body: "{}" });
     notify(uiTextFormat("spaceFreed", "Espaço liberado: {mb} MB.", { mb: Math.round((result.freedBytes || 0) / 1048576) }), "success");
     refreshCacheMeter();
-});
-let rehearsalTogglePending = false;
-document.getElementById("rehearsalToggle").addEventListener("click", async () => {
-    if (rehearsalTogglePending) return;
-    const enabled = !(state?.operation?.rehearsal);
-    if (!enabled && !window.confirm(uiText("rehearsalExit", "Sair do modo ensaio?"))) return;
-    rehearsalTogglePending = true;
-    try {
-        // Queued with the other presentation actions and rendered from
-        // the response, not from SSE: state and badge are right even
-        // with the stream down, so the next click really exits.
-        await enqueuePresentation(async () => {
-            const payload = await request("/api/rehearsal", { method: "POST", body: JSON.stringify({ enabled }) });
-            const nextState = requireStatePayload(payload);
-            renderState(nextState);
-            document.getElementById("rehearsalBadge").hidden = !(nextState.operation?.rehearsal);
-        });
-    }
-    catch (error) {
-        setConnection("error", error.message);
-        notify(error, "error");
-    }
-    finally {
-        rehearsalTogglePending = false;
-    }
 });
 function buildMeetingReportText(timeline, dateRange) {
     const schedule = Array.isArray(timeline?.schedule) ? timeline.schedule : [];
@@ -8554,7 +8525,7 @@ elements.timerDisplayMode.addEventListener("change", () => timerAction("displayM
 elements.timerApplyDuration.addEventListener("click", () => {
     const seconds = parseDuration(elements.timerDuration.value);
     if (seconds < 1 || seconds > 86400) { notifyKey("invalidDuration", "Digite uma duração entre 00:01 e 24:00:00.", "error"); return; }
-    timerAction("setDuration", seconds);
+    timerAction("setDuration", seconds, { explicit: true });
 });
 elements.timerDuration.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
@@ -8564,7 +8535,7 @@ elements.timerDuration.addEventListener("keydown", (event) => {
 elements.timerStart.addEventListener("click", () => timerAction("start"));
 elements.timerPause.addEventListener("click", () => timerAction("pause"));
 elements.timerReset.addEventListener("click", () => timerAction("reset"));
-elements.timerPresets.querySelectorAll(".timer-adjust").forEach((button) => button.addEventListener("click", () => timerAction("adjust", Number(button.dataset.seconds))));
+elements.timerPresets.querySelectorAll(".timer-adjust").forEach((button) => button.addEventListener("click", () => timerAction("adjust", Number(button.dataset.seconds), { explicit: true })));
 elements.timerAutoCover.addEventListener("change", () => timerAction("autoCover", elements.timerAutoCover.checked));
 elements.programForm.addEventListener("submit", submitProgramDialog);
 elements.resourceForm.addEventListener("submit", submitResourceDialog);
