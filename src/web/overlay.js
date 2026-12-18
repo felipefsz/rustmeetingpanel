@@ -43,6 +43,29 @@ const nodes = {
     ,mediaTitleSection: document.querySelector("#mediaTitleSection")
 };
 
+// Year-text scene (Texto do Ano): built here so overlay.html stays
+// untouched. Dark editorial scene in the cover identity: gold rule,
+// small-caps label, centered serif quote, reference, discreet logo
+// placeholder (future file replaces it via coverYearTextLogoUrl).
+const yearTextScene = document.createElement("section");
+yearTextScene.className = "yeartext-scene scene";
+yearTextScene.id = "yearTextScene";
+yearTextScene.setAttribute("aria-label", "Texto do ano");
+yearTextScene.innerHTML = `<div class="yeartext-layout">
+    <p class="yeartext-label" id="yearTextLabel">Texto do ano</p>
+    <div class="yeartext-rule" aria-hidden="true"></div>
+    <blockquote class="yeartext-quote" id="yearTextQuote"></blockquote>
+    <p class="yeartext-reference" id="yearTextReference"></p>
+    <div class="yeartext-logo" id="yearTextLogo" aria-hidden="true"><img id="yearTextLogoImg" alt="" hidden><span>logo</span></div>
+</div>`;
+overlay.append(yearTextScene);
+nodes.yearTextScene = yearTextScene;
+nodes.yearTextLabel = yearTextScene.querySelector("#yearTextLabel");
+nodes.yearTextQuote = yearTextScene.querySelector("#yearTextQuote");
+nodes.yearTextReference = yearTextScene.querySelector("#yearTextReference");
+nodes.yearTextLogo = yearTextScene.querySelector("#yearTextLogo");
+nodes.yearTextLogoImg = yearTextScene.querySelector("#yearTextLogoImg");
+
 function uiText(key, fallback = "") {
     return window.PanelI18n?.t(key, fallback) || fallback;
 }
@@ -83,6 +106,12 @@ let mediaTitleExitTimer = null;
 let mediaTitleTransitionToken = 0;
 let pollFailures = 0;
 let lastAppliedLocale = "";
+let fetchedYearText = "";
+let yearTextFetchAt = 0;
+let coverSequenceKey = "";
+let coverSequenceDeadline = 0;
+let coverYearTextDue = false;
+let coverSequenceTimer = null;
 
 window.PanelI18n?.onChange(() => {
     if (currentState) render(currentState);
@@ -233,11 +262,12 @@ function modeSignature(display, meeting, part) {
     if (display.mode === "timer") return ["timer", display.timer?.displayMode || "timer", videoUrl].join(":");
     if (display.mode === "qr") return ["qr", display.resource?.label || "", display.resource?.title || "", display.resource?.subtitle || "", display.resource?.url || "", display.resource?.caption || "", videoUrl].join(":");
     if (display.mode === "image") return ["image", display.image?.url || display.media?.url || "", display.title || "", videoUrl].join(":");
+    if (display.mode === "yeartext") return ["yeartext", display.yearText || "", videoUrl].join(":");
     return ["cover", meeting?.dateRange || "", meeting?.bibleReading || "", meeting?.publication?.coverPath || "", meeting?.publication?.title || "", meeting?.theme || "", videoUrl].join(":");
 }
 
 function allScenes() {
-    return [nodes.coverScene, nodes.partScene, nodes.timerScene, nodes.qrScene, nodes.speakerScene, nodes.imageScene, document.querySelector("#videoScene")].filter(Boolean);
+    return [nodes.coverScene, nodes.yearTextScene, nodes.partScene, nodes.timerScene, nodes.qrScene, nodes.speakerScene, nodes.imageScene, document.querySelector("#videoScene")].filter(Boolean);
 }
 
 function clearSceneEntryClasses(includeExit = false) {
@@ -253,7 +283,7 @@ function clearSceneEntryClasses(includeExit = false) {
 }
 
 function sceneForMode(mode) {
-    return mode === "part" ? nodes.partScene : mode === "timer" ? nodes.timerScene : mode === "qr" ? nodes.qrScene : mode === "image" ? nodes.imageScene : mode === "video" ? document.querySelector("#videoScene") : nodes.coverScene;
+    return mode === "part" ? nodes.partScene : mode === "timer" ? nodes.timerScene : mode === "qr" ? nodes.qrScene : mode === "image" ? nodes.imageScene : mode === "video" ? document.querySelector("#videoScene") : mode === "yeartext" ? nodes.yearTextScene : nodes.coverScene;
 }
 
 function animateScene(mode) {
@@ -307,7 +337,7 @@ function cancelSceneExitsExcept(activeScene) {
     }
 }
 
-const EDITORIAL_MODES = new Set(["cover", "part", "timer", "qr"]);
+const EDITORIAL_MODES = new Set(["cover", "yeartext", "part", "timer", "qr"]);
 function exitScene(scene, animationLevel) {
     if (!scene || animationLevel === "off") return 0;
     scene.classList.remove("is-entering");
@@ -938,7 +968,9 @@ function renderSpeakers(display, settings, animationLevel) {
                 card.classList.remove("is-entering");
                 void card.offsetWidth;
                 card.classList.add("is-entering");
-                window.setTimeout(() => card.classList.remove("is-entering"), 520);
+                // Build animation is delay 110ms + 520ms; removing the
+                // class earlier popped the full white card in at once.
+                window.setTimeout(() => card.classList.remove("is-entering"), 700);
             }
         }
         // No update dip right after entering: a signature change in the
@@ -980,18 +1012,96 @@ function applyAutoResolution() {
     document.body.style.setProperty("--type-scale", String(resolution * user));
 }
 
+// --- Year text (Texto do Ano) ---
+// Variant resolution: transient overlay.coverDisplay (quick action)
+// wins over settings.coverDisplayMode (default "cover-yeartext").
+// coverYearTextEnabled=false turns the feature off entirely (cover
+// only). In cover-yeartext the cover shows first and swaps to the
+// year text after coverYearTextDelaySeconds (default 10).
+function coverVariant(display, settings) {
+    if (settings?.coverYearTextEnabled === false) return "cover";
+    const raw = display?.coverDisplay || settings?.coverDisplayMode || "cover-yeartext";
+    return ["cover-yeartext", "cover", "yeartext"].includes(raw) ? raw : "cover-yeartext";
+}
+function yearTextValue(settings) {
+    return String(settings?.coverYearTextManual || "").trim() || fetchedYearText;
+}
+async function refreshYearText() {
+    if (Date.now() - yearTextFetchAt < 3600000 && fetchedYearText) return;
+    yearTextFetchAt = Date.now();
+    try {
+        const response = await fetch("/api/calendar", { cache: "no-store" });
+        const data = await response.json();
+        const text = String(data?.calendar?.yearText || "").trim();
+        if (text && text !== fetchedYearText) {
+            fetchedYearText = text;
+            if (currentState) render(currentState);
+        }
+    } catch (_) { /* cover stays; next hour retries */ }
+}
+function splitYearText(text) {
+    const clean = String(text || "").trim();
+    const match = clean.match(/^(.*?)[\s]*[—–-]\s*([^\s—–-][^—–-]{1,40})$/);
+    if (match && /\d/.test(match[2]) && match[1].length > 12) {
+        return { quote: match[1].trim(), reference: match[2].trim() };
+    }
+    return { quote: clean, reference: "" };
+}
+function renderYearText(settings) {
+    const { quote, reference } = splitYearText(yearTextValue(settings));
+    nodes.yearTextLabel.textContent = uiText("yearTextLabel", "Texto do ano");
+    nodes.yearTextQuote.textContent = quote;
+    nodes.yearTextReference.textContent = reference ? `— ${reference}` : "";
+    nodes.yearTextReference.hidden = !reference;
+    const logoUrl = String(settings?.coverYearTextLogoUrl || "").trim();
+    if (logoUrl && nodes.yearTextLogoImg.getAttribute("src") !== logoUrl) {
+        nodes.yearTextLogoImg.src = logoUrl;
+    }
+    nodes.yearTextLogoImg.hidden = !logoUrl;
+    nodes.yearTextLogo.classList.toggle("has-logo", Boolean(logoUrl));
+}
+// Returns the effective mode for a cover request, arming/resetting
+// the cover -> year-text swap. Any other mode/hide resets it, so
+// re-showing the cover always starts from the cover again.
+function coverSequenceMode(display, settings, visible) {
+    const variant = coverVariant(display, settings);
+    const delay = Math.min(120, Math.max(3, Number(settings?.coverYearTextDelaySeconds) || 10));
+    const key = visible ? `${variant}:${delay}:${yearTextValue(settings)}` : "";
+    if (key !== coverSequenceKey) {
+        coverSequenceKey = key;
+        coverYearTextDue = false;
+        coverSequenceDeadline = Date.now() + delay * 1000;
+        window.clearTimeout(coverSequenceTimer);
+        coverSequenceTimer = null;
+        if (visible && variant === "cover-yeartext") {
+            coverSequenceTimer = window.setTimeout(() => {
+                coverYearTextDue = true;
+                if (currentState) render(currentState);
+            }, delay * 1000);
+        }
+    }
+    if (!visible || variant === "cover") return "cover";
+    if (!yearTextValue(settings)) { void refreshYearText(); return "cover"; }
+    if (variant === "yeartext") return "yeartext";
+    return coverYearTextDue || Date.now() >= coverSequenceDeadline ? "yeartext" : "cover";
+}
+
 function render(nextState) {
     const meeting = nextState.meeting;
     const display = nextState.overlay || {};
     const performance = normalizePerformance(display.performanceMode);
     const features = performanceOptionsFor(performance, nextState.settings || {});
     const requestedMode = ["cover", "part", "timer", "qr", "video", "image"].includes(display.mode) ? display.mode : "cover";
+    // Cover sequence: cover / yeartext / cover->yeartext after delay.
+    const coverMode = requestedMode === "cover"
+        ? coverSequenceMode(display, nextState.settings || {}, Boolean(display.visible))
+        : (coverSequenceMode(display, nextState.settings || {}, false), requestedMode);
     // A media command and the presentation mode can arrive in different
     // revisions. The active media type is the authoritative scene choice.
     const hasActiveMedia = Boolean(display.visible && display.video?.url);
     const mode = hasActiveMedia
         ? (display.video.mediaType === "image" ? "image" : "video")
-        : requestedMode;
+        : coverMode;
     currentState = nextState;
     window.PanelI18n?.sync(nextState.settings?.sourceLanguage || "pt");
     stateRevision = Number(nextState.revision || 0);
@@ -1084,10 +1194,11 @@ function render(nextState) {
         setImage(nodes.partImage, hasPartImage ? savedImagePath : "");
         renderPartInlineQr(display.resource || {}, showPartQr, hasPartImage);
     }
+    renderYearText(nextState.settings || {});
     renderTimerScene(nextState.timer || {}, meeting.type);
     renderQrScene(display.resource || {});
     const hasSpeakers = renderSpeakers(display, nextState.settings || {}, features.animations);
-    setPresentationVisibility(Boolean(display.visible), mode, modeSignature({ ...display, mode, timer: nextState.timer, inlineQr: showPartQr, visualKey: `${showPartImage}:${showStudyDetails}` }, meeting, part), features.animations, hasSpeakers);
+    setPresentationVisibility(Boolean(display.visible), mode, modeSignature({ ...display, mode, yearText: yearTextValue(nextState.settings || {}), timer: nextState.timer, inlineQr: showPartQr, visualKey: `${showPartImage}:${showStudyDetails}` }, meeting, part), features.animations, hasSpeakers);
     renderVideoState(display.video, Boolean(display.visible && ["video", "image"].includes(mode)));
     // apply() walks every text node; static strings only change with the
     // locale (load/notifyChange already applies), dynamic ones go
@@ -1289,6 +1400,7 @@ window.addEventListener("beforeunload", () => {
     window.clearTimeout(sseWatchdogTimer);
     eventSource?.close();
     window.clearTimeout(clockTimer);
+    window.clearTimeout(coverSequenceTimer);
     window.clearTimeout(hideTimer);
     window.cancelAnimationFrame(layoutFrame);
     nodes.speakerCards.forEach((card) => {
@@ -1458,6 +1570,13 @@ function revealMediaTitleLowerThird(sessionId) {
     mediaTitleExitTimer = null;
     mediaTitleTransitionToken += 1;
     window.PanelMotion?.cancel(title);
+    // Pre-clip to the accent bar: during the Motion delay the whole
+    // white card must not sit static under the animation.
+    if (wasHidden || wasExiting) {
+        const accent = title.querySelector(".media-title-accent");
+        const accentWidth = Math.max(1, Math.round(accent?.getBoundingClientRect().width) || 12);
+        title.style.clipPath = `inset(0 calc(100% - ${accentWidth}px) 0 0)`;
+    }
     title.hidden = false;
     title.classList.remove("is-exiting");
     title.setAttribute("aria-hidden", "false");
@@ -1730,4 +1849,5 @@ window.addEventListener("pageshow", () => requestVideoPlayback(currentState?.ove
 window.addEventListener("load", () => requestVideoPlayback(currentState?.overlay?.video));
 
 loadOfficialIcons();
+void refreshYearText();
 connectEventStream();

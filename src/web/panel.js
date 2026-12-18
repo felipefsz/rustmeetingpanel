@@ -90,6 +90,11 @@ const elements = {
     visibilityToggle: document.querySelector("#visibilityToggle"),
     visibilityLabel: document.querySelector("#visibilityLabel"),
     showCover: document.querySelector("#showCover"),
+    coverDisplayButtons: [...document.querySelectorAll("[data-cover-display]")],
+    coverYearTextEnabled: document.querySelector("#coverYearTextEnabled"),
+    coverDisplayMode: document.querySelector("#coverDisplayMode"),
+    coverYearTextDelaySeconds: document.querySelector("#coverYearTextDelaySeconds"),
+    coverYearTextManual: document.querySelector("#coverYearTextManual"),
     showSelectedPart: document.querySelector("#showSelectedPart"),
     showProgramPart: document.querySelector("#showProgramPart"),
     programVisibilityToggle: document.querySelector("#programVisibilityToggle"),
@@ -674,6 +679,7 @@ function defaultPanelSettings() {
         sourceLanguage: "pt",
         sourceOptions: { officialFirst: true, allowPlaylist: true, jwLibraryMode: "off", cacheRevalidateHours: 72, wolCatalogMode: "suggest", wolCatalogRefreshDays: 7 },
         autoCoverDelaySeconds: 5,
+        coverDisplayMode: "cover-yeartext", coverYearTextEnabled: true, coverYearTextDelaySeconds: 10, coverYearTextManual: "",
         coverSourceMidweek: "publication",
         coverSourceWeekend: "publication",
         gridColumns: 3,
@@ -2371,6 +2377,13 @@ function renderActionState() {
             if (hint) hint.textContent = scenePending ? uiText("selectedProgram", "Programa selecionado") : active ? uiText("clickToHide", "Clique para tirar do ar") : button.dataset.mode === "cover" ? uiText("dateAndReading", "Data e leitura") : uiText("selectedProgram", "Programa selecionado");
         }
     });
+    const effectiveCoverDisplay = state?.settings?.coverYearTextEnabled === false ? "cover"
+        : state?.overlay?.coverDisplay || state?.settings?.coverDisplayMode || "cover-yeartext";
+    elements.coverDisplayButtons?.forEach((button) => {
+        const active = visible && mode === "cover" && button.dataset.coverDisplay === effectiveCoverDisplay;
+        button.classList.toggle("is-active", active);
+        button.setAttribute("aria-pressed", String(active));
+    });
     elements.hideOverlay.classList.toggle("is-active", !visible);
     elements.hideOverlay.setAttribute("aria-pressed", String(!visible));
     const hideLabel = elements.hideOverlay.querySelector(".scene-button-label");
@@ -3198,9 +3211,11 @@ function timelineItems() {
                 ...item,
                 id: String(item.id),
                 kind: String(item.kind || "part"),
-                title: item.id === "pre-meeting-timer"
-                    ? uiText("timelineTimerTitle", "Cronômetro")
-                    : item.id === "closing-comments"
+                title: item.id === "missing-opening-song"
+                    ? uiText("timelineMissingOpeningSong", "Sem cântico inicial selecionado")
+                    : item.id === "pre-meeting-timer" || item.id === "pre-meeting-timer-disabled"
+                    ? uiText("timelineTimerTitle", "Temporizador")
+                    : item.id === "closing-comments" || item.id === "closing-comments-disabled"
                     ? uiText("timelineClosingTitle", "Comentários finais")
                     : item.id === "opening-comments"
                         ? uiText("timelineOpeningTitle", "Comentários iniciais")
@@ -3427,7 +3442,9 @@ function closingCommentsUnlocked() {
     return (timeline.completedItemIds || []).some((id) => indexOf(id) >= predecessorIndex)
         || [timeline.lastCompletedItemId, timeline.activeItemId]
             .some((id) => indexOf(id) > predecessorIndex)
-        || indexOf(timeline.expectedItemId) > closingIndex;
+        || indexOf(timeline.expectedItemId) > closingIndex
+        // Manual advance from the study itself (before its clock ends).
+        || indexOf(timeline.activeItemId) === predecessorIndex;
 }
 
 function renderTimelineTrack() {
@@ -3445,6 +3462,8 @@ function renderTimelineTrack() {
     if (timelinePreselectedId && (timelinePreselectedId === activeId || timelinePhase === "complete")) timelinePreselectedId = "";
     const signature = JSON.stringify([interfaceLocale(), selectedId, timelineSelectedId, activeId, expectedId, timelinePhase, timerStepSeconds(), timelinePreselectedId,
         Boolean(state?.overlay?.visible), state?.overlay?.mode || "", state?.overlay?.activePartId || "",
+        state?.overlay?.video?.url || "", state?.overlay?.video?.sessionId || "",
+        timerStepShown,
         (state?.operation?.timeline?.completedItemIds || []).join(","),
         state?.operation?.timeline?.lastCompletedItemId || "", closingCommentsUnlocked(),
         items.map((item) => [item.id, item.kind, item.title, item.duration, item.known, item.sectionKey || item.part?.sectionKey])]);
@@ -3461,8 +3480,9 @@ function renderTimelineTrack() {
         const closingFlow = item.id === "closing-comments";
         const songFlow = item.kind === "song" && !openingFlow;
         const commentsFlow = item.id === "opening-comments";
+        const placeholderFlow = item.kind === "placeholder";
         const interactive = item.kind === "part" || openingFlow || timerFlow
-            || closingFlow || songFlow || commentsFlow;
+            || closingFlow || songFlow || commentsFlow || placeholderFlow;
         const segment = interactive ? document.createElement("button") : document.createElement("div");
         // A button cannot be a listitem; non-interactive segments are
         // labelled images so their aria-label is actually exposed.
@@ -3507,29 +3527,47 @@ function renderTimelineTrack() {
         title.className = "timeline-segment-title";
         title.textContent = timelineShortTitle(item);
         const duration = document.createElement("small");
-        duration.textContent = item.known ? formatTime(item.duration) : uiText("timelineUnknownDuration", "-");
+        duration.textContent = item.kind === "placeholder" ? ""
+            : item.known ? formatTime(item.duration) : uiText("timelineUnknownDuration", "-");
         segment.append(number, title, duration);
         let singleAction = null;
         if (item.kind === "part") singleAction = () => selectProgramPart(item.part);
         else if (openingFlow) {
             segment.classList.add("is-opening-flow");
-            segment.title = uiText("openingSongFlow", "Cântico inicial no OBS + cronômetro pré-reunião");
+            segment.title = uiText("openingSongFlow", "Cântico inicial no OBS + temporizador pré-reunião");
             segment.setAttribute("aria-label",
-                `${item.title} — ${uiText("openingSongFlow", "Cântico inicial no OBS + cronômetro pré-reunião")}`);
+                `${item.title} — ${uiText("openingSongFlow", "Cântico inicial no OBS + temporizador pré-reunião")}`);
             const hint = document.createElement("span");
             hint.className = "timeline-segment-hint";
-            hint.textContent = `▶ ${uiText("openingSongFlowHint", "Exibir cântico + cronômetro")}`;
+            hint.textContent = `▶ ${uiText("openingSongFlowHint", "Exibir cântico + temporizador")}`;
             segment.append(hint);
             singleAction = () => void runOpeningSongFlow();
         }
         else if (timerFlow) {
             segment.classList.add("is-opening-flow");
-            segment.title = uiText("timelineTimerFlow", "Mostrar cronômetro e iniciar a contagem");
+            segment.title = uiText("timelineTimerFlow", "Mostrar temporizador e iniciar a contagem regressiva");
             const hint = document.createElement("span");
             hint.className = "timeline-segment-hint";
-            hint.textContent = `▶ ${uiText("timelineShowTimer", "Mostrar cronômetro")}`;
+            const shown = (timerStepShown)
+                || (state?.overlay?.visible && state.overlay.mode === "timer");
+            hint.textContent = shown
+                ? `▶ ${uiText("timelineStartTimer", "Iniciar temporizador")}`
+                : `▶ ${uiText("timelineShowTimer", "Mostrar temporizador")}`;
             segment.append(hint);
             singleAction = () => void runTimerStepFlow();
+        }
+        else if (placeholderFlow) {
+            segment.classList.add("is-placeholder-flow");
+            const hint = document.createElement("span");
+            hint.className = "timeline-segment-hint";
+            if (item.id === "missing-opening-song") {
+                hint.textContent = `⚠ ${uiText("timelineMissingOpeningSongHint", "Escolher cântico inicial")}`;
+                singleAction = () => elements.chooseWeekendSong?.click();
+            } else {
+                hint.textContent = uiText("timelineDisabledStepHint", "Desativado nas configurações");
+                singleAction = () => openSettingsDialog("operation");
+            }
+            segment.append(hint);
         }
         else if (closingFlow) {
             segment.classList.add("is-opening-flow", "is-closing-flow");
@@ -3562,11 +3600,26 @@ function renderTimelineTrack() {
         if (item.id === activeId && !segment.querySelector(".timeline-segment-hint")) {
             const hint = document.createElement("span");
             hint.className = "timeline-segment-hint is-counting";
-            hint.textContent = timelinePhase === "running"
+            // "Em exibição" only when it is really on the overlay:
+            // song media playing/shown, part scene, or timer scene.
+            // Armed behind the cover (waiting) is just "Preparado".
+            const overlay = state?.overlay || {};
+            const reallyOnAir = Boolean(overlay.visible && (
+                (item.kind === "song" && overlay.mode === "video" && overlay.video?.url)
+                || (item.kind === "part" && overlay.mode === "part"
+                    && overlay.activePartId === item.id)
+                || (item.id === "pre-meeting-timer" && overlay.mode === "timer")));
+            hint.textContent = timelinePhase === "running" || timelinePhase === "media"
                 ? `● ${uiText("timelineClosingCounting", "Contando")}`
-                : `● ${uiText("onAirStatus", "Em exibição")}`;
+                : reallyOnAir
+                    ? `● ${uiText("onAirStatus", "Em exibição")}`
+                    : uiText("timelinePrepared", "Preparado");
+            if (!reallyOnAir && timelinePhase !== "running" && timelinePhase !== "media") {
+                hint.classList.remove("is-counting");
+            }
             segment.append(hint);
-        } else if (item.id === activeId) {
+        } else if (item.id === activeId
+            && (timelinePhase === "running" || timelinePhase === "media")) {
             segment.querySelector(".timeline-segment-hint")?.classList.add("is-counting");
         }
         if (interactive && singleAction) {
@@ -3617,6 +3670,7 @@ function songSeekPosition(phase, video, timeline, segmentElapsed) {
     return Math.abs(position - segmentElapsed) > 2 ? position : null;
 }
 
+let studyFinishedNotifiedKey = "";
 let pacingBandAnnounced = ""; // "" = baseline not established yet
 let pacingBandPending = { band: "", since: 0 };
 function announcePacingBand(band) {
@@ -3738,7 +3792,29 @@ function updateTimelinePacing() {
     const actualCompleted = baseActual + segmentElapsed;
     const plannedCompleted = basePlanned + (active?.known ? Math.min(segmentElapsed, active.duration) : 0);
     const canPace = Boolean(active?.known) || (phase === "ready" && basePlanned > 0);
-    const delta = actualCompleted - plannedCompleted;
+    let delta = actualCompleted - plannedCompleted;
+    // Opening/closing comments are part of pacing. While the study
+    // runs, unused closing-comments time absorbs its overrun (the
+    // buffer is only spent if closing comments are shortened/skipped).
+    const closingItem = items.find((item) => item.id === "closing-comments");
+    const closingIndex = closingItem ? items.indexOf(closingItem) : -1;
+    const activeIndexForClosing = active ? items.indexOf(active) : -1;
+    const closingUsed = (timeline.completedItemIds || []).includes("closing-comments")
+        || active?.id === "closing-comments";
+    if (closingItem && !closingUsed && delta > 0
+        && activeIndexForClosing === closingIndex - 1) {
+        delta = Math.max(0, delta - closingItem.duration);
+    }
+    // Notify once when the study clock finishes.
+    if (closingItem && activeIndexForClosing === closingIndex - 1
+        && active?.known && segmentElapsed >= active.duration) {
+        const key = `${timeline.sessionId || ""}|${active.id}`;
+        if (studyFinishedNotifiedKey !== key) {
+            studyFinishedNotifiedKey = key;
+            notifyKey("timelineStudyFinished",
+                "Estudo bíblico concluído — comentários finais disponíveis.");
+        }
+    }
     const tolerance = settings.timelinePacingToleranceSeconds;
     const warning = Math.max(tolerance, settings.timelinePacingWarningSeconds);
     const phaseLabels = {
@@ -4025,7 +4101,7 @@ async function runOpeningSongFlowOnce() {
 }
 
 // ---- Pre-meeting countdown step + generic next-step flow ----
-// Order: Mostrar cronômetro -> Iniciar cronômetro (agora ou no horário
+// Order: Mostrar temporizador -> Iniciar temporizador (agora ou no horário
 // previsto) -> Iniciar mídia (cântico) -> capa/comentários -> parte ->
 // ... -> comentários finais (manual) -> cântico final. The song alone
 // also starts the meeting session (backend set_automatic_media).
@@ -4138,7 +4214,7 @@ async function runTimerStepFlow() {
         { hour: "2-digit", minute: "2-digit" });
     timerModalSchedule = { at: startAt.getTime(), label: timeLabel };
     pendingConfirmAction = () => { timerModalSchedule = null; void startCountdownNow(); };
-    elements.confirmTitle.textContent = uiText("timelineStartCountdownTitle", "Iniciar cronômetro?");
+    elements.confirmTitle.textContent = uiText("timelineStartCountdownTitle", "Iniciar temporizador?");
     elements.confirmMessage.textContent = uiTextFormat("timelineStartCountdownMessage",
         "Iniciar agora começa a contagem já. Programar deixa para zerar às {time} (horário da reunião). Fechar não faz nada.",
         { time: timeLabel });
@@ -4277,15 +4353,15 @@ function nextTimelineStep() {
                 return { label: uiText("timelineStartMedia", "Iniciar mídia"), run: runOpeningSongFlow };
             }
             return shown
-                ? { label: uiText("timelineStartTimer", "Iniciar cronômetro"), run: runTimerStepFlow }
-                : { label: uiText("timelineShowTimer", "Mostrar cronômetro"), run: runTimerStepFlow };
+                ? { label: uiText("timelineStartTimer", "Iniciar temporizador"), run: runTimerStepFlow }
+                : { label: uiText("timelineShowTimer", "Mostrar temporizador"), run: runTimerStepFlow };
         }
         return { label: uiText("timelineStartMedia", "Iniciar mídia"), run: runOpeningSongFlow };
     }
     if (activeId === "pre-meeting-timer") {
         return phase === "running"
             ? { label: uiText("timelineStartMedia", "Iniciar mídia"), run: runOpeningSongFlow }
-            : { label: uiText("timelineStartTimer", "Iniciar cronômetro"), run: runTimerStepFlow };
+            : { label: uiText("timelineStartTimer", "Iniciar temporizador"), run: runTimerStepFlow };
     }
     if (phase === "waiting" && items.find((item) => item.id === activeId)?.kind === "song") {
         // Cover on screen after the countdown: operator starts media.
@@ -4299,9 +4375,20 @@ function nextTimelineStep() {
         return { label: uiText("timelineStartClosingComments", "Iniciar comentários finais"),
             run: startClosingComments };
     }
-    if (expectedId === "closing-comments" && phase !== "running" && closingCommentsUnlocked()) {
-        return { label: uiText("timelineStartClosingComments", "Iniciar comentários finais"),
+    if (expectedId === "closing-comments" && closingCommentsUnlocked()
+        && !(activeId === "closing-comments" && phase === "running")) {
+        const activeIndex = items.findIndex((item) => item.id === activeId);
+        const closingIndex = items.findIndex((item) => item.id === "closing-comments");
+        const fromStudy = activeIndex >= 0 && activeIndex === closingIndex - 1;
+        return { label: fromStudy
+                ? uiText("timelineAdvanceClosing", "Avançar para comentários finais")
+                : uiText("timelineStartClosingComments", "Iniciar comentários finais"),
             run: startClosingComments };
+    }
+    if (items.some((item) => item.id === "missing-opening-song")
+        && (phase === "waiting" || activeId === "opening-comments")) {
+        return { label: uiText("timelineMissingOpeningSongHint", "Escolher cântico inicial"),
+            run: () => elements.chooseWeekendSong?.click() };
     }
     // Next step is a song (mid/final): the button offers its media,
     // not "Mostrar próxima parte".
@@ -4320,20 +4407,40 @@ function nextTimelineStep() {
     return {
         label: onAir ? uiText("timelineHidePart", "Ocultar parte")
             : uiText("timelineShowNextPart", "Mostrar próxima parte"),
-        run: onAir ? hidePartAndSelectNext : () => togglePresentation("part")
+        run: onAir ? hidePartAndSelectNext : showTimelineNextPart
     };
 }
 
 // Hiding the on-air part from the generic button immediately selects
 // the next part, so "Mostrar próxima parte" really shows the next one.
+// "Mostrar próxima parte" targets the timeline's next part (active
+// ready part, expected part, or first part after the active/expected
+// segment) — never the stale selected part. After the middle song
+// that is the study, not the talk again (which cycled back to the song).
+async function showTimelineNextPart() {
+    const timeline = state?.operation?.timeline || {};
+    const items = timelineItems();
+    const activeIndex = items.findIndex((item) => item.id === timeline.activeItemId);
+    const expectedIndex = items.findIndex((item) => item.id === timeline.expectedItemId);
+    const target = [items[activeIndex], items[expectedIndex]]
+        .find((item) => item?.kind === "part" && item.part)
+        || items.slice(Math.max(activeIndex, expectedIndex) + 1)
+            .find((item) => item.kind === "part" && item.part);
+    if (target?.part) selectProgramPart(target.part);
+    await togglePresentation("part");
+}
+
 async function hidePartAndSelectNext() {
     const parts = state?.meeting?.program || [];
     const currentId = String(state?.overlay?.activePartId || state?.overlay?.selectedPartId || "");
     const index = parts.findIndex((part) => part.id === currentId);
     const hidden = await sendOutputAction("hide");
     if (!hidden) return;
+    // Only preselect when the timeline's next step really is that part
+    // (not a song/closing comments in between).
+    const expectedId = String(state?.operation?.timeline?.expectedItemId || "");
     const next = index >= 0 ? parts[index + 1] : null;
-    if (next) selectProgramPart(next);
+    if (next && (!expectedId || expectedId === next.id)) selectProgramPart(next);
 }
 
 function toggleMultiviewPanel() {
@@ -4581,7 +4688,7 @@ const shortcutActions = {
     mediaForward15: ["mediaForward15Shortcut", "Avançar 15 segundos"],
     mediaStop: ["mediaStopShortcut", "Parar mídia"],
     mediaTitle: ["mediaTitleShortcut", "Alternar título da imagem"],
-    openingSongFlow: ["openingSongFlowShortcut", "Cântico inicial + cronômetro"]
+    openingSongFlow: ["openingSongFlowShortcut", "Cântico inicial + temporizador"]
 };
 
 function shortcutActionText(action) {
@@ -4768,6 +4875,10 @@ function syncSettingsDraftForm() {
     elements.quickAutoCoverDelay.value = String(Math.max(0, Math.min(120, Number(settings.autoCoverDelaySeconds) || 0)));
     elements.coverSourceMidweek.value = (settings.coverSourceMidweek ?? settings.coverSource) === "banner" ? "banner" : "publication";
     elements.coverSourceWeekend.value = (settings.coverSourceWeekend ?? settings.coverSource) === "banner" ? "banner" : "publication";
+    if (elements.coverYearTextEnabled) elements.coverYearTextEnabled.value = String(settings.coverYearTextEnabled !== false);
+    if (elements.coverDisplayMode) elements.coverDisplayMode.value = ["cover-yeartext", "cover", "yeartext"].includes(settings.coverDisplayMode) ? settings.coverDisplayMode : "cover-yeartext";
+    if (elements.coverYearTextDelaySeconds) elements.coverYearTextDelaySeconds.value = String(Math.max(3, Math.min(120, Number(settings.coverYearTextDelaySeconds) || 10)));
+    if (elements.coverYearTextManual) elements.coverYearTextManual.value = settings.coverYearTextManual || "";
     const performanceOptions = performanceOptionsFor(settingsDraft.performanceMode, settings);
     elements.performanceAnimations.value = performanceOptions.animations;
     elements.performanceOnlineFonts.value = String(performanceOptions.onlineFonts);
@@ -6228,7 +6339,7 @@ function renderTimelineNextPart(timelineEnabled) {
     button.title = step.label;
 }
 
-async function togglePresentationNow(mode) {
+async function togglePresentationNow(mode, coverDisplay) {
     if (mode === "part" && state?.overlay?.visible && state.overlay.mode === "part"
         && state.overlay.activePartId
         && state.overlay.selectedPartId !== state.overlay.activePartId) {
@@ -6247,12 +6358,14 @@ async function togglePresentationNow(mode) {
         if (shown) notifyKey("partOnAir", "Parte no ar");
         return shown;
     }
-    if (state?.overlay?.visible && state.overlay.mode === mode) {
+    const sameCover = mode !== "cover" || !coverDisplay
+        || (state?.overlay?.coverDisplay || state?.settings?.coverDisplayMode || "cover-yeartext") === coverDisplay;
+    if (state?.overlay?.visible && state.overlay.mode === mode && sameCover) {
         const hidden = await sendOutputActionNow("hide");
         if (hidden) notifyKey("presentationHidden", "Apresentação ocultada");
         return hidden;
     }
-    let outputExtra = {};
+    let outputExtra = mode === "cover" && coverDisplay ? { coverDisplay } : {};
     if (mode === "part") {
         const part = getSelectedPart();
         const materialResources = resourcesForPart(part);
@@ -6280,8 +6393,8 @@ async function togglePresentationNow(mode) {
     return shown;
 }
 
-function togglePresentation(mode) {
-    return enqueuePresentation(() => togglePresentationNow(mode));
+function togglePresentation(mode, coverDisplay) {
+    return enqueuePresentation(() => togglePresentationNow(mode, coverDisplay));
 }
 
 // Study-material rotation (Materiais múltiplos do estudo = Automático):
@@ -6883,7 +6996,8 @@ function openSettingsResetDialog(target) {
 
 const PAGE_DEFAULT_KEYS = {
     general: ["panelTheme", "panelScale", "overlayScale", "coverSourceMidweek",
-        "coverSourceWeekend", "autoCoverDelaySeconds", "updateChannel",
+        "coverSourceWeekend", "autoCoverDelaySeconds", "coverDisplayMode",
+        "coverYearTextEnabled", "coverYearTextDelaySeconds", "coverYearTextManual", "updateChannel",
         "liveIndicatorStyle", "liveIndicatorPosition", "outputResolution",
         "panelVideoEngine", "overlayVideoEngine", "performanceOptions"],
     operation: ["nextCueBehavior", "timelineEnabled", "timelineAutomatic",
@@ -7575,7 +7689,7 @@ elements.resourceVisibilityToggle.addEventListener("change", () => {
     if (elements.resourceVisibilityToggle.checked && !resourceIsVisible) toggleResource();
     else if (!elements.resourceVisibilityToggle.checked && resourceIsVisible) sendOutputAction("hide");
 });
-elements.showCover.addEventListener("click", () => togglePresentation("cover"));
+elements.coverDisplayButtons?.forEach((button) => button.addEventListener("click", () => togglePresentation("cover", button.dataset.coverDisplay)));
 elements.showSelectedPart.addEventListener("click", () => togglePresentation("part"));
 elements.showProgramPart.addEventListener("click", () => togglePresentation("part"));
 elements.showTimer.addEventListener("click", () => togglePresentation("timer"));
@@ -7804,6 +7918,10 @@ document.getElementById("updateChannel")?.addEventListener("change", (event) => 
 });
 elements.coverSourceMidweek.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.coverSourceMidweek = elements.coverSourceMidweek.value === "banner" ? "banner" : "publication"; markSettingsDraft(); } });
 elements.coverSourceWeekend.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.coverSourceWeekend = elements.coverSourceWeekend.value === "banner" ? "banner" : "publication"; markSettingsDraft(); } });
+elements.coverYearTextEnabled?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.coverYearTextEnabled = elements.coverYearTextEnabled.value === "true"; markSettingsDraft(); } });
+elements.coverDisplayMode?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.coverDisplayMode = elements.coverDisplayMode.value; markSettingsDraft(); } });
+elements.coverYearTextDelaySeconds?.addEventListener("input", () => { if (settingsDraft) { settingsDraft.settings.coverYearTextDelaySeconds = Math.max(3, Math.min(120, Number(elements.coverYearTextDelaySeconds.value) || 10)); markSettingsDraft(); } });
+elements.coverYearTextManual?.addEventListener("input", () => { if (settingsDraft) { settingsDraft.settings.coverYearTextManual = elements.coverYearTextManual.value.slice(0, 400); markSettingsDraft(); } });
 elements.outputResolution.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.outputResolution = elements.outputResolution.value; markSettingsDraft(); } });
 elements.panelVideoEngine.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.panelVideoEngine = elements.panelVideoEngine.value; markSettingsDraft(); } });
 elements.overlayVideoEngine.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.overlayVideoEngine = elements.overlayVideoEngine.value; markSettingsDraft(); } });
@@ -8050,29 +8168,38 @@ function buildMeetingReportText(timeline, dateRange) {
     const signed = (value) => `${value > 0 ? "+" : value < 0 ? "-" : ""}${fmt(Math.abs(value))}`;
     // Done counts only ids still in the schedule (stale ids from an older
     // week must not inflate it past the total).
-    const doneItems = schedule.filter((item) => completed.has(item.id));
+    // Placeholders (disabled/missing steps) and the pre-meeting
+    // countdown never enter the report totals or lines.
+    const reportSchedule = schedule.filter((item) => item.kind !== "placeholder"
+        && item.countsInPacing !== false);
+    const doneItems = reportSchedule.filter((item) => completed.has(item.id));
     // Items with no planned duration (durationKnown:false, e.g. a song
     // whose length is unknown) cannot enter planned sums or the delta:
     // counting their real time against 0 planned would fake an overrun.
     // They stay in the real total and per-item lines, with a note saying
     // how many were left out of the planned side.
     const known = (item) => item.durationKnown !== false;
-    const unknownTotal = schedule.filter((item) => !known(item)).length;
+    const unknownTotal = reportSchedule.filter((item) => !known(item)).length;
     const unknownDone = doneItems.filter((item) => !known(item)).length;
     const unknownNote = (count) => !count ? ""
         : count === 1
             ? uiText("reportUnknownExcludedOne", "sem 1 item sem duração planejada")
             : uiTextFormat("reportUnknownExcludedMany",
                 "sem {count} itens sem duração planejada", { count });
-    const plannedTotal = schedule.filter(known)
+    const closingUnused = reportSchedule.some((item) => item.id === "closing-comments")
+        && !completed.has("closing-comments")
+        && timeline.activeItemId !== "closing-comments";
+    const plannedTotal = reportSchedule.filter(known)
+        .filter((item) => !(closingUnused && timeline.phase === "complete"
+            && item.id === "closing-comments"))
         .reduce((sum, item) => sum + seconds(item.durationSeconds), 0);
     const plannedDone = doneItems.filter(known)
         .reduce((sum, item) => sum + seconds(item.durationSeconds), 0);
     // Per-item actuals (recorded by the timeline) sum to the aggregate;
     // sessions from before they existed fall back to the aggregate.
-    const hasItemActuals = schedule.some((item) => item.id in actualByItem);
+    const hasItemActuals = reportSchedule.some((item) => item.id in actualByItem);
     const actualDone = hasItemActuals
-        ? schedule.reduce((sum, item) => sum + seconds(actualByItem[item.id]), 0)
+        ? reportSchedule.reduce((sum, item) => sum + seconds(actualByItem[item.id]), 0)
         : seconds(timeline.actualCompletedSeconds);
     // Delta compares like with like: real vs planned of completed items
     // with a known duration only. The legacy aggregate cannot split out
@@ -8082,10 +8209,19 @@ function buildMeetingReportText(timeline, dateRange) {
     const comparableActual = hasItemActuals
         ? comparable.reduce((sum, item) => sum + seconds(actualByItem[item.id]), 0)
         : actualDone;
-    const delta = comparableActual - plannedDone;
+    let delta = comparableActual - plannedDone;
+    // Unused closing comments absorb an overrun in the report delta
+    // too, without being marked done/passed.
+    let closingAbsorbed = 0;
+    if (closingUnused && delta > 0) {
+        const buffer = seconds(reportSchedule
+            .find((item) => item.id === "closing-comments")?.durationSeconds);
+        closingAbsorbed = Math.min(buffer, delta);
+        delta -= closingAbsorbed;
+    }
     const lines = [
         `${uiText("reportTitle", "Relatório da reunião")}${dateRange ? ` — ${dateRange}` : ""}`,
-        uiTextFormat("reportPartsDone", "Partes concluídas: {done} de {total}", { done: doneItems.length, total: schedule.length }),
+        uiTextFormat("reportPartsDone", "Partes concluídas: {done} de {total}", { done: doneItems.length, total: reportSchedule.length }),
         `${uiText("reportPlannedTotal", "Planejado (total)")}: ${fmt(plannedTotal)}${unknownTotal ? ` (${unknownNote(unknownTotal)})` : ""}`,
         `${uiText("reportPlannedDone", "Planejado (concluído)")}: ${fmt(plannedDone)}${unknownDone && !canDelta ? ` (${unknownNote(unknownDone)})` : ""}`,
         `${uiText("reportActualDone", "Tempo real (concluído)")}: ${fmt(actualDone)}`
@@ -8095,9 +8231,11 @@ function buildMeetingReportText(timeline, dateRange) {
             : delta < 0 ? uiText("reportDeltaUnder", "abaixo do planejado")
                 : uiText("reportDeltaOnTime", "no tempo planejado");
         const excluded = unknownDone ? `; ${unknownNote(unknownDone)}` : "";
-        lines.push(`${uiText("reportDelta", "Diferença (concluído)")}: ${signed(delta)} (${note}${excluded})`);
+        const absorbed = closingAbsorbed
+            ? `; ${uiText("reportClosingAbsorbed", "tempo dos comentários finais absorveu o excesso")}` : "";
+        lines.push(`${uiText("reportDelta", "Diferença (concluído)")}: ${signed(delta)} (${note}${excluded}${absorbed})`);
     }
-    for (const item of schedule) {
+    for (const item of reportSchedule) {
         const planned = seconds(item.durationSeconds);
         const plannedText = item.durationKnown === false ? "—" : fmt(planned);
         const reportTitle = item.id === "closing-comments"
@@ -8113,6 +8251,9 @@ function buildMeetingReportText(timeline, dateRange) {
                 if (item.durationKnown !== false) line += ` · ${signed(actual - planned)}`;
             }
             line += " ✓";
+        } else if (item.id === "closing-comments" && closingUnused
+            && timeline.phase === "complete") {
+            line += ` · ${uiText("reportNotUsed", "não usado")}`;
         } else if (item.id === timeline.activeItemId
             && seconds(timeline.segmentElapsedSeconds) > 0) {
             // Part in progress: partial real time, clearly labelled;
@@ -8437,7 +8578,7 @@ elements.confirmDialog.querySelectorAll('button[value="cancel"]').forEach((butto
         scheduledCountdownAt = timerModalSchedule.at;
         timerStepDay = new Date().toDateString();
         notifyKey("timelineCountdownScheduled",
-            `Cronômetro programado para zerar às ${timerModalSchedule.label}.`);
+            `Temporizador programado para zerar às ${timerModalSchedule.label}.`);
         timerModalSchedule = null;
     }
     pendingConfirmAction = null; closeDialog(elements.confirmDialog);

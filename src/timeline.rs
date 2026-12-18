@@ -380,7 +380,7 @@ pub fn build_schedule(state: &Value, catalog: &[Value], opening_label: &str) -> 
         // like the opening comments; 0 in settings hides the block. It
         // sits between the study part and the closing song.
         let closing = state["settings"]["closingCommentsSeconds"].as_i64().unwrap_or(180);
-        if closing > 0 && !parts.is_empty() {
+        if !parts.is_empty() {
             let study_idx = parts.iter().position(|part| {
                 let id = ps(part, &["id"]).to_lowercase();
                 let title = ps(part, &["title", "description"]).to_lowercase();
@@ -394,16 +394,31 @@ pub fn build_schedule(state: &Value, catalog: &[Value], opening_label: &str) -> 
             } else {
                 "Comentários finais"
             };
-            events.push(json!({
-                "id": "closing-comments", "kind": "closing", "title": label,
-                "sectionKey": "closing", "partId": "", "sourceId": "", "occurrence": 0,
-                "order": order, "durationSeconds": closing, "durationKnown": true,
-                "optional": true, "manualOnly": true, "sourceOrder": order,
-            }));
+            if closing > 0 {
+                events.push(json!({
+                    "id": "closing-comments", "kind": "closing", "title": label,
+                    "sectionKey": "closing", "partId": "", "sourceId": "", "occurrence": 0,
+                    "order": order, "durationSeconds": closing, "durationKnown": true,
+                    "optional": true, "manualOnly": true, "sourceOrder": order,
+                }));
+            } else {
+                // Configured off: still signalled on the timeline (muted
+                // placeholder), never counted, never expected.
+                events.push(json!({
+                    "id": "closing-comments-disabled", "kind": "placeholder",
+                    "title": label, "sectionKey": "closing", "partId": "",
+                    "sourceId": "", "occurrence": 0, "order": order,
+                    "durationSeconds": 0, "durationKnown": false,
+                    "optional": true, "manualOnly": true,
+                    "countsInPacing": false, "disabled": true,
+                    "sourceOrder": order,
+                }));
+            }
         }
     }
-    // Optional pre-meeting countdown step, before the opening song:
-    // "Mostrar cronômetro" puts it on the overlay, "Iniciar cronômetro"
+    // Optional pre-meeting countdown (temporizador, default 5 min),
+    // before the opening song: "Mostrar temporizador" puts it on the
+    // overlay, "Iniciar temporizador"
     // starts counting (and the meeting session). It never counts toward
     // pacing/report totals. Absent setting = legacy schedule (the store
     // default turns it on for real states).
@@ -431,7 +446,7 @@ pub fn build_schedule(state: &Value, catalog: &[Value], opening_label: &str) -> 
         let label = if opening_label.to_lowercase().contains("opening") {
             "Countdown"
         } else {
-            "Cronômetro"
+            "Temporizador"
         };
         events.push(json!({
             "id": "pre-meeting-timer", "kind": "timer", "title": label,
@@ -440,6 +455,41 @@ pub fn build_schedule(state: &Value, catalog: &[Value], opening_label: &str) -> 
             "durationKnown": true, "optional": true, "manualOnly": false,
             "countsInPacing": false, "defaultSelected": true,
             "sourceOrder": -100_001.0,
+        }));
+    }
+    if !timer_step {
+        let label = if opening_label.to_lowercase().contains("opening") {
+            "Countdown"
+        } else {
+            "Temporizador"
+        };
+        events.push(json!({
+            "id": "pre-meeting-timer-disabled", "kind": "placeholder",
+            "title": label, "sectionKey": "timer", "partId": "",
+            "sourceId": "", "occurrence": 0, "order": -100_001.0,
+            "durationSeconds": 0, "durationKnown": false,
+            "optional": true, "manualOnly": true,
+            "countsInPacing": false, "disabled": true,
+            "sourceOrder": -100_001.0,
+        }));
+    }
+    if is_weekend && opening_idx.is_none() && !parts.is_empty() {
+        // Weekend without an informed opening song: signal it on the
+        // timeline instead of silently starting at the comments. The
+        // Watchtower songs stay middle/closing, never promoted.
+        let label = if opening_label.to_lowercase().contains("opening") {
+            "No opening song selected"
+        } else {
+            "Sem cântico inicial selecionado"
+        };
+        events.push(json!({
+            "id": "missing-opening-song", "kind": "placeholder",
+            "title": label, "sectionKey": "song", "partId": "",
+            "sourceId": "", "occurrence": 0, "order": -100_000.0,
+            "durationSeconds": 0, "durationKnown": false,
+            "optional": true, "manualOnly": true,
+            "countsInPacing": false, "missing": true,
+            "sourceOrder": -100_000.0,
         }));
     }
     // The opening song comes pre-selected when there is no timer step:
@@ -529,10 +579,11 @@ pub fn next_event(state: &Value, item_id: &str) -> Option<Value> {
         return None;
     }
     if item_id.trim().is_empty() {
-        return schedule.into_iter().next();
+        return schedule.into_iter().find(|e| ps(e, &["kind"]) != "placeholder");
     }
     let index = schedule.iter().position(|e| ps(e, &["id"]) == item_id)?;
-    schedule.into_iter().nth(index + 1)
+    schedule.into_iter().skip(index + 1)
+        .find(|e| ps(e, &["kind"]) != "placeholder")
 }
 fn opening_song_id(state: &Value) -> String {
     schedule(state).into_iter()
@@ -828,6 +879,7 @@ pub fn start_for_timer(state: &mut Value, now: Zoned, new_session_id: &str) -> b
     } else {
         ensure_timeline(state)["pendingCoverAt"] = json!("");
         state["overlay"]["mode"] = json!("cover");
+        if let Some(overlay) = state["overlay"].as_object_mut() { overlay.remove("coverDisplay"); }
     }
     true
 }
@@ -873,10 +925,22 @@ pub fn start_closing_comments(state: &mut Value, now: Zoned, new_session_id: &st
             // only expecting a segment past closing means it was skipped.
             || closing_index.is_some_and(|ci|
                 index_of(&ps(timeline, &["expectedItemId"])).is_some_and(|i| i > ci))
+            // Manual advance: the operator may move from the study
+            // straight to closing comments before the study clock ends
+            // (the study segment is booked as it stands).
+            || index_of(&ps(timeline, &["activeItemId"])) == Some(pi)
     });
     let unlocked = passed_study;
     if !unlocked {
         return false;
+    }
+    let absorbed = ensure_timeline(state)["closingAbsorbedSeconds"]
+        .as_i64().unwrap_or(0);
+    if absorbed > 0 {
+        let timeline = ensure_timeline(state);
+        timeline["completedSeconds"] = json!(
+            (timeline["completedSeconds"].as_i64().unwrap_or(0) - absorbed).max(0));
+        timeline["closingAbsorbedSeconds"] = json!(0);
     }
     set_active_event(state, "closing-comments", Some("running"), true, now, new_session_id)
 }
@@ -929,6 +993,7 @@ pub fn apply_pending_cover_if_due(state: &mut Value, now: Zoned) -> bool {
     state["overlay"]["visible"] = json!(true);
     state["overlay"]["mode"] = json!("cover");
     state["overlay"]["activeSpeakerIndices"] = json!([]);
+    if let Some(overlay) = state["overlay"].as_object_mut() { overlay.remove("coverDisplay"); }
     true
 }
 
@@ -1052,6 +1117,10 @@ pub fn book_frozen_segment(state: &mut Value, now: Zoned, only_song: bool) -> bo
 
 /// Complete-AutomaticTimelineSegment: bookkeeping + advance to next/ready/complete.
 pub fn complete_segment(state: &mut Value, now: Zoned) -> bool {
+    complete_segment_inner(state, now, false)
+}
+
+fn complete_segment_inner(state: &mut Value, now: Zoned, song_ended_naturally: bool) -> bool {
     if !enabled(state) {
         return false;
     }
@@ -1084,7 +1153,8 @@ pub fn complete_segment(state: &mut Value, now: Zoned) -> bool {
         // Never wrap back to a skipped earlier segment: completing the
         // last song ends the meeting even if something was skipped.
         operational.iter().skip(position + 1)
-            .find(|e| !completed.contains(&ps(e, &["id"]))).cloned()
+            .find(|e| ps(e, &["kind"]) != "placeholder"
+                && !completed.contains(&ps(e, &["id"]))).cloned()
     };
     let next_part = next_part_event(state, &active_id);
     if let Some(part) = &next_part {
@@ -1132,13 +1202,42 @@ pub fn complete_segment(state: &mut Value, now: Zoned) -> bool {
     if ps(&event, &["kind"]) == "part" {
         timeline["lastCompletedPartId"] = json!(active_id);
     }
+    // Closing-comments buffer: if the meeting moved past closing
+    // comments without using them, their planned time absorbs an
+    // overrun (e.g. the study ran long) instead of marking the
+    // meeting late. Closing is not marked completed/passed; if the
+    // operator starts them later, the credit is handed back.
+    {
+        let events = schedule(state);
+        if let Some(ci) = events.iter().position(|e| ps(e, &["id"]) == "closing-comments") {
+            let active_index = events.iter().position(|e| ps(e, &["id"]) == active_id);
+            let already = ensure_timeline(state)["closingAbsorbedSeconds"]
+                .as_i64().unwrap_or(0);
+            if active_index.is_some_and(|i| i > ci)
+                && !completed.iter().any(|id| id == "closing-comments")
+                && already == 0
+            {
+                let buffer = events[ci]["durationSeconds"].as_i64().unwrap_or(0).max(0);
+                let timeline = ensure_timeline(state);
+                let overrun = (timeline["actualCompletedSeconds"].as_i64().unwrap_or(0)
+                    - timeline["completedSeconds"].as_i64().unwrap_or(0)).max(0);
+                let credit = buffer.min(overrun);
+                if credit > 0 {
+                    timeline["completedSeconds"] = json!(
+                        timeline["completedSeconds"].as_i64().unwrap_or(0) + credit);
+                    timeline["closingAbsorbedSeconds"] = json!(credit);
+                }
+            }
+        }
+    }
     match next {
         Some(next) => {
             let following = {
                 let operational = operational_schedule(state);
                 let pos = operational.iter().position(|e| ps(e, &["id"]) == ps(&next, &["id"])).unwrap_or(0);
                 operational.iter().skip(pos + 1)
-                    .find(|e| !completed.contains(&ps(e, &["id"])))
+                    .find(|e| ps(e, &["kind"]) != "placeholder"
+                        && !completed.contains(&ps(e, &["id"])))
                     .map(|e| ps(e, &["id"])).unwrap_or_default()
             };
             let timeline = ensure_timeline(state);
@@ -1149,9 +1248,11 @@ pub fn complete_segment(state: &mut Value, now: Zoned) -> bool {
             } else {
                 next_part.as_ref().map(|p| ps(p, &["id"])).unwrap_or_default()
             });
-            // Opening song ended: opening comments start counting on
-            // their own (next part already preselected above).
-            if ps(&next, &["id"]) == "opening-comments" && event["isOpening"] == true {
+            // Opening song REALLY ended: opening comments start
+            // counting on their own (next part already preselected).
+            // A song stopped/skipped early only prepares them.
+            if ps(&next, &["id"]) == "opening-comments" && event["isOpening"] == true
+                && song_ended_naturally {
                 timeline["phase"] = json!("running");
                 timeline["activeStartedAt"] = json!(iso(&now));
             } else {
@@ -1169,7 +1270,7 @@ pub fn complete_segment(state: &mut Value, now: Zoned) -> bool {
     let timeline = ensure_timeline(state);
     timeline["startedAt"] = json!("");
     if !(ps(timeline, &["activeItemId"]) == "opening-comments"
-        && ps(timeline, &["phase"]) == "running") {
+        && ps(timeline, &["phase"]) == "running" && song_ended_naturally) {
         timeline["activeStartedAt"] = json!("");
     }
     timeline["segmentElapsedSeconds"] = json!(0);
@@ -1388,6 +1489,12 @@ pub fn apply_song_preparation(state: &mut Value, now: Zoned) -> bool {
     if ps(&video, &["mediaType"]) != "video" || video["duration"].as_f64().unwrap_or(0.0) <= 0.0 {
         return false;
     }
+    // Non-song media on the overlay never prepares/moves the timeline:
+    // only the timeline's own song session may trigger preparation.
+    if ps(&video, &["sessionId"])
+        != ps(&state["operation"]["timeline"], &["mediaSessionId"]) {
+        return false;
+    }
     let lead = state["settings"]["timelinePrepareLeadSeconds"].as_i64().unwrap_or(0).max(0) as f64;
     if video["currentTime"].as_f64().unwrap_or(0.0) < video["duration"].as_f64().unwrap_or(0.0) - lead {
         return false;
@@ -1484,12 +1591,14 @@ pub fn stop_song_media(state: &mut Value, now: Zoned) -> bool {
     timeline["lastTransitionAt"] = json!(iso(&now));
     true
 }
-fn complete_song_media(state: &mut Value, played_seconds: f64, now: Zoned) -> bool {
+fn complete_song_media(
+    state: &mut Value, played_seconds: f64, now: Zoned, ended_naturally: bool,
+) -> bool {
     let timeline = ensure_timeline(state);
     timeline["segmentElapsedSeconds"] = json!(played_seconds.floor().max(0.0) as i64);
     timeline["activeStartedAt"] = json!("");
     timeline["mediaSessionId"] = json!("");
-    if complete_segment(state, now.clone()) {
+    if complete_segment_inner(state, now.clone(), ended_naturally) {
         return true;
     }
     stop_song_media(state, now)
@@ -1505,14 +1614,21 @@ pub fn close_song_media(
     }
     let duration = video["duration"].as_f64().unwrap_or(0.0).max(0.0);
     let current = video["currentTime"].as_f64().unwrap_or(0.0).max(0.0);
-    if ended || (duration > 0.0 && current >= duration * song_completion_ratio(state)) {
+    let active = event(state, &ps(&state["operation"]["timeline"], &["activeItemId"]));
+    let opening = active.as_ref().is_some_and(|e| e["isOpening"] == true);
+    // The opening song only completes at its real end, so the opening
+    // comments never start counting before the song truly finishes
+    // (the configurable completion percent applies to other songs).
+    let natural = ended || (duration > 0.0 && current >= duration - 0.5);
+    if natural || (!opening && duration > 0.0
+        && current >= duration * song_completion_ratio(state)) {
         let played = if ended && duration > 0.0 { duration } else { current };
-        return complete_song_media(state, played, now);
+        return complete_song_media(state, played, now, natural);
     }
     // Stopped early: the time sung still counts (partial planned portion
     // in complete_segment). Only a misclick-length play is discarded.
     if current >= 3.0 {
-        return complete_song_media(state, current, now);
+        return complete_song_media(state, current, now, false);
     }
     stop_song_media(state, now)
 }
@@ -1540,19 +1656,36 @@ pub fn sync_song_with_video(state: &mut Value, now: Zoned) -> bool {
             timeline["lastTransitionAt"] = json!(iso(&now));
             return true;
         }
+        // Another (non-song) media took the overlay: freeze the song
+        // segment where it was; it must not complete or advance the
+        // timeline (opening comments included).
+        if !ps(video, &["url"]).is_empty() {
+            let frozen = elapsed_seconds(state, &now);
+            let timeline = ensure_timeline(state);
+            timeline["segmentElapsedSeconds"] = json!(frozen);
+            timeline["activeStartedAt"] = json!("");
+            timeline["mediaSessionId"] = json!("");
+            timeline["phase"] = json!("ready");
+            timeline["lastTransitionAt"] = json!(iso(&now));
+            return true;
+        }
         // Video wiped (cover/hide/speaker/part switch): book the counted
         // song time instead of discarding it.
         let elapsed = elapsed_seconds(state, &now);
         if elapsed >= 3 {
-            return complete_song_media(state, elapsed as f64, now);
+            return complete_song_media(state, elapsed as f64, now, false);
         }
         return stop_song_media(state, now);
     }
     let video = state["overlay"]["video"].clone();
     let duration = video["duration"].as_f64().unwrap_or(0.0).max(0.0);
     let current = video["currentTime"].as_f64().unwrap_or(0.0).max(0.0);
-    if duration > 0.0 && current >= duration * song_completion_ratio(state) {
-        return complete_song_media(state, current, now);
+    let active = event(state, &ps(&state["operation"]["timeline"], &["activeItemId"]));
+    let opening = active.as_ref().is_some_and(|e| e["isOpening"] == true);
+    let natural = duration > 0.0 && current >= duration - 0.5;
+    if natural || (!opening && duration > 0.0
+        && current >= duration * song_completion_ratio(state)) {
+        return complete_song_media(state, current, now, natural);
     }
     let playing = video["playing"] == true
         && !matches!(ps(&video, &["status"]).as_str(), "paused" | "error" | "idle");
@@ -1634,13 +1767,14 @@ mod tests {
     fn schedule_order_midweek() {
         let schedule = build_schedule(&state(), &[], "Comentários iniciais");
         let ids: Vec<String> = schedule.iter().map(|e| ps(e, &["id"])).collect();
-        assert_eq!(ids, ["official-song:0:49", "opening-comments", "p1", "p2", "p3",
+        assert_eq!(ids, ["pre-meeting-timer-disabled", "official-song:0:49",
+                          "opening-comments", "p1", "p2", "p3",
                           "closing-comments", "official-song:1:153", "official-song:2:133"]);
-        assert_eq!(schedule[1]["durationSeconds"], 60); // official 1 min wins
-        assert_eq!(schedule[5]["durationSeconds"], 180); // closing comments 3 min
-        assert_eq!(schedule[0]["defaultSelected"], true); // opening song pre-selected
-        assert_eq!(schedule[0]["preMeetingTimerSeconds"], 300);
-        assert_eq!(schedule[3]["durationSeconds"], 600);
+        assert_eq!(schedule[2]["durationSeconds"], 60); // official 1 min wins
+        assert_eq!(schedule[6]["durationSeconds"], 180); // closing comments 3 min
+        assert_eq!(schedule[1]["defaultSelected"], true); // opening song pre-selected
+        assert_eq!(schedule[1]["preMeetingTimerSeconds"], 300); // temporizador padrão 5 min
+        assert_eq!(schedule[4]["durationSeconds"], 600);
     }
 
     #[test]
@@ -1655,8 +1789,11 @@ mod tests {
         let opening = schedule.iter().find(|e| e["id"] == "opening-comments").unwrap();
         assert_eq!(opening["durationSeconds"], 90); // settings override official
         st["settings"]["closingCommentsSeconds"] = json!(0);
-        assert!(build_schedule(&st, &[], "x").iter()
-            .all(|e| e["id"] != "closing-comments"));
+        let schedule = build_schedule(&st, &[], "x");
+        assert!(schedule.iter().all(|e| e["id"] != "closing-comments"));
+        // Disabled closing comments are signalled as a placeholder.
+        assert!(schedule.iter().any(|e| e["id"] == "closing-comments-disabled"
+            && e["kind"] == "placeholder" && e["countsInPacing"] == false));
         // Idle sync pre-selects the opening song.
         let mut st = state();
         sync_schedule(&mut st, &[], "Comentários iniciais");
@@ -1718,10 +1855,16 @@ mod tests {
     fn closing_comments_only_after_study_and_restartable() {
         let mut st = state();
         sync_schedule(&mut st, &[], "Comentários iniciais");
-        // Before/during the study (p3) the click is refused.
+        // Before the study (p3) the click is refused; from the study
+        // itself the operator may advance manually before it ends.
         assert!(!start_closing_comments(&mut st, now(), "sess0"));
         assert!(set_active_event(&mut st, "p3", Some("running"), true, now(), "sess1"));
-        assert!(!start_closing_comments(&mut st, now() + SignedDuration::from_secs(600), "sess2"));
+        assert!(start_closing_comments(&mut st, now() + SignedDuration::from_secs(600), "sess2"));
+        assert_eq!(st["operation"]["timeline"]["activeItemId"], "closing-comments");
+        // Restart the scenario for the natural study-end path.
+        let mut st = state();
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        assert!(set_active_event(&mut st, "p3", Some("running"), true, now(), "sess1"));
         // Study completes -> closing expected and clickable.
         assert!(complete_segment(&mut st, now() + SignedDuration::from_secs(1800)));
         assert_eq!(st["operation"]["timeline"]["activeItemId"], "closing-comments");
@@ -1756,7 +1899,8 @@ mod tests {
             {"id": "talk", "title": "Discurso", "duration": 1800, "order": 1},
             {"id": "study", "title": "Estudo", "duration": 3600, "order": 2}]);
         let ids: Vec<String> = build_schedule(&st, &[], "x").iter().map(|e| ps(e, &["id"])).collect();
-        assert_eq!(ids, ["official-song:0:49", "opening-comments", "talk",
+        assert_eq!(ids, ["pre-meeting-timer-disabled", "official-song:0:49",
+                          "opening-comments", "talk",
                           "official-song:1:153", "study", "closing-comments",
                           "official-song:2:133"]);
     }
@@ -1955,8 +2099,12 @@ mod tests {
         st["overlay"]["video"]["currentTime"] = json!(10);
         assert!(sync_song_with_video(&mut st, now()));
         assert_eq!(elapsed_seconds(&st, &now()), 10);
-        // 90% reached: segment completes, next is opening comments
+        // 90% reached: opening song does NOT complete yet (comments
+        // only count after it really ends).
         st["overlay"]["video"]["currentTime"] = json!(185);
+        sync_song_with_video(&mut st, now());
+        assert_eq!(st["operation"]["timeline"]["activeItemId"], "official-song:0:49");
+        st["overlay"]["video"]["currentTime"] = json!(200);
         assert!(sync_song_with_video(&mut st, now()));
         let tl = &st["operation"]["timeline"];
         assert_eq!(tl["lastCompletedItemId"], "official-song:0:49");
@@ -1977,9 +2125,10 @@ mod tests {
         let video = st["overlay"]["video"].clone();
         assert!(close_song_media(&mut st, &video, false, now()));
         // Time sung counts: 30 s actual, 30 s of the planned portion,
-        // and the sequence advances to the opening comments.
+        // and the sequence advances to the opening comments (prepared,
+        // not counting: the song did not really end).
         let tl = &st["operation"]["timeline"];
-        assert_eq!(tl["phase"], "running");
+        assert_eq!(tl["phase"], "ready");
         assert_eq!(tl["actualCompletedSeconds"], 30);
         assert_eq!(tl["completedSeconds"], 30);
         assert_eq!(tl["activeItemId"], "opening-comments");
@@ -2119,7 +2268,8 @@ mod tests {
         assert_eq!(tl["completedSeconds"], 40); // planned portion actually used
         assert_eq!(tl["lastCompletedItemId"], "official-song:0:49");
         assert_eq!(tl["activeItemId"], "opening-comments");
-        assert_eq!(tl["phase"], "running");
+        // Song did not really end: comments are prepared, not counting.
+        assert_eq!(tl["phase"], "ready");
     }
 
     #[test]
@@ -2192,11 +2342,12 @@ mod tests {
             "title": "22. Que venha o reino de Deus!", "duration": 200});
         let schedule = build_schedule(&st, &[], "Comentários iniciais");
         let ids: Vec<String> = schedule.iter().map(|e| ps(e, &["id"])).collect();
-        assert_eq!(ids, ["official-song:0:22", "opening-comments", "talk",
+        assert_eq!(ids, ["pre-meeting-timer-disabled", "official-song:0:22",
+                          "opening-comments", "talk",
                           "official-song:1:10", "study", "closing-comments",
                           "official-song:2:20"]);
-        assert_eq!(schedule[0]["isOpening"], true);
-        assert_eq!(schedule[3]["isOpening"], false);
+        assert_eq!(schedule[1]["isOpening"], true);
+        assert_eq!(schedule[4]["isOpening"], false);
         // Same number informed as the middle song: both occurrences stay.
         st["meeting"]["openingSong"]["number"] = json!(10);
         let schedule = build_schedule(&st, &[], "Comentários iniciais");
@@ -2207,7 +2358,8 @@ mod tests {
         st["meeting"]["openingSong"] = Value::Null;
         let schedule = build_schedule(&st, &[], "Comentários iniciais");
         let ids: Vec<String> = schedule.iter().map(|e| ps(e, &["id"])).collect();
-        assert_eq!(ids, ["opening-comments", "talk",
+        assert_eq!(ids, ["pre-meeting-timer-disabled", "missing-opening-song",
+                          "opening-comments", "talk",
                           "official-song:1:10", "study", "closing-comments",
                           "official-song:2:20"]);
         assert!(schedule.iter().all(|e| e["isOpening"] != true));
@@ -2290,5 +2442,75 @@ mod tests {
         tl["activeStartedAt"] = json!("");
         assert!(!book_frozen_segment(&mut st, now(), true));
         assert_eq!(st["operation"]["timeline"]["actualCompletedSeconds"], 0);
+    }
+
+    #[test]
+    fn simulate_midweek_and_weekend_flow() {
+        // Midweek: temporizador 5 min -> song -> comments only at real
+        // end -> parts -> study overrun absorbed by unused closing.
+        let mut st = state();
+        st["settings"]["timelineTimerStepEnabled"] = json!(true);
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        assert_eq!(event(&st, "pre-meeting-timer").unwrap()["title"], "Temporizador");
+        assert_eq!(event(&st, "pre-meeting-timer").unwrap()["durationSeconds"], 300);
+        play_song(&mut st, json!({"role": "song", "number": 49, "occurrence": 0,
+            "sourceId": "song-open"}), "vid1", 200);
+        // 95% (past the 90% completion percent): still the song.
+        st["overlay"]["video"]["currentTime"] = json!(190);
+        sync_song_with_video(&mut st, now() + SignedDuration::from_secs(190));
+        assert_eq!(st["operation"]["timeline"]["activeItemId"], "official-song:0:49");
+        // Non-song media takes the overlay: timeline freezes, no advance.
+        st["overlay"]["video"] = json!({"url": "/cache/clip.mp4", "mediaType": "video",
+            "sessionId": "clip1", "duration": 60, "currentTime": 55,
+            "playing": true, "status": "playing", "sourceId": "clip"});
+        assert!(sync_song_with_video(&mut st, now() + SignedDuration::from_secs(195)));
+        let tl = &st["operation"]["timeline"];
+        assert_eq!(tl["activeItemId"], "official-song:0:49");
+        assert_eq!(tl["phase"], "ready");
+        assert_eq!(tl["actualCompletedSeconds"], 0);
+        // Song really ends: opening comments count and enter pacing.
+        play_song(&mut st, json!({"role": "song", "number": 49, "occurrence": 0,
+            "sourceId": "song-open"}), "vid2", 200);
+        st["overlay"]["video"]["currentTime"] = json!(200);
+        let video = st["overlay"]["video"].clone();
+        assert!(close_song_media(&mut st, &video, true,
+            now() + SignedDuration::from_secs(200)));
+        let tl = &st["operation"]["timeline"];
+        assert_eq!(tl["activeItemId"], "opening-comments");
+        assert_eq!(tl["phase"], "running");
+        assert!(complete_segment(&mut st, now() + SignedDuration::from_secs(260)));
+        // Study runs 60 s over; closing unused; final song completes.
+        assert!(set_active_event(&mut st, "p3", Some("running"), true,
+            now() + SignedDuration::from_secs(260), "sess-study"));
+        assert!(complete_segment(&mut st, now() + SignedDuration::from_secs(260 + 1860)));
+        assert_eq!(st["operation"]["timeline"]["activeItemId"], "closing-comments");
+        play_song(&mut st, json!({"role": "song", "number": 153, "occurrence": 1,
+            "sourceId": "song:1:153"}), "vid3", 180);
+        st["overlay"]["video"]["currentTime"] = json!(180);
+        let video = st["overlay"]["video"].clone();
+        assert!(close_song_media(&mut st, &video, true,
+            now() + SignedDuration::from_secs(260 + 1860 + 180)));
+        let tl = &st["operation"]["timeline"];
+        // 60 s overrun absorbed by the 180 s closing buffer.
+        assert_eq!(tl["closingAbsorbedSeconds"], 60);
+        assert!(!arr(&tl["completedItemIds"]).iter().any(|id| s(id) == "closing-comments"));
+
+        // Weekend without opening song: placeholder signalled, middle
+        // song stays middle, next after it is the study.
+        let mut st = state();
+        st["meeting"]["type"] = json!("weekend");
+        st["meeting"]["openingSong"] = Value::Null;
+        st["meeting"]["songs"] = json!([]);
+        st["meeting"]["watchtower"] = json!({"songs": [
+            {"number": 10, "occurrence": 1, "duration": 180},
+            {"number": 20, "occurrence": 2, "duration": 190}]});
+        st["meeting"]["program"] = json!([
+            {"id": "talk", "title": "Discurso", "duration": 1800, "order": 1},
+            {"id": "study", "title": "Estudo", "duration": 3600, "order": 2}]);
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        assert!(event(&st, "missing-opening-song").is_some());
+        assert_eq!(next_event(&st, "talk").unwrap()["id"], "official-song:1:10");
+        assert_eq!(next_event(&st, "official-song:1:10").unwrap()["id"], "study");
+        assert_eq!(next_part_event(&st, "official-song:1:10").unwrap()["id"], "study");
     }
 }

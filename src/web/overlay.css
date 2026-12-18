@@ -34,6 +34,8 @@
     --motion-duration-exit: 300ms;
     --motion-duration-dialog-exit: 180ms;
     --motion-duration-lower-third-exit: 340ms;
+    --motion-duration-lower-third: 520ms;
+    --motion-delay-lower-third: 110ms;
     --motion-duration-loading: 1.35s;
     --motion-duration-live: 1.8s;
     --motion-duration-reduced-loop: 2.2s;
@@ -96,6 +98,7 @@ body[data-online-fonts="true"] {
 }
 
 .overlay:not(.is-hidden)[data-content-visible="true"][data-mode="cover"] .cover-scene,
+.overlay:not(.is-hidden)[data-content-visible="true"][data-mode="yeartext"] .yeartext-scene,
 .overlay:not(.is-hidden)[data-content-visible="true"][data-mode="part"] .part-scene,
 .overlay:not(.is-hidden)[data-content-visible="true"][data-mode="timer"] .timer-scene,
 .overlay:not(.is-hidden)[data-content-visible="true"][data-mode="qr"] .qr-scene,
@@ -777,16 +780,17 @@ body:not([data-motion="off"]) .scene.is-changing .part-image-wrap {
 body:not([data-motion="off"]) .speaker-card.is-entering .speaker-accent {
     animation: lower-third-bar-in var(--motion-duration-standard) var(--motion-ease) both;
 }
-body:not([data-motion="off"]) .speaker-card.is-entering .speaker-copy {
-    animation: lower-third-card-in var(--motion-duration-scene) var(--motion-stagger-medium) var(--motion-ease) backwards,
-        lower-third-body-in var(--motion-duration-scene) var(--motion-stagger-medium) var(--motion-ease) both;
+/* Bar grows first, then white + border + text are built together by
+   one clip expanding left-to-right: no static white layer under the
+   animation and no opacity fade ahead of the clip edge. */
+body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-entering .speaker-copy {
+    animation: lower-third-build-in var(--motion-duration-lower-third) var(--motion-delay-lower-third) cubic-bezier(0.33, 0.6, 0.3, 1) backwards;
 }
 body:not([data-motion="off"]) .speaker-card.is-entering .speaker-rule {
     animation: rule-in var(--motion-duration-standard) var(--motion-duration-standard) var(--motion-ease) both;
 }
-body:not([data-motion="off"]) .speaker-card.is-exiting .speaker-copy {
-    animation: lower-third-card-out var(--motion-duration-standard) var(--motion-ease-exit) both,
-        lower-third-body-out var(--motion-duration-standard) var(--motion-ease-exit) both;
+body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-exiting .speaker-copy {
+    animation: lower-third-build-out var(--motion-duration-standard) var(--motion-ease-exit) both;
 }
 body:not([data-motion="off"]) .speaker-card.is-exiting .speaker-accent {
     animation: lower-third-bar-out var(--motion-duration-quick) var(--motion-duration-standard) var(--motion-ease-exit) both;
@@ -908,8 +912,10 @@ body[data-motion="reduced"] .media-title-lower-third:not([hidden]) {
 }
 
 body[data-motion="reduced"] .speaker-card.is-entering,
+body[data-motion="reduced"] .speaker-card.is-exiting,
 body[data-motion="reduced"] .media-title-lower-third:not([hidden]) {
     clip-path: none !important;
+    animation-name: motion-fade-in;
 }
 body[data-motion="reduced"] .speaker-card .speaker-accent,
 body[data-motion="reduced"] .speaker-card .speaker-copy,
@@ -1007,12 +1013,15 @@ body[data-motion="reduced"] .speaker-card.is-exiting {
     to { transform: scaleY(0); }
 }
 
-@keyframes lower-third-card-in {
+/* Clip on the copy only (the accent bar is its own column and grows
+   first): white, border and text are revealed together by the clip
+   edge. Whole-card clip with calc() did not interpolate in CEF. */
+@keyframes lower-third-build-in {
     from { clip-path: inset(0 100% 0 0); }
     to { clip-path: inset(0 0% 0 0); }
 }
 
-@keyframes lower-third-card-out {
+@keyframes lower-third-build-out {
     from { clip-path: inset(0 0% 0 0); }
     to { clip-path: inset(0 100% 0 0); }
 }
@@ -1226,10 +1235,12 @@ body[data-surface="overlay"] .media-title-lower-third {
     border-left: 0;
     border-radius: 0 var(--ui-radius-element, 12px) var(--ui-radius-element, 12px) 0;
 }
-/* Shadow follows the revealed alpha, so it grows with the card instead
-   of popping in when the clip finishes. */
-.speaker-card, .media-title-lower-third {
-    filter: drop-shadow(0 13px 28px rgba(30, 25, 20, 0.16));
+/* Shadow lives on the copy: its clip-path clips the shadow too, so
+   the shadow is built together with the card. A drop-shadow filter
+   on the card rendered the full-size shadow from frame one (the
+   static layer under the animation). */
+.speaker-copy, .media-title-copy {
+    box-shadow: 0 13px 28px rgba(30, 25, 20, 0.16);
 }
 .speaker-scene[data-long-name="grow"] .speaker-copy h2 {
     font-size: calc(clamp(calc(30px * var(--resolution-scale)), 2.6vw, calc(52px * var(--resolution-scale))) * var(--user-type-scale));
@@ -1304,11 +1315,10 @@ body[data-surface="overlay"] .media-title-lower-third {
     -webkit-line-clamp: 6;
 }
 body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-accent { animation: lower-third-bar-in var(--motion-duration-standard) var(--motion-ease) both; }
-body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-copy { animation: lower-third-card-in var(--motion-duration-scene) var(--motion-stagger-medium) var(--motion-ease) backwards, lower-third-body-in var(--motion-duration-scene) var(--motion-stagger-medium) var(--motion-ease) both; }
+body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) .media-title-copy { animation: lower-third-build-in var(--motion-duration-lower-third) var(--motion-delay-lower-third) cubic-bezier(0.33, 0.6, 0.3, 1) backwards; }
 body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-rule { animation: rule-in var(--motion-duration-standard) var(--motion-duration-standard) var(--motion-ease) both; }
 body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third.is-exiting:not([hidden]) .media-title-copy {
-    animation: lower-third-card-out var(--motion-duration-standard) var(--motion-ease-exit) both,
-        lower-third-body-out var(--motion-duration-standard) var(--motion-ease-exit) both;
+    animation: lower-third-build-out var(--motion-duration-standard) var(--motion-ease-exit) both;
 }
 body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third.is-exiting:not([hidden]) .media-title-accent {
     animation: lower-third-bar-out var(--motion-duration-quick) var(--motion-duration-standard) var(--motion-ease-exit) both;

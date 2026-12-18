@@ -4,6 +4,11 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.7.0 (em desenvolvimento; versão pública: 2.6.0)
 
+- Rodada 5: temporizador inicial 5 min, estados reais na timeline,
+  comentários no ritmo com absorção dos finais, cena Texto do Ano
+  (capa ~10s → texto, configurável, ações rápidas painel/remote),
+  animação sem camada branca, checklist coerente, Discurso Público,
+  revisão UI/UX aplicada (toast, alvos, raio, skeleton).
 - Rodada 4 do teste real: áudio com dono único eleito (painel só sem
   overlay, overlay entra na mesma minutagem), setas só selecionam e
   Exibir vira Atualizar em mídia/parte, comentários iniciais automáticos

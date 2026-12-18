@@ -3140,7 +3140,7 @@ body[data-panel-theme="dark"] .mini-volume { background: rgba(255,255,255,0.15);
     left: 0;
     width: 0;
     height: 4px;
-    border-radius: 999px;
+    border-radius: var(--ui-radius-inner, 4px);
     background: #577375;
     pointer-events: none;
     z-index: 1;
@@ -3151,7 +3151,7 @@ body[data-panel-theme="dark"] .mini-volume { background: rgba(255,255,255,0.15);
     margin: 0;
     -webkit-appearance: none;
     appearance: none;
-    border-radius: 999px;
+    border-radius: var(--ui-radius-inner, 4px);
     background: rgba(255,255,255,.22);
     cursor: pointer;
 }
@@ -3464,7 +3464,7 @@ button.media-overview-group[aria-expanded="true"] .ui-collapsible-chevron,
     display: block;
     top: 50%;
     height: 4px;
-    border-radius: 999px;
+    border-radius: var(--ui-radius-inner, 4px);
     transform: translateY(-50%);
     background: var(--month-line);
     pointer-events: none;
@@ -4322,7 +4322,7 @@ body[data-media-fullscreen="true"] { overflow: hidden; }
 }
 .fs-volume::-webkit-slider-runnable-track {
     height: 4px;
-    border-radius: 999px;
+    border-radius: var(--ui-radius-inner, 4px);
     background: var(--player-track);
 }
 .fs-volume::-webkit-slider-thumb {
@@ -4334,7 +4334,7 @@ body[data-media-fullscreen="true"] { overflow: hidden; }
     appearance: none;
     background: var(--player-progress);
 }
-.fs-volume::-moz-range-track { height: 4px; border-radius: 999px; background: var(--player-track); }
+.fs-volume::-moz-range-track { height: 4px; border-radius: var(--ui-radius-inner, 4px); background: var(--player-track); }
 .fs-volume::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--player-progress); }
 body[data-media-fullscreen="true"] #priorityHud .video-mini-player { display: none !important; }
 body[data-media-fullscreen="true"] #priorityHud .priority-live-indicator {
@@ -4949,7 +4949,7 @@ html:has(dialog[open]) {
 .timeline-segment[data-section="life"] { box-shadow: inset 0 -3px 0 var(--life); }
 .timeline-segment-number { color: var(--month-title); font-size: .68rem; font-weight: 850; }
 .timeline-segment-title { display: -webkit-box; overflow: hidden; font-size: .75rem; font-weight: 750; line-height: 1.25; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.timeline-segment.is-closing-flow { background: color-mix(in srgb, var(--life, var(--month-line)) 16%, var(--surface)); box-shadow: inset 0 -3px 0 var(--life, var(--month-line)); }
+.timeline-segment.is-closing-flow { background: transparent; box-shadow: inset 0 -3px 0 var(--life, var(--month-line)); }
 .timeline-segment.is-closing-flow[data-counting="true"] { background: color-mix(in srgb, var(--life, var(--month-line)) 30%, var(--surface)); }
 .timeline-segment[data-expected="true"].is-closing-flow { outline: 2px solid color-mix(in srgb, var(--life, var(--month-line)) 75%, var(--line)); outline-offset: -2px; }
 .timeline-footer-copy { display: grid; gap: 2px; min-width: 0; }
@@ -5103,7 +5103,7 @@ body[data-motion="off"] .command-palette-result { transition: none !important; }
     right: var(--progress-inset);
     top: 50%;
     height: 4px;
-    border-radius: 999px;
+    border-radius: var(--ui-radius-inner, 4px);
     transform: translateY(-50%);
     background: var(--player-track, var(--line));
     pointer-events: none;
@@ -5158,7 +5158,7 @@ button svg { display: block; flex: none; }
 .media-filter-option:hover, .media-filter-option:focus-visible { color: var(--ink); background: var(--surface); }
 .media-filter-option.is-active { border-color: var(--month-line); color: var(--ink); background: var(--surface); box-shadow: inset 0 -2px var(--month-line); }
 .media-overview-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
-.media-overview-badge { padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink-soft); font-size: .62rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.media-overview-badge { padding: 1px 7px; border: 1px solid var(--line); border-radius: var(--ui-radius-inner, 4px); color: var(--ink-soft); font-size: .62rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
 .media-overview-badge.is-active { border-color: var(--month-line); color: var(--ink); background: color-mix(in srgb, var(--month-line) 16%, var(--surface)); }
 .media-overview-preview.is-placeholder { display: grid; place-items: center; color: var(--ink-soft); }
 .media-overview-preview.is-placeholder svg { display: block; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -5242,7 +5242,7 @@ dialog.modal > form { max-height: min(820px, 92dvh, calc(100dvh - var(--media-hu
   margin-top: 6px;
   padding: 2px 10px;
   border: 1px solid var(--border, #8884);
-  border-radius: 999px;
+  border-radius: var(--ui-radius-inner, 4px);
   font-size: 0.85em;
 }
 
@@ -5269,7 +5269,7 @@ body[data-panel-theme="dark"] .program-delete:disabled { opacity: .8; }
 
 .profile-trigger {
     display: inline-flex; align-items: center; gap: 8px; min-height: 40px;
-    padding: 4px 10px 4px 4px; border: 1px solid var(--line); border-radius: 999px;
+    padding: 4px 10px 4px 4px; border: 1px solid var(--line); border-radius: var(--ui-radius-inner, 4px);
     background: var(--surface); color: var(--ink); font: inherit; font-size: .84rem;
     font-weight: 700; cursor: pointer;
 }
@@ -5301,7 +5301,7 @@ body[data-panel-theme="dark"] .program-delete:disabled { opacity: .8; }
 .profile-card small { color: var(--ink-soft); font-size: .72rem; line-height: 1.3; }
 .profile-card.is-active .profile-avatar { outline: 3px solid var(--gold-strong); outline-offset: 3px; }
 .profile-card .profile-active-badge {
-    padding: 2px 8px; border-radius: 999px; color: var(--on-gold);
+    padding: 2px 8px; border-radius: var(--ui-radius-inner, 4px); color: var(--on-gold);
     background: var(--gold-strong); font-size: .64rem; font-weight: 850;
     letter-spacing: .04em; text-transform: uppercase;
 }
@@ -5536,7 +5536,7 @@ body[data-media-fullscreen="true"] #priorityHud .priority-live-indicator { displ
     min-width: 20px;
     height: 20px;
     padding: 0 6px;
-    border-radius: 999px;
+    border-radius: var(--ui-radius-inner, 4px);
     color: #fff;
     background: var(--wine-strong);
     font-size: 0.66rem;
@@ -6092,7 +6092,7 @@ body[data-motion="reduced"] .settings-nav-indicator { transition-duration: var(-
     width: 22px;
     height: 22px;
     border: 1px solid var(--line);
-    border-radius: 999px;
+    border-radius: var(--ui-radius-inner, 4px);
     color: transparent;
 }
 .congregation-result .congregation-check svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
@@ -6102,7 +6102,7 @@ body[data-motion="reduced"] .settings-nav-indicator { transition-duration: var(-
 #congregationCurrent:not(:empty) {
     justify-self: start;
     padding: 3px 10px;
-    border-radius: 999px;
+    border-radius: var(--ui-radius-inner, 4px);
     background: color-mix(in srgb, var(--month-line) 14%, transparent);
     color: var(--ink);
     font-weight: 750;
@@ -6405,7 +6405,7 @@ dialog.media-details-dialog .modal-actions { padding-top: 14px; }
 .timeline-segment-hint.is-counting {
     width: fit-content;
     padding: 1px 7px;
-    border-radius: 999px;
+    border-radius: var(--ui-radius-inner, 4px);
     color: var(--surface);
     background: var(--month-line);
     font-size: .64rem;
@@ -6457,4 +6457,117 @@ body:has(.week-picker[open]) .toast-region { max-height: min(34dvh, 260px); }
 .media-overview-details-button {
     min-height: 44px;
     padding: 8px 14px;
+}
+
+/* Rodada fim de semana: atalho no ar opaco no hover (surface-soft do
+   tema escuro é translúcido e vazava o fundo), toolbar sem cortar. */
+.on-air-ribbon:hover, .on-air-ribbon:focus-visible {
+    opacity: 1;
+    background: color-mix(in srgb, var(--month-line) 10%, var(--surface));
+}
+@media (min-width: 761px) and (max-width: 1180px) {
+    .meeting-toolbar { flex-wrap: wrap; }
+    .meeting-type-nav { flex: 1 1 340px; }
+    .meeting-type-option { white-space: normal; line-height: 1.15; }
+    .meeting-toolbar .summary-actions { flex: 1 1 auto; flex-wrap: wrap; }
+}
+
+/* Rodada timeline: placeholder steps (missing/disabled) signalled,
+   never filled like an active segment. */
+.timeline-segment.is-placeholder-flow {
+    color: var(--ink-soft);
+    background: transparent;
+    outline: 1px dashed color-mix(in srgb, var(--month-line) 55%, var(--line));
+    outline-offset: -3px;
+    box-shadow: none;
+    opacity: .82;
+}
+.timeline-segment.is-placeholder-flow .timeline-segment-hint { color: var(--month-title); }
+
+/* ---- UI/UX altos: toast fora do modal, checklist, skeleton, alvos ---- */
+/* Toast nunca acima do modal nem sobre o X: com diálogo ou seletor de
+   semana aberto, estaciona no canto inferior esquerdo, menor. */
+body:has(dialog[open]) .toast-region,
+body:has(.week-picker[open]) .toast-region,
+body:has(dialog[open]) #priorityHud .toast-region,
+body:has(.week-picker[open]) #priorityHud .toast-region {
+    top: auto; right: auto;
+    left: 12px; bottom: calc(12px + env(safe-area-inset-bottom));
+    width: min(300px, calc(100vw - 24px));
+    max-height: min(30dvh, 220px);
+}
+.toast-region { width: min(320px, calc(100vw - 24px)); }
+@media (max-width: 1100px) {
+    body:has(dialog[open]) .toast-region,
+    body:has(.week-picker[open]) .toast-region {
+        top: auto; bottom: calc(12px + env(safe-area-inset-bottom));
+    }
+}
+/* Alvos de operação que ainda eram pequenos. */
+.speaker-batch-show, .shortcut-add, .fs-ctrl, .mini-ctrl,
+.media-overview-pagination .button, .on-air-ribbon-jump {
+    min-width: 44px; min-height: 44px;
+}
+.media-overview-search { min-height: 44px; }
+#mediaOverviewDialog.is-compact .media-filter-option { min-height: 40px; }
+#mediaOverviewDialog.is-compact .media-overview-search { min-height: 40px; }
+.media-overview-preview.is-video-thumb {
+    object-fit: cover; background: #111; pointer-events: none;
+}
+/* Checklist: rodapé alinhado (verificado à esquerda, ações à direita,
+   mesma altura) e cue de rolagem sobre a lista. */
+#preflightDialog .modal-actions {
+    position: relative; align-items: center; justify-content: flex-end;
+    padding: 12px 22px 16px; border-top: 1px solid var(--line);
+    background: var(--surface);
+}
+#preflightDialog .modal-actions::before {
+    content: ""; position: absolute; left: 0; right: 0; top: -19px; height: 18px;
+    pointer-events: none;
+    background: linear-gradient(to top, color-mix(in srgb, var(--surface) 92%, transparent), transparent);
+}
+#preflightDialog .modal-actions::after {
+    content: "⌄"; position: absolute; left: 50%; top: -13px; translate: -50% 0;
+    display: grid; place-items: center; width: 26px; height: 18px;
+    border: 1px solid var(--line); border-radius: 999px;
+    background: var(--surface); color: var(--ink-soft);
+    font-size: .72rem; line-height: 1; pointer-events: none;
+}
+#preflightDialog .modal-actions .control-help {
+    flex: 1 1 140px; margin: 0; text-align: left; align-self: center;
+}
+#preflightDialog .modal-actions .button { min-height: 44px; }
+.preflight-list {
+    padding-bottom: 30px;
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent);
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent);
+}
+@media (max-width: 640px) {
+    #preflightDialog .modal-actions { display: grid; grid-template-columns: 1fr 1fr; }
+    #preflightDialog .modal-actions .control-help { grid-column: 1 / -1; }
+    #preflightDialog .modal-actions .button { width: 100%; }
+}
+/* Troca de reunião/semana: skeleton opaco, sem conteúdo antigo atrás. */
+.loading-layer {
+    background: var(--paper, var(--surface));
+    backdrop-filter: none;
+}
+.loading-card {
+    width: min(560px, 100%);
+    border-radius: var(--ui-radius-editorial, 2px);
+}
+.loading-card::after {
+    content: ""; grid-column: 1 / -1; height: 96px; margin-top: 6px;
+    border-radius: var(--ui-radius-editorial, 2px);
+    background:
+        linear-gradient(color-mix(in srgb, var(--ink) 10%, transparent), color-mix(in srgb, var(--ink) 10%, transparent)) 0 0 / 62% 14px no-repeat,
+        linear-gradient(color-mix(in srgb, var(--ink) 8%, transparent), color-mix(in srgb, var(--ink) 8%, transparent)) 0 30px / 100% 42px no-repeat,
+        linear-gradient(color-mix(in srgb, var(--ink) 8%, transparent), color-mix(in srgb, var(--ink) 8%, transparent)) 0 84px / 44% 12px no-repeat;
+    animation: ui-skeleton-pulse var(--motion-duration-skeleton, 1400ms) ease-in-out infinite;
+}
+.loading-layer[data-status="error"] .loading-card::after { display: none; }
+body[data-motion="off"] .loading-card::after,
+body[data-motion="reduced"] .loading-card::after { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+    .loading-card::after { animation: none; }
 }

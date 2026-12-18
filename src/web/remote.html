@@ -496,8 +496,8 @@
     <button id="chooseWeekBtn" type="button" aria-haspopup="dialog"><span class="week-label">Escolher semana</span><span class="chev" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg></span></button>
     <button id="refreshWeekBtn" type="button" data-edit-only>Atualizar agora</button>
   </div>
-  <section aria-label="Cronômetro" style="--i:0">
-    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2.5h6"/></svg></span><h2>Cronômetro</h2></div>
+  <section aria-label="Temporizador" style="--i:0">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2.5h6"/></svg></span><h2>Temporizador</h2></div>
     <div class="clock" id="clock">--:--</div>
     <p class="clock-state" id="clockState">Parado</p>
     <div class="timer-row">
@@ -536,9 +536,17 @@
       <span class="chev" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span>
     </button>
     <div class="scene-row" role="group" aria-label="Cenas da apresentação">
-      <button class="scene-btn" id="coverBtn" data-scene="cover" type="button" aria-pressed="false">
-        <span class="scene-label">Capa</span><span class="scene-hint" id="coverHint">Data e leitura</span>
+      <button class="scene-btn edit-only" id="coverYearTextBtn" data-scene="cover" data-cover-display="cover-yeartext" data-edit-only type="button" aria-pressed="false">
+        <span class="scene-label">Exibir capa + texto do ano</span><span class="scene-hint">Capa, depois texto do ano</span>
       </button>
+      <button class="scene-btn edit-only" id="coverBtn" data-scene="cover" data-cover-display="cover" data-edit-only type="button" aria-pressed="false">
+        <span class="scene-label">Exibir capa</span><span class="scene-hint" id="coverHint">Data e leitura</span>
+      </button>
+      <button class="scene-btn edit-only" id="yearTextBtn" data-scene="cover" data-cover-display="yeartext" data-edit-only type="button" aria-pressed="false">
+        <span class="scene-label">Exibir texto do ano</span><span class="scene-hint">Texto do ano</span>
+      </button>
+    </div>
+    <div class="scene-row" role="group" aria-label="Parte e ocultar" style="margin-top:8px">
       <button class="scene-btn" id="partBtn" data-scene="part" type="button" aria-pressed="false">
         <span class="scene-label">Parte</span><span class="scene-hint" id="partHint">Programa selecionado</span>
       </button>
@@ -548,7 +556,7 @@
     </div>
     <div class="scene-row secondary" role="group" aria-label="O que mostrar na tela">
       <button class="scene-btn" id="timerBtn" data-scene="timer" type="button" aria-pressed="false">
-        <span class="scene-label">Cronômetro</span><span class="scene-hint" id="timerHint">Relógio da reunião</span>
+        <span class="scene-label">Temporizador</span><span class="scene-hint" id="timerHint">Relógio da reunião</span>
       </button>
       <button class="scene-btn" id="qrBtn" data-scene="qr" type="button" aria-pressed="false">
         <span class="scene-label">QR</span><span class="scene-hint" id="qrHint">Material para leitura</span>
@@ -1061,7 +1069,9 @@ function scenePlan(intent) {
       label = (behavior === "preview" ? "Próxima preparada: " : "Próxima: ") + title;
       patch = { selectedPartId: next?.id || ov.selectedPartId };
     }
-  } else if (intent.kind !== "hide" && sceneIsActive(intent.kind, intent.partId)) {
+  } else if (intent.kind !== "hide" && sceneIsActive(intent.kind, intent.partId)
+      && (intent.kind !== "cover" || !intent.coverDisplay
+        || (ov.coverDisplay || state?.settings?.coverDisplayMode || "cover-yeartext") === intent.coverDisplay)) {
     action = "hide"; label = "Ocultado";
     patch = { visible: false, activeSpeakerIndices: [], video: {} };
   } else {
@@ -1074,8 +1084,11 @@ function scenePlan(intent) {
       label = "Parte no ar: " + (part?.title || "Parte");
       patch = { visible: true, mode: "part", selectedPartId: part?.id || ov.selectedPartId, activePartId: part?.id || "", activeSpeakerIndices: [], video: {} };
     } else {
-      label = { cover: "Capa no ar", timer: "Cronômetro no ar", qr: "QR no ar" }[action];
+      label = action === "cover"
+        ? { "cover-yeartext": "Capa + texto do ano no ar", cover: "Capa no ar", yeartext: "Texto do ano no ar" }[intent.coverDisplay || "cover"]
+        : { timer: "Temporizador no ar", qr: "QR no ar" }[action];
       patch = { visible: true, mode: action, activeSpeakerIndices: [], video: {} };
+      if (action === "cover" && intent.coverDisplay) patch.coverDisplay = intent.coverDisplay;
     }
   }
   if (state?.operation?.rehearsal && label.includes(" no ar")) {
@@ -1083,6 +1096,7 @@ function scenePlan(intent) {
   }
   const body = { action };
   if (action === "part" && patch.selectedPartId) body.partId = patch.selectedPartId;
+  if (action === "cover" && intent.coverDisplay) body.coverDisplay = intent.coverDisplay;
   return { body, patch, label };
 }
 function undoSteps(prev) {
@@ -1477,7 +1491,7 @@ function airDescriptor() {
       || programParts().find((p) => p.id === ov.selectedPartId);
     d = { kind: "part", mode: "Parte", title: part?.title || "Parte", tab: "parts", short: part?.title || "Parte", meta: [part?.duration, part?.section].filter(Boolean).join(" · ") };
   } else if (ov.visible && ov.mode === "timer") {
-    d = { kind: "timer", mode: "Cronômetro", title: fmt(Math.abs(timerSeconds())), tab: "home", short: "Cronômetro" };
+    d = { kind: "timer", mode: "Temporizador", title: fmt(Math.abs(timerSeconds())), tab: "home", short: "Temporizador" };
   } else if (ov.visible && ov.mode === "qr") {
     d = { kind: "qr", mode: "QR", title: ov.resource?.title || "Código QR", tab: "home", short: "QR" };
   } else if (ov.visible && ov.mode) {
@@ -1548,7 +1562,7 @@ function renderTimerConfig() {
 }
 function timelineKindLabel(kind) {
   return { song: "Cântico", opening: "Comentários iniciais", closing: "Comentários finais",
-    part: "Parte", timer: "Cronômetro" }[kind] || "Parte";
+    part: "Parte", timer: "Temporizador" }[kind] || "Parte";
 }
 // Parte no ar: tocar outra só seleciona; o botão Parte vira Atualizar
 // (mesma lógica do painel/lower thirds). Sem parte no ar, toque exibe.
@@ -1642,15 +1656,15 @@ function guidedStepFor() {
     if (hasTimerStep) {
       if (state?.timer?.status === "running") return mediaStep;
       return timerOn
-        ? { kind: "startTimer", label: "Iniciar cronômetro", sub: "Contagem pré-reunião" }
-        : { kind: "showTimer", label: "Mostrar cronômetro", sub: "Antes do cântico inicial" };
+        ? { kind: "startTimer", label: "Iniciar temporizador", sub: "Contagem pré-reunião" }
+        : { kind: "showTimer", label: "Mostrar temporizador", sub: "Antes do cântico inicial" };
     }
     return coverOn ? mediaStep
       : { kind: "cover", label: "Mostrar capa", sub: mediaStep.sub };
   }
   if (activeId === "pre-meeting-timer") {
     return phase === "running" ? mediaStep
-      : { kind: "startTimer", label: "Iniciar cronômetro", sub: "Contagem pré-reunião" };
+      : { kind: "startTimer", label: "Iniciar temporizador", sub: "Contagem pré-reunião" };
   }
   if (phase === "waiting" && active?.kind === "song") {
     return coverOn ? mediaStep
@@ -1773,9 +1787,9 @@ function renderTimeline() {
           item.id === "opening-comments" && !readonly &&
             ["Iniciar comentários iniciais", () => startCommentsRemote("opening", btn)],
           item.id === "opening-comments" && !readonly && ["Mostrar capa", () => sendScene({ kind: "cover" }, btn)],
-          item.id === "pre-meeting-timer" && !readonly && ["Mostrar/ocultar cronômetro", () => sendScene({ kind: "timer" }, btn)],
+          item.id === "pre-meeting-timer" && !readonly && ["Mostrar/ocultar temporizador", () => sendScene({ kind: "timer" }, btn)],
           item.kind === "song" && ["Ver cânticos", () => tabsCtl.show("media")],
-          !readonly && ["Editar cronômetro", () => {
+          !readonly && ["Editar temporizador", () => {
             tabsCtl.show("home"); $("timerMinutes").focus({ preventScroll: false });
           }]
         ]));
@@ -1837,7 +1851,13 @@ function render() {
     $(id).classList.toggle("active", sceneOn[kind]);
     $(id).setAttribute("aria-pressed", String(sceneOn[kind]));
   });
-  $("coverHint").textContent = sceneOn.cover ? "No ar · toque para ocultar" : "Data e leitura";
+  const effectiveCover = state?.settings?.coverYearTextEnabled === false ? "cover"
+    : ov.coverDisplay || state?.settings?.coverDisplayMode || "cover-yeartext";
+  [["coverYearTextBtn", "cover-yeartext"], ["coverBtn", "cover"], ["yearTextBtn", "yeartext"]].forEach(([id, variant]) => {
+    const on = sceneOn.cover && effectiveCover === variant;
+    $(id).classList.toggle("active", on); $(id).setAttribute("aria-pressed", String(on));
+  });
+  $("coverHint").textContent = sceneOn.cover && effectiveCover === "cover" ? "No ar · toque para ocultar" : "Data e leitura";
   $("hideHint").textContent = sceneOn.hide ? "Oculto · nada no ar" : "Tela transparente";
   $("timerHint").textContent = sceneOn.timer ? "No ar · toque para ocultar" : "Relógio da reunião";
   const partNeedsUpdate = partOnAir() && selected && selected.id !== ov.activePartId;
@@ -1999,7 +2019,8 @@ $("timerMinutesApply").addEventListener("click", (e) => {
   post("/api/timer", { action: "setDuration", value: minutes * 60 },
     { button: e.currentTarget, log: "Temporizador " + minutes + " min" });
 });
-$("coverBtn").addEventListener("click", (e) => sendScene({ kind: "cover" }, e.currentTarget));
+document.querySelectorAll("[data-cover-display]").forEach((btn) =>
+  btn.addEventListener("click", (e) => { if (!readonly) sendScene({ kind: "cover", coverDisplay: btn.dataset.coverDisplay }, e.currentTarget); }));
 $("partBtn").addEventListener("click", (e) => sendScene({ kind: "part" }, e.currentTarget));
 $("hideBtn").addEventListener("click", (e) => sendScene({ kind: "hide" }, e.currentTarget));
 $("timerBtn").addEventListener("click", (e) => sendScene({ kind: "timer" }, e.currentTarget));
@@ -2678,7 +2699,8 @@ function renderOpeningSong() {
   if (!weekend) return;
   const current = openingSong();
   $("openingSongSummary").textContent = current
-    ? (current.title || "Cântico " + current.number) : "Escolher cântico";
+    ? (current.title || "Cântico " + current.number)
+    : "Nenhum cântico selecionado — tocar para escolher";
   btn.classList.toggle("has-selection", Boolean(current));
 }
 function renderSongPicker() {
@@ -2999,9 +3021,9 @@ MobileKit.i18n({
   "Mídia pausada": "Media paused",
   "Mídia no ar": "Media on air",
   "Lower third no ar": "Lower third on air",
-  "Mostrar/ocultar cronômetro": "Show/hide timer",
+  "Mostrar/ocultar temporizador": "Show/hide timer",
   "Ver cânticos": "View songs",
-  "Editar cronômetro": "Edit timer",
+  "Editar temporizador": "Edit timer",
   "antes de começar": "before starting",
   "em andamento": "in progress",
   "agora": "now",

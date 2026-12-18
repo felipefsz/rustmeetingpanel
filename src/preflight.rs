@@ -64,7 +64,7 @@ fn build_report(state: &Value, root: &std::path::Path) -> Value {
     };
     let source_status = match online {
         "online" => "ok",
-        "cached" => "warning",
+        "cached" => "ok",
         "offline" => "error",
         _ => "unknown",
     };
@@ -285,6 +285,13 @@ mod tests {
         // Stale downloaded flag with the file pruned: not local anymore.
         let report = build_report(&capped, &temp_root(&[]));
         assert_eq!(report["items"][0]["status"], "warning");
+
+        // Validated local copy is ready, never "attention".
+        let mut cached = ready.clone();
+        cached["activity"]["onlineStatus"] = json!("cached");
+        let report = build_report(&cached, &temp_root(&["m1.mp4"]));
+        assert_eq!(check(&report, "source")["status"], "ok");
+        assert_eq!(pending(&report), 0);
 
         // Offline is an error with an offline explanation, not "unconfirmed".
         let mut offline = ready.clone();

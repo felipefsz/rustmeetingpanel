@@ -386,6 +386,14 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
                     }
                 }
                 "speaker" => speaker = Some(speaker_index(body)?),
+                "cover" => {
+                    if let Some(value) = body.get("coverDisplay") {
+                        match value.as_str() {
+                            Some("cover-yeartext" | "cover" | "yeartext") => {}
+                            _ => return Err("Exibição da capa inválida."),
+                        }
+                    }
+                }
                 _ => {}
             }
 
@@ -405,6 +413,18 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
                     state["overlay"]["visible"] = json!(true);
                     state["overlay"]["mode"] = json!(name);
                     state["overlay"]["activeSpeakerIndices"] = json!([]);
+                    if name == "cover" {
+                        // Transient quick-action variant; absent = the
+                        // configured default (settings.coverDisplayMode).
+                        match body.get("coverDisplay").and_then(Value::as_str) {
+                            Some(value) => state["overlay"]["coverDisplay"] = json!(value),
+                            None => {
+                                if let Some(overlay) = state["overlay"].as_object_mut() {
+                                    overlay.remove("coverDisplay");
+                                }
+                            }
+                        }
+                    }
                 }
                 "part" => {
                     if let Some(part) = &valid {
@@ -457,6 +477,9 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
                         state["overlay"]["mode"].as_str().unwrap_or("").to_string();
                     state["overlay"]["visible"] = json!(false);
                     state["overlay"]["activeSpeakerIndices"] = json!([]);
+                    if let Some(overlay) = state["overlay"].as_object_mut() {
+                        overlay.remove("coverDisplay");
+                    }
                     let now = crate::clock::steady_now();
                     if previous_mode == "cover" {
                         // Cover removed: opening comments start counting.

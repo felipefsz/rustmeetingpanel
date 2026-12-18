@@ -232,7 +232,16 @@ pub fn activate(root: &Path, state: &mut Value, mut meeting: Value, source: &str
     });
     state["settings"]["partQrIds"] = Value::Array(part_qr_ids);
     state["settings"]["partImageHiddenIds"] = json!([]);
-    state["settings"]["partStudyDetailsIds"] = json!([]);
+    // Watchtower optional data on by default (toggle per part still
+    // wins until the next week install); respect an explicit off.
+    let study_detail_ids: Vec<Value> = if state["meeting"]["type"] == "weekend" {
+        program.iter()
+            .filter(|part| part["study"].is_object()
+                && part["display"]["study"] != json!(false))
+            .filter_map(|part| part["id"].as_str().map(|id| json!(id)))
+            .collect()
+    } else { Vec::new() };
+    state["settings"]["partStudyDetailsIds"] = Value::Array(study_detail_ids);
     crate::timeline::sync_schedule(state, &[],
         &crate::meeting_data::SourceProfile::for_language(
             state["meeting"]["language"].as_str().unwrap_or("pt")).opening_comments_label);

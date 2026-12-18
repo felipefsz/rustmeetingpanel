@@ -253,7 +253,7 @@ pub fn default_state() -> Value {
             "mediaSessionId": "", "completedItemIds": []
         }},
         "overlay": {
-            "visible": false, "mode": "cover", "selectedPartId": "",
+            "visible": false, "mode": "cover", "coverDisplay": "", "selectedPartId": "",
             "activePartId": "", "performanceMode": "full",
             "speaker": speaker,
             "speakers": [speaker, speaker, speaker, speaker],
@@ -290,6 +290,9 @@ pub fn default_state() -> Value {
                 "wolCatalogMode": "suggest", "wolCatalogRefreshDays": 7},
             "meetingMode": "auto", "coverSourceMidweek": "publication",
             "coverSourceWeekend": "publication", "weekendOpeningSongs": {},
+            "coverDisplayMode": "cover-yeartext", "coverYearTextEnabled": true,
+            "coverYearTextDelaySeconds": 10, "coverYearTextManual": "",
+            "coverYearTextLogoUrl": "",
             "nextCueBehavior": "preview", "timelineEnabled": true,
             "timelineAutomatic": true, "timelineOpeningSeconds": 300, "openingCommentsSeconds": 0,
             "closingCommentsSeconds": 180, "timelineTimerStepEnabled": true,
@@ -704,6 +707,13 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
         }
         clamp_field(settings, "cacheMaxGb", 2, 64);
         clamp_field(settings, "autoCoverDelaySeconds", 0, 120);
+        enum_field(settings, "coverDisplayMode",
+            &["cover-yeartext", "cover", "yeartext"], "cover-yeartext");
+        bool_field(settings, "coverYearTextEnabled");
+        clamp_field(settings, "coverYearTextDelaySeconds", 3, 120);
+        for key in ["coverYearTextManual", "coverYearTextLogoUrl"] {
+            if !settings[key].is_string() { settings[key] = json!(""); }
+        }
         clamp_field(settings, "gridColumns", 2, 6);
         enum_field(settings, "liveIndicatorStyle", &["dot", "vivo", "live"], "dot");
         enum_field(settings, "liveIndicatorPosition",

@@ -701,7 +701,7 @@ body[data-panel-theme="dark"] .speaker-batch-option.is-selected { color: #241a10
 .app-header { border-bottom: 1px solid var(--line); }
 .meeting-toolbar { border-bottom: 1px solid var(--line); }
 .on-air-ribbon { border-radius: var(--ui-radius-editorial); }
-.on-air-ribbon:hover { background: var(--ui-hover); }
+.on-air-ribbon:hover, .on-air-ribbon:focus-visible { opacity: 1; background: color-mix(in srgb, var(--month-line) 12%, var(--surface)); }
 .section-rail-list { border-radius: var(--ui-radius-element); }
 .section-rail-marker { border-radius: var(--ui-radius-inner); }
 .section-rail-button > span { border-radius: var(--ui-radius-element); }
@@ -876,7 +876,8 @@ input[type="radio"]:focus-visible, input[type="range"]:focus-visible,
 .app-header .connection:focus-visible,
 .app-header .header-icon-button:focus-visible,
 .app-header .header-more-trigger:focus-visible, .profile-card:focus-visible,
-.profile-color-swatch:focus-visible, .circuit-group-options button:focus-visible {
+.profile-color-swatch:focus-visible, .circuit-group-options button:focus-visible,
+.timeline-actions .button-quiet:focus-visible, .on-air-ribbon:focus-visible {
     outline: 2px solid var(--ui-focus-ring);
     outline-offset: 1px;
 }
@@ -1097,3 +1098,135 @@ dialog.modal::backdrop { background: rgba(20, 18, 16, .44); backdrop-filter: blu
 .circuit-group-options.ui-segmented > button[aria-pressed="true"] { background: transparent; }
 body[data-motion="reduced"] .meeting-type-options.ui-segmented::before,
 body[data-motion="reduced"] .circuit-group-options.ui-segmented::before { transition-duration: var(--motion-duration-quick); }
+
+/* ---- UI/UX altos: raio ação=8 chip=999 editorial=2, alvos, toast, remote ---- */
+:root {
+    --ui-radius-action: 8px;
+    --ui-radius-chip: 999px;
+}
+/* Ação: todo controle operável usa 8px (não 4, não pílula). */
+.button, .icon-button, .scene-button, .modal-close, .header-icon-button,
+.header-more-trigger, .settings-nav-button, .section-rail-button,
+.meeting-type-option, .week-mode, .media-view-option, .media-filter-option,
+.ui-menu-item, .ui-more-menu-trigger, .toast-close, .toast-action,
+.media-overview-show, .media-overview-title-toggle,
+.media-overview-details-button, .preview-expand-toggle, .profile-trigger,
+.week-picker :is(summary, [data-ui-trigger]),
+.connection-menu :is(summary, [data-ui-trigger]),
+input[type="file"]::file-selector-button {
+    border-radius: var(--ui-radius-action);
+}
+/* Chip: estado/badge/pílula usa 999px. */
+.operation-status, .waveform-marker, .media-overview-badge,
+.command-palette-result-category, .history-count, .calendar-badge,
+.section-chip, .timeline-segment-hint.is-counting, .profile-active-badge,
+.header-more-badge {
+    border-radius: var(--ui-radius-chip);
+}
+.toast-action { border-radius: var(--ui-radius-action); }
+/* Editorial: cartões estruturais/cenas/timeline usam 2px. */
+.timeline-segment, .preflight-item, .media-overview-item,
+.media-overview-preview, .on-air-ribbon, .loading-card {
+    border-radius: var(--ui-radius-editorial);
+}
+/* Alvos de operação: 44px padrão, nunca abaixo de 36px. */
+.button, .scene-button, .settings-nav-button, .section-rail-button,
+.meeting-type-option, .week-mode, .media-view-option, .media-filter-option,
+.ui-menu-item, .media-overview-show, .media-overview-title-toggle,
+.media-overview-details-button, .preview-expand-toggle, .toast-action {
+    min-height: 44px;
+}
+.icon-button, .modal-close, .header-icon-button, .header-more-trigger,
+.ui-more-menu-trigger, .toast-close {
+    min-width: 44px; min-height: 44px;
+}
+@media (max-width: 760px) {
+    .header-icon-button, .header-more-trigger, .icon-button {
+        min-width: 40px; min-height: 40px;
+    }
+}
+/* Toast: card menor, texto longo cortado com reticências, dispensável
+   com alvo de 44px; nunca uma parede de texto sobre a operação. */
+.toast-region .toast {
+    grid-template-columns: 18px minmax(0, 1fr) 44px;
+    max-height: 136px;
+    padding: 10px 6px 10px 12px;
+    border-radius: var(--ui-radius-action);
+}
+.toast-message {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    overflow: hidden; overflow-wrap: anywhere;
+}
+.toast-detail {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+.toast-close { width: 44px; height: 44px; }
+.toast-action { min-height: 36px; padding: 6px 14px; }
+
+/* Remote (ui-kit é compartilhado; .tabbar só existe lá): minutos e
+   steppers legíveis sem quebrar, nav nunca cobre o conteúdo. */
+body:has(.tabbar) {
+    padding-bottom: calc(128px + env(safe-area-inset-bottom));
+    scroll-padding-bottom: calc(128px + env(safe-area-inset-bottom));
+}
+body:has(.tabbar).dock-on,
+body:has(.tabbar)[data-view="media"] {
+    padding-bottom: calc(200px + env(safe-area-inset-bottom));
+    scroll-padding-bottom: calc(200px + env(safe-area-inset-bottom));
+}
+body:has(.tabbar) button { border-radius: var(--ui-radius-action); }
+body:has(.tabbar) .seal, body:has(.tabbar) .chip-tag {
+    border-radius: var(--ui-radius-chip);
+}
+body:has(.tabbar) section { border-radius: var(--ui-radius-editorial); }
+body:has(.tabbar) .timer-presets {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+}
+body:has(.tabbar) .timer-presets button {
+    min-width: 0; min-height: 48px; padding-inline: 4px;
+    white-space: nowrap; font-size: .9rem;
+}
+body:has(.tabbar) .timer-presets label {
+    grid-column: span 3; min-width: 0;
+    display: grid; grid-template-columns: auto minmax(0, 1fr);
+    align-items: center; gap: 8px;
+}
+body:has(.tabbar) .timer-presets input {
+    width: 100%; min-width: 0; min-height: 48px; height: 48px;
+    border-radius: var(--ui-radius-action); font-size: 1rem;
+    font-variant-numeric: tabular-nums;
+}
+body:has(.tabbar) #timerMinutesApply { min-height: 48px; white-space: nowrap; }
+body:has(.tabbar) .timer-row #timerMinus,
+body:has(.tabbar) .timer-row #timerPlus,
+body:has(.tabbar) .timer-row #timerToggle { min-height: 58px; }
+@media (max-width: 380px) {
+    body:has(.tabbar) .timer-presets { gap: 6px; }
+    body:has(.tabbar) .timer-presets button { font-size: .85rem; padding-inline: 2px; }
+    body:has(.tabbar) .timer-presets label { grid-column: span 2; }
+    body:has(.tabbar) #timerMinutesApply { grid-column: span 2; }
+}
+@media (min-width: 768px) {
+    body:has(.tabbar), body:has(.tabbar).dock-on,
+    body:has(.tabbar)[data-view="media"] {
+        padding-bottom: calc(112px + env(safe-area-inset-bottom));
+        scroll-padding-bottom: calc(112px + env(safe-area-inset-bottom));
+    }
+}
+
+/* Steppers do NumberInput: metade da altura do campo, nunca 44px cada. */
+body:has(.tabbar) .timer-presets .ui-number {
+    width: 100%; min-width: 0; height: 48px;
+    grid-template-columns: minmax(0, 1fr) 36px;
+}
+body:has(.tabbar) .timer-presets .ui-number-step {
+    min-height: 0; height: 100%; padding: 0;
+}
+body:has(.tabbar) .timer-presets .ui-number > input {
+    height: 48px; min-height: 48px;
+    border-radius: var(--ui-radius-action) 0 0 var(--ui-radius-action) !important;
+}
+body:has(.tabbar) .timer-presets .ui-number-steppers {
+    border-radius: 0 var(--ui-radius-action) var(--ui-radius-action) 0;
+}

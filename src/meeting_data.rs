@@ -76,8 +76,8 @@ impl SourceProfile {
             ],
             song_label: "Cântico".into(),
             objective_label: "OBJETIVO".into(),
-            public_talk_label: "DISCURSO PÚBLICO".into(),
-            public_talk_title: "DISCURSO PÚBLICO".into(),
+            public_talk_label: "Discurso Público".into(),
+            public_talk_title: "Discurso Público".into(),
             watchtower_study_label: "ESTUDO DE A SENTINELA".into(),
             watchtower_name: "A Sentinela".into(),
             code: "pt".into(), written_language: "T".into(), video_quality: "720p".into(), jw_path: "pt".into(),
@@ -123,7 +123,7 @@ impl SourceProfile {
             ],
             song_label: "Song".into(),
             objective_label: "OBJECTIVE".into(),
-            public_talk_label: "PUBLIC TALK".into(),
+            public_talk_label: "Public Talk".into(),
             public_talk_title: "Public talk".into(),
             watchtower_study_label: "WATCHTOWER STUDY".into(),
             watchtower_name: "The Watchtower".into(),
@@ -183,7 +183,7 @@ impl SourceProfile {
                 *field = value.to_string();
             }
         }
-        profile.public_talk_title = profile.public_talk_label.clone();
+        profile.public_talk_title = title_case_label(&profile.public_talk_label);
         let semantic = &raw["semantic"];
         if let Some(sections) = semantic["sections"].as_object() {
             let parsed: Vec<(String, Vec<String>)> = ["treasures", "ministry", "life"].iter()
@@ -1129,6 +1129,19 @@ const EDITORIAL_COLORS: [(&str, &str); 5] = [
     ("purple-500", "#66506f"),
 ];
 
+/// "DISCURSO PÚBLICO" -> "Discurso Público"; mixed case is kept as-is.
+fn title_case_label(label: &str) -> String {
+    if label.chars().any(|c| c.is_lowercase()) { return label.to_string(); }
+    label.split_whitespace().map(|word| {
+        let mut chars = word.chars();
+        match chars.next() {
+            Some(first) => first.to_uppercase().collect::<String>()
+                + &chars.as_str().to_lowercase(),
+            None => String::new(),
+        }
+    }).collect::<Vec<_>>().join(" ")
+}
+
 /// Parse the Watchtower study article + build the synthetic weekend program
 /// (talk 30 min, study 60 min). `date_range`/`bible_reading` composition and
 /// cover/media resolution stay with the caller, as in PowerShell.
@@ -1177,9 +1190,12 @@ pub fn parse_weekend(
         .map(|(_, color)| *color)
         .unwrap_or("");
 
+    // Optional study data shows by default on the Watchtower study
+    // (operator can turn it off per part); talk detail shows whenever
+    // the operator filled one in.
     let display = json!({
         "title": true, "duration": true, "detail": true,
-        "image": true, "study": false, "qr": false,
+        "image": true, "study": true, "qr": false,
     });
     let prefix = format!("weekend-{year}-{week}");
     let program = json!([
@@ -1342,6 +1358,10 @@ mod tests {
         assert_eq!(program.len(), 2);
         assert_eq!(program[0]["id"], "weekend-2026-51-talk");
         assert_eq!(program[0]["duration"], "30 min");
+        assert_eq!(program[0]["title"], "Discurso Público");
+        assert_eq!(program[0]["section"], "Discurso Público");
+        assert_eq!(program[1]["display"]["study"], true);
+        assert_eq!(title_case_label("DISCURSO PÚBLICO"), "Discurso Público");
         assert_eq!(program[1]["id"], "weekend-2026-51-study");
         assert_eq!(program[1]["duration"], "60 min");
         assert_eq!(program[1]["study"]["documentId"], "2026602");

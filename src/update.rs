@@ -75,6 +75,7 @@ fn default_settings() -> Value {
         "sourceOptions": {"officialFirst": true, "allowPlaylist": true, "jwLibraryMode": "off",
             "cacheRevalidateHours": 72, "wolCatalogMode": "suggest", "wolCatalogRefreshDays": 7},
         "meetingMode": "auto", "coverSourceMidweek": "publication", "coverSourceWeekend": "publication", "weekendOpeningSongs": {}, "nextCueBehavior": "preview",
+        "coverDisplayMode": "cover-yeartext", "coverYearTextEnabled": true, "coverYearTextDelaySeconds": 10, "coverYearTextManual": "", "coverYearTextLogoUrl": "",
         "timelineEnabled": true, "timelineAutomatic": true, "timelineOpeningSeconds": 300,
         "openingCommentsSeconds": 0, "closingCommentsSeconds": 180,
         "timelineTimerStepEnabled": true, "timelineAutoStartMode": "off",
@@ -248,6 +249,11 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
         enum_field(&settings, state, "nextCueBehavior", &["preview", "air"]);
         enum_field(&settings, state, "coverSourceMidweek", &["publication", "banner"]);
         enum_field(&settings, state, "coverSourceWeekend", &["publication", "banner"]);
+        enum_field(&settings, state, "coverDisplayMode", &["cover-yeartext", "cover", "yeartext"]);
+        if has(&settings, "coverYearTextEnabled") { state["settings"]["coverYearTextEnabled"] = json!(b(&settings["coverYearTextEnabled"])); }
+        int_field(&settings, state, "coverYearTextDelaySeconds", 3, 120);
+        if has(&settings, "coverYearTextManual") { state["settings"]["coverYearTextManual"] = json!(trunc(s(&settings["coverYearTextManual"]).trim(), 400)); }
+        if has(&settings, "coverYearTextLogoUrl") { state["settings"]["coverYearTextLogoUrl"] = json!(trunc(s(&settings["coverYearTextLogoUrl"]).trim(), 500)); }
         // autostartEnabled here only records the desired state (e.g. a
         // backup restore): it never touches the OS entry. The effect
         // lives in POST /api/autostart, which persists only on success.

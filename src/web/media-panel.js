@@ -196,6 +196,13 @@ function mediaIdentity(item) {
     return `${type}|${url}`;
 }
 
+// Poster may arrive under different field names depending on the source
+// (library, opening song, playlist, fallback part media).
+function mediaPosterOf(item) {
+    return String(item?.poster || item?.videoPoster || item?.thumbnail
+        || item?.thumbnailUrl || item?.posterUrl || item?.image || "").trim();
+}
+
 function mediaControlToken(value, fallback = "item") {
     const token = String(value || "").trim().replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
     return token || fallback;
@@ -312,6 +319,13 @@ function availableMedia({ includeUnavailable = false } = {}) {
     const official = [];
     const known = new Set();
     const knownIds = new Set();
+    // A manually added copy of an official song (same file + number, no
+    // sourceId link) must not list the song twice in the overview.
+    const customSongKeys = new Set(custom
+        .filter(item => songNumberOfMedia(item) > 0)
+        .map(item => `${songNumberOfMedia(item)}|${item.canonicalUrl || item.url || ""}`));
+    const openingUrlKey = openingUrl && Number(opening?.number) > 0
+        ? `${Number(opening.number)}|${openingUrl}` : "";
     for (const item of [...derived, ...openingItem, ...fallback]) {
         if (!item || (!item.id && !item.url) || overridden.has(item.sourceId)) continue;
         // The opening song now syncs into mediaLibrary (same id/sourceId);
@@ -329,6 +343,16 @@ function availableMedia({ includeUnavailable = false } = {}) {
             && Number(opening?.number) > 0
             && songNumberOfMedia(item) === Number(opening.number);
         if (openingDuplicate) continue;
+        // Same opening song arriving without occurrence/sourceId (older
+        // library rows, fallback part media): one listing only. Genuine
+        // later repeats carry occurrence >= 2 or a different file.
+        const songNumber = songNumberOfMedia(item);
+        const itemUrl = item.canonicalUrl || item.url || "";
+        if (songNumber > 0 && customSongKeys.has(`${songNumber}|${itemUrl}`)) continue;
+        if (openingUrlKey && `${songNumber}|${itemUrl}` === openingUrlKey
+            && item !== openingItem[0]
+            && Number(item.occurrence) !== 0
+            && !(Number(item.occurrence) >= 2)) continue;
         if (known.has(key) || (idKey && knownIds.has(idKey)) || (openingSlot && known.has("opening-song"))) continue;
         known.add(key);
         if (idKey) knownIds.add(idKey);
@@ -937,10 +961,33 @@ function renderMediaOverview() {
             else selectedIds.delete(item.id);
             mediaElements.mediaOverviewDelete.disabled = !mediaOverviewDeleteMode || [...selectedIds].some(id => removableIds.has(id)) === false;
         });
-        const preview = item.url && (item.type === "image" || item.poster) ? document.createElement("img") : document.createElement("span");
+        const poster = mediaPosterOf(item);
+        const localVideo = item.type !== "image"
+            ? (item.localUrl || item.playbackUrl || (String(item.url || "").startsWith("/cache/") ? item.url : ""))
+            : "";
+        const preview = item.url && (item.type === "image" || poster)
+            ? document.createElement("img")
+            : localVideo ? document.createElement("video") : document.createElement("span");
         preview.className = "media-overview-preview";
-        if (preview instanceof HTMLImageElement) {
-            preview.src = item.type === "image" ? (item.localUrl || item.playbackUrl || item.url) : item.poster;
+        if (preview instanceof HTMLVideoElement) {
+            // No poster: show a real frame from the local copy instead of
+            // a placeholder. Metadata only, muted, never plays.
+            preview.classList.add("is-video-thumb");
+            preview.muted = true;
+            preview.playsInline = true;
+            preview.preload = "metadata";
+            preview.setAttribute("aria-hidden", "true");
+            preview.tabIndex = -1;
+            preview.src = `${localVideo}#t=0.1`;
+            preview.addEventListener("error", () => {
+                const fallback = document.createElement("span");
+                fallback.className = "media-overview-preview is-placeholder";
+                fallback.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3.5" width="12" height="9" rx="1"/><path d="m6.8 6 3.4 2-3.4 2Z"/></svg>';
+                preview.replaceWith(fallback);
+            }, { once: true });
+        }
+        else if (preview instanceof HTMLImageElement) {
+            preview.src = item.type === "image" ? (item.localUrl || item.playbackUrl || item.url || poster) : poster;
             preview.alt = item.title || context.reference || "";
             preview.loading = "lazy";
             preview.decoding = "async";
