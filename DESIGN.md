@@ -399,7 +399,8 @@ usam camadas prioritárias e não são escondidos por modais.
 ### Auditoria De Movimento
 
 Toda transição comum deve comunicar uma mudança real e usar somente
-`transform` e `opacity`. A sequência editorial usa `150ms` para foco e
+`transform` e `opacity` (exceção: `clip-path` na revelação dos lower
+thirds/título de mídia do overlay). A sequência editorial usa `150ms` para foco e
 microfeedback, `240ms` para listas, cards e estados do painel, `460ms` para
 cenas e lower thirds e `300ms` para saídas. A entrada usa
 `cubic-bezier(0.22, 0.72, 0.28, 1)`; a saída usa
@@ -440,7 +441,14 @@ e `--motion-duration-exit` (`300ms`). O painel usa feedback rápido para
 seleção, botões, listas e modais; o overlay usa entradas mais suaves para
 capa, partes, QR, timer, imagens e lower thirds.
 
-Motion só anima mudanças visuais reais e usa `transform` e `opacity`. Listas
+Motion só anima mudanças visuais reais e usa `transform` e `opacity`
+(`clip-path` só nos lower thirds). Coreografia dos lower thirds e do
+título de mídia: a barra colorida surge do meio para as pontas, o card
+revela da esquerda para a direita a partir da barra e o texto entra em
+cascata; a saída é o caminho contrário. Largura conforme o conteúdo:
+uma lower third (ou o título de mídia) pode estender até a margem
+direita; com duas ou mais, cada uma fica na sua coluna. As réguas das
+cenas (capa, parte, QR, timer) crescem do meio para as pontas. Listas
 podem ter no máximo 16 itens em entrada escalonada, com total inferior a
 `400ms`. A cena de vídeo não é animada pelo adaptador: ela aparece sem poster
 e a reprodução começa sem aguardar transição.

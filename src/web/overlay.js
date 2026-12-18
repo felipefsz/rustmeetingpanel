@@ -631,7 +631,7 @@ function exitSpeakerCard(card, animationLevel) {
     const motionPolicy = window.PanelMotion?.policy || {};
     const fallbackSeconds = document.body?.dataset.motion === "reduced"
         ? (motionPolicy.quick || 0.15)
-        : (motionPolicy.lowerThirdExit || 0.22);
+        : (motionPolicy.lowerThirdExit || 0.34);
     const fallbackDuration = disabled ? 0 : Math.round(fallbackSeconds * 1000);
     const duration = motionDuration || fallbackDuration;
     if (!duration) {
@@ -1221,7 +1221,7 @@ function hideMediaTitleLowerThird(immediate = false) {
         && document.body.dataset.motionEngine === "css"
         && document.body.dataset.motion !== "off"
         && document.body.dataset.motion !== "reduced";
-    const duration = motionDuration || (cssFallback ? 220 : 0);
+    const duration = motionDuration || (cssFallback ? 340 : 0);
     if (!duration) finish();
     else mediaTitleExitTimer = window.setTimeout(finish, duration + 24);
 }

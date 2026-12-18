@@ -44,6 +44,7 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
                 document.body.append(list);
                 const revealed = window.PanelMotion.revealList(list);
                 const lowerThird = document.createElement("aside");
+                lowerThird.innerHTML = '<div class="speaker-accent"></div><div class="speaker-copy"><div class="speaker-rule"></div>Nome</div>';
                 document.body.append(lowerThird);
                 const lowerThirdAnimated = window.PanelMotion.lowerThirdEnter(lowerThird);
                 const lowerThirdDuration = window.PanelMotion.lowerThirdExit(lowerThird);
@@ -84,7 +85,7 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
                 closeDuration: 180,
                 revealed: true,
                 lowerThirdAnimated: true,
-                lowerThirdDuration: 220,
+                lowerThirdDuration: 340,
                 videoAnimated: false,
                 reducedAnimated: true,
                 reducedHasTransform: false,
@@ -96,7 +97,7 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
                     scene: 0.46,
                     exit: 0.3,
                     dialogExit: 0.18,
-                    lowerThirdExit: 0.22,
+                    lowerThirdExit: 0.34,
                     mobileScale: 0.8,
                     reducedScale: 0.55,
                     maxStagger: 16

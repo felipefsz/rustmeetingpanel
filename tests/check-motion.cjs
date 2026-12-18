@@ -90,7 +90,7 @@ assert.match(source, /standard: 0\.24/);
 assert.match(source, /scene: 0\.46/);
 assert.match(source, /exit: 0\.30/);
 assert.match(source, /dialogExit: 0\.18/);
-assert.match(source, /lowerThirdExit: 0\.22/);
+assert.match(source, /lowerThirdExit: 0\.34/);
 assert.match(source, /cleanupTimers/);
 assert.match(source, /targetTokens/);
 assert.match(read("src/web/vendor/motion/motion-mini.min.js"), /Motion|motion/i);
@@ -108,7 +108,7 @@ for (const [name, css] of [["panel", panelCss], ["overlay", overlayCss]]) {
     for (const block of keyframeBlocks(css)) {
         assert.doesNotMatch(block, /box-shadow/i, `${name} keyframes must not animate box-shadow`);
         const properties = [...block.matchAll(/(?:^|[;{\s])([a-z][a-z-]*)\s*:/g)].map((item) => item[1]);
-        assert.ok(properties.every((property) => ["opacity", "transform"].includes(property)), `${name} keyframes may only animate opacity/transform`);
+        assert.ok(properties.every((property) => ["opacity", "transform", "clip-path"].includes(property)), `${name} keyframes may only animate opacity/transform/clip-path`);
     }
     assert.doesNotMatch(css, /transition:[^;]*box-shadow/i, `${name} must not transition box-shadow`);
     for (const line of css.split(/\r?\n/).filter((item) => /(^|\s)animation\s*:/.test(item))) {

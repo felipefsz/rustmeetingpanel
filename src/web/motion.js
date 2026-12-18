@@ -14,12 +14,12 @@
         scene: 0.46,
         exit: 0.30,
         dialogExit: 0.18,
-        lowerThirdExit: 0.22,
+        lowerThirdExit: 0.34,
         mobileScale: 0.8,
         reducedScale: 0.55,
         maxStagger: 16
     });
-    const ALLOWED_PROPERTIES = new Set(["opacity", "transform"]);
+    const ALLOWED_PROPERTIES = new Set(["opacity", "transform", "clipPath"]);
 
     if (document.body) {
         document.body.dataset.motionEngine = motion?.animate ? "motion" : "css";
@@ -78,6 +78,7 @@
         if (!target?.style) return;
         target.style.removeProperty("opacity");
         target.style.removeProperty("transform");
+        target.style.removeProperty("clip-path");
     }
 
     function release(target, animation) {
@@ -122,7 +123,7 @@
 
     function motionKeyframes(keyframes) {
         const result = { ...keyframes };
-        if (compactMotion() || reducedPreference()) delete result.transform;
+        if (compactMotion() || reducedPreference()) { delete result.transform; delete result.clipPath; }
         return result;
     }
 
@@ -145,7 +146,8 @@
             const timing = {
                 duration: scaledDuration(options.duration ?? POLICY.standard),
                 delay: scaledDuration(options.delay ?? 0),
-                easing: options.easing || POLICY.easing
+                easing: options.easing || POLICY.easing,
+                ...(options.times ? { times: options.times } : {})
             };
             // Motion names the easing option `ease`; passing only `easing` silently fell back to its
             // default ease-out for every animation. WAAPI (fallback) keeps using `easing`.
@@ -351,26 +353,69 @@
         return animated.length > 0;
     }
 
+    // Lower-third choreography (Andrey): the colored bar grows from the
+    // middle to both ends first, then the rest of the card is revealed
+    // left-to-right out of the bar; exit runs the exact reverse path.
+    function lowerThirdParts(target) {
+        return {
+            accent: target?.querySelector(".speaker-accent, .media-title-accent"),
+            copy: target?.querySelector(".speaker-copy, .media-title-copy"),
+            rule: target?.querySelector(".speaker-rule, .media-title-rule")
+        };
+    }
+
     function lowerThirdEnter(target) {
-        return animate(target, {
+        if (!target || !canAnimate()) return false;
+        const { accent, copy, rule } = lowerThirdParts(target);
+        if (!accent || !copy) return false;
+        cancel(target);
+        accent.style.transformOrigin = "50% 50%";
+        const bar = animate(accent, {
+            opacity: [1, 1],
+            transform: ["scaleY(0)", "scaleY(1)"]
+        }, { duration: 0.2 });
+        // Clip the whole card (background included) so only the bar shows
+        // first; the last keyframe expands past the box so the shadow is
+        // not clipped once settled.
+        const body = animate(target, {
+            clipPath: ["inset(0 calc(100% - 8px) 0 0)", "inset(0 0% 0 0)", "inset(-60px -60px -60px -60px)"]
+        }, { duration: 0.4, delay: 0.12, times: [0, 0.88, 1] });
+        animate(copy, {
             opacity: [0, 1],
-            transform: ["translate3d(-10px, 14px, 0)", "translate3d(0, 0, 0)"]
-        }, springTiming("settle", POLICY.scene));
+            transform: ["translateX(-8px)", "translateX(0)"]
+        }, { duration: 0.36, delay: 0.16 });
+        if (rule) {
+            rule.style.transformOrigin = "0 50%";
+            animate(rule, {
+                opacity: [1, 1],
+                transform: ["scaleX(0)", "scaleX(1)"]
+            }, { duration: 0.28, delay: 0.3 });
+        }
+        return Boolean(bar || body);
     }
 
     function lowerThirdExit(target) {
-        return animateExit(target, {
+        if (!target || !canAnimate()) return 0;
+        const { accent, copy } = lowerThirdParts(target);
+        if (!accent || !copy) return 0;
+        cancel(target);
+        accent.style.transformOrigin = "50% 50%";
+        animate(target, {
+            clipPath: ["inset(-60px -60px -60px -60px)", "inset(0 0% 0 0)", "inset(0 calc(100% - 8px) 0 0)"]
+        }, { duration: 0.24, easing: POLICY.exitEasing, times: [0, 0.12, 1] });
+        animate(copy, {
             opacity: [1, 0],
-            transform: ["translate3d(0, 0, 0)", "translate3d(-10px, 14px, 0)"]
-        }, POLICY.lowerThirdExit);
+            transform: ["translateX(0)", "translateX(-8px)"]
+        }, { duration: 0.2, easing: POLICY.exitEasing });
+        animate(accent, {
+            opacity: [1, 1],
+            transform: ["scaleY(1)", "scaleY(0)"]
+        }, { duration: 0.16, delay: 0.18, easing: POLICY.exitEasing });
+        return Math.round(scaledDuration(POLICY.lowerThirdExit) * 1000);
     }
 
     function speakerEnter(card) {
-        cancel(card);
-        return animate(card, {
-            opacity: [0, 1],
-            transform: ["translateY(10px)", "translateY(0)"]
-        }, springTiming("settle", POLICY.scene));
+        return lowerThirdEnter(card);
     }
 
     function speakerUpdate(card) {

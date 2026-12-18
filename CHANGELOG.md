@@ -4,6 +4,14 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.7.0 (em desenvolvimento; versão pública: 2.6.0)
 
+- Overlay: lower thirds e título de mídia com nova coreografia — barra
+  colorida surge do meio para as pontas, card revela da esquerda para a
+  direita a partir da barra, texto em cascata e saída pelo caminho
+  contrário. Largura conforme o conteúdo: uma ativa (ou o título de
+  foto/vídeo) estende até a margem direita se o texto for grande; com
+  duas ou mais, cada uma respeita sua coluna. Réguas das cenas (capa,
+  parte, QR, timer) crescem do meio para as pontas.
+
 - Correções dos críticos (engenharia + design): marcador de build
   validado contra o binário e gravado antes da troca (falha recusa),
   backup pré-teste validado/rotacionado e arquivado ao voltar ao

@@ -30,7 +30,7 @@
     --motion-duration-scene: 460ms;
     --motion-duration-exit: 300ms;
     --motion-duration-dialog-exit: 180ms;
-    --motion-duration-lower-third-exit: 220ms;
+    --motion-duration-lower-third-exit: 340ms;
     --motion-duration-loading: 1.35s;
     --motion-duration-live: 1.8s;
     --motion-duration-reduced-loop: 2.2s;
@@ -629,7 +629,7 @@ body.has-jw-icons .icon-fallback {
     gap: 14px;
 }
 
-.speaker-scene[data-count="1"] .speaker-stack { grid-template-columns: minmax(calc(360px * var(--resolution-scale)), 0.48fr); }
+.speaker-scene[data-count="1"] .speaker-stack { grid-template-columns: minmax(0, 1fr); }
 .speaker-scene[data-count="2"] .speaker-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .speaker-scene[data-count="3"] .speaker-stack,
 .speaker-scene[data-count="4"] .speaker-stack { grid-template-columns: repeat(var(--speaker-columns, 3), minmax(0, 1fr)); }
@@ -639,7 +639,9 @@ body.has-jw-icons .icon-fallback {
     max-height: 44dvh;
     display: grid;
     grid-template-columns: 8px minmax(0, 1fr);
-    width: 100%;
+    width: fit-content;
+    min-width: min(calc(360px * var(--resolution-scale)), 100%);
+    max-width: 100%;
     min-height: 0;
     overflow: hidden;
     color: var(--ink);
@@ -748,15 +750,47 @@ body:not([data-motion="off"]) .scene.is-changing .part-image-wrap {
     animation: part-image-change var(--motion-duration-scene) var(--motion-ease) both;
 }
 
+/* Lower thirds: colored bar grows from the middle to both ends, then the
+   rest is revealed left-to-right out of the bar; exit is the reverse path.
+   Motion (motion.js) runs the same choreography; these keyframes are the
+   CSS fallback and must stay in sync with it. */
+.speaker-accent, .media-title-accent { transform-origin: 50% 50%; }
+.speaker-rule, .media-title-rule { transform-origin: 0 50%; }
+
+body:not([data-motion="off"]) .speaker-card.is-entering .speaker-accent {
+    animation: lower-third-bar-in var(--motion-duration-standard) var(--motion-ease) both;
+}
 body:not([data-motion="off"]) .speaker-card.is-entering {
-    animation: lower-third-in var(--motion-duration-scene) var(--motion-ease) both;
+    animation: lower-third-card-in var(--motion-duration-scene) var(--motion-stagger-medium) var(--motion-ease) backwards;
 }
-
+body:not([data-motion="off"]) .speaker-card.is-entering .speaker-copy {
+    animation: lower-third-body-in var(--motion-duration-scene) var(--motion-stagger-medium) var(--motion-ease) both;
+}
+body:not([data-motion="off"]) .speaker-card.is-entering .speaker-rule {
+    animation: rule-in var(--motion-duration-standard) var(--motion-duration-standard) var(--motion-ease) both;
+}
 body[data-motion-engine="css"]:not([data-motion="off"]) .speaker-card.is-exiting {
-    animation: lower-third-out var(--motion-duration-lower-third-exit) var(--motion-ease-exit) both;
+    animation: lower-third-card-out var(--motion-duration-standard) var(--motion-ease-exit) both;
+}
+body[data-motion-engine="css"]:not([data-motion="off"]) .speaker-card.is-exiting .speaker-copy {
+    animation: lower-third-body-out var(--motion-duration-standard) var(--motion-ease-exit) both;
+}
+body[data-motion-engine="css"]:not([data-motion="off"]) .speaker-card.is-exiting .speaker-accent {
+    animation: lower-third-bar-out var(--motion-duration-quick) var(--motion-duration-standard) var(--motion-ease-exit) both;
 }
 
 
+
+body:not([data-motion="off"]) .scene.is-entering .cover-rule,
+body:not([data-motion="off"]) .scene.is-entering .timer-scene-rule,
+body:not([data-motion="off"]) .scene.is-entering .qr-rule {
+    transform-origin: 50% 50%;
+    animation: rule-in var(--motion-duration-scene) var(--motion-stagger-medium) var(--motion-ease) both;
+}
+body:not([data-motion="off"]) .scene.is-entering .section-heading-rule {
+    transform-origin: 0 50%;
+    animation: rule-in var(--motion-duration-scene) var(--motion-stagger-short) var(--motion-ease) both;
+}
 
 body:not([data-motion="off"]) .scene.is-entering .timer-layout,
 body:not([data-motion="off"]) .scene.is-entering .qr-layout {
@@ -860,6 +894,23 @@ body[data-motion="reduced"] .media-title-lower-third:not([hidden]) {
     animation-delay: 0ms;
 }
 
+body[data-motion="reduced"] .speaker-card.is-entering,
+body[data-motion="reduced"] .media-title-lower-third:not([hidden]) {
+    clip-path: none !important;
+}
+body[data-motion="reduced"] .speaker-card .speaker-accent,
+body[data-motion="reduced"] .speaker-card .speaker-copy,
+body[data-motion="reduced"] .speaker-card .speaker-rule,
+body[data-motion="reduced"] .media-title-lower-third .media-title-accent,
+body[data-motion="reduced"] .media-title-lower-third .media-title-copy,
+body[data-motion="reduced"] .media-title-lower-third .media-title-rule {
+    animation-name: motion-fade-in;
+    animation-duration: var(--motion-duration-quick);
+    animation-delay: 0ms;
+    transform: none !important;
+    clip-path: none !important;
+}
+
 body[data-motion="reduced"] .scene.is-entering .cover-copy,
 body[data-motion="reduced"] .scene.is-entering .cover-art-wrap,
 body[data-motion="reduced"] .scene.is-entering .section-heading,
@@ -933,27 +984,51 @@ body[data-motion-engine="css"][data-motion="reduced"] .speaker-card.is-exiting {
     }
 }
 
-@keyframes lower-third-in {
+@keyframes lower-third-bar-in {
+    from { transform: scaleY(0); }
+    to { transform: scaleY(1); }
+}
+
+@keyframes lower-third-bar-out {
+    from { transform: scaleY(1); }
+    to { transform: scaleY(0); }
+}
+
+@keyframes lower-third-card-in {
+    from { clip-path: inset(0 calc(100% - 8px) 0 0); }
+    to { clip-path: inset(0 0% 0 0); }
+}
+
+@keyframes lower-third-card-out {
+    from { clip-path: inset(0 0% 0 0); }
+    to { clip-path: inset(0 calc(100% - 8px) 0 0); }
+}
+
+@keyframes lower-third-body-in {
     from {
         opacity: 0;
-        transform: translate3d(-10px, 14px, 0);
+        transform: translateX(-8px);
     }
     to {
         opacity: 1;
-        transform: translate3d(0, 0, 0);
+        transform: translateX(0);
     }
 }
 
-
-@keyframes lower-third-out {
+@keyframes lower-third-body-out {
     from {
         opacity: 1;
-        transform: translate3d(0, 0, 0);
+        transform: translateX(0);
     }
     to {
         opacity: 0;
-        transform: translate3d(-10px, 14px, 0);
+        transform: translateX(-8px);
     }
+}
+
+@keyframes rule-in {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
 }
 
 
@@ -998,7 +1073,8 @@ body[data-motion-engine="css"][data-motion="reduced"] .speaker-card.is-exiting {
 .speaker-scene[data-layout="manual"] .speaker-card[data-position="center"],
 .speaker-scene[data-layout="manual"] .speaker-card[data-position="right"] {
     position: static;
-    width: 100%;
+    width: fit-content;
+    max-width: 100%;
     transform: none;
 }
 
@@ -1057,7 +1133,8 @@ body[data-motion-engine="css"][data-motion="reduced"] .speaker-card.is-exiting {
     }
 
     .speaker-scene[data-layout="manual"] .speaker-card {
-        width: min(620px, 48vw);
+        width: fit-content;
+        max-width: min(620px, 48vw);
     }
 }
 
@@ -1095,7 +1172,7 @@ body[data-motion-engine="css"][data-motion="reduced"] .speaker-card.is-exiting {
 
 @media (max-width: 1180px) {
     .speaker-scene[data-layout="manual"] .speaker-stack { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .speaker-scene[data-layout="manual"] .speaker-card { width: 100%; }
+    .speaker-scene[data-layout="manual"] .speaker-card { width: fit-content; max-width: 100%; }
 }
 
 .video-scene {
@@ -1120,7 +1197,9 @@ body[data-motion-engine="css"][data-motion="reduced"] .speaker-card.is-exiting {
     bottom: max(16px, 5vh);
     display: grid;
     grid-template-columns: 8px minmax(0, 1fr);
-    width: min(50vw, calc(760px * var(--resolution-scale)), calc(100vw - 32px));
+    width: fit-content;
+    min-width: min(calc(420px * var(--resolution-scale)), calc(100vw - max(32px, 8vw)));
+    max-width: calc(100vw - max(32px, 8vw));
     max-height: min(50dvh, calc(420px * var(--resolution-scale)));
     overflow: hidden;
     background: rgba(255, 255, 255, .96);
@@ -1159,17 +1238,22 @@ body[data-motion-engine="css"][data-motion="reduced"] .speaker-card.is-exiting {
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 6;
 }
-body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) { animation: lower-third-in var(--motion-duration-scene) var(--motion-ease) both; }
+body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-accent { animation: lower-third-bar-in var(--motion-duration-standard) var(--motion-ease) both; }
+body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) { animation: lower-third-card-in var(--motion-duration-scene) var(--motion-stagger-medium) var(--motion-ease) backwards; }
+body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-copy { animation: lower-third-body-in var(--motion-duration-scene) var(--motion-stagger-medium) var(--motion-ease) both; }
+body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-rule { animation: rule-in var(--motion-duration-standard) var(--motion-duration-standard) var(--motion-ease) both; }
 body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third.is-exiting:not([hidden]) {
-    animation: media-title-out var(--motion-duration-lower-third-exit) var(--motion-ease-exit) both;
+    animation: lower-third-card-out var(--motion-duration-standard) var(--motion-ease-exit) both;
+}
+body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third.is-exiting:not([hidden]) .media-title-copy {
+    animation: lower-third-body-out var(--motion-duration-standard) var(--motion-ease-exit) both;
+}
+body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third.is-exiting:not([hidden]) .media-title-accent {
+    animation: lower-third-bar-out var(--motion-duration-quick) var(--motion-duration-standard) var(--motion-ease-exit) both;
 }
 body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:not([hidden]) { animation: motion-fade-in var(--motion-duration-quick) var(--motion-ease) both; }
-@keyframes media-title-out {
-    from { opacity: 1; transform: translate3d(0, 0, 0); }
-    to { opacity: 0; transform: translate3d(-10px, 14px, 0); }
-}
 @media (max-width: 560px) {
-    .media-title-lower-third { left: 10px; bottom: 12px; width: calc(100vw - 20px); max-height: min(44dvh, 300px); grid-template-columns: 5px minmax(0, 1fr); }
+    .media-title-lower-third { left: 10px; bottom: 12px; width: fit-content; min-width: min(300px, calc(100vw - 20px)); max-width: calc(100vw - 20px); max-height: min(44dvh, 300px); grid-template-columns: 5px minmax(0, 1fr); }
     .media-title-copy { padding: 10px 12px; }
     .media-title-label { font-size: calc(11px * var(--type-scale)); }
     .media-title-rule { height: 3px; margin: 6px 0 8px; }
@@ -1335,9 +1419,9 @@ body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:n
     .timer-scene-label { font-size: calc(clamp(20px, 3vw, 34px) * var(--user-type-scale)); }
     .timer-scene-display { font-size: calc(clamp(90px, 23vw, 300px) * var(--user-type-scale)); }
     .timer-scene-caption { font-size: calc(clamp(17px, 2.5vw, 28px) * var(--user-type-scale)); }
-    .speaker-scene[data-count="1"] .speaker-stack { grid-template-columns: minmax(0, 0.8fr); }
+    .speaker-scene[data-count="1"] .speaker-stack { grid-template-columns: minmax(0, 1fr); }
     .speaker-scene[data-count="3"] .speaker-stack,
     .speaker-scene[data-count="4"] .speaker-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .speaker-scene[data-layout="manual"] .speaker-stack { grid-template-columns: minmax(0, 1fr); }
-    .media-title-lower-third { width: min(86vw, 760px); }
+    .media-title-lower-third { width: fit-content; max-width: 86vw; }
 }
