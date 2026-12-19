@@ -5123,19 +5123,33 @@ body[data-motion="off"] .timeline-segment,
 body[data-motion="off"] .command-palette-result { transition: none !important; }
 
 /* Progress bars: one geometry for mini and fullscreen players. The native slider only handles
-   input (transparent track and thumb); the track, fill and thumb below are drawn from --progress-ratio. */
+   input (transparent track and thumb); the track, fill and thumb below are drawn from --progress-ratio.
+   Track (remaining), orange fill and thumb share the exact same vertical box:
+   inset-block 0 + margin-block auto + one height token, with no translateY(-50%)
+   layer that could rasterize a fraction off the track at fractional offsets /
+   display scaling. The fill starts at the track's left inset and its right end
+   is the thumb center, so the orange sits exactly on the remaining track. */
 .mini-player-progress,
-.fs-progress { --progress-inset: 6px; }
+.fs-progress {
+    --progress-inset: 6px;
+    --progress-track-height: 4px;
+    position: relative;
+    display: flex;
+    align-items: center;
+}
 .mini-player-progress::before,
 .fs-progress::before {
     content: "";
     position: absolute;
     left: var(--progress-inset);
     right: var(--progress-inset);
-    top: 50%;
-    height: 4px;
-    border-radius: var(--ui-radius-inner, 4px);
-    transform: translateY(-50%);
+    top: 0;
+    bottom: 0;
+    margin-block: auto;
+    height: var(--progress-track-height);
+    box-sizing: border-box;
+    border-radius: 999px;
+    transform: none;
     background: var(--player-track, var(--line));
     pointer-events: none;
     z-index: 0;
@@ -5143,12 +5157,30 @@ body[data-motion="off"] .command-palette-result { transition: none !important; }
 .mini-progress-bar,
 .fs-progress-fill {
     left: var(--progress-inset) !important;
+    top: 0 !important;
+    bottom: 0;
+    margin-block: auto;
+    height: var(--progress-track-height) !important;
+    box-sizing: border-box;
+    border-radius: 999px;
+    transform: none !important;
     width: calc((100% - var(--progress-inset) * 2) * var(--progress-ratio, 0)) !important;
     background: var(--player-progress, var(--month-line)) !important;
 }
 .progress-visual-thumb {
     left: calc(var(--progress-inset) + (100% - var(--progress-inset) * 2) * var(--progress-ratio, 0)) !important;
+    top: 0;
+    bottom: 0;
+    margin-block: auto;
+    transform: translateX(-50%) !important;
     background: var(--player-progress, var(--month-line)) !important;
+}
+.mini-progress-input,
+.fs-progress-input {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    box-sizing: border-box;
 }
 .mini-progress-input::-webkit-slider-runnable-track,
 .fs-progress-input::-webkit-slider-runnable-track,
@@ -6575,27 +6607,67 @@ body:has(.week-picker[open]) #priorityHud .toast-region {
     #preflightDialog .modal-actions .control-help { grid-column: 1 / -1; }
     #preflightDialog .modal-actions .button { width: 100%; }
 }
-/* Troca de reunião/semana: skeleton opaco, sem conteúdo antigo atrás. */
-.loading-layer {
-    background: var(--paper, var(--surface));
-    backdrop-filter: none;
+/* Troca de reunião/semana: skeleton dentro dos cards que vão mudar
+   (resumo, timeline, programa, mídia). Cabeçalho, barra da semana e
+   títulos dos cards ficam visíveis como contexto; nada cobre a tela.
+   Fundo opaco do próprio card: semana antiga não vaza atrás. */
+.has-week-skeleton { position: relative; }
+.week-skeleton {
+    position: absolute; z-index: 3; inset: 0;
+    padding: 14px clamp(16px, 2.5vw, 24px) 18px;
+    background: var(--surface);
+    opacity: 0; transition: opacity var(--motion-duration-standard, 220ms) ease;
 }
-.loading-card {
-    width: min(560px, 100%);
-    border-radius: var(--ui-radius-editorial, 2px);
+.week-skeleton.is-visible { opacity: 1; }
+.week-skeleton.is-leaving { opacity: 0; pointer-events: none; }
+.week-skeleton-bars { display: grid; gap: 10px; align-content: start; }
+.week-skeleton-summary {
+    display: grid; align-content: center; gap: 14px 28px;
+    grid-template-columns: minmax(0, 1fr) 176px;
 }
-.loading-card::after {
-    content: ""; grid-column: 1 / -1; height: 96px; margin-top: 6px;
-    border-radius: var(--ui-radius-editorial, 2px);
-    background:
-        linear-gradient(color-mix(in srgb, var(--ink) 10%, transparent), color-mix(in srgb, var(--ink) 10%, transparent)) 0 0 / 62% 14px no-repeat,
-        linear-gradient(color-mix(in srgb, var(--ink) 8%, transparent), color-mix(in srgb, var(--ink) 8%, transparent)) 0 30px / 100% 42px no-repeat,
-        linear-gradient(color-mix(in srgb, var(--ink) 8%, transparent), color-mix(in srgb, var(--ink) 8%, transparent)) 0 84px / 44% 12px no-repeat;
+.week-skeleton-summary::after {
+    content: ""; grid-column: 2; grid-row: 1 / span 2; min-height: 150px;
+    border-radius: var(--ui-radius-element, 6px);
+    background: color-mix(in srgb, var(--ink) 9%, transparent);
     animation: ui-skeleton-pulse var(--motion-duration-skeleton, 1400ms) ease-in-out infinite;
 }
-.loading-layer[data-status="error"] .loading-card::after { display: none; }
-body[data-motion="off"] .loading-card::after,
-body[data-motion="reduced"] .loading-card::after { animation: none; }
+.week-skeleton-summary .week-skeleton-note { grid-column: 1; }
+@media (max-width: 720px) {
+    .week-skeleton-summary { grid-template-columns: minmax(0, 1fr); }
+    .week-skeleton-summary::after { display: none; }
+}
+.week-skeleton-summary .week-skeleton-bars { max-width: 560px; }
+.week-skeleton-label { width: 120px; height: 11px; }
+.week-skeleton-title { width: min(420px, 82%); height: 30px; }
+.week-skeleton-line { width: min(300px, 60%); height: 13px; }
+.week-skeleton-note { display: grid; gap: 3px; max-width: 560px; }
+.week-skeleton-note strong { color: var(--cover-ink, var(--ink)); font-size: .92rem; }
+.week-skeleton-note span { color: var(--ink-soft); font-size: .74rem; line-height: 1.45; }
+.week-skeleton-progress { margin-top: 7px; }
+.week-skeleton-progress span { width: var(--loading-level, 0%); transition: width var(--motion-duration-standard, 220ms) ease; }
+.week-skeleton.is-error .week-skeleton-bars,
+.week-skeleton.is-error .week-skeleton-progress { display: none; }
+.week-skeleton.is-error .week-skeleton-note strong { color: var(--wine-strong, var(--ink)); }
+.week-skeleton-timeline .week-skeleton-bars {
+    display: flex; gap: 8px; align-items: stretch; min-height: 54px;
+}
+.week-skeleton-seg { flex: 1 1 0; min-height: 54px; }
+.week-skeleton-seg.is-wide { flex-grow: 1.8; }
+.week-skeleton-seg.is-narrow { flex-grow: .55; }
+/* Enquanto a semana troca, ações que agiriam sobre a semana antiga
+   ficam inertes, mas visíveis no lugar (sem sumir nem pular). */
+.app-shell.is-week-loading .operation-actions,
+.app-shell.is-week-loading .summary-actions,
+.app-shell.is-week-loading [data-section-id="program"] .heading-tools,
+.app-shell.is-week-loading [data-section-id="media"] .heading-tools {
+    pointer-events: none; opacity: .55;
+}
+body[data-motion="off"] .week-skeleton::after,
+body[data-motion="reduced"] .week-skeleton::after { animation: none; }
+body[data-motion="off"] .week-skeleton,
+body[data-motion="reduced"] .week-skeleton,
+body[data-motion="off"] .week-skeleton-progress span,
+body[data-motion="reduced"] .week-skeleton-progress span { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-    .loading-card::after { animation: none; }
+    .week-skeleton, .week-skeleton-progress span { transition: none; }
 }

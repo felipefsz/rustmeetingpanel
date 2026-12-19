@@ -545,6 +545,7 @@ let loadingShowTimer = null;
 let loadingHideTimer = null;
 let loadingVisibleAt = 0;
 let loadingOperation = 0;
+let loadingScope = "";
 let videoStateEtag = "";
 let renderedPartId = "";
 let programPreviewTimer = 0;
@@ -910,12 +911,101 @@ function closeDialogsForFullscreen() {
     for (const disclosure of document.querySelectorAll("details[open]")) disclosure.open = false;
 }
 
-function showLoading(title, message) {
+// Week/meeting switch: skeleton lives inside the cards that are about
+// to change (summary, timeline, program, media) so the header, toolbar
+// and card headings keep the operator oriented. No full-screen layer.
+function weekSkeletonTargets() {
+    return [
+        { el: document.querySelector(".meeting-summary"), kind: "summary" },
+        { el: document.querySelector("#meetingTimeline"), kind: "timeline", heading: ".operation-panel-heading" },
+        { el: document.querySelector('[data-section-id="program"]'), kind: "rows", heading: ".block-heading" },
+        { el: document.querySelector('[data-section-id="media"]'), kind: "rows", heading: ".block-heading" }
+    ].filter(({ el }) => el && !el.hidden && el.offsetParent !== null);
+}
+
+function clearWeekSkeleton() {
+    document.querySelector(".app-shell")?.classList.remove("is-week-loading");
+    for (const node of document.querySelectorAll(".week-skeleton")) {
+        node.parentElement?.classList.remove("has-week-skeleton");
+        node.parentElement?.removeAttribute("aria-busy");
+        node.remove();
+    }
+    document.querySelector("#weekLoadingStatus")?.remove();
+}
+
+function showWeekSkeleton(title, message) {
+    clearWeekSkeleton();
+    document.querySelector(".app-shell")?.classList.add("is-week-loading");
+    // One polite announcement for the whole load; progress text below
+    // is aria-hidden so screen readers are not spammed per percent.
+    const status = document.createElement("span");
+    status.id = "weekLoadingStatus";
+    status.className = "visually-hidden";
+    status.setAttribute("role", "status");
+    status.textContent = title;
+    document.querySelector(".app-shell")?.append(status);
+    for (const { el, kind, heading } of weekSkeletonTargets()) {
+        const box = document.createElement("div");
+        box.className = `week-skeleton week-skeleton-${kind}`;
+        const head = heading ? el.querySelector(heading) : null;
+        if (head) {
+            const top = head.getBoundingClientRect().bottom - el.getBoundingClientRect().top + 6;
+            box.style.top = `${Math.max(0, Math.round(top))}px`;
+        }
+        const bars = document.createElement("div");
+        bars.className = "week-skeleton-bars";
+        bars.setAttribute("aria-hidden", "true");
+        const shapes = kind === "timeline"
+            ? ["week-skeleton-seg is-wide", "week-skeleton-seg", "week-skeleton-seg is-narrow", "week-skeleton-seg", "week-skeleton-seg is-wide"]
+            : kind === "summary"
+                ? ["ui-skeleton ui-skeleton-text week-skeleton-label", "ui-skeleton week-skeleton-title", "ui-skeleton ui-skeleton-text week-skeleton-line"]
+                : ["ui-skeleton ui-skeleton-row", "ui-skeleton ui-skeleton-row", "ui-skeleton ui-skeleton-row"];
+        for (const shape of shapes) {
+            const bar = document.createElement("div");
+            bar.className = shape.includes("ui-skeleton") ? shape : `ui-skeleton ${shape}`;
+            bars.append(bar);
+        }
+        box.append(bars);
+        if (kind === "summary") {
+            const note = document.createElement("div");
+            note.className = "week-skeleton-note";
+            note.setAttribute("aria-hidden", "true");
+            const strong = document.createElement("strong");
+            strong.className = "week-skeleton-status-title";
+            strong.textContent = title;
+            const text = document.createElement("span");
+            text.className = "week-skeleton-status-message";
+            text.textContent = message;
+            const progress = document.createElement("div");
+            progress.className = "loading-progress week-skeleton-progress";
+            progress.append(document.createElement("span"));
+            note.append(strong, text, progress);
+            box.append(note);
+        }
+        el.classList.add("has-week-skeleton");
+        el.setAttribute("aria-busy", "true");
+        el.append(box);
+        requestAnimationFrame(() => box.classList.add("is-visible"));
+    }
+}
+
+function showLoading(title, message, options = {}) {
     const operation = ++loadingOperation;
     window.clearTimeout(loadingShowTimer);
     window.clearTimeout(loadingHideTimer);
-    elements.loadingTitle.textContent = window.PanelI18n?.translateValue(title) || title;
-    elements.loadingMessage.textContent = localizeLoadingMessage(message);
+    loadingScope = options.scope || "";
+    const shownTitle = window.PanelI18n?.translateValue(title) || title;
+    const shownMessage = localizeLoadingMessage(message);
+    if (loadingScope === "week") {
+        elements.loadingLayer.hidden = true;
+        elements.loadingLayer.classList.remove("is-visible");
+        showWeekSkeleton(shownTitle, shownMessage);
+        loadingVisibleAt = performance.now();
+        return operation;
+    }
+    clearWeekSkeleton();
+    elements.loadingTitle.textContent = shownTitle;
+    elements.loadingMessage.textContent = shownMessage;
     delete elements.loadingLayer.dataset.status;
     elements.loadingProgressBar.style.setProperty("--loading-level", "0%");
     elements.loadingProgress?.setAttribute("aria-valuenow", "0");
@@ -934,6 +1024,10 @@ function updateLoadingProgress(progress, message = "") {
     elements.loadingProgressBar.style.setProperty("--loading-level", `${safeProgress}%`);
     elements.loadingProgress?.setAttribute("aria-valuenow", String(Math.round(safeProgress)));
     if (message) elements.loadingMessage.textContent = localizeLoadingMessage(message);
+    const weekBar = document.querySelector(".week-skeleton-progress span");
+    if (weekBar) weekBar.style.setProperty("--loading-level", `${safeProgress}%`);
+    const weekMessage = document.querySelector(".week-skeleton-status-message");
+    if (weekMessage && message) weekMessage.textContent = localizeLoadingMessage(message);
 }
 
 function hideLoading(operation) {
@@ -941,7 +1035,23 @@ function hideLoading(operation) {
     window.clearTimeout(loadingShowTimer);
     window.clearTimeout(loadingHideTimer);
     const elapsed = loadingVisibleAt ? performance.now() - loadingVisibleAt : 800;
-    const delay = elements.loadingLayer.hidden ? 0 : Math.max(0, 800 - elapsed);
+    const delay = Math.max(0, 800 - elapsed);
+    if (loadingScope === "week") {
+        const weekBar = document.querySelector(".week-skeleton-progress span");
+        if (weekBar) weekBar.style.setProperty("--loading-level", "100%");
+        loadingHideTimer = window.setTimeout(() => {
+            if (operation && operation !== loadingOperation) return;
+            for (const node of document.querySelectorAll(".week-skeleton")) node.classList.add("is-leaving");
+            window.setTimeout(() => {
+                if (operation && operation !== loadingOperation) return;
+                clearWeekSkeleton();
+                loadingScope = "";
+                loadingVisibleAt = 0;
+            }, 160);
+        }, delay);
+        return;
+    }
+    const layerDelay = elements.loadingLayer.hidden ? 0 : delay;
     elements.loadingProgressBar.style.setProperty("--loading-level", "100%");
     elements.loadingProgress?.setAttribute("aria-valuenow", "100");
     loadingHideTimer = window.setTimeout(() => {
@@ -953,13 +1063,35 @@ function hideLoading(operation) {
                 loadingVisibleAt = 0;
             }
         }, 180);
-    }, delay);
+    }, layerDelay);
 }
 
 function showLoadingError(operation, error) {
     if (operation && operation !== loadingOperation) return;
     window.clearTimeout(loadingShowTimer);
     window.clearTimeout(loadingHideTimer);
+    const elapsed = loadingVisibleAt ? performance.now() - loadingVisibleAt : 0;
+    if (loadingScope === "week") {
+        // Error stays in the summary card, next to the retry toast;
+        // the other cards go back to the still-loaded week at once.
+        for (const node of document.querySelectorAll(".week-skeleton:not(.week-skeleton-summary)")) {
+            node.parentElement?.classList.remove("has-week-skeleton");
+            node.parentElement?.removeAttribute("aria-busy");
+            node.remove();
+        }
+        const summary = document.querySelector(".week-skeleton-summary");
+        if (summary) {
+            summary.classList.add("is-error", "is-visible");
+            const title = summary.querySelector(".week-skeleton-status-title");
+            const text = summary.querySelector(".week-skeleton-status-message");
+            if (title) title.textContent = uiText("operationFailed", "Falha na operação.");
+            if (text) text.textContent = error?.message || uiText("operationFailed", "Falha na operação.");
+            const status = document.querySelector("#weekLoadingStatus");
+            if (status) status.textContent = `${uiText("operationFailed", "Falha na operação.")} ${error?.message || ""}`.trim();
+        }
+        loadingHideTimer = window.setTimeout(() => hideLoading(operation), Math.max(2200 - elapsed, 0));
+        return;
+    }
     elements.loadingLayer.dataset.status = "error";
     elements.loadingTitle.textContent = uiText("operationFailed", "Falha na operação.");
     elements.loadingMessage.textContent = error?.message || uiText("operationFailed", "Falha na operação.");
@@ -967,7 +1099,6 @@ function showLoadingError(operation, error) {
     elements.loadingProgress?.setAttribute("aria-valuenow", "100");
     elements.loadingLayer.hidden = false;
     elements.loadingLayer.classList.add("is-visible");
-    const elapsed = loadingVisibleAt ? performance.now() - loadingVisibleAt : 0;
     loadingHideTimer = window.setTimeout(() => hideLoading(operation), Math.max(2200 - elapsed, 0));
 }
 
@@ -1894,7 +2025,8 @@ async function setMeetingMode(mode) {
         "Alterando reunião",
         nextMode === "auto"
             ? "Resolvendo automaticamente o tipo da reunião e preparando os dados."
-            : "Preparando o programa para o tipo de reunião escolhido."
+            : "Preparando o programa para o tipo de reunião escolhido.",
+        { scope: "week" }
     );
     syncMeetingModeControls(nextMode);
     elements.meetingModeButtons.forEach((button) => { button.disabled = true; });
@@ -4396,6 +4528,22 @@ window.setInterval(checkAutoCountdown, 15000);
 // Generic "next step" for the timeline button: works for timer, song,
 // comments, parts and closing comments alike.
 function nextTimelineStep() {
+    // A part scene ON AIR always wins over the next-step offers below:
+    // expectedItemId is the FOLLOWING item, so a part before a song
+    // offered "Exibir mídia" and the study offered "Avançar para
+    // comentários finais" instead of "Ocultar parte" (and after a
+    // timeline reset it offered the timer/media). Those offers are
+    // for after the part leaves the overlay and starts counting.
+    // Selected != on air is "Atualizar", same rule as the scene card.
+    if (state?.overlay?.visible && state.overlay.mode === "part") {
+        const pending = state.overlay.activePartId
+            && state.overlay.selectedPartId !== state.overlay.activePartId;
+        return pending
+            ? { label: uiText("updateOnAir", "Atualizar"),
+                run: () => togglePresentation("part") }
+            : { label: uiText("timelineHidePart", "Ocultar parte"),
+                run: hidePartAndSelectNext };
+    }
     const settings = operationSettings();
     const timeline = state?.operation?.timeline || {};
     const phase = String(timeline.phase || "idle");
@@ -4462,12 +4610,10 @@ function nextTimelineStep() {
                 if (media) await videoAction("play", media);
             } };
     }
-    const onAir = Boolean(state?.overlay?.visible && state.overlay.mode === "part");
-    return {
-        label: onAir ? uiText("timelineHidePart", "Ocultar parte")
-            : uiText("timelineShowNextPart", "Mostrar próxima parte"),
-        run: onAir ? hidePartAndSelectNext : showTimelineNextPart
-    };
+    // Part on air already returned above; here nothing of the part
+    // scene is on the overlay.
+    return { label: uiText("timelineShowNextPart", "Mostrar próxima parte"),
+        run: showTimelineNextPart };
 }
 
 // Hiding the on-air part from the generic button immediately selects
@@ -6072,7 +6218,7 @@ async function request(url, options = {}) {
     try {
         const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
         // Destructive local endpoints require this custom header (CSRF guard).
-        if (url === "/api/update/apply" || url === "/api/shutdown") {
+        if (url === "/api/update/apply" || url === "/api/shutdown" || url.startsWith("/api/update/check")) {
             headers["X-MeetingPanel-Action"] = "1";
         }
         if (url === "/api/state" && (!options.method || options.method === "GET") && lastKnownRevision >= 0 && options.cache !== "reload") {
@@ -6783,7 +6929,7 @@ async function refreshWeek(payload = {}) {
     const previousLabel = button.textContent;
     button.disabled = true;
     button.textContent = uiText("refreshing", "Atualizando...");
-    const loading = showLoading("Carregando semana", "Consultando os dados e preparando as imagens para o painel.");
+    const loading = showLoading("Carregando semana", "Consultando os dados e preparando as imagens para o painel.", { scope: "week" });
     let completed = false;
     try {
         const result = await request("/api/refresh", { method: "POST", body: JSON.stringify(payload) });
@@ -9313,14 +9459,34 @@ function syncPanelPreview() {
     }
 }
 
-function setProgressVisual(input, fill, percent, force = false) {
+function setProgressVisual(input, fill, percent, force = false, refreshValueText = false) {
     if (!force && ["miniProgressInput", "fsProgressInput"].some(id => document.getElementById(id)?.dataset.dragging === "true")) return;
     const pct = Math.max(0, Math.min(100, Number(percent) || 0));
     const wrapper = fill?.parentElement || input?.parentElement;
     if (input) {
         input.dataset.progress = String(pct);
-        if (input.dataset.dragging !== "true") input.value = String(pct);
         input.style.setProperty("--progress", `${pct}%`);
+        // The fill/thumb move every clock tick, but the range value and its
+        // aria-valuetext only move in 5 s buckets (same rule as the remote):
+        // a focused slider must not chatter in the screen reader each tick.
+        // User-driven input (force) and a paused/seeked render refresh at once.
+        const total = Math.max(0, Number(videoState.duration) || 0);
+        const position = total > 0 ? (pct / 100) * total : 0;
+        const snapped = total > 0
+            ? Math.min(Math.round(position / 5) * 5, Math.floor(total) || Math.round(position))
+            : Math.round(pct / 5) * 5;
+        const bucket = total > 0 ? `s${snapped}/${Math.floor(total)}` : `p${snapped}`;
+        if (force || refreshValueText || input.dataset.ariaBucket !== bucket
+            || !input.getAttribute("aria-valuetext")) {
+            input.dataset.ariaBucket = bucket;
+            if (input.dataset.dragging !== "true") {
+                input.value = String(force || refreshValueText || total <= 0
+                    ? pct : (snapped / total) * 100);
+            }
+            input.setAttribute("aria-valuetext", total > 0
+                ? `${formatTime(force || refreshValueText ? position : snapped)} ${uiText("ofTotal", "de")} ${formatTime(total)}`
+                : `${Math.round(pct)}%`);
+        }
     }
     // Fill and thumb are laid out by CSS from this single ratio, so the mini player and the
     // fullscreen player always agree, even while one of them is hidden and has no width.
@@ -9330,6 +9496,66 @@ function setProgressVisual(input, fill, percent, force = false) {
     }
 }
 
+// Display clock for the media bars. Telemetry only arrives every ~5 s
+// (overlay heartbeat), so without a local tick the time/progress froze
+// between heartbeats. The synced local preview element is the live clock
+// when it is actually playing this session; otherwise extrapolate from
+// the last telemetry sample.
+function videoDisplayPosition() {
+    const video = getPanelVideo();
+    if (videoState.playing && videoState.mediaType !== "image" && video
+        && video.dataset.sessionId && video.dataset.sessionId === videoState.sessionId
+        && !video.paused && !video.ended && !video.seeking && video.readyState >= 2
+        && Number.isFinite(video.currentTime)) {
+        const total = Math.max(0, Number(videoState.duration) || 0);
+        return total > 0 ? Math.min(Math.max(0, video.currentTime), total)
+            : Math.max(0, video.currentTime);
+    }
+    return videoPositionNow();
+}
+
+let videoHudClockTimer = 0;
+function updateVideoHudClock() {
+    if (!videoState.url || videoState.mediaType === "image") return false;
+    const current = videoDisplayPosition();
+    const total = Math.max(0, Number(videoState.duration) || 0);
+    const pct = total > 0 ? (current / total) * 100 : 0;
+    const label = total > 0
+        ? `${formatTime(current)}/${formatTime(total)}`
+        : `${formatTime(current)}/--:--`;
+    // Time labels are aria-hidden: the tick is visual only, position is
+    // announced through the slider's bucketed aria-valuetext.
+    for (const id of ["miniPlayerTime", "fullscreenTime"]) {
+        const element = document.getElementById(id);
+        if (element && element.textContent !== label) element.textContent = label;
+    }
+    setProgressVisual(document.getElementById("miniProgressInput"),
+        document.getElementById("miniProgressBar"), pct);
+    setProgressVisual(document.getElementById("fsProgressInput"),
+        document.getElementById("fsProgressBar"), pct);
+    return Boolean(videoState.playing);
+}
+
+function syncVideoHudClock() {
+    const shouldRun = Boolean(videoState.url && videoState.playing
+        && videoState.mediaType !== "image" && !document.hidden);
+    if (shouldRun && !videoHudClockTimer) {
+        // 250 ms: the second flips on time and the fill moves smoothly,
+        // without repainting the whole HUD (title/status/volume) each tick.
+        videoHudClockTimer = window.setInterval(() => {
+            if (!updateVideoHudClock()) syncVideoHudClock();
+        }, 250);
+    } else if (!shouldRun && videoHudClockTimer) {
+        window.clearInterval(videoHudClockTimer);
+        videoHudClockTimer = 0;
+    }
+}
+
+document.addEventListener("visibilitychange", () => {
+    syncVideoHudClock();
+    if (!document.hidden) updateVideoHudClock();
+});
+
 function renderVideoHud() {
     const mini = document.getElementById("videoMiniPlayer");
     if (!mini) return;
@@ -9338,6 +9564,7 @@ function renderVideoHud() {
         const modal = document.getElementById("videoFullscreenModal");
         if (modal && !modal.hidden) deactivateFullscreenShell(false);
         clearPanelPreview();
+        syncVideoHudClock();
         return;
     }
 
@@ -9346,7 +9573,7 @@ function renderVideoHud() {
     const isImage = videoState.mediaType === "image";
     mini.dataset.mediaType = isImage ? "image" : "video";
     document.querySelectorAll("[data-video-control]").forEach(control => { control.hidden = isImage; });
-    const current = videoPositionNow();
+    const current = videoDisplayPosition();
     const total = Math.max(0, Number(videoState.duration) || 0);
     const pct = total > 0 ? (current / total) * 100 : 0;
     const volume = Math.max(0, Math.min(100, Number(videoState.volume ?? 100)));
@@ -9372,7 +9599,7 @@ function renderVideoHud() {
         miniPlay.title = videoState.playing ? uiText("pause", "Pausar") : uiText("play", "Reproduzir");
         miniPlay.setAttribute("aria-label", miniPlay.title);
     }
-    setProgressVisual(document.getElementById("miniProgressInput"), document.getElementById("miniProgressBar"), pct);
+    setProgressVisual(document.getElementById("miniProgressInput"), document.getElementById("miniProgressBar"), pct, false, !videoState.playing);
     const miniVol = document.getElementById("miniVolume");
     if (miniVol && document.activeElement !== miniVol) miniVol.value = volume;
 
@@ -9390,10 +9617,11 @@ function renderVideoHud() {
             fsPlay.title = videoState.playing ? uiText("pause", "Pausar") : uiText("play", "Reproduzir");
             fsPlay.setAttribute("aria-label", fsPlay.title);
         }
-        setProgressVisual(document.getElementById("fsProgressInput"), document.getElementById("fsProgressBar"), pct);
+        setProgressVisual(document.getElementById("fsProgressInput"), document.getElementById("fsProgressBar"), pct, false, !videoState.playing);
         const fsVol = document.getElementById("fsVolume");
         if (fsVol && document.activeElement !== fsVol) fsVol.value = volume;
     }
+    syncVideoHudClock();
 }
 
 function renderVideoPlayer() {
@@ -9475,6 +9703,14 @@ function updateProgressFromInput(event) {
     for (const [inputId, fillId] of [["miniProgressInput", "miniProgressBar"], ["fsProgressInput", "fsProgressBar"]]) {
         const range = document.getElementById(inputId);
         if (range) setProgressVisual(range, document.getElementById(fillId), pct, true);
+    }
+    const total = Math.max(0, Number(videoState.duration) || 0);
+    if (total > 0) {
+        const label = `${formatTime((pct / 100) * total)}/${formatTime(total)}`;
+        for (const id of ["miniPlayerTime", "fullscreenTime"]) {
+            const element = document.getElementById(id);
+            if (element) element.textContent = label;
+        }
     }
 }
 
@@ -9956,7 +10192,7 @@ document.getElementById("updateCheck")?.addEventListener("click", async () => {
     if (!await ensureUpdateChannelSaved(status)) { apply.hidden = true; return; }
     status.textContent = uiText("updateChecking", "Verificando…");
     try {
-        const result = await request("/api/update/check", { cache: "no-store" });
+        const result = await request("/api/update/check?force=1", { cache: "no-store" });
         document.getElementById("updateCurrentVersion").textContent = `v${result.currentVersion}`;
         renderUpdateDetails(result);
         if (result.empty) {
@@ -9982,6 +10218,12 @@ document.getElementById("updateCheck")?.addEventListener("click", async () => {
                     { version: result.latestVersion });
             }
             apply.hidden = false;
+        } else if (result.staleCache) {
+            // GitHub could not be asked now; the saved answer may
+            // predate a newer build, so never claim "already latest".
+            status.textContent = uiText("updateStaleCache",
+                "Não consegui confirmar agora no GitHub (limite de consultas ou rede). Pela última consulta guardada não há atualização, mas pode ter build mais novo. Tente de novo daqui a pouco.");
+            apply.hidden = true;
         } else {
             status.textContent = result.channel === "alpha"
                 ? uiText("updateAlreadyAlpha", "Você já está no build Alpha mais recente da main.")

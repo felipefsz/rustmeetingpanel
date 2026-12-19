@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#f6f5f2">
 <title>Meeting Panel — controle</title>
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icons/icon-192.png">
-<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=logo-b">
+<link rel="apple-touch-icon" href="/icons/icon-192.png?v=logo-b">
 <script src="/mobile-kit.js"></script>
 <link rel="stylesheet" href="/ui-kit.css">
 <link rel="stylesheet" href="/mobile-kit.css">
@@ -1818,6 +1818,21 @@ function guidedStepFor() {
   if (!state?.meeting || !program.length) {
     return { kind: "week", label: "Escolher semana", sub: "Nenhuma reunião carregada" };
   }
+  // Part scene ON AIR wins over every next-step offer (same rule as
+  // the panel): expected is the FOLLOWING item, so the study offered
+  // closing comments and a reset offered the timer instead of hiding
+  // the part. Selected != on air is "Atualizar parte".
+  if (partOnAir()) {
+    const selected = program[selectedIdx()];
+    if (selected && selected.id !== ov.activePartId) {
+      return { kind: "updatePart", label: "Atualizar parte",
+        sub: "Selecionada: " + (selected.title || "Parte") };
+    }
+    const activeIdx = program.findIndex((part) => part.id === ov.activePartId);
+    const after = activeIdx >= 0 ? program[activeIdx + 1] : null;
+    return { kind: "hidePart", label: "Ocultar parte",
+      sub: after ? "Próxima: " + (after.title || "Parte") : "Fim do programa" };
+  }
   if (phase === "complete") {
     return { kind: "done", label: "Reunião concluída", sub: "Linha do tempo encerrada", disabled: true };
   }
@@ -1845,16 +1860,17 @@ function guidedStepFor() {
   const closingIdx = items.findIndex((i) => i.id === "closing-comments");
   const fromStudy = closingIdx > 0
     && items[closingIdx - 1]?.id === activeId && phase === "running";
-  if (closingUnlockedRemote() && phase !== "running"
+  // fromStudy needs phase "running" (study counting off-overlay);
+  // the old phase !== "running" guard made that branch dead. Part on
+  // air already returned above, and closing already counting falls
+  // through to the final song offer.
+  if (closingUnlockedRemote()
+      && !(activeId === "closing-comments" && phase === "running")
       && (activeId === "closing-comments" || expectedId === "closing-comments"
         || fromStudy)) {
     return { kind: "closing",
       label: fromStudy ? "Avançar para comentários finais" : "Iniciar comentários finais",
       sub: "Depois do estudo bíblico" };
-  }
-  if (partOnAir()) {
-    return { kind: "hidePart", label: "Ocultar parte",
-      sub: nextPart ? "Próxima: " + (nextPart.title || "Parte") : "Fim do programa" };
   }
   const songItem = expected?.kind === "song" ? expected
     : active?.kind === "song" && phase !== "media" ? active : null;
@@ -1893,6 +1909,9 @@ async function runGuidedStep(btn) {
     playSongRemote(songForTimelineItem(step.item), btn);
   } else if (step.kind === "opening" || step.kind === "closing") {
     startCommentsRemote(step.kind, btn);
+  } else if (step.kind === "updatePart") {
+    const target = programParts()[selectedIdx()];
+    if (target) sendScene({ kind: "part", partId: target.id }, btn);
   } else if (step.kind === "hidePart") {
     const program = programParts();
     const idx = program.findIndex((part) => part.id === state?.overlay?.activePartId);

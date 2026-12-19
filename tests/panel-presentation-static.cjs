@@ -48,4 +48,105 @@ has("if (!await saveOverlayNow(prepareOverlayPatch({ resource: resourcePatch }))
 // volta sem ele pedir.
 lacks("/api/rehearsal", "toggle de ensaio nao volta a UI");
 
+// 5. Timeline button coherence (Andrey: "depois de clicar em Exibir
+// parte ele nao mostra Ocultar parte"): expectedItemId is the
+// FOLLOWING item, so a part before a song / the study before closing
+// comments must still offer Ocultar while ON AIR; the song/closing
+// offers only appear after hiding (part counting off-overlay).
+// Selected != on air is Atualizar. Panel and remote agree.
+{
+    const vm = require("node:vm");
+    const remote = fs.readFileSync(path.join(__dirname, "..", "src/web/remote.html"), "utf8");
+    const extract = (source, name) => {
+        const start = source.indexOf(`function ${name}(`);
+        assert(start >= 0, `function ${name} not found`);
+        let depth = 0;
+        for (let i = source.indexOf("{", start); i < source.length; i++) {
+            if (source[i] === "{") depth++;
+            else if (source[i] === "}" && --depth === 0) return source.slice(start, i + 1);
+        }
+        throw new Error(`unterminated ${name}`);
+    };
+    const items = [
+        { id: "pre-meeting-timer", kind: "timer" },
+        { id: "song0", kind: "song", occurrence: 0, number: 49 },
+        { id: "opening-comments", kind: "opening" },
+        { id: "p1", kind: "part", part: { id: "p1" } },
+        { id: "p2", kind: "part", part: { id: "p2" } },
+        { id: "song1", kind: "song", occurrence: 1, number: 10 },
+        { id: "study", kind: "part", part: { id: "study" } },
+        { id: "closing-comments", kind: "closing" },
+        { id: "song2", kind: "song", occurrence: 2, number: 20 },
+    ];
+    const parts = ["p1", "p2", "study"].map((id) => ({ id, title: id }));
+    const makeState = (phase, active, expected, overlay = {}) => ({
+        meeting: { program: parts },
+        timer: { status: "idle" },
+        settings: { timelineTimerStepEnabled: true },
+        overlay: { visible: true, mode: "part", selectedPartId: active,
+            activePartId: active, video: { url: "" }, ...overlay },
+        operation: { timeline: { phase, activeItemId: active,
+            expectedItemId: expected, completedItemIds: [] } },
+    });
+    const closingUnlocked = (state) => {
+        const tl = state.operation.timeline;
+        const ci = items.findIndex((i) => i.id === "closing-comments");
+        const idx = (id) => items.findIndex((i) => i.id === id);
+        return idx(tl.activeItemId) === ci - 1 || idx(tl.expectedItemId) > ci;
+    };
+    const panelLabel = (state) => {
+        const ctx = { state, timerStepShown: false, elements: {},
+            operationSettings: () => ({ timelineTimerStepEnabled: true }),
+            timelineItems: () => items, timerClockMode: () => false,
+            closingCommentsUnlocked: () => closingUnlocked(state),
+            uiText: (key, fallback) => fallback,
+            runTimerStepFlow: async () => {}, runOpeningSongFlow: async () => {},
+            startOpeningComments: async () => {}, startClosingComments: async () => {},
+            selectTimelineSongMedia: () => null, videoAction: async () => {},
+            hidePartAndSelectNext: async () => {}, showTimelineNextPart: async () => {},
+            togglePresentation: async () => {} };
+        vm.createContext(ctx);
+        vm.runInContext(`${extract(panel, "nextTimelineStep")};this.step = nextTimelineStep();`, ctx);
+        return ctx.step.label;
+    };
+    const remoteLabel = (state) => {
+        const ctx = { state,
+            programParts: () => parts,
+            selectedIdx: () => Math.max(0, parts.findIndex((p) => p.id === state.overlay.selectedPartId)),
+            partOnAir: () => Boolean(state.overlay.visible
+                && state.overlay.mode === "part" && state.overlay.activePartId),
+            closingUnlockedRemote: () => closingUnlocked(state),
+            timelineItemsRemote: () => items,
+            songForTimelineItem: () => ({ title: "Cantico", number: 10 }),
+            mediaOnAir: () => Boolean(state.overlay.visible && state.overlay.mode === "video") };
+        vm.createContext(ctx);
+        vm.runInContext(`${extract(remote, "guidedStepFor")};this.step = guidedStepFor();`, ctx);
+        return ctx.step.label;
+    };
+    // [state, panel label, remote label]
+    const cases = [
+        [makeState("ready", "p1", "p2"), "Ocultar parte", "Ocultar parte"],
+        [makeState("ready", "p2", "song1"), "Ocultar parte", "Ocultar parte"],
+        [makeState("ready", "study", "closing-comments"), "Ocultar parte", "Ocultar parte"],
+        [makeState("ready", "p2", "song1", { selectedPartId: "study" }), "Atualizar", "Atualizar parte"],
+        [makeState("idle", "", "", { selectedPartId: "p1", activePartId: "p1" }), "Ocultar parte", "Ocultar parte"],
+        [makeState("complete", "", "", { selectedPartId: "study", activePartId: "study" }), "Ocultar parte", "Ocultar parte"],
+        // Off-overlay counting: next-step offers return.
+        [makeState("running", "p2", "song1", { visible: false }), "Exibir mídia", "Exibir mídia"],
+        [makeState("running", "study", "closing-comments", { visible: false }),
+            "Avançar para comentários finais", "Avançar para comentários finais"],
+        [makeState("ready", "p1", "p2", { visible: false }), "Mostrar próxima parte", "Mostrar próxima parte"],
+        [makeState("running", "closing-comments", "song2", { visible: false }), "Exibir mídia", "Exibir mídia"],
+        [makeState("running", "opening-comments", "p1", { visible: false, mode: "cover" }),
+            "Mostrar próxima parte", "Mostrar próxima parte"],
+    ];
+    for (const [state, panelExpected, remoteExpected] of cases) {
+        const where = `${state.operation.timeline.phase}/${state.operation.timeline.activeItemId}`
+            + `->${state.operation.timeline.expectedItemId} visible=${state.overlay.visible}`
+            + ` sel=${state.overlay.selectedPartId}`;
+        assert.equal(panelLabel(state), panelExpected, `panel timeline button: ${where}`);
+        assert.equal(remoteLabel(state), remoteExpected, `remote guided button: ${where}`);
+    }
+}
+
 console.log("panel-presentation-static ok");

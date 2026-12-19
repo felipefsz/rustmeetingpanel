@@ -3,7 +3,12 @@
 //! palette: dark ground, logo B — panel with the section stripes,
 //! brand/app-icon.svg).
 
-use axum::{extract::Path, http::StatusCode, response::IntoResponse};
+use axum::{
+    extract::Path,
+    http::{header, HeaderMap, StatusCode, Uri},
+    response::{IntoResponse, Response},
+};
+use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 
 const BG: [u8; 4] = [0x17, 0x15, 0x12, 255]; // manifest background_color
@@ -98,7 +103,65 @@ fn cached(slot: &'static OnceLock<Vec<u8>>, size: u32, maskable: bool) -> &'stat
     slot.get_or_init(|| render(size, maskable))
 }
 
-pub async fn icon(Path(name): Path<String>) -> axum::response::Response {
+/// Cache-busting token for every icon URL the pages/manifest/SW emit
+/// (`/icons/icon-192.png?v=logo-b`). Browsers key the favicon cache by
+/// URL and hold it far past `max-age`, so swapping the logo bytes at the
+/// same URL (logo A -> B) left the old tab icon in place. Bump this
+/// token whenever the drawn logo changes; tests/favicon-cache.cjs keeps
+/// the HTML/manifest/SW copies in sync with it.
+pub const ICON_CACHE_VERSION: &str = "logo-b";
+
+fn etag(bytes: &[u8]) -> String {
+    let hash: String = Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("\"{hash}\"")
+}
+
+fn if_none_match_matches(value: Option<&str>, etag: &str) -> bool {
+    value.is_some_and(|value| {
+        value.split(',').any(|candidate| {
+            let candidate = candidate.trim();
+            candidate == "*" || candidate.strip_prefix("W/").unwrap_or(candidate) == etag
+        })
+    })
+}
+
+/// Versioned URLs (`?v=<current token>`) are immutable for a year: a new
+/// logo ships under a new token. Unversioned URLs — the browser's own
+/// `/favicon.ico` probe, old bookmarks/manifests — must revalidate every
+/// time (`no-cache` + strong ETag), so they pick up new bytes on the
+/// next load instead of serving the previous logo from cache.
+fn respond(bytes: &'static [u8], uri: &Uri, headers: &HeaderMap) -> Response {
+    let versioned = uri.query().is_some_and(|query| {
+        query
+            .split('&')
+            .any(|pair| pair == format!("v={ICON_CACHE_VERSION}"))
+    });
+    let cache_control = if versioned {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    let etag = etag(bytes);
+    let base = [
+        (header::CONTENT_TYPE, "image/png".to_string()),
+        (header::CACHE_CONTROL, cache_control.to_string()),
+        (header::ETAG, etag.clone()),
+    ];
+    if if_none_match_matches(
+        headers
+            .get(header::IF_NONE_MATCH)
+            .and_then(|v| v.to_str().ok()),
+        &etag,
+    ) {
+        return (StatusCode::NOT_MODIFIED, base).into_response();
+    }
+    (base, bytes).into_response()
+}
+
+pub async fn icon(Path(name): Path<String>, uri: Uri, headers: HeaderMap) -> Response {
     static ICON_192: OnceLock<Vec<u8>> = OnceLock::new();
     static ICON_512: OnceLock<Vec<u8>> = OnceLock::new();
     static ICON_MASKABLE: OnceLock<Vec<u8>> = OnceLock::new();
@@ -108,29 +171,21 @@ pub async fn icon(Path(name): Path<String>) -> axum::response::Response {
         "icon-maskable-512.png" => cached(&ICON_MASKABLE, 512, true),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
-    (
-        [(axum::http::header::CONTENT_TYPE, "image/png"),
-         (axum::http::header::CACHE_CONTROL, "public, max-age=86400")],
-        bytes,
-    )
-        .into_response()
+    respond(bytes, &uri, &headers)
 }
 
 /// /favicon.ico: same logo B as PNG (browsers accept it; no binary .ico
-/// travels in the snapshot push).
-pub async fn favicon() -> axum::response::Response {
+/// travels in the snapshot push). Always unversioned, so `respond`
+/// answers `no-cache` + ETag and a logo swap is picked up at once.
+pub async fn favicon(uri: Uri, headers: HeaderMap) -> Response {
     static FAVICON: OnceLock<Vec<u8>> = OnceLock::new();
-    (
-        [(axum::http::header::CONTENT_TYPE, "image/png"),
-         (axum::http::header::CACHE_CONTROL, "public, max-age=86400")],
-        cached(&FAVICON, 64, false),
-    )
-        .into_response()
+    respond(cached(&FAVICON, 64, false), &uri, &headers)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::render;
+    use super::{render, respond, ICON_CACHE_VERSION};
+    use axum::http::{header, HeaderMap, StatusCode, Uri};
 
     #[test]
     fn icons_are_valid_pngs_at_size() {
@@ -154,5 +209,40 @@ mod tests {
         let mask = image::load_from_memory(&render(512, true)).expect("decode").to_rgba8();
         assert_eq!(mask.get_pixel(0, 0).0, [0x17, 0x15, 0x12, 255]);
         assert_eq!(mask.get_pixel(256, 256).0[3], 255);
+    }
+
+    #[test]
+    fn unversioned_icon_revalidates_and_versioned_is_immutable() {
+        static PNG: &[u8] = b"\x89PNG-fake";
+        let empty = HeaderMap::new();
+        let plain = respond(PNG, &Uri::from_static("/favicon.ico"), &empty);
+        assert_eq!(plain.status(), StatusCode::OK);
+        assert_eq!(plain.headers()[header::CACHE_CONTROL], "no-cache");
+        let etag = plain.headers()[header::ETAG].to_str().unwrap().to_string();
+        assert!(etag.starts_with('"') && etag.ends_with('"'));
+
+        // Echoing the ETag revalidates to a bodyless 304.
+        let mut headers = HeaderMap::new();
+        headers.insert(header::IF_NONE_MATCH, etag.parse().unwrap());
+        let revalidated = respond(PNG, &Uri::from_static("/favicon.ico"), &headers);
+        assert_eq!(revalidated.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(revalidated.headers()[header::CACHE_CONTROL], "no-cache");
+
+        // The current ?v= token (what every page emits) caches hard;
+        // a stale token does not.
+        let uri: Uri = format!("/icons/icon-192.png?v={ICON_CACHE_VERSION}")
+            .parse()
+            .unwrap();
+        let versioned = respond(PNG, &uri, &empty);
+        assert_eq!(
+            versioned.headers()[header::CACHE_CONTROL],
+            "public, max-age=31536000, immutable"
+        );
+        let stale = respond(
+            PNG,
+            &Uri::from_static("/icons/icon-192.png?v=logo-a"),
+            &empty,
+        );
+        assert_eq!(stale.headers()[header::CACHE_CONTROL], "no-cache");
     }
 }

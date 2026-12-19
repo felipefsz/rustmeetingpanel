@@ -291,7 +291,9 @@ async function waitText(page, sel, expected) {
     assert.deepEqual(partStates[2], { title: "Leitura da Bíblia", active: false, selected: true, chips: ["selecionada"] });
     assert.equal(await pressed(page, "#partBtn"), "false", "selecionada ≠ ativa: Parte não pressionada");
     assert.equal(await text(page, "#nextPartLabel"), "Preparar próxima: Faça seu melhor no ministério");
-    assert.equal(await text(page, "#homeNextKind"), "Mostrar capa", "passo guiado: capa antes da mídia");
+    // Parte p2 no ar + p3 selecionada: passo guiado coerente com o ar
+    // (Atualizar), nunca "Mostrar capa" com parte exibida.
+    assert.equal(await text(page, "#homeNextKind"), "Atualizar parte", "passo guiado: selecionada ≠ no ar");
     await page.click("#prevPart");
     await waitText(page, "#toastMsg", "Selecionada: Joias espirituais");
     assert.deepEqual(requests.at(-1).body, { action: "select", partId: "p2" }, "Anterior só seleciona");
@@ -324,7 +326,7 @@ async function waitText(page, sel, expected) {
     resetMock((s) => { delete s.settings; });
     page = await openPage({ width: 390, height: 844 });
     assert.equal(await text(page, "#nextPartLabel"), "Próxima: Leitura da Bíblia");
-    assert.equal(await text(page, "#homeNextKind"), "Mostrar capa", "passo guiado sem settings: capa");
+    assert.equal(await text(page, "#homeNextKind"), "Ocultar parte", "passo guiado sem settings: parte no ar oculta");
     await page.close();
 
     /* 7. Ensaio nunca diz "No ar"; lower third conta; vídeo pausado qualifica. */

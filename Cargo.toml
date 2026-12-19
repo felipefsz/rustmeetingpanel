@@ -16,9 +16,13 @@ LegalCopyright = "Copyright (c) Meeting Panel contributors. MIT License."
 OriginalFilename = "meetingpanel.exe"
 
 [features]
-# Janela nativa Slint (docs/APP-RUST-PLAN.md, Fase 1b): opt-in, fora do
-# build padrão para não inflar o exe de quem usa o painel web. Renderer
-# software (sem GPU), acessibilidade (AccessKit) e bandeja do Slint.
+# Janela nativa Slint é o padrão do exe (decisão 2026-12-19: WebView2
+# custava ~150 MB no PC do operador; a janela nativa é a porta da
+# frente e o /app web vira fallback --webview). CI/release compilam o
+# padrão, então o artefato já nasce com ela. Renderer software (sem
+# GPU), acessibilidade (AccessKit) e bandeja do Slint.
+# `--no-default-features` gera o binário só-servidor enxuto.
+default = ["native"]
 native = ["dep:slint", "dep:qrcode"]
 
 [dependencies]

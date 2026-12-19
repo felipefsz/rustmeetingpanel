@@ -284,6 +284,9 @@ struct FetchError {
     /// failure is a rate limit (drives the friendly message and the
     /// `retryAfterSeconds`/`errorCode` fields of the response).
     retry_after_secs: Option<u64>,
+    /// The answer came from a stale cache (empty channel included):
+    /// the UI must not present it as confirmed current.
+    stale: bool,
 }
 
 impl FetchError {
@@ -293,6 +296,7 @@ impl FetchError {
             empty: false,
             stable_version: None,
             retry_after_secs: None,
+            stale: false,
         }
     }
     fn empty(message: String, stable_version: Option<String>) -> Self {
@@ -301,7 +305,11 @@ impl FetchError {
             empty: true,
             stable_version,
             retry_after_secs: None,
+            stale: false,
         }
+    }
+    fn empty_stale(message: String, stable_version: Option<String>, stale: bool) -> Self {
+        Self { stale, ..Self::empty(message, stable_version) }
     }
     fn rate_limited(retry_after_secs: u64) -> Self {
         Self {
@@ -309,6 +317,7 @@ impl FetchError {
             empty: false,
             stable_version: None,
             retry_after_secs: Some(retry_after_secs),
+            stale: false,
         }
     }
 }
@@ -451,7 +460,15 @@ fn header_str<'a>(headers: &'a reqwest::header::HeaderMap, name: &str) -> Option
 /// without a body download); a rate-limit answer (or an active
 /// backoff) serves the stale cache when there is one and only errors
 /// — friendly, with the wait — when there is nothing cached.
-async fn fetch_json(root: &Path, url: &str) -> Result<Value, FetchError> {
+/// Returns the body plus whether it is a stale cache answer (served
+/// because GitHub could not be asked: rate limit, network, 5xx). A
+/// stale answer must never be presented as "already up to date" —
+/// that is exactly how an Alpha install sat on an old run while a
+/// newer green run existed. `force` (the operator pressed check, or
+/// apply) skips the TTL window and revalidates with ETag right away;
+/// a 304 still costs no body and does not burn the quota the way a
+/// full answer does.
+async fn fetch_json(root: &Path, url: &str, force: bool) -> Result<(Value, bool), FetchError> {
     let _guard = update_cache_lock().lock().await;
     let mut cache = load_update_cache(root);
     let now = now_epoch();
@@ -460,18 +477,21 @@ async fn fetch_json(root: &Path, url: &str) -> Result<Value, FetchError> {
     let has_cache = !cached_body.is_null();
     // Clamp a future fetchedAt (clock moved backwards / hand-edited
     // cache): it must age from now, not freeze the entry as fresh.
-    let fetched_at = entry["fetchedAt"].as_u64().unwrap_or(0).min(now);
-    if has_cache && fetched_at > 0 && now - fetched_at < UPDATE_CACHE_TTL_SECS {
-        return Ok(cached_body);
+    let fetched_at = entry["fetchedAt"].as_u64().filter(|at| *at <= now).unwrap_or(0);
+    if !force && has_cache && fetched_at > 0 && now - fetched_at < UPDATE_CACHE_TTL_SECS {
+        return Ok((cached_body, false));
     }
     // Same clamp for the backoff: never longer than the 1h cap.
+    // A backoff further out than the 1h cap is a moved clock or a
+    // hand-edited cache: ignoring it beats a backoff that re-clamps
+    // to now+1h on every read and never ends.
     let limited_until = cache["rateLimitedUntil"]
         .as_u64()
-        .unwrap_or(0)
-        .min(now + 3600);
+        .filter(|until| *until <= now + 3600)
+        .unwrap_or(0);
     if limited_until > now {
         if has_cache {
-            return Ok(cached_body);
+            return Ok((cached_body, true));
         }
         return Err(FetchError::rate_limited(limited_until - now));
     }
@@ -485,7 +505,7 @@ async fn fetch_json(root: &Path, url: &str) -> Result<Value, FetchError> {
         Ok(response) => response,
         Err(e) => {
             if has_cache {
-                return Ok(cached_body);
+                return Ok((cached_body, true));
             }
             return Err(FetchError::failed(format!("Sem conexão com o GitHub: {e}")));
         }
@@ -494,7 +514,7 @@ async fn fetch_json(root: &Path, url: &str) -> Result<Value, FetchError> {
     if status == reqwest::StatusCode::NOT_MODIFIED && has_cache {
         cache["entries"][url]["fetchedAt"] = json!(now);
         save_update_cache(root, &cache);
-        return Ok(cached_body);
+        return Ok((cached_body, false));
     }
     if status == reqwest::StatusCode::FORBIDDEN || status == reqwest::StatusCode::TOO_MANY_REQUESTS
     {
@@ -509,13 +529,13 @@ async fn fetch_json(root: &Path, url: &str) -> Result<Value, FetchError> {
             cache["rateLimitedUntil"] = json!(now + wait);
             save_update_cache(root, &cache);
             if has_cache {
-                return Ok(cached_body);
+                return Ok((cached_body, true));
             }
             return Err(FetchError::rate_limited(wait));
         }
         // Plain 403: no backoff, stale cache still serves.
         if has_cache {
-            return Ok(cached_body);
+            return Ok((cached_body, true));
         }
         return Err(FetchError::failed(
             "GitHub respondeu erro (HTTP 403). Tente de novo em alguns minutos.".into(),
@@ -523,7 +543,7 @@ async fn fetch_json(root: &Path, url: &str) -> Result<Value, FetchError> {
     }
     if !status.is_success() {
         if has_cache && status.is_server_error() {
-            return Ok(cached_body);
+            return Ok((cached_body, true));
         }
         return Err(FetchError::failed(format!(
             "GitHub respondeu erro (HTTP {}). Tente de novo em alguns minutos.",
@@ -538,13 +558,13 @@ async fn fetch_json(root: &Path, url: &str) -> Result<Value, FetchError> {
     let body: Value = serde_json::from_str(&text)
         .map_err(|e| FetchError::failed(format!("Resposta inválida do GitHub: {e}")))?;
     cache["entries"][url] = json!({
-        "etag": etag, "fetchedAt": now, "body": body,
+        "etag": etag, "fetchedAt": now, "body": body.clone(),
     });
     if let Some(object) = cache.as_object_mut() {
         object.remove("rateLimitedUntil");
     }
     save_update_cache(root, &cache);
-    Ok(body)
+    Ok((body, false))
 }
 
 /// Stable selection from the shared releases list, pure for tests:
@@ -561,12 +581,13 @@ fn select_stable_release(list: &Value) -> Option<Offer> {
         .max_by_key(|offer| parse_semver(&offer.version))
 }
 
-async fn fetch_latest(root: &Path) -> Result<Offer, FetchError> {
-    let list = fetch_json(root, RELEASES_LIST_URL).await?;
-    select_stable_release(&list).ok_or_else(|| {
-        FetchError::empty(
+async fn fetch_latest(root: &Path, force: bool) -> Result<(Offer, bool), FetchError> {
+    let (list, stale) = fetch_json(root, RELEASES_LIST_URL, force).await?;
+    select_stable_release(&list).map(|offer| (offer, stale)).ok_or_else(|| {
+        FetchError::empty_stale(
             "Nenhuma versão estável publicada no GitHub ainda.".into(),
             None,
+            stale,
         )
     })
 }
@@ -600,8 +621,8 @@ fn select_dev_release(list: &Value) -> (Option<Offer>, Option<String>, bool) {
     (best, stable_version, any_dev)
 }
 
-async fn fetch_dev(root: &Path, current: &str) -> Result<Offer, FetchError> {
-    let list = fetch_json(root, RELEASES_LIST_URL).await?;
+async fn fetch_dev(root: &Path, current: &str, force: bool) -> Result<(Offer, bool), FetchError> {
+    let (list, stale) = fetch_json(root, RELEASES_LIST_URL, force).await?;
     let (best, stable_version, any_dev) = select_dev_release(&list);
     // No pre-release published yet: say so plainly (with the stable
     // version and where newer code builds live) instead of a generic
@@ -609,17 +630,18 @@ async fn fetch_dev(root: &Path, current: &str) -> Result<Offer, FetchError> {
     // the install, which is still offered as the way forward.
     if !any_dev {
         if let Some(offer) = best.filter(|offer| is_newer(&offer.version, current)) {
-            return Ok(offer);
+            return Ok((offer, stale));
         }
         let stable = stable_version.clone().unwrap_or_else(|| "?".into());
-        return Err(FetchError::empty(format!(
+        return Err(FetchError::empty_stale(format!(
             "Nenhuma versão de teste (pre-release) publicada ainda. A estável mais recente é v{stable}; builds mais novos do código estão no canal Alpha (Actions/main)."),
-            stable_version));
+            stable_version, stale));
     }
-    best.ok_or_else(|| {
-        FetchError::empty(
+    best.map(|offer| (offer, stale)).ok_or_else(|| {
+        FetchError::empty_stale(
             "Nenhuma versão de teste publicada no GitHub ainda.".into(),
             stable_version,
+            stale,
         )
     })
 }
@@ -709,19 +731,20 @@ fn parse_cargo_version(text: &str) -> Option<String> {
     None
 }
 
-async fn fetch_alpha(root: &Path) -> Result<Offer, FetchError> {
-    let list = fetch_json(root, ACTIONS_RUNS_URL).await?;
+async fn fetch_alpha(root: &Path, force: bool) -> Result<(Offer, bool), FetchError> {
+    let (list, mut stale) = fetch_json(root, ACTIONS_RUNS_URL, force).await?;
     let runs = select_alpha_runs(&list);
     // Newest green run whose Windows artifact is still alive; expired
     // artifacts (GitHub keeps them ~90 days) fall back to older runs.
     let mut fallback: Option<Offer> = None;
+    let newest_run = runs.first().map(|run| run.id);
     for run in runs.iter().take(5) {
         let url = format!(
             "https://api.github.com/repos/felipefsz/rustmeetingpanel/actions/runs/{}/artifacts",
             run.id
         );
-        let artifacts = match fetch_json(root, &url).await {
-            Ok(artifacts) => artifacts,
+        let artifacts = match fetch_json(root, &url, force).await {
+            Ok((artifacts, artifacts_stale)) => { stale |= artifacts_stale; artifacts }
             // Rate limited with nothing cached for this run: stop
             // instead of walking the remaining runs (the backoff in
             // fetch_json already prevents new requests, but the
@@ -752,15 +775,22 @@ async fn fetch_alpha(root: &Path) -> Result<Offer, FetchError> {
             zip: true,
         };
         if offer.asset_digest.is_some() {
-            return Ok(with_alpha_version(offer).await);
+            // An older run standing in for the newest (its artifact
+            // errored/expired/has no digest) is not confirmation
+            // that nothing newer exists.
+            stale |= offer.run_id != newest_run;
+            return Ok((with_alpha_version(offer).await, stale));
         }
         fallback.get_or_insert(offer);
     }
     match fallback {
-        Some(offer) => Ok(with_alpha_version(offer).await),
-        None => Err(FetchError::empty(
+        Some(offer) => {
+            let stale = stale || offer.run_id != newest_run;
+            Ok((with_alpha_version(offer).await, stale))
+        }
+        None => Err(FetchError::empty_stale(
             "Nenhum build Alpha disponível: nenhuma execução verde recente da main com o artefato do Windows (pode ter expirado). Use o canal Estável ou baixe manualmente no GitHub.".into(),
-            None)),
+            None, stale)),
     }
 }
 
@@ -788,11 +818,16 @@ async fn with_alpha_version(mut offer: Offer) -> Offer {
 
 /// The server decides the channel from the saved preference; the client
 /// never picks a tag or channel in the check/apply request.
-async fn fetch_for_channel(root: &Path, channel: &str, current: &str) -> Result<Offer, FetchError> {
+async fn fetch_for_channel(
+    root: &Path,
+    channel: &str,
+    current: &str,
+    force: bool,
+) -> Result<(Offer, bool), FetchError> {
     match channel {
-        "dev" => fetch_dev(root, current).await,
-        "alpha" => fetch_alpha(root).await,
-        _ => fetch_latest(root).await,
+        "dev" => fetch_dev(root, current, force).await,
+        "alpha" => fetch_alpha(root, force).await,
+        _ => fetch_latest(root, force).await,
     }
 }
 
@@ -886,14 +921,41 @@ fn write_installed_marker(root: &Path, offer: &Offer) -> std::io::Result<()> {
     std::fs::rename(&tmp, runtime.join("installed-build.json"))
 }
 
-/// Alpha is offered when the newest green run is newer than (or
-/// different from, when the installed run is unknown) the installed
-/// one — never a downgrade to an older run.
-fn alpha_offered(run_id: Option<u64>, installed_run: Option<u64>) -> bool {
+/// Alpha identity is run+sha, never the SemVer: the version stays
+/// 2.7.0 across many main builds, so equal versions say nothing.
+/// Offered when the newest green run is newer than the installed
+/// one, when the installed run is unknown, or when the run matches
+/// but the commit differs (rebuilt/re-run) — never a downgrade to
+/// an older run, even if its sha differs (that is a stale answer).
+fn sha_matches(a: Option<&str>, b: Option<&str>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) if a.len() >= 7 && b.len() >= 7 => {
+            let (a, b) = (a.to_ascii_lowercase(), b.to_ascii_lowercase());
+            a.starts_with(&b) || b.starts_with(&a)
+        }
+        _ => false,
+    }
+}
+
+fn sha_differs(a: Option<&str>, b: Option<&str>) -> bool {
+    a.is_some_and(|a| a.len() >= 7)
+        && b.is_some_and(|b| b.len() >= 7)
+        && !sha_matches(a, b)
+}
+
+fn alpha_offered(
+    run_id: Option<u64>,
+    installed_run: Option<u64>,
+    offer_sha: Option<&str>,
+    installed_sha: Option<&str>,
+) -> bool {
     match (run_id, installed_run) {
-        (Some(run), Some(installed)) => run > installed,
-        (Some(_), None) => true,
-        (None, _) => false,
+        (Some(run), Some(installed)) if run > installed => true,
+        (Some(run), Some(installed)) if run == installed => {
+            sha_differs(offer_sha, installed_sha)
+        }
+        (Some(_), None) => !sha_matches(offer_sha, installed_sha),
+        _ => false,
     }
 }
 
@@ -904,7 +966,12 @@ fn alpha_offered(run_id: Option<u64>, installed_run: Option<u64>) -> bool {
 /// already exists from the first non-stable apply).
 fn update_offered(offer: &Offer, current: &str, channel: &str, installed: &Installed) -> bool {
     match channel {
-        "alpha" => alpha_offered(offer.run_id, installed.run_id),
+        "alpha" => alpha_offered(
+            offer.run_id,
+            installed.run_id,
+            offer.sha.as_deref(),
+            installed.sha.as_deref(),
+        ),
         "dev" => is_newer(&offer.version, current),
         _ => {
             is_newer(&offer.version, current)
@@ -957,7 +1024,29 @@ fn fetch_error_response(failure: &FetchError) -> axum::response::Response {
     (StatusCode::BAD_GATEWAY, Json(body)).into_response()
 }
 
-pub async fn check(State(app): State<Arc<crate::AppState>>) -> axum::response::Response {
+pub async fn check(
+    State(app): State<Arc<crate::AppState>>,
+    headers: HeaderMap,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> axum::response::Response {
+    // The operator pressing "Verificar atualização" passes force=1:
+    // answer from GitHub now (ETag revalidation), not from the TTL
+    // cache — a cached run list from before the newest green run
+    // finished otherwise reports "already on the latest Alpha".
+    // Force needs same-site proof (a cross-site <img> must not burn
+    // the GitHub quota) and is debounced: repeated presses inside
+    // 30s reuse the just-revalidated cache.
+    static LAST_FORCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let force = params.get("force").is_some_and(|v| v == "1" || v == "true")
+        && csrf_ok(&headers)
+        && {
+            let now = now_epoch();
+            let last = LAST_FORCE.load(Ordering::SeqCst);
+            now.saturating_sub(last) >= 30
+                && LAST_FORCE
+                    .compare_exchange(last, now, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok()
+        };
     let current = env!("CARGO_PKG_VERSION");
     let snapshot = app.store.snapshot().await;
     let channel = channel_of(&snapshot);
@@ -972,8 +1061,8 @@ pub async fn check(State(app): State<Arc<crate::AppState>>) -> axum::response::R
         "buildSha": build_sha(),
         "buildRunId": build_run_id(),
     });
-    match fetch_for_channel(&app.root, channel, current).await {
-        Ok(offer) => {
+    match fetch_for_channel(&app.root, channel, current, force).await {
+        Ok((offer, stale)) => {
             let available = update_offered(&offer, current, channel, &installed);
             let mut body = base;
             body["prerelease"] = json!(offer.prerelease);
@@ -995,6 +1084,7 @@ pub async fn check(State(app): State<Arc<crate::AppState>>) -> axum::response::R
             body["sha"] = json!(offer.sha);
             body["runId"] = json!(offer.run_id);
             body["digestAvailable"] = json!(offer.asset_digest.is_some());
+            body["staleCache"] = json!(stale);
             body["empty"] = json!(false);
             Json(body).into_response()
         }
@@ -1004,6 +1094,7 @@ pub async fn check(State(app): State<Arc<crate::AppState>>) -> axum::response::R
             body["empty"] = json!(true);
             body["message"] = json!(failure.message);
             body["stableVersion"] = json!(failure.stable_version);
+            body["staleCache"] = json!(failure.stale);
             Json(body).into_response()
         }
         Err(failure) => fetch_error_response(&failure),
@@ -1377,11 +1468,13 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
     let snapshot = state.store.snapshot().await;
     let channel = channel_of(&snapshot);
     let installed = installed_identity(&state.root, current);
-    let offer = fetch_for_channel(&state.root, channel, current)
+    let (offer, stale) = fetch_for_channel(&state.root, channel, current, true)
         .await
         .map_err(|failure| failure.message)?;
     if !update_offered(&offer, current, channel, &installed) {
-        return Err(if channel == "alpha" {
+        return Err(if stale {
+            "Não consegui confirmar agora no GitHub se há build mais novo (limite de consultas ou rede); a última consulta guardada não mostra atualização. Tente de novo daqui a pouco.".into()
+        } else if channel == "alpha" {
             "Você já está no build Alpha mais recente da main.".into()
         } else {
             format!("Já está na versão mais recente ({current}).")
@@ -1781,11 +1874,31 @@ mod tests {
         assert!(alpha_artifact(&expired).is_none());
         // Offer: newer run than installed, or unknown installed run;
         // never the same run, never a downgrade.
-        assert!(alpha_offered(Some(101), Some(100)));
-        assert!(alpha_offered(Some(101), None));
-        assert!(!alpha_offered(Some(100), Some(100)));
-        assert!(!alpha_offered(Some(99), Some(100)));
-        assert!(!alpha_offered(None, None));
+        assert!(alpha_offered(Some(101), Some(100), None, None));
+        assert!(alpha_offered(Some(101), None, None, None));
+        assert!(!alpha_offered(Some(100), Some(100), None, None));
+        assert!(!alpha_offered(Some(99), Some(100), None, None));
+        assert!(!alpha_offered(None, None, None, None));
+        // Print case (2026-12-19): installed Alpha run of 18/12 and a
+        // newer green run of 19/12, BOTH version 2.7.0 — SemVer equal
+        // must not hide the newer build; identity is run+sha.
+        assert!(alpha_offered(
+            Some(50550873606),
+            Some(50419671165),
+            Some("5fc9fd1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+            Some("d8e5133bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+        ));
+        // Same run, different commit (rebuilt): offered. Same run and
+        // sha (short vs full): not. Older run, different sha: stale
+        // answer, never a downgrade.
+        assert!(alpha_offered(Some(100), Some(100), Some("aaaaaaa1"), Some("bbbbbbb2")));
+        assert!(!alpha_offered(
+            Some(100),
+            Some(100),
+            Some("d8e5133bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+            Some("d8e5133"),
+        ));
+        assert!(!alpha_offered(Some(99), Some(100), Some("aaaaaaa1"), Some("bbbbbbb2")));
         let mut alpha = offer("alpha", "2.7.0");
         alpha.run_id = Some(101);
         assert!(update_offered(

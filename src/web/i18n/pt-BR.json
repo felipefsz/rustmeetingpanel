@@ -891,6 +891,7 @@
     "updateEmptyDev": "Nenhuma versão de teste (pre-release) publicada ainda. A estável mais recente é v{version}; builds mais novos do código estão no canal Alpha (Actions/main).",
     "updateEmptyAlpha": "Nenhum build Alpha disponível: nenhuma execução verde recente da main com o artefato do Windows (pode ter expirado). Use o canal Estável ou baixe manualmente no GitHub.",
     "updateAlreadyAlpha": "Você já está no build Alpha mais recente da main.",
+    "updateStaleCache": "Não consegui confirmar agora no GitHub (limite de consultas ou rede). Pela última consulta guardada não há atualização, mas pode ter build mais novo. Tente de novo daqui a pouco.",
     "updateSourceStable": "Estável (Release)",
     "updateSourceDev": "Teste (pre-release)",
     "updateSourceAlpha": "Alpha (Actions/main)",

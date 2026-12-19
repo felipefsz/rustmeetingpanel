@@ -68,6 +68,7 @@
     "test:live-protections": "node ./tests/live-protections-static.cjs",
     "test:net-budget": "node ./tests/net-budget.cjs",
     "test:a11y-static": "node ./tests/a11y-static.cjs",
+    "test:favicon": "node ./tests/favicon-cache.cjs",
     "test:remote-presentation": "node ./tests/remote-presentation.cjs",
     "test:panel-presentation": "node ./tests/panel-presentation-static.cjs",
     "test:settings-org": "node ./tests/settings-organization.cjs",

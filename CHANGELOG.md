@@ -109,8 +109,13 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
   aparelhos, guid único CSPRNG, rota DELETE na tabela, Origin
   estrito, 429 JSON, frame-ancestors fora de painel/overlay).
 
-- Supervisor headless atrás de `--supervisor` e janela mínima nativa
-  Slint atrás de `--native` (feature `native`, renderer software):
+- **Janela nativa Slint é o padrão do exe** (feature `native` no
+  build padrão/CI/release): abrir o exe mostra a janela nativa, sem
+  WebView2 (~150 MB medidos no PC do operador viram só servidor +
+  janela software). WebView antiga só com `--webview` explícito;
+  `--server`/`--supervisor` e Linux sem display seguem headless;
+  autostart nasce na bandeja. Supervisor headless atrás de
+  `--supervisor` e janela nativa (também `--native`):
   status, abrir painel/overlay, reiniciar servidor, bandeja, Sobre com
   atribuição Slint. Visual no padrão do ui-kit web `/app` (mesma
   paleta, cards, raios, ícones e estados), tema claro/escuro por
@@ -121,8 +126,14 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
   Backup (liberar espaço, backup rápido, copiar diagnósticos, abrir
   pastas), testar OBS, confirmações bonitas pra reiniciar/encerrar/
   revogar/liberar, toast de feedback e atalhos Ctrl+1-4/Ctrl+R/F5/Esc.
-  Sem flag, comportamento atual idêntico; web e
-  WebView intactos. Detalhe e limites em `docs/APP-RUST-PLAN.md`.
+  Painel/overlay/remote web intactos. Detalhe e limites em
+  `docs/APP-RUST-PLAN.md`.
+- Alpha não prende mais em build velho: "Verificar atualização"
+  revalida no GitHub na hora (antes o cache de 5 min/limite de
+  consultas servia a lista antiga em silêncio e dizia "já está no
+  mais recente" mesmo com run nova verde); resposta guardada agora
+  avisa que não conseguiu confirmar, e a identidade do Alpha é
+  run+commit, nunca a versão (2.7.0 igual em vários builds).
 - Janela nativa ganha a aba **Reunião** (Fase 2 parcial): status ao
   vivo da timeline/parte atual e da próxima, exibir parte
   selecionada, preparar/pôr próxima parte, capa/ocultar e

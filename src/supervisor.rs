@@ -39,6 +39,10 @@ use std::time::{Duration, Instant};
 
 pub const FLAG_SUPERVISOR: &str = "--supervisor";
 pub const FLAG_NATIVE: &str = "--native";
+/// Fallback explícito: janela WebView antiga (/app no wry/tao).
+pub const FLAG_WEBVIEW: &str = "--webview";
+/// Só servidor, sem janela nenhuma (headless/CI/serviço).
+pub const FLAG_SERVER: &str = "--server";
 pub const FLAG_SERVER_CHILD: &str = "--server-child";
 /// Env que o supervisor põe no filho: pula instância-única/bandeja do
 /// `main` (quem manda é o pai) e liga a thread de EOF do stdin.

@@ -891,6 +891,7 @@
     "updateEmptyDev": "No testing version (pre-release) published yet. The latest stable is v{version}; newer code builds are on the Alpha channel (Actions/main).",
     "updateEmptyAlpha": "No Alpha build available: no recent green main run with the Windows artifact (it may have expired). Use the Stable channel or download manually from GitHub.",
     "updateAlreadyAlpha": "You are already on the latest Alpha build from main.",
+    "updateStaleCache": "Could not confirm with GitHub right now (rate limit or network). The last saved check shows no update, but a newer build may exist. Try again in a bit.",
     "updateSourceStable": "Stable (Release)",
     "updateSourceDev": "Testing (pre-release)",
     "updateSourceAlpha": "Alpha (Actions/main)",

@@ -460,6 +460,51 @@ pub(crate) fn port_busy_message(port: u16) -> String {
     format!("Porta {port} ocupada por outro programa. Feche o outro programa ou reinicie o computador e abra o Meeting Panel de novo.")
 }
 
+/// How this launch behaves. Native window is the default front door
+/// (2026-12-19: WebView2 cost ~150 MB on the operator PC); WebView is
+/// an explicit fallback, server-only stays for headless/health-check.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum LaunchMode {
+    ServerChild,
+    HeadlessSupervisor,
+    Native,
+    WebView,
+    ServerOnly,
+}
+
+fn launch_mode(args: &[String], no_tray_env: bool, has_display: bool) -> LaunchMode {
+    let has = |flag: &str| args.iter().any(|arg| arg == flag);
+    if has(supervisor::FLAG_SERVER_CHILD) {
+        return LaunchMode::ServerChild;
+    }
+    if has(supervisor::FLAG_SUPERVISOR) {
+        return LaunchMode::HeadlessSupervisor;
+    }
+    if has(supervisor::FLAG_WEBVIEW) {
+        return LaunchMode::WebView;
+    }
+    // Health-check do self-update e CI sobem com NO_TRAY: nunca janela.
+    if has(supervisor::FLAG_SERVER) || no_tray_env {
+        return LaunchMode::ServerOnly;
+    }
+    if has(supervisor::FLAG_NATIVE) || has_display {
+        return LaunchMode::Native;
+    }
+    // Linux sem display (serviço/SSH): servidor puro, sem tentar janela.
+    LaunchMode::ServerOnly
+}
+
+fn has_display() -> bool {
+    #[cfg(windows)]
+    {
+        true
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some()
+    }
+}
+
 fn main() {
     // Launched by the OS autostart entry: tray/server only, never a
     // window or browser tab at logon (also when already running).
@@ -469,38 +514,51 @@ fn main() {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(9387);
-    // Supervisor/janela nativa (Fase 1a/1b, docs/APP-RUST-PLAN.md):
-    // opt-in por flag; sem flag o comportamento abaixo é o de sempre.
     // Só a flag liga o modo filho. O env é só marcador: ele é herdado
     // por processos que o servidor lança (self-update relança o exe
     // novo) e, se ligasse o modo filho, o servidor atualizado nasceria
     // vigiando o pipe do supervisor antigo e morreria com ele.
-    let supervised_child = args.iter().any(|arg| arg == supervisor::FLAG_SERVER_CHILD);
-    if supervised_child {
+    let mode = launch_mode(
+        &args,
+        std::env::var_os("MEETINGPANEL_NO_TRAY").is_some(),
+        has_display(),
+    );
+    if mode == LaunchMode::ServerChild {
         // Filho do supervisor: sem instância-única/bandeja/navegador
         // próprios; encerra quando o pipe do pai fechar (anti-órfão).
         supervisor::watch_parent_pipe();
         run_server(port, autostart);
         return;
     }
-    if args.iter().any(|arg| arg == supervisor::FLAG_SUPERVISOR || arg == supervisor::FLAG_NATIVE) {
+    if matches!(mode, LaunchMode::Native | LaunchMode::HeadlessSupervisor) {
+        // Segunda abertura: foca a janela existente, não sobe outra.
+        if std::env::var_os("MEETINGPANEL_RESTART").is_none()
+            && instance::health(port).is_some()
+        {
+            if !autostart {
+                instance::focus_existing(port);
+            }
+            return;
+        }
         let config = supervisor::Config {
             exe: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("meetingpanel")),
             port,
             root: resolve_root(),
             autostart,
-            native: args.iter().any(|arg| arg == supervisor::FLAG_NATIVE),
+            native: mode == LaunchMode::Native,
         };
-        let code = if args.iter().any(|arg| arg == supervisor::FLAG_NATIVE) {
+        let code = if mode == LaunchMode::Native {
             #[cfg(feature = "native")]
             {
                 native_ui::run(config)
             }
             #[cfg(not(feature = "native"))]
             {
-                eprintln!("meetingpanel: esta build não tem a janela nativa; recompile com `cargo build --features native` ou use --supervisor.");
-                let _ = config;
-                2
+                // Build só-servidor (--no-default-features): sem janela
+                // nativa compilada, o supervisor headless mantém o
+                // servidor no ar em vez de falhar a abertura.
+                eprintln!("meetingpanel: esta build não tem a janela nativa; subindo só o servidor (painel no navegador).");
+                supervisor::run_headless(config)
             }
         } else {
             supervisor::run_headless(config)
@@ -511,17 +569,14 @@ fn main() {
         if autostart {
             return;
         }
-        // Second launch: the first instance is the server; focus its
-        // native window when it has one, else open the panel.
         instance::focus_existing(port);
         return;
     }
-    // Windows: server on a worker thread, tray + event loop on the main
-    // thread (Win32 window affinity). Elsewhere the server is the app.
+    // --webview (fallback explícito): Windows abre a janela WebView
+    // antiga; fora do Windows não há WebView, só o servidor.
     #[cfg(windows)]
-    if std::env::var_os("MEETINGPANEL_NO_TRAY").is_none() {
+    if mode == LaunchMode::WebView {
         std::thread::spawn(move || {
-            // A dead server must not leave a zombie tray icon behind.
             if std::panic::catch_unwind(move || run_server(port, autostart)).is_err() {
                 eprintln!("meetingpanel: o servidor parou com erro; veja storage/meetingpanel.log.");
             }
@@ -1093,7 +1148,7 @@ fn cache_control_for(status: StatusCode) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{cache_control_for, cache_path_allowed, choose_root, error_code, is_svg_path,
+    use super::{launch_mode, LaunchMode, cache_control_for, cache_path_allowed, choose_root, error_code, is_svg_path,
         is_json_content_type, jw_icons_font_response,
         sweep_part_files,
         migrate_storage_if_needed};
@@ -1281,5 +1336,21 @@ mod tests {
         assert_eq!(error_code("A URL da imagem deve usar HTTPS."), "mediaLinkInvalid");
         assert_eq!(error_code("Não foi possível baixar uma imagem válida da URL informada."), "mediaDownloadFailed");
         assert_eq!(error_code("Use vídeo MP4, M4V, WebM, Ogg ou imagem JPG, PNG, WebP."), "mediaTypeUnsupported");
+    }
+    #[test]
+    fn launch_mode_native_is_default_webview_is_explicit_fallback() {
+        let args = |flags: &[&str]| flags.iter().map(|f| f.to_string()).collect::<Vec<_>>();
+        // Sem flag, com display: janela nativa (nunca WebView).
+        assert_eq!(launch_mode(&args(&[]), false, true), LaunchMode::Native);
+        assert_eq!(launch_mode(&args(&["--autostart"]), false, true), LaunchMode::Native);
+        assert_eq!(launch_mode(&args(&["--native"]), false, false), LaunchMode::Native);
+        // Fallbacks explícitos.
+        assert_eq!(launch_mode(&args(&["--webview"]), false, true), LaunchMode::WebView);
+        assert_eq!(launch_mode(&args(&["--server"]), false, true), LaunchMode::ServerOnly);
+        assert_eq!(launch_mode(&args(&["--supervisor"]), false, true), LaunchMode::HeadlessSupervisor);
+        // Health-check/CI (NO_TRAY) e Linux sem display: só servidor.
+        assert_eq!(launch_mode(&args(&[]), true, true), LaunchMode::ServerOnly);
+        assert_eq!(launch_mode(&args(&[]), false, false), LaunchMode::ServerOnly);
+        assert_eq!(launch_mode(&args(&["--server-child"]), false, true), LaunchMode::ServerChild);
     }
 }

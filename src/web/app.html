@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f6f5f2">
 <title>Meeting Panel</title>
-<link rel="icon" href="/icons/icon-192.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=logo-b">
 <script src="/mobile-kit.js"></script>
 <link rel="stylesheet" href="/ui-kit.css">
 <link rel="stylesheet" href="/mobile-kit.css">
@@ -714,7 +714,7 @@ $("checkUpdate").addEventListener("click", async () => {
   $("checkUpdate").disabled = true;
   set("updateMsg", "Consultando o GitHub…");
   try {
-    const r = await fetch("/api/update/check");
+    const r = await fetch("/api/update/check?force=1", { headers: { "X-MeetingPanel-Action": "1" } });
     const d = await r.json();
     if (!d.ok) throw new Error(MobileKit.errorText(d, MobileKit.isEn() ? "Update check failed. Check the internet and try again." : "Falha na consulta."));
     if (d.empty) {
@@ -728,6 +728,11 @@ $("checkUpdate").addEventListener("click", async () => {
         : "";
       set("updateMsg", "Versão " + (d.latestVersion || d.currentVersion) + " disponível (" + d.channel + ")." + alpha + date + size + " Atual: " + d.currentVersion + ".");
       $("applyUpdate").hidden = false;
+    } else if (d.staleCache) {
+      set("updateMsg", MobileKit.isEn()
+        ? "Could not confirm with GitHub right now (rate limit or network). The last saved check shows no update, but a newer build may exist. Try again in a bit."
+        : "Não consegui confirmar agora no GitHub (limite de consultas ou rede). Pela última consulta guardada não há atualização, mas pode ter build mais novo. Tente de novo daqui a pouco.");
+      $("applyUpdate").hidden = true;
     } else {
       set("updateMsg", d.channel === "alpha"
         ? "Já está no build Alpha mais recente da main (" + d.currentVersion + ")."

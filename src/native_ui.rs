@@ -3801,6 +3801,16 @@ fn update_check_text(d: &Value, lang: &str) -> (String, bool) {
             format!("Versão {latest} disponível ({channel}).{alpha}{date}{size} Atual: {current}.")
         };
         (text, true)
+    } else if bool_of(d, "staleCache") {
+        (
+            tr(
+                lang,
+                "Não consegui confirmar agora no GitHub (limite de consultas ou rede). Pela última consulta guardada não há atualização, mas pode ter build mais novo. Tente de novo daqui a pouco.",
+                "Could not confirm with GitHub right now (rate limit or network). The last saved check shows no update, but a newer build may exist. Try again in a bit.",
+            )
+            .into(),
+            false,
+        )
     } else {
         let current = text_of(d, "currentVersion");
         let text = if text_of(d, "channel") == "alpha" {
@@ -4764,7 +4774,7 @@ impl Worker {
                 let result = self.guard_running(&lang).and_then(|()| {
                     self.api(
                         "GET",
-                        "/api/update/check",
+                        "/api/update/check?force=1",
                         None,
                         Duration::from_secs(60),
                         &lang,

@@ -439,6 +439,14 @@ function getUserScale() {
     return Number.isFinite(scale) && scale > 0 ? scale : 1;
 }
 
+// Titles keep priority when a scene must shrink to fit: their slack
+// counts half, so descriptions/labels step down first.
+function shrinkWeight([element, value, minimum]) {
+    const isTitle = element === nodes.partTitle || element === nodes.studyTitle
+        || element === nodes.coverDate;
+    return (value - minimum) * (isTitle ? 0.5 : 1);
+}
+
 function fitPartText() {
     if (overlay.classList.contains("is-hidden") || overlay.dataset.mode !== "part") return;
     const hasImage = nodes.partLayout.dataset.hasImage === "true";
@@ -447,15 +455,15 @@ function fitPartText() {
     const sizes = isStudy
         ? [
             [nodes.partTitle, (hasImage ? 64 : 72) * scale, 38 * scale],
-            [nodes.studyBook, 30 * scale, 21 * scale],
-            [nodes.studyContext, 34 * scale, 23 * scale],
-            [nodes.studyTitle, (hasImage ? 49 : 56) * scale, 30 * scale],
-            [nodes.partDuration, 31 * scale, 23 * scale],
-            [nodes.partDetail, 30 * scale, 21 * scale]
+            [nodes.studyBook, 38 * scale, 28 * scale],
+            [nodes.studyContext, 42 * scale, 30 * scale],
+            [nodes.studyTitle, (hasImage ? 54 : 60) * scale, 34 * scale],
+            [nodes.partDuration, 38 * scale, 28 * scale],
+            [nodes.partDetail, 40 * scale, 30 * scale]
         ]
         : [
             [nodes.partTitle, (hasImage ? 80 : 86) * scale, 34 * scale],
-            [nodes.partDetail, (hasImage ? 34 : 38) * scale, 26 * scale]
+            [nodes.partDetail, (hasImage ? 44 : 48) * scale, 32 * scale]
         ];
     sizes.forEach(([element, value]) => {
         element.style.fontSize = value + "px";
@@ -464,7 +472,7 @@ function fitPartText() {
     while (overflows(nodes.partCopy) && guard < 160) {
         const adjustable = sizes
             .filter(([element, value, minimum]) => element.textContent.trim() && value > minimum)
-            .sort((a, b) => b[1] - b[2] - (a[1] - a[2]));
+            .sort((a, b) => shrinkWeight(b) - shrinkWeight(a));
         if (!adjustable.length) break;
         const target = adjustable[0];
         target[1] -= scale;
@@ -531,14 +539,16 @@ function fitCoverText() {
     const scale = getUserScale()
         * (window.innerHeight > window.innerWidth ? Math.min(1, window.innerWidth / 1080) : 1);
     const targets = [
+        [document.querySelector(".cover-label"), 38 * scale, 26 * scale],
         [nodes.coverDate, 100 * scale, 42 * scale],
-        [nodes.coverScripture, 64 * scale, 28 * scale],
-        [nodes.coverPublication, 27 * scale, 17 * scale]
+        [document.querySelector(".cover-reading > p"), 36 * scale, 24 * scale],
+        [nodes.coverScripture, 72 * scale, 32 * scale],
+        [nodes.coverPublication, 36 * scale, 24 * scale]
     ];
     targets.forEach(([element, size]) => { element.style.fontSize = `${size}px`; });
     let guard = 0;
     while (overflows(copy) && guard++ < 180) {
-        const target = targets.filter(([element, size, min]) => element.textContent.trim() && size > min).sort((a, b) => (b[1] - b[2]) - (a[1] - a[2]))[0];
+        const target = targets.filter(([element, size, min]) => element.textContent.trim() && size > min).sort((a, b) => shrinkWeight(b) - shrinkWeight(a))[0];
         if (!target) break;
         target[1] -= scale;
         target[0].style.fontSize = `${target[1]}px`;

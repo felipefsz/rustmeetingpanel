@@ -51,3 +51,9 @@ escuro) e as faixas mantêm as cores das seções nos dois temas.
 - Não recolorir fora da paleta, não girar, não aplicar sombra/gradiente.
 - Wordmark ao lado: "Meeting" em negrito + "Panel" regular, mesma família
   do painel (Segoe UI / Helvetica Neue / Arial).
+
+- Favicon/PWA: a URL do ícone é versionada (`/icons/icon-192.png?v=logo-b`,
+  token `ICON_CACHE_VERSION` em `src/icons.rs`) porque o navegador guarda o
+  ícone da aba por URL além do `max-age`; trocar a logo sem trocar o token
+  mantém o ícone antigo na aba. Ao mudar a logo desenhada, bumpar o token
+  (HTML, manifest e `sw.js` juntos; `tests/favicon-cache.cjs` confere).

@@ -36,9 +36,9 @@
 .cover-output-frame .cover-reading > p,
 .cover-output-frame .cover-publication {
     margin: 0;
-    font-size: calc(31px * var(--user-type-scale, 1));
+    font-size: calc(38px * var(--user-type-scale, 1));
+    letter-spacing: 0.1em;
     font-weight: 700;
-    letter-spacing: 0.125em;
     line-height: 1.15;
     text-transform: uppercase;
 }
@@ -56,11 +56,11 @@
 }
 
 .cover-output-frame .cover-reading > p {
-    font-size: calc(26px * var(--user-type-scale, 1));
+    font-size: calc(36px * var(--user-type-scale, 1));
 }
 
 .cover-output-frame .cover-reading > strong {
-    font-size: calc(64px * var(--user-type-scale, 1));
+    font-size: calc(72px * var(--user-type-scale, 1));
     line-height: 1.05;
 }
 
@@ -75,7 +75,7 @@
 }
 
 .cover-output-frame .cover-publication {
-    font-size: calc(27px * var(--user-type-scale, 1));
+    font-size: calc(36px * var(--user-type-scale, 1));
 }
 
 .cover-output-frame .cover-art-wrap {
@@ -169,7 +169,7 @@
 .yeartext-label {
     margin: 0;
     color: var(--month-accent, #577375);
-    font-size: calc(clamp(20px, 1.7vw, 32px) * var(--user-type-scale, 1));
+    font-size: calc(clamp(24px, 2.1vw, 40px) * var(--user-type-scale, 1));
     font-weight: 700;
     letter-spacing: 0.22em;
     text-transform: uppercase;
@@ -194,7 +194,7 @@
 .yeartext-reference {
     margin: clamp(24px, 4vh, 44px) 0 0;
     font-family: var(--serif, Cambria, Georgia, serif);
-    font-size: calc(clamp(26px, 2.6vw, 50px) * var(--user-type-scale, 1));
+    font-size: calc(clamp(30px, 2.9vw, 56px) * var(--user-type-scale, 1));
     font-weight: 700;
     color: var(--month-meta, #686868);
 }
@@ -218,5 +218,6 @@ body[data-motion="reduced"] .scene.is-entering .yeartext-rule {
 @media (max-aspect-ratio: 1/1) {
     .yeartext-layout { padding: 9vh 8vw; }
     .yeartext-quote { max-width: 92vw; font-size: calc(clamp(32px, 7.6vw, 72px) * var(--user-type-scale, 1)); }
-    .yeartext-reference { font-size: calc(clamp(24px, 5vw, 46px) * var(--user-type-scale, 1)); }
+    .yeartext-label { font-size: calc(clamp(20px, 3.4vw, 38px) * var(--user-type-scale, 1)); }
+    .yeartext-reference { font-size: calc(clamp(28px, 5.4vw, 52px) * var(--user-type-scale, 1)); }
 }
