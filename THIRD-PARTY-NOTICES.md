@@ -12,6 +12,11 @@ Sobre da janela mostra o widget `AboutSlint` e este aviso fica no
 repositório. As outras vias (GPLv3/comercial) não são usadas.
 Upstream: https://github.com/slint-ui/slint
 
+Transitivas do Slint com licença própria a citar: `arrayref`
+(BSD-2-Clause, via tiny-skia/resvg) e `ksni` (Unlicense, bandeja
+Linux). As demais transitivas são MIT/Apache-2.0 e afins, conferidas
+no CI pelo `cargo deny`.
+
 ## Plyr
 
 Path: `src/web/vendor/plyr/`. Player de vídeo selecionável no painel e no
@@ -122,7 +127,7 @@ SOFTWARE.
 O `meetingpanel.exe` embute as crates abaixo (versões exatas no
 `Cargo.lock` versionado; licenças conferidas nos metadados de cada
 crate). Dependências transitivas seguem as licenças dos respectivos
-upstreams, auditadas no CI (`cargo audit`).
+upstreams, auditadas no CI (`cargo audit` e `cargo deny`).
 
 Diretas, todos os alvos:
 
