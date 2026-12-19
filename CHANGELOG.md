@@ -2,7 +2,7 @@
 
 Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, major só quebrando contrato; sem pular número nas releases).
 
-## v2.7.0 (em desenvolvimento; versão pública: 2.6.0)
+## v2.7.0
 
 - Rodada 7: capa↔texto suave sem bounce, lower da barra até a direita
   sem cortar letras, título de imagem em destaque, barra de mídia baixa,

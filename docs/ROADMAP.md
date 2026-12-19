@@ -1,6 +1,6 @@
-# Roteiro — Meeting Panel (pública v2.6.0, dev v2.7.0)
+# Roteiro — Meeting Panel (pública v2.7.0)
 
-Atualizado 2026-12-16 (v2.6.0 publicada; v2.7.0 em desenvolvimento). Rust oficial na `main`, PS1 legado em `legacy/ps1/`. Camadas 0–5 fechadas no essencial. Funcional primeiro; Android é luxo pra depois (pausado).
+Atualizado 2026-12-18 (v2.7.0 publicada, CI run #121 verde). Rust oficial na `main`, PS1 legado em `legacy/ps1/`. Camadas 0–5 fechadas no essencial. Funcional primeiro; Android é luxo pra depois (pausado).
 
 Versão (SemVer disciplinado, como praticado): minor ao fechar
 camada ou bloco substancial — 2.1 = Camada 1 (não publicada separada),
@@ -49,7 +49,7 @@ sobe versão.
 - [x] Primeira execução: dica com ação para configurar congregação/circuito.
 - [x] Hierarquia única de status: Pronto / Atualizando / Cache / Falhou.
 - [x] Ações destrutivas com confirmação (excluir mídia) e undo de restore.
-- [x] Modo ensaio: portão no servidor, overlay/OBS bloqueados, selo persistente.
+- [x] Modo ensaio existiu até a 2.6.0; removido da UI na 2.7.0 (backend oculto).
 - [x] Relatório pós-reunião copiável: planejado vs real agregado.
 
 ## Camada 4 — Integrações
@@ -76,7 +76,7 @@ sobe versão.
       diretos, requisitos e aviso não-oficial; prints reais via
       scripts/screenshots.cjs (assets da release, fora do repo).
 
-## Bloco v2.7.0 (em desenvolvimento)
+## Bloco v2.7.0 (publicada)
 - [x] Cânticos na timeline (tempo desde o play, último encerra, sem
       duplicar inicial, nomenclatura "Cântico N. Nome"), preview
       sincronizado com o overlay, mídias ao trocar de semana, cache
@@ -87,8 +87,8 @@ sobe versão.
       de assembleia/Celebração/congresso automáticas do hub, WOL
       atualiza ao iniciar, configurações reorganizadas.
 - [x] Canal Alpha (build do Actions) ao lado de Estável/Teste.
-- [ ] CI verde, teste do Andrey no PC/OBS/celular, conferência de
-      todos os .md e publicação por ele.
+- [x] CI verde (run #121), teste do Andrey, conferência de todos os
+      .md e publicação por ele.
 
 ## Bloco v2.6.0 (publicada)
 - [x] Iniciar com o Windows/Linux (opt-in), SignPath (preparação),

@@ -1,8 +1,8 @@
 # Estado do porte Rust (histórico; corte feito)
 
 > **Histórico pré-corte (PowerShell).** Estado atual: Rust oficial na
-> `main` (PS1 legado em `legacy/ps1/`), v2.7.0 em desenvolvimento
-> (pública: 2.6.0), camadas 0–5 fechadas no essencial, Android pausado.
+> `main` (PS1 legado em `legacy/ps1/`), v2.7.0 pública
+> (pública: 2.7.0), camadas 0–5 fechadas no essencial, Android pausado.
 > Onde este texto divergir do código, vale o código (`src/*.rs`) e
 > `docs/ROADMAP.md` / `docs/API-INVENTORY.md`.
 
@@ -31,5 +31,5 @@ remote no celular funcionando. CI verde; cargo test 95/95; clippy limpo.
 Rust oficial, Cargo na raiz, PS1 em `legacy/ps1/`. O corte foi a
 **v2.0.0**; a v2.0.1 foi a Camada 0 (correções pós-corte). Releases no
 GitHub (sem pasta `releases/` no repo): `v2.0.0`/`v2.0.1` (exe+Linux) e
-`v1.1.0-ps1` (legado). Depois: 2.2.0, 2.3.0, 2.4.0, 2.5.0 e 2.6.0 publicadas; 2.7.0 em
+`v1.1.0-ps1` (legado). Depois: 2.2.0, 2.3.0, 2.4.0, 2.5.0 e 2.6.0 e 2.7.0 publicadas;
 desenvolvimento.

@@ -1,8 +1,8 @@
 # Meeting Panel - Documentação Completa do Projeto
 
 > **Histórico pré-corte (PowerShell).** Estado atual: Rust oficial na
-> `main` (PS1 legado em `legacy/ps1/`), v2.7.0 em desenvolvimento
-> (pública: 2.6.0), camadas 0–5 fechadas no essencial, Android pausado.
+> `main` (PS1 legado em `legacy/ps1/`), v2.7.0 pública
+> (pública: 2.7.0), camadas 0–5 fechadas no essencial, Android pausado.
 > Onde este texto divergir do código, vale o código (`src/*.rs`) e
 > `docs/ROADMAP.md` / `docs/API-INVENTORY.md`.
 
@@ -10,7 +10,7 @@
 ## Visão Geral
 
 - **Nome do Projeto**: Meeting Panel - Reunião do Meio de Semana e Fim de Semana
-- **Versão Atual**: 2.7.0 (em desenvolvimento; pública: 2.6.0)
+- **Versão Atual**: 2.7.0 (publicada)
 - **Objetivo**: Painel local para OBS Studio exibir conteúdo de reuniões
 - **Público‑alvo**: Condutores de reuniões nas congregações
 - **Principais Funcionalidades**:
@@ -547,7 +547,7 @@ Documenta arquitetura completa de vídeo.
 
 ### Project Quick Start
 - Path: `<repo-root>`
-- Current version: 2.7.0 in development (public: 2.6.0)
+- Current version: 2.7.0 (public)
 - Port: 9387
 - Language: Rust (backend oficial na main, `src/*.rs`; PS1 legado em `legacy/ps1/`), HTML/CSS/JS (frontend)
 - No runtime frameworks; npm is used for checks and tests only

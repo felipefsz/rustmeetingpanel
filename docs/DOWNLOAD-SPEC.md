@@ -3,8 +3,7 @@
 Fontes históricas (PowerShell legado): `legacy/ps1/server/MediaDownload.ps1`,
 `legacy/ps1/server/Cache.ps1`, `legacy/ps1/server/Net.ps1`; toast em
 `src/web/panel.js`. Objetivo original: portar sem mudar comportamento.
-O Rust é o servidor oficial na `main` (pública 2.6.0, 2.7.0 em
-desenvolvimento); o texto PS1 abaixo é histórico/contrato, e o estado
+O Rust é o servidor oficial na `main` (pública 2.7.0); o texto PS1 abaixo é histórico/contrato, e o estado
 vigente é a seção final.
 Vídeos da reunião (cânticos e partes) baixam em segundo plano após a semana
 carregar; painel e overlay tocam do disco, fora do caminho ao vivo.

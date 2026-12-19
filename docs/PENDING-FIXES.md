@@ -1,6 +1,6 @@
 # Pendências dos críticos (não ignorar)
 
-Atualizado 2026-12-16 (v2.7.0 em desenvolvimento; pública 2.6.0; camadas 0–5 fechadas no essencial). Varredura original do port: 2026-12-14. Itens riscados
+Atualizado 2026-12-18 (v2.7.0 publicada; camadas 0–5 fechadas no essencial). Varredura original do port: 2026-12-14. Itens riscados
 foram verificados no código/testes; o restante é o que falta de verdade.
 
 ## Engenharia

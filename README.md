@@ -1,10 +1,10 @@
 # Meeting Panel - Reuniões de Meio de Semana e Fim de Semana
 
-**v2.7.0** (em desenvolvimento; versão pública: 2.6.0)
+**v2.7.0**
 
 Painel local para anunciar, no OBS Studio, a capa da semana, as partes das reuniões, o relógio, mídia e até quatro pessoas. O conteúdo oficial pode ser carregado em português ou inglês.
 
-> **Estado atual:** v2.6.0 publicada; v2.7.0 em desenvolvimento — backend **Rust oficial** (Cargo na raiz, `meetingpanel.exe` único). PowerShell v1.1.0 arquivado em `legacy/ps1/` e como pacote baixável nas Releases. Testes Rust: 201/201 local na última rodada; CI pendente (`cargo test` na raiz).
+> **Estado atual:** v2.7.0 publicada — backend **Rust oficial** (Cargo na raiz, `meetingpanel.exe` único). PowerShell v1.1.0 arquivado em `legacy/ps1/` e como pacote baixável nas Releases. Testes Rust: 217/217; CI verde run #121 (`d8e5133`) (`cargo test` na raiz).
 
 ## Como iniciar
 
@@ -31,7 +31,9 @@ Por padrão o painel e a fonte funcionam no mesmo PC, só em loopback (`127.0.0.
 - **Perfis de congregação:** 2 ou mais congregações no mesmo PC, com tela de escolha estilo Netflix, troca pelo cabeçalho e circuito com grupo A/B; o cadastro atual migra sozinho para o primeiro perfil e trocar com reunião ao vivo pede confirmação.
 - **Calendários:** visita do viajante, congresso (3 dias) e assembleia no mesmo seletor de calendário da semana, com selo do evento mais próximo (inclui Celebração).
 - **Guia rápido:** `/guide` embutido no exe (offline, PT/EN), ligado do cabeçalho do painel e da página de download.
-- **Modo ensaio:** nada vai ao ar — overlay e troca de cena do OBS bloqueados no servidor, com selo ENSAIO no painel/remoto.
+- **Fluxo guiado (2.7.0):** temporizador inicial de 5 min (configurável, auto no horário do hub/manual) → capa ↔ texto do ano em loop (configurável, fundo branco, sem logo) → cântico → comentários iniciais automáticos; finais só após o estudo, comentários na conta do ritmo.
+- **Áudio único:** painel só soa sem overlay; overlay aberto assume na mesma minutagem (um dono eleito, sem duplicar).
+- **Selecionar ≠ atualizar:** setas/menu só selecionam com algo no ar; Exibir vira Atualizar em mídia, parte e lower thirds. Remote com fluxo guiado, long-press e linha do tempo.
 - **Checklist pré-reunião:** verificação pontual (semana, cache, fontes, mídias, oradores, servidor, OBS) com resumo honesto do que não dá para verificar.
 - **Relatório pós-reunião:** planejado × real × estouro por parte, copiável, em PT/EN.
 - **Descoberta na rede local (mDNS):** opt-in, desligada por padrão; ajuda o celular a achar o PC sem digitar IP.
@@ -127,7 +129,7 @@ Identificadores internos, nomes de arquivos e pastas ficam em inglês. Os textos
 
 ## Versões
 
-A versão pública atual é `2.6.0`. As versões públicas seguem o formato `x.y.z` (semver). O número inteiro `version` em `storage/state.json` é uma migração interna do formato dos dados e pode mudar independentemente.
+A versão pública atual é `2.7.0`. As versões públicas seguem o formato `x.y.z` (semver). O número inteiro `version` em `storage/state.json` é uma migração interna do formato dos dados e pode mudar independentemente.
 
 As versões são publicadas nas Releases do GitHub (Windows e Linux juntos):
 `meetingpanel.exe` + binário Linux; instalador NSIS sem admin, AppImage,

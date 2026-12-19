@@ -339,7 +339,7 @@ Configurações, mobile 390px e overlay (crossfade, dip, QR/timer, graça de pol
   deslizante → rail/SideNav em tablet, top menu, dock contextual no remote,
   movimento `--motion-*` igual ao do painel) + `ui-kit.css`, sem
   `ui-kit.js`. App: Início/Parear/Servidor/Mais via `/api/app/status`;
-  remote: controle view/operate com selos de conexão/no-ar/ensaio.
+  remote: controle view/operate com selos de conexão/no-ar.
 - `pair.html` (`/pair`): idem, formulário mínimo de pareamento.
 - `sw.js`: cache só do shell (remote/pair/ui-kit.css/mobile-kit/manifest/ícones);
   `/api/*` e `/cache/*` sempre rede. Em LAN HTTP não é secure context e

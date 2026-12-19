@@ -599,3 +599,6 @@ nao esconder uma acao operacional.
   abre ao passar o mouse. O destaque unico hover/teclado ja cobre o resto.
 - **Headroom:** cabecalho fixo que some ao rolar nao entra: em operacao o
   operador precisa do estado sempre visivel; esconder chrome custa atencao.
+
+## Movimento 2.7.0
+- Lower/título crescem da barra vertical até a direita, sem bounce, sincronizados; capa↔texto do ano crossfade suave; transições de mídia esmaecem.

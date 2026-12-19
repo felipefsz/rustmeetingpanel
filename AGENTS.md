@@ -8,7 +8,7 @@ v1.1.0 é legado arquivado em `legacy/ps1/`, sem manutenção. O frontend é
 HTML, CSS e JavaScript sem framework de runtime, embutido no exe; não quebre
 o contrato de API. npm é usado apenas para validação e testes. O conteúdo
 JW/WOL é obtido em fontes oficiais e mantido no cache local conforme a
-configuração. Versão em desenvolvimento: v2.7.0 (pública: 2.6.0).
+configuração. Versão atual: v2.7.0.
 
 > **REGRA DE RELEASE (Andrey): antes de atualizar/publicar qualquer versão,
 > conferir TODOS os `.md` do projeto e coisas do tipo — README, CHANGELOG,
@@ -29,7 +29,7 @@ configuração. Versão em desenvolvimento: v2.7.0 (pública: 2.6.0).
 - **Versões**: SemVer sem pular número nas releases; minor só com conteúdo
   substancial (se estiver pouco, acumule na mesma versão). Release sempre
   Windows+Linux juntos, texto PT e EN separados por uma linha `---`;
-  Andrey publica manualmente. Estado: pública **2.6.0**, dev **2.7.0**.
+  Andrey publica manualmente. Estado: pública **2.7.0**.
 - **Modo de trabalho**: "continuar" = sequência com subagentes em paralelo
   + críticos de engenharia sênior e de design produto/UI/UX a cada fase,
   testes no terminal sempre, push por bloco, não ignorar erros, funcional
@@ -175,7 +175,7 @@ local diferente.
   do GitHub do projeto com digest SHA-256 da API, health-check e
   rollback (`.old.exe`); sem digest, falha fechado; nenhum token
   embutido (Alpha baixa o ZIP via nightly.link).
-- Valide com `cargo test` na raiz (201/201 local na última rodada; CI pendente) e clippy `-D warnings`;
+- Valide com `cargo test` na raiz (217/217; CI verde run #121 (`d8e5133`)) e clippy `-D warnings`;
   dependência nova exige justificativa em `docs/DEPENDENCIES.md` e aviso em
   `THIRD-PARTY-NOTICES.md`.
 

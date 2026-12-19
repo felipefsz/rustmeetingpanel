@@ -35,7 +35,7 @@ publicar no momento certo. Contexto de custo/alternativas:
   (Plyr, qrcode-generator, Motion). Playwright é só teste (Apache-2.0,
   fora do runtime). Bibliotecas do sistema são permitidas.
 - [x] Já lançado na forma a assinar: `meetingpanel.exe` publicado nas
-  releases do GitHub (v2.6.0 pública); instalador NSIS por usuário em
+  releases do GitHub (v2.7.0 pública); instalador NSIS por usuário em
   `packaging/meetingpanel.nsi`. Artefatos a assinar: o exe e o
   instalador.
 - [x] Mantido ativamente e documentado: README, guia (`docs/guide.html`,
@@ -108,7 +108,7 @@ publicar no momento certo. Contexto de custo/alternativas:
 >
 > The project is already released in the form to be signed: the
 > Windows executable `meetingpanel.exe` is published on GitHub
-> Releases (current public release: v2.6.0), together with a per-user
+> Releases (current public release: v2.7.0), together with a per-user
 > NSIS installer (`packaging/meetingpanel.nsi`). Both artifacts carry
 > product name/version metadata (VERSIONINFO embedded at build time,
 > version synced with the package version). Builds are automated and

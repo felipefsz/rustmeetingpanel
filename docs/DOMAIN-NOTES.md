@@ -157,3 +157,7 @@ interpretar como programa; semana futura sem apostila publicada dá
 "não encontrada", não erro de formato. "Atualizar agora" também
 recarregava a semana **atual** em vez da selecionada (o "tentar
 novamente" repetia a semana certa); agora atualiza a semana ativa.
+
+## Fluxo 2.7.0
+- Temporizador inicial regressivo padrão 5 min (configurável/auto hub ou manual) → capa ↔ texto do ano em loop configurável (fundo branco, sem logo) → cântico → comentários iniciais automáticos; finais só após estudo, comentários no ritmo com absorção.
+- Áudio único eleito painel×overlay; selecionar ≠ atualizar (Exibir vira Atualizar); remote guiado 1:1 no operar.

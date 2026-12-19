@@ -1,6 +1,6 @@
 # Inventário de rotas /api/*
 
-Estado real (2026-12-16; pública 2.6.0, 2.7.0 em desenvolvimento):
+Estado real (2026-12-16; pública 2.7.0):
 backend Rust oficial na `main` (`src/main.rs`, axum) é a fonte das
 rotas; a tabela abaixo registra a origem PowerShell legado
 (`legacy/ps1/server/Routes.ps1`) e a fase do porte. Total no Rust:
@@ -37,7 +37,7 @@ not-found.html`, `manifest.webmanifest`, `sw.js`.
 | POST | `/api/backup/restore` | `backup::restore` | só localhost + CSRF; sem `confirm` devolve resumo; guarda ponto de desfazer e exige `confirmLive` com reunião ao vivo |
 | POST | `/api/backup/undo` | `backup::undo_restore` | só localhost + CSRF; desfaz a última restauração (consome o ponto) |
 | GET | `/api/diagnostics` | `backup::diagnostics` | só localhost; texto de diagnóstico redigido (versão/sistema/semana/cache/LAN/OBS) |
-| POST | `/api/rehearsal` | `action::rehearsal` | só localhost + CSRF; `{enabled}` liga/desliga modo ensaio (para vídeo, oculta overlay) |
+| POST | `/api/rehearsal` | `action::rehearsal` | só localhost + CSRF; `{enabled}` legado oculto do modo ensaio removido da UI na 2.7.0 |
 | POST | `/api/cache/prune` | `backup::cache_prune` | só localhost + CSRF; libera espaço agora (nunca a semana ativa), devolve removidos/bytes |
 | POST | `/api/autostart` | `autostart::autostart_post` | só localhost + CSRF; `{enabled}` grava/remove a entrada de inicialização do sistema (efeito primeiro; `settings.autostartEnabled` só persiste em sucesso); status em `/api/app/status` bloco `autostart {supported,enabled,active}` |
 | GET | `/api/obs/scenes` | `obs::scenes` | só localhost; nomes das cenas do OBS (desligado = lista vazia, sem rede) |
