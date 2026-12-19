@@ -1296,3 +1296,106 @@ dialog.details-popup .modal-heading { margin-top: -20px; padding-top: 20px; back
     -webkit-box-orient: vertical; -webkit-line-clamp: 2;
 }
 @media (max-width: 760px) { .timeline-track { height: 72px; } }
+
+/* ---- Rodada 7: barra de mídia baixa, toast fixo, timeline adaptativa ---- */
+/* Sem espaço morto no topo: a faixa "no ar" oculta não reserva altura. */
+.on-air-ribbon[hidden] { display: none !important; }
+.on-air-ribbon {
+    min-height: 42px; margin: 6px auto 0; padding: 5px 10px;
+    grid-template-columns: 10px minmax(0, 1fr) 28px; gap: 8px;
+}
+.on-air-ribbon-jump {
+    width: 28px; height: 28px; min-width: 28px; min-height: 28px;
+    justify-self: end; overflow: hidden;
+}
+.meeting-toolbar { margin-top: 4px; }
+
+/* Barra de mídia aberta: uma linha só, baixa como antes. */
+#priorityHud .video-mini-player, .video-mini-player {
+    flex-direction: row; flex-wrap: wrap; align-items: center;
+    gap: 2px 10px; padding: 5px 12px calc(5px + env(safe-area-inset-bottom));
+}
+.mini-player-info { flex: 1 1 180px; min-width: 0; font-size: 12px; }
+.mini-player-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-player-controls { flex: 2 1 320px; min-width: 0; gap: 4px; }
+.video-mini-player[data-media-type="image"] .mini-player-controls { flex: 0 0 auto; }
+.mini-ctrl { min-width: 32px; min-height: 32px; padding: 3px 6px; }
+.mini-player-progress, .fs-progress { height: 20px; min-width: 120px; }
+/* Progresso: laranja do já passado POR CIMA da cinza, mesmo início/fim. */
+.mini-player-progress::before, .fs-progress::before { z-index: 0; }
+.mini-progress-input, .fs-progress-input { z-index: 1; }
+.mini-progress-bar, .fs-progress-fill {
+    z-index: 2; background: var(--gold-strong, #ab7800) !important;
+}
+.progress-visual-thumb { z-index: 3; background: var(--gold-strong, #ab7800) !important; }
+
+/* Botões Exibir/Título: só os botões, fundo atrás transparente. */
+.media-show-bar {
+    gap: 6px; border: 0; background: transparent; box-shadow: none;
+}
+.media-show-bar .media-show-button { min-height: 48px; border-radius: var(--ui-radius-action, 8px); }
+
+/* Notificação: sempre no mesmo lugar visível, acima da barra de mídia. */
+.toast-region, #priorityHud .toast-region {
+    top: auto; left: auto; right: 14px;
+    bottom: calc(var(--media-hud-height, 0px) + 14px + env(safe-area-inset-bottom));
+    width: min(300px, calc(100vw - 28px));
+    max-height: min(42dvh, 300px);
+}
+@media (max-width: 1100px) {
+    .toast-region, #priorityHud .toast-region {
+        top: auto; right: 12px;
+        bottom: calc(var(--media-hud-height, 0px) + 12px + env(safe-area-inset-bottom));
+    }
+}
+
+/* Timeline: altura pelo texto (sem comprimir nem ficar alta). */
+.timeline-track { height: auto; min-height: 72px; align-items: stretch; }
+.timeline-segment {
+    min-width: 108px; align-content: start; gap: 2px; padding: 6px 9px 8px;
+}
+.timeline-segment.is-opening-flow { min-width: 136px; }
+.timeline-segment-title {
+    font-size: .76rem; line-height: 1.2;
+    display: -webkit-box; white-space: normal; overflow: hidden;
+    -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.timeline-segment small { font-size: .68rem; line-height: 1.2; }
+.timeline-segment-hint {
+    /* No máximo 2 linhas: hint longo não estica a track inteira. */
+    font-size: .63rem; line-height: 1.22; white-space: normal;
+    display: -webkit-box; overflow: hidden;
+    -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+@media (max-width: 760px) {
+    .timeline-track { height: auto; min-height: 68px; }
+    .timeline-segment { min-width: 96px; }
+    .timeline-segment.is-opening-flow { min-width: 124px; }
+}
+/* Segmento: número+duração na mesma linha, título respirando. */
+.timeline-segment {
+    min-width: 108px;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "num dur" "title title" "hint hint";
+    column-gap: 6px;
+}
+.timeline-segment-number { grid-area: num; }
+.timeline-segment > small { grid-area: dur; justify-self: end; }
+.timeline-segment-title { grid-area: title; }
+.timeline-segment-hint { grid-area: hint; }
+.timeline-segment.is-opening-flow { min-width: 136px; }
+@media (max-width: 760px) {
+    .timeline-segment { min-width: 96px; }
+    .timeline-segment.is-opening-flow { min-width: 124px; }
+}
+/* Modal aberto: toast no canto superior esquerdo — nunca sobre o
+   rodapé/controles do modal (ações ficam embaixo) nem sobre o X
+   (canto superior direito). Fora de modal, segue embaixo à direita. */
+body:has(dialog[open]) .toast-region,
+body:has(.week-picker[open]) .toast-region,
+body:has(dialog[open]) #priorityHud .toast-region,
+body:has(.week-picker[open]) #priorityHud .toast-region {
+    top: calc(var(--live-hud-top, 0px) + 12px); left: 12px; right: auto; bottom: auto;
+    width: min(280px, calc(100vw - 24px));
+    max-height: min(30dvh, 220px);
+}

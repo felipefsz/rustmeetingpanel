@@ -15,6 +15,10 @@
         exit: 0.30,
         dialogExit: 0.18,
         lowerThirdExit: 0.34,
+        coverCrossfade: 0.76,
+        // Lower-third build easing: smooth settle, monotonic — no
+        // spring, no overshoot/bounce (Andrey). Same curve in CSS.
+        lowerBuildEasing: "cubic-bezier(0.33, 0.6, 0.3, 1)",
         mobileScale: 0.8,
         reducedScale: 0.55,
         maxStagger: 16
@@ -336,6 +340,21 @@
         if (!scene || mode === "video" || !canAnimate()) return false;
         cancel(scene);
         const targets = sceneTargets(scene, mode);
+        // Cover <-> year text: long opacity-only crossfade of the whole
+        // white scene (background included) in the lower-third easing
+        // family. No slide, no spring/bounce.
+        if (mode === "cover" || mode === "yeartext") {
+            const sceneFade = animate(scene, { opacity: [0, 1] }, {
+                duration: POLICY.coverCrossfade, easing: POLICY.lowerBuildEasing
+            });
+            const childFades = targets.map((target, index) => animate(target, {
+                opacity: [0, 1]
+            }, {
+                duration: POLICY.scene, delay: 0.08 + index * 0.04,
+                easing: POLICY.lowerBuildEasing
+            })).filter(Boolean);
+            return Boolean(sceneFade || childFades.length);
+        }
         const timing = springTiming("settle", POLICY.scene);
         const animated = targets.map((target, index) => animate(target, {
             opacity: [0, 1],
@@ -345,6 +364,12 @@
     }
 
     function sceneExit(scene) {
+        // Cover/year-text exit matches the soft crossfade entrance.
+        if (scene?.classList.contains("cover-scene") || scene?.classList.contains("yeartext-scene")) {
+            return animateExit(scene, { opacity: [1, 0] }, POLICY.coverCrossfade, {
+                easing: POLICY.lowerBuildEasing
+            });
+        }
         return animateExit(scene, {
             opacity: [1, 0],
             transform: ["translateY(0)", "translateY(-4px)"]
@@ -389,7 +414,7 @@
         // bar middle-to-ends overlapping the left-to-right clip reveal.
         const body = animate(target, {
             clipPath: [`inset(0 calc(100% - ${accentWidth}px) 0 0)`, "inset(0 0% 0 0)", "inset(-60px -60px -60px -60px)"]
-        }, { duration: 0.56, delay: 0.06, times: [0, 0.88, 1] });
+        }, { duration: 0.56, delay: 0.06, times: [0, 0.88, 1], easing: POLICY.lowerBuildEasing });
         const bar = animate(accent, {
             opacity: [1, 1],
             transform: ["scaleY(0)", "scaleY(1)"]

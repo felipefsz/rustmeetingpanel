@@ -2316,8 +2316,18 @@ function renderTimer() {
     const coverDelay = Math.max(0, Math.min(120, Number.isFinite(savedCoverDelay) ? savedCoverDelay : 5));
     const delayUnit = coverDelay === 1 ? uiText("second", "segundo") : uiText("seconds", "segundos");
     elements.timerDisplayMode.value = mode;
-    elements.timerDisplay.textContent = timerDisplayText(timer);
-    if (document.activeElement !== elements.timerDuration) elements.timerDuration.value = formatTimer(timer.durationSeconds ?? 300);
+    // Card padrão = temporizador pré-reunião (5 min configurado): um
+    // valor velho guardado no card (ex. 3:00 dos comentários finais)
+    // nunca aparece enquanto ninguém mexeu no card explicitamente.
+    const plannedCard = mode === "timer" && timer.status !== "running"
+        && state?.timer?.preMeetingExplicit !== true
+        ? timerStepSeconds() : null;
+    elements.timerDisplay.textContent = plannedCard !== null
+        && (timer.status === "idle" || !timer.status)
+        ? formatTimer(plannedCard) : timerDisplayText(timer);
+    if (document.activeElement !== elements.timerDuration) {
+        elements.timerDuration.value = formatTimer(plannedCard ?? timer.durationSeconds ?? 300);
+    }
     elements.durationField.hidden = mode === "clock";
     elements.timerPresets.hidden = mode === "clock";
     elements.timerAutoOption.hidden = mode !== "timer";
@@ -2828,7 +2838,7 @@ function searchCategoryLabel(entry) {
 
 function focusOperationControl(id) {
     closeDialog(elements.commandPaletteDialog);
-    window.setTimeout(() => document.getElementById(id)?.focus(), 190);
+    window.setTimeout(() => document.getElementById(id)?.focus({ preventScroll: true }), 190);
 }
 
 function activateCommandPaletteResult(entry) {
@@ -2901,7 +2911,7 @@ function activateCommandPaletteResult(entry) {
             case "exportReport": void exportMeetingReportTxt(); break;
             case "toggleTheme": elements.themeToggle?.click(); break;
             case "exportBackup": document.getElementById("exportBackup")?.click(); break;
-            case "restoreBackup": window.setTimeout(() => { openSettingsDialog("backup"); document.getElementById("restoreBackup")?.focus(); }, 60); break;
+            case "restoreBackup": window.setTimeout(() => { openSettingsDialog("backup"); document.getElementById("restoreBackup")?.focus({ preventScroll: true }); }, 60); break;
             case "openServerScreen": window.open("/app", "_blank", "noopener"); break;
             case "openAutostart": window.open("/app#autostart", "_blank", "noopener"); break;
             case "refreshWeek": refreshWeek(activeWeekPayload()); break;
@@ -5772,15 +5782,53 @@ function captureViewAnchor() {
         activeId: active && active !== document.body ? active.id || "" : ""
     };
 }
+let viewAnchorRestoreToken = 0;
 function restoreViewAnchor(anchor) {
     if (!anchor) return;
-    anchor.containers.forEach((top, el) => {
-        if (el.isConnected && Math.abs(el.scrollTop - top) > 1) el.scrollTop = top;
-    });
-    if (Math.abs(window.scrollY - anchor.y) > 1 || Math.abs(window.scrollX - anchor.x) > 1) {
-        window.scrollTo(anchor.x, anchor.y);
-    }
-    if (anchor.activeId && (document.activeElement === document.body || !document.activeElement)) {
+    const apply = () => {
+        anchor.containers.forEach((top, el) => {
+            if (el.isConnected && Math.abs(el.scrollTop - top) > 1) el.scrollTop = top;
+        });
+        if (Math.abs(window.scrollY - anchor.y) > 1 || Math.abs(window.scrollX - anchor.x) > 1) {
+            window.scrollTo(anchor.x, anchor.y);
+        }
+    };
+    apply();
+    // Layout assíncrono (masonry, mídia) pode mover a página depois do
+    // render: restaura de novo nos próximos frames — mas nunca briga
+    // com o operador. Qualquer intenção nova de rolar/navegar (roda,
+    // toque, arrastar a barra, teclado, clique) ou um modal aberto
+    // cancela as restaurações diferidas; o modal cuida do próprio
+    // scroll/foco e a página atrás dele não deve ser puxada.
+    const token = ++viewAnchorRestoreToken;
+    let cancelled = false;
+    const scrollKeys = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+        "PageUp", "PageDown", "Home", "End", " ", "Tab"]);
+    const onKey = (event) => { if (scrollKeys.has(event.key)) cancel(); };
+    const cancel = () => { cancelled = true; cleanup(); };
+    const cleanup = () => {
+        window.removeEventListener("wheel", cancel);
+        window.removeEventListener("touchmove", cancel);
+        window.removeEventListener("touchstart", cancel);
+        window.removeEventListener("pointerdown", cancel);
+        window.removeEventListener("keydown", onKey, true);
+    };
+    window.addEventListener("wheel", cancel, { passive: true });
+    window.addEventListener("touchmove", cancel, { passive: true });
+    window.addEventListener("touchstart", cancel, { passive: true });
+    // pointerdown cobre arrastar a barra de rolagem e clicar p/ navegar.
+    window.addEventListener("pointerdown", cancel, { passive: true });
+    window.addEventListener("keydown", onKey, true);
+    const again = () => {
+        if (cancelled || token !== viewAnchorRestoreToken) return;
+        if (document.querySelector("dialog[open], .week-picker[open]")) { cancel(); return; }
+        apply();
+    };
+    window.requestAnimationFrame(again);
+    window.setTimeout(again, 120);
+    window.setTimeout(() => { again(); cleanup(); }, 380);
+    if (anchor.activeId && !document.querySelector("dialog[open]")
+        && (document.activeElement === document.body || !document.activeElement)) {
         const target = document.getElementById(anchor.activeId);
         if (target && !target.disabled) target.focus({ preventScroll: true });
     }
@@ -8841,6 +8889,74 @@ let panelPreviewSessionId = "";
 let panelAppliedSeekRevision = -1;
 let panelPlyr = null;
 let panelPlayerEngine = "";
+let panelVideoRetryTimer = 0;
+let panelVideoRetrySession = "";
+let panelVideoRetryCount = 0;
+let panelVideoRetryStableTimer = 0;
+// Vídeo preso em "carregando" ao abrir o painel: poucas tentativas com
+// orçamento por sessão. canplay/playing NÃO zeram o orçamento (senão
+// waiting->canplay->waiting vira loop de load/seek); só reprodução
+// estável por alguns segundos ou sessão nova liberam de novo.
+function stopPanelVideoRetry(clearCount = false) {
+    window.clearTimeout(panelVideoRetryTimer);
+    window.clearTimeout(panelVideoRetryStableTimer);
+    panelVideoRetryTimer = 0;
+    panelVideoRetryStableTimer = 0;
+    if (clearCount) panelVideoRetryCount = 0;
+}
+function schedulePanelVideoRetry() {
+    const session = videoState.sessionId || "";
+    if (!videoState.url || videoState.mediaType === "image" || !videoState.playing) {
+        stopPanelVideoRetry(true);
+        panelVideoRetrySession = session;
+        return;
+    }
+    if (panelVideoRetrySession !== session) {
+        stopPanelVideoRetry(true);
+        panelVideoRetrySession = session;
+    }
+    if (panelVideoRetryCount >= 3 || panelVideoRetryTimer) return;
+    const url = videoState.url;
+    panelVideoRetryTimer = window.setTimeout(() => {
+        panelVideoRetryTimer = 0;
+        // Sessão/fonte trocou enquanto esperava: não mexe no vídeo novo.
+        if ((videoState.sessionId || "") !== session || videoState.url !== url
+            || !videoState.playing) return;
+        const video = getPanelVideo();
+        if (!video) return;
+        if (video.readyState >= 3 && !video.paused) return;
+        panelVideoRetryCount += 1;
+        try {
+            // load() só na primeira tentativa e sem dados: repetir
+            // load/seek a cada waiting reinicia o buffer e nunca sai
+            // do "carregando". Depois, só play (e seek se já há
+            // metadados, não está buscando e o desvio é grande).
+            if (panelVideoRetryCount === 1 && video.readyState === 0) video.load();
+            else if (video.readyState >= 1 && !video.seeking) {
+                const target = videoPositionNow();
+                if (Number.isFinite(video.duration) && video.duration > 0
+                    && Math.abs((video.currentTime || 0) - target) > 2) {
+                    video.currentTime = Math.min(target, video.duration);
+                }
+            }
+        } catch (_) {}
+        video.play()?.catch?.(() => {});
+        renderVideoHud();
+        schedulePanelVideoRetry();
+    }, panelVideoRetryCount === 0 ? 1600 : 3200 * panelVideoRetryCount);
+}
+function notePanelVideoStable() {
+    window.clearTimeout(panelVideoRetryStableTimer);
+    const session = videoState.sessionId || "";
+    panelVideoRetryStableTimer = window.setTimeout(() => {
+        panelVideoRetryStableTimer = 0;
+        const video = getPanelVideo();
+        if ((videoState.sessionId || "") === session && videoState.playing
+            && video && video.readyState >= 3 && !video.paused) {
+            panelVideoRetryCount = 0;
+        }
+    }, 8000);
+}
 
 function getPanelVideo() { return document.getElementById("panelVideo"); }
 
@@ -9013,7 +9129,8 @@ function syncPanelPreview() {
         }
         if (videoState.playing) {
             const promise = panelVideo.play();
-            if (promise?.catch) promise.catch(() => {});
+            if (promise?.catch) promise.catch(() => schedulePanelVideoRetry());
+            if (panelVideo.readyState < 3) schedulePanelVideoRetry();
         } else if (!panelVideo.paused) {
             panelVideo.pause();
         }
@@ -9070,6 +9187,7 @@ function renderVideoHud() {
         : isImage
         ? uiText("imageOnAir", "Imagem em exibição")
         : (videoState.status === "awaiting-autoplay" ? uiText("autoplayWaiting", "Aguardando reprodução automática") : videoState.status === "loading"
+                && !(getPanelVideo()?.readyState >= 3 && !getPanelVideo()?.paused)
             ? uiText("loadingVideo", "Carregando vídeo...")
             : videoState.playing ? uiText("onAirStatus", "Em exibição") : uiText("paused", "Pausado"));
     if (miniTime) miniTime.textContent = total > 0
@@ -9257,6 +9375,15 @@ if (panelVideoElement) {
             status: "ended"
         }) }).then(next => { if (next) renderState(next); }).catch(() => {});
     });
+    for (const eventName of ["waiting", "stalled", "error"]) {
+        panelVideoElement.addEventListener(eventName, () => schedulePanelVideoRetry());
+    }
+    for (const eventName of ["canplay", "playing"]) {
+        panelVideoElement.addEventListener(eventName, () => {
+            notePanelVideoStable();
+            renderVideoHud();
+        });
+    }
     panelVideoElement.addEventListener("volumechange", () => {
         const audible = videoState.audioOwner === "panel"
             && Date.now() - panelAudioOwnerSince >= 120;
@@ -9889,7 +10016,7 @@ function openProfileEditor(profile) {
     }
     document.getElementById("profileEditorDelete").disabled =
         profile.id === state?.activeProfileId || (state?.profiles || []).length <= 1;
-    document.getElementById("profileEditorName").focus();
+    document.getElementById("profileEditorName").focus({ preventScroll: true });
 }
 document.getElementById("profileTrigger").addEventListener("click", openProfilesDialog);
 document.getElementById("profilesDialog").addEventListener("close", () => {

@@ -198,13 +198,22 @@
     font-weight: 700;
     color: var(--month-meta, #686868);
 }
+/* Soft crossfade family (see overlay.css): opacity only, lower-third
+   easing, no rise/bounce. Scene background fades in overlay.css. */
 body:not([data-motion="off"]) .scene.is-entering .yeartext-label,
 body:not([data-motion="off"]) .scene.is-entering .yeartext-quote,
 body:not([data-motion="off"]) .scene.is-entering .yeartext-reference {
-    animation: fade-rise var(--motion-duration-scene, 460ms) var(--motion-ease, ease) both;
+    animation: scene-soft-crossfade-in var(--motion-duration-scene, 460ms) var(--motion-stagger-medium, 60ms) var(--motion-ease-lower-build, ease) backwards;
 }
 body:not([data-motion="off"]) .scene.is-entering .yeartext-rule {
-    animation: rule-in var(--motion-duration-scene, 460ms) var(--motion-stagger-medium, 60ms) var(--motion-ease, ease) both;
+    animation: rule-in var(--motion-duration-scene, 460ms) var(--motion-stagger-medium, 60ms) var(--motion-ease-lower-build, ease) both;
+}
+body[data-motion="reduced"] .scene.is-entering .yeartext-label,
+body[data-motion="reduced"] .scene.is-entering .yeartext-quote,
+body[data-motion="reduced"] .scene.is-entering .yeartext-reference,
+body[data-motion="reduced"] .scene.is-entering .yeartext-rule {
+    animation-duration: calc(var(--motion-duration-scene, 460ms) * 0.55);
+    animation-delay: calc(var(--motion-stagger-medium, 60ms) * 0.55);
 }
 @media (max-aspect-ratio: 1/1) {
     .yeartext-layout { padding: 9vh 8vw; }

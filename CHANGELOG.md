@@ -4,6 +4,10 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.7.0 (em desenvolvimento; versão pública: 2.6.0)
 
+- Rodada 7: capa↔texto suave sem bounce, lower da barra até a direita
+  sem cortar letras, título de imagem em destaque, barra de mídia baixa,
+  progresso alinhado, scroll preservado, notificação consistente,
+  timeline adaptativa.
 - Rodada 6: lower crescendo esquerda→direita sincronizada e adaptativa,
   texto do ano branco em loop com a capa sem logo, transições de
   cena/mídia esmaecendo, painel harmônico (notificação, botões,

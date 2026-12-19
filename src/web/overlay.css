@@ -35,6 +35,8 @@
     --motion-duration-dialog-exit: 180ms;
     --motion-duration-lower-third-exit: 340ms;
     --motion-duration-lower-third: 560ms;
+    --motion-duration-cover-crossfade: 760ms;
+    --motion-ease-lower-build: cubic-bezier(0.33, 0.6, 0.3, 1);
     --motion-delay-lower-third: 60ms;
     --motion-delay-lower-third-exit: 190ms;
     --motion-duration-loading: 1.35s;
@@ -719,7 +721,7 @@ body:not(.has-jw-icons) .official-icon-glyph { display: none; }
     font-size: calc(clamp(calc(41px * var(--resolution-scale)), 3.4vw, calc(66px * var(--resolution-scale))) * var(--user-type-scale));
     font-weight: 700;
     letter-spacing: -0.025em;
-    line-height: 1.05;
+    line-height: 1.14;
     overflow-wrap: anywhere;
     color: var(--month-title);
 }
@@ -733,7 +735,7 @@ body:not(.has-jw-icons) .official-icon-glyph { display: none; }
     color: var(--ink-soft);
     font-family: var(--sans);
     font-size: calc(clamp(calc(23px * var(--resolution-scale)), 1.55vw, calc(30px * var(--resolution-scale))) * var(--user-type-scale));
-    line-height: 1.22;
+    line-height: 1.28;
     overflow-wrap: anywhere;
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -787,8 +789,8 @@ body:not([data-motion="off"]) .speaker-card.is-entering .speaker-accent {
    overlapping it, white + border + shadow are revealed left-to-right
    by a single clip and the text cascades inside that reveal. No
    static white layer, no bar starting after the white. */
-body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-entering .speaker-copy {
-    animation: lower-third-build-in var(--motion-duration-lower-third) var(--motion-delay-lower-third) cubic-bezier(0.33, 0.6, 0.3, 1) backwards;
+body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-entering {
+    animation: lower-third-card-build-in var(--motion-duration-lower-third) var(--motion-delay-lower-third) var(--motion-ease-lower-build) backwards;
 }
 body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-entering .speaker-name {
     animation: lower-third-text-in var(--motion-duration-standard) var(--motion-stagger-medium) var(--motion-ease) backwards;
@@ -799,8 +801,8 @@ body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-ente
 body:not([data-motion="off"]) .speaker-card.is-entering .speaker-rule {
     animation: rule-in var(--motion-duration-standard) var(--motion-duration-standard) var(--motion-ease) both;
 }
-body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-exiting .speaker-copy {
-    animation: lower-third-build-out var(--motion-duration-standard) var(--motion-ease-exit) both;
+body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-exiting {
+    animation: lower-third-card-build-out var(--motion-duration-standard) var(--motion-ease-exit) both;
 }
 body:not([data-motion="off"]) .speaker-card.is-exiting .speaker-rule {
     animation: lower-third-rule-out var(--motion-duration-quick) var(--motion-ease-exit) both;
@@ -830,6 +832,21 @@ body:not([data-motion="off"]) .scene.is-entering .qr-layout {
 body:not([data-motion="off"]) .scene.is-exiting {
     display: flex !important;
     animation: scene-out var(--motion-duration-exit) var(--motion-ease-exit) both;
+}
+/* Cover <-> year text: both are white editorial scenes, so the swap
+   is a long opacity-only crossfade in the lower-third easing family —
+   no slide, no spring/bounce, background included. */
+body:not([data-motion="off"]) .cover-scene.is-entering,
+body:not([data-motion="off"]) .yeartext-scene.is-entering {
+    animation: scene-soft-crossfade-in var(--motion-duration-cover-crossfade) var(--motion-ease-lower-build) both;
+}
+body:not([data-motion="off"]) .cover-scene.is-exiting,
+body:not([data-motion="off"]) .yeartext-scene.is-exiting {
+    animation: scene-soft-crossfade-out var(--motion-duration-cover-crossfade) var(--motion-ease-lower-build) both;
+}
+body:not([data-motion="off"]) .cover-scene.is-entering .cover-copy,
+body:not([data-motion="off"]) .cover-scene.is-entering .cover-art-wrap {
+    animation: scene-soft-crossfade-in var(--motion-duration-scene) var(--motion-stagger-medium) var(--motion-ease-lower-build) backwards;
 }
 
 .qr-scene {
@@ -962,6 +979,22 @@ body[data-motion="reduced"] .scene.is-exiting {
     animation-name: motion-fade-out;
     animation-duration: var(--motion-duration-quick);
 }
+/* Reduced cover/year-text crossfade must end when Motion/JS think it
+   ends (760ms * reducedScale .55 = 418ms): the generic 150ms exit
+   above finished first and left a blank cut mid-crossfade. Children
+   scale by the same factor instead of popping ahead of the scene. */
+body[data-motion="reduced"] .cover-scene.is-entering,
+body[data-motion="reduced"] .yeartext-scene.is-entering,
+body[data-motion="reduced"] .cover-scene.is-exiting,
+body[data-motion="reduced"] .yeartext-scene.is-exiting {
+    animation-duration: calc(var(--motion-duration-cover-crossfade) * 0.55);
+}
+body[data-motion="reduced"] .cover-scene.is-entering .cover-copy,
+body[data-motion="reduced"] .cover-scene.is-entering .cover-art-wrap {
+    animation-name: scene-soft-crossfade-in;
+    animation-duration: calc(var(--motion-duration-scene) * 0.55);
+    animation-delay: calc(var(--motion-stagger-medium) * 0.55);
+}
 
 body[data-motion="reduced"] .speaker-card.is-exiting {
     animation-name: motion-fade-out;
@@ -1037,6 +1070,29 @@ body[data-motion="reduced"] .speaker-card.is-exiting {
 @keyframes lower-third-build-out {
     from { clip-path: inset(0 0% 0 0); }
     to { clip-path: inset(0 100% 0 0); }
+}
+/* Whole-card build, identical grammar to the media title: only the
+   vertical accent bar shows first; white background, letters, rule,
+   border and shadow are revealed together left-to-right out of the
+   bar. Final keyframe expands past the box so the shadow is not
+   clipped once settled. Exit is the exact reverse path. */
+@keyframes lower-third-card-build-in {
+    0% { clip-path: inset(0 calc(100% - var(--accent-width, 12px)) 0 0); }
+    88% { clip-path: inset(0 0% 0 0); }
+    100% { clip-path: inset(-60px -60px -60px -60px); }
+}
+@keyframes lower-third-card-build-out {
+    0% { clip-path: inset(-60px -60px -60px -60px); }
+    12% { clip-path: inset(0 0% 0 0); }
+    100% { clip-path: inset(0 calc(100% - var(--accent-width, 12px)) 0 0); }
+}
+@keyframes scene-soft-crossfade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+@keyframes scene-soft-crossfade-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
 }
 
 @keyframes lower-third-text-in {
@@ -1323,33 +1379,35 @@ body[data-surface="overlay"] .media-title-lower-third {
     overflow: hidden;
     margin: 0;
     color: var(--media-title-section, var(--cover-teal));
-    font-size: calc(min(calc(36px * var(--resolution-scale)), 1.9vw) * var(--user-type-scale));
+    font-size: calc(min(calc(23px * var(--resolution-scale)), 1.2vw) * var(--user-type-scale));
     font-weight: 800;
-    letter-spacing: .08em;
-    line-height: 1.15;
+    letter-spacing: .16em;
+    line-height: 1.2;
     text-transform: uppercase;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.media-title-rule { width: var(--rule-width, min(220px, 48%)); max-width: 100%; height: 4px; margin: 10px 0 13px; background: var(--media-title-section, var(--cover-teal)); }
+.media-title-rule { width: var(--rule-width, min(220px, 48%)); max-width: 100%; height: 4px; margin: 8px 0 12px; background: var(--media-title-section, var(--cover-teal)); }
 .media-title-copy h2 {
     display: -webkit-box;
     max-width: 100%;
     margin: 0;
     overflow: hidden;
-    font-size: calc(min(calc(44px * var(--resolution-scale)), 2.3vw) * var(--user-type-scale));
-    line-height: 1.12;
+    font-size: calc(min(calc(58px * var(--resolution-scale)), 3vw) * var(--user-type-scale));
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.14;
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 6;
 }
 body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-accent { animation: lower-third-bar-in var(--motion-duration-standard) var(--motion-ease) both; }
-body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) .media-title-copy { animation: lower-third-build-in var(--motion-duration-lower-third) var(--motion-delay-lower-third) cubic-bezier(0.33, 0.6, 0.3, 1) backwards; }
+body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) { animation: lower-third-card-build-in var(--motion-duration-lower-third) var(--motion-delay-lower-third) var(--motion-ease-lower-build) backwards; }
 body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) .media-title-label { animation: lower-third-text-in var(--motion-duration-standard) var(--motion-stagger-medium) var(--motion-ease) backwards; }
 body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) .media-title-copy h2 { animation: lower-third-text-in var(--motion-duration-standard) var(--motion-duration-standard) var(--motion-ease) backwards; }
 body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-rule { animation: rule-in var(--motion-duration-standard) var(--motion-duration-standard) var(--motion-ease) both; }
-body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third.is-exiting:not([hidden]) .media-title-copy {
-    animation: lower-third-build-out var(--motion-duration-standard) var(--motion-ease-exit) both;
+body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third.is-exiting:not([hidden]) {
+    animation: lower-third-card-build-out var(--motion-duration-standard) var(--motion-ease-exit) both;
 }
 body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third.is-exiting:not([hidden]) .media-title-accent {
     animation: lower-third-bar-out var(--motion-duration-quick) var(--motion-delay-lower-third-exit) var(--motion-ease-exit) both;
@@ -1358,9 +1416,9 @@ body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:n
 @media (max-width: 560px) {
     .media-title-lower-third { left: 10px; bottom: 12px; width: fit-content; min-width: min(300px, calc(100vw - 20px)); max-width: calc(100vw - 20px); max-height: min(44dvh, 300px); grid-template-columns: 5px minmax(0, 1fr); }
     .media-title-copy { padding: 10px 12px; }
-    .media-title-label { font-size: calc(11px * var(--type-scale)); }
+    .media-title-label { font-size: calc(10px * var(--type-scale)); }
     .media-title-rule { height: 3px; margin: 6px 0 8px; }
-    .media-title-copy h2 { font-size: calc(16px * var(--type-scale)); -webkit-line-clamp: 5; }
+    .media-title-copy h2 { font-size: calc(21px * var(--type-scale)); -webkit-line-clamp: 5; }
 }
 
 /* Plyr theme — teal */
@@ -1561,7 +1619,8 @@ body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:n
     font-size: calc(min(calc(72px * var(--resolution-scale)), 3.75vw) * var(--user-type-scale));
 }
 .speaker-scene[data-width-layout="grid"][data-count="2"] .speaker-copy p:last-child {
-    font-size: calc(min(calc(38px * var(--resolution-scale)), 2vw) * var(--user-type-scale));
+    /* ~half the 68-72px name: hierarchy holds, still TV-legible. */
+    font-size: calc(min(calc(36px * var(--resolution-scale)), 1.9vw) * var(--user-type-scale));
 }
 .media-title-lower-third[data-width-layout="grid"] .media-title-copy {
     padding-top: clamp(12px, 1.75vw, calc(34px * var(--resolution-scale)));
@@ -1572,7 +1631,7 @@ body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:n
     font-size: calc(min(calc(38px * var(--resolution-scale)), 2vw) * var(--user-type-scale));
 }
 .media-title-lower-third[data-width-layout="grid"] .media-title-copy h2 {
-    font-size: calc(min(calc(58px * var(--resolution-scale)), 3vw) * var(--user-type-scale));
+    font-size: calc(min(calc(70px * var(--resolution-scale)), 3.65vw) * var(--user-type-scale));
 }
 /* Manual + grid + a single lower third goes to the right margin too:
    one full-width lane instead of a third of the screen. */

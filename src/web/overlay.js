@@ -292,8 +292,12 @@ function animateScene(mode) {
     if (window.PanelMotion?.sceneEnter(scene, mode)) return;
     void scene.offsetWidth;
     scene.classList.add("is-entering");
-    // Keep CSS fallback cleanup just beyond the shared scene duration.
-    window.setTimeout(() => scene.classList.remove("is-entering"), 520);
+    // Keep CSS fallback cleanup just beyond the scene duration
+    // (cover/year-text crossfade is longer than a normal scene).
+    const softScene = mode === "cover" || mode === "yeartext";
+    const reduced = document.body?.dataset.motion === "reduced";
+    const enterMs = softScene ? (reduced ? 470 : 820) : 520;
+    window.setTimeout(() => scene.classList.remove("is-entering"), enterMs);
 }
 
 function animatePartChange() {
@@ -340,7 +344,10 @@ function exitScene(scene, animationLevel) {
     scene.classList.add("is-exiting");
     const motionDuration = window.PanelMotion?.sceneExit(scene) || 0;
     // CSS fallback duration is the shared exit token (quick when reduced), never a guess.
-    const duration = motionDuration || (animationLevel === "reduced" ? 150 : 300);
+    const softScene = scene.classList.contains("cover-scene") || scene.classList.contains("yeartext-scene");
+    const duration = motionDuration
+        || (softScene ? (animationLevel === "reduced" ? 418 : 760)
+            : animationLevel === "reduced" ? 150 : 300);
     window.setTimeout(() => scene.classList.remove("is-exiting"), duration + 24);
     return duration;
 }
@@ -463,6 +470,8 @@ function fitSpeakerText() {
         const description = card.querySelector(".speaker-description");
         name.style.removeProperty("font-size");
         description?.style.removeProperty("font-size");
+        description?.style.removeProperty("-webkit-line-clamp");
+        card.style.removeProperty("max-height");
         const scale = getOverlayScale();
         // Start from the CSS size for this count/layout (TV hierarchy);
         // only shrink when the card would clip. The old fixed 48px
@@ -483,6 +492,14 @@ function fitSpeakerText() {
                     || card.scrollHeight > card.clientHeight + 1)) {
                 descSize -= Math.max(0.5, scale * 0.5);
                 description.style.fontSize = descSize + "px";
+            }
+            // Still clamped at the floor (long description, count 3-4,
+            // half-height source): unclamp and let the card grow rather
+            // than cut letters, same escape as the media title.
+            if (description.scrollHeight > description.clientHeight + 1
+                || card.scrollHeight > card.clientHeight + 1) {
+                description.style.setProperty("-webkit-line-clamp", "none");
+                card.style.maxHeight = "86dvh";
             }
         }
         // Rule width is fitRuleWidths' job (never past either text).
