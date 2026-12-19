@@ -5,15 +5,18 @@
 //! MEETINGPANEL_PORT sharing the same storage, and a second launch
 //! while the native window was open (it opened a browser tab instead
 //! of focusing the window). Now the server holds an OS file lock
-//! (`storage/instance.lock`, released by the OS if it dies) with its
-//! port written inside; a second launch reads the port, asks the
-//! running instance to focus (native window) or opens the panel in
-//! the browser, and exits. The supervisor keeps its own lock on top.
+//! (`storage/instance.lock`, released by the OS if it dies) and
+//! publishes its port in the unlocked sibling `storage/instance.port`
+//! — on Windows the byte-range lock is mandatory, so a second launch
+//! cannot read content inside the locked file. It reads the sibling,
+//! asks the running instance to focus (native window) or opens the
+//! panel in the browser, and exits. The supervisor keeps its own
+//! lock on top.
 
 use crate::AppState;
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use serde_json::json;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Write};
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -28,6 +31,28 @@ pub fn native_window() -> bool {
 
 fn lock_path(root: &std::path::Path) -> std::path::PathBuf {
     root.join("storage/instance.lock")
+}
+
+fn port_path(root: &std::path::Path) -> std::path::PathBuf {
+    root.join("storage/instance.port")
+}
+
+/// Port published by the lock holder. Brief retry: a second launch
+/// racing the first at boot may arrive between lock and publish.
+fn published_port(root: &std::path::Path) -> Option<u16> {
+    for attempt in 0..10 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        if let Some(port) = std::fs::read_to_string(port_path(root))
+            .ok()
+            .and_then(|text| text.trim().parse::<u16>().ok())
+            .filter(|port| *port > 0)
+        {
+            return Some(port);
+        }
+    }
+    None
 }
 
 /// Held for the server's whole life; dropping (or dying) releases it.
@@ -50,7 +75,7 @@ pub fn acquire(root: &std::path::Path, port: u16) -> Acquire {
     if std::fs::create_dir_all(path.parent().unwrap_or(root)).is_err() {
         return Acquire::Unavailable;
     }
-    let mut file = match std::fs::OpenOptions::new()
+    let file = match std::fs::OpenOptions::new()
         .create(true)
         .read(true)
         .write(true)
@@ -62,20 +87,16 @@ pub fn acquire(root: &std::path::Path, port: u16) -> Acquire {
     };
     match file.try_lock() {
         Ok(()) => {
-            // Publish our port for the next launch (best effort: the
-            // lock, not the content, is the guarantee).
-            let _ = file.set_len(0);
-            let _ = file.seek(SeekFrom::Start(0));
-            let _ = writeln!(file, "{port}");
-            let _ = file.flush();
+            // Publish our port in the unlocked sibling (best effort:
+            // the lock, not the content, is the guarantee). Atomic
+            // tmp+rename so a racing launch never reads a torn port.
+            let tmp = port_path(root).with_extension("port.tmp");
+            if std::fs::write(&tmp, format!("{port}\n")).is_ok() {
+                let _ = std::fs::rename(&tmp, port_path(root));
+            }
             Acquire::Held(InstanceLock { _file: file })
         }
-        Err(std::fs::TryLockError::WouldBlock) => {
-            let mut text = String::new();
-            let _ = file.seek(SeekFrom::Start(0));
-            let _ = file.read_to_string(&mut text);
-            Acquire::Taken(text.trim().parse::<u16>().ok().filter(|p| *p > 0))
-        }
+        Err(std::fs::TryLockError::WouldBlock) => Acquire::Taken(published_port(root)),
         Err(std::fs::TryLockError::Error(_)) => Acquire::Unavailable,
     }
 }

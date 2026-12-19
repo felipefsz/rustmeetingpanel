@@ -67,12 +67,27 @@ fn auto_backups(root: &std::path::Path) -> Vec<std::path::PathBuf> {
                 .collect()
         })
         .unwrap_or_default();
-    // Oldest first by mtime: same-second suffixes (-2, -10) do not
-    // sort lexically, and rotation must drop the truly oldest.
+    // Oldest first by mtime, tie-broken by the name stamp and the
+    // numeric same-second suffix (-2, -10 do not sort lexically):
+    // Windows timestamp granularity can tie rapid writes, and
+    // rotation must still drop the truly oldest, never the newest.
     files.sort_by_key(|path| {
-        std::fs::metadata(path)
+        let mtime = std::fs::metadata(path)
             .and_then(|meta| meta.modified())
-            .unwrap_or(std::time::SystemTime::UNIX_EPOCH)
+            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        // auto-YYYYMMDD-HHMMSS-<reason>[-N].json
+        let stamp = name.get(5..20).unwrap_or_default().to_string();
+        let suffix = name
+            .trim_end_matches(".json")
+            .rsplit('-')
+            .next()
+            .and_then(|tail| tail.parse::<u32>().ok())
+            .unwrap_or(1);
+        (mtime, stamp, suffix, name)
     });
     files
 }
