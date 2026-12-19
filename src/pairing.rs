@@ -39,7 +39,11 @@ const VIEW_SESSION_TTL_SECS: u64 = 30 * 24 * 60 * 60;
 const OPERATE_SESSION_TTL_SECS: u64 = 12 * 60 * 60;
 
 fn session_ttl_secs(role: &str) -> u64 {
-    if role == "operate" { OPERATE_SESSION_TTL_SECS } else { VIEW_SESSION_TTL_SECS }
+    if role == "operate" {
+        OPERATE_SESSION_TTL_SECS
+    } else {
+        VIEW_SESSION_TTL_SECS
+    }
 }
 
 /// Effective expiry, capping legacy "operate" sessions issued with the
@@ -49,15 +53,36 @@ fn session_expiry(device: &Value) -> u64 {
     if device["role"].as_str() != Some("operate") {
         return stored;
     }
-    let issued = device["createdUnix"].as_u64()
+    let issued = device["createdUnix"]
+        .as_u64()
         .unwrap_or_else(|| stored.saturating_sub(VIEW_SESSION_TTL_SECS));
     stored.min(issued + OPERATE_SESSION_TTL_SECS)
 }
 const CLAIM_LIMIT: usize = 5;
+/// SEC-06b: devices.json is pruned (expired out) and capped; a hall
+/// never legitimately pairs more phones than this.
+const MAX_DEVICES: usize = 32;
+
+/// Drop expired sessions, then evict least-recently-seen beyond the cap.
+fn prune_devices(devices: &mut Vec<Value>, now: u64) {
+    devices.retain(|device| session_expiry(device) > now);
+    while devices.len() > MAX_DEVICES {
+        let oldest = devices
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, d)| d["lastSeenUnix"].as_u64().unwrap_or(0))
+            .map(|(index, _)| index)
+            .unwrap_or(0);
+        devices.remove(oldest);
+    }
+}
 const CLAIM_WINDOW_SECS: u64 = 60;
 
 fn now_secs() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 fn now_iso() -> String {
@@ -77,62 +102,9 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn token_hash(token: &str) -> String {
-    hex(&sha256(token.as_bytes()))
-}
-
-/// Minimal SHA-256 (no new dependency for one hash use).
-fn sha256(input: &[u8]) -> [u8; 32] {
-    const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-    ];
-    let mut h: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
-    ];
-    let bit_len = (input.len() as u64) * 8;
-    let mut msg = input.to_vec();
-    msg.push(0x80);
-    while msg.len() % 64 != 56 {
-        msg.push(0);
-    }
-    msg.extend_from_slice(&bit_len.to_be_bytes());
-    for chunk in msg.as_chunks::<64>().0 {
-        let mut w = [0u32; 64];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes([chunk[i * 4], chunk[i * 4 + 1], chunk[i * 4 + 2], chunk[i * 4 + 3]]);
-        }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
-        }
-        let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh) =
-            (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
-        for i in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let ch = (e & f) ^ ((!e) & g);
-            let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let maj = (a & b) ^ (a & c) ^ (b & c);
-            let t2 = s0.wrapping_add(maj);
-            hh = g; g = f; f = e; e = d.wrapping_add(t1);
-            d = c; c = b; b = a; a = t1.wrapping_add(t2);
-        }
-        for (slot, value) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
-            *slot = slot.wrapping_add(value);
-        }
-    }
-    let mut out = [0u8; 32];
-    for (i, value) in h.iter().enumerate() {
-        out[i * 4..i * 4 + 4].copy_from_slice(&value.to_be_bytes());
-    }
-    out
+    // SEC-06a: sha2 is already a dependency; no hand-rolled SHA-256.
+    use sha2::Digest;
+    hex(&sha2::Sha256::digest(token.as_bytes()))
 }
 
 /// Pending one-time tokens: hash -> (expiry unix seconds, role chosen by
@@ -165,8 +137,10 @@ fn reserve_token(hash: &str, now: u64) -> Option<&'static str> {
 
 /// Give a reserved token back after a save/RNG failure.
 fn release_token(hash: &str) {
-    if let Some((_, _, claimed)) =
-        pending().lock().unwrap_or_else(|e| e.into_inner()).get_mut(hash)
+    if let Some((_, _, claimed)) = pending()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_mut(hash)
     {
         *claimed = false;
     }
@@ -222,25 +196,37 @@ fn begin_claim(ip: &str, now: u64) -> Result<ClaimSlot, u64> {
     let mut attempts = claim_attempts().lock().unwrap_or_else(|e| e.into_inner());
     attempts.retain(|_, bucket| {
         bucket.in_flight > 0
-            || bucket.failures.iter().any(|t| now.saturating_sub(*t) < CLAIM_WINDOW_SECS)
+            || bucket
+                .failures
+                .iter()
+                .any(|t| now.saturating_sub(*t) < CLAIM_WINDOW_SECS)
     });
     let bucket = attempts.entry(ip.to_string()).or_default();
-    bucket.failures.retain(|t| now.saturating_sub(*t) < CLAIM_WINDOW_SECS);
+    bucket
+        .failures
+        .retain(|t| now.saturating_sub(*t) < CLAIM_WINDOW_SECS);
     if bucket.failures.len() + bucket.in_flight >= CLAIM_LIMIT {
         let oldest = bucket.failures.iter().min().copied().unwrap_or(now);
         return Err((oldest + CLAIM_WINDOW_SECS).saturating_sub(now).max(1));
     }
     bucket.in_flight += 1;
-    Ok(ClaimSlot { ip: ip.to_string(), done: false })
+    Ok(ClaimSlot {
+        ip: ip.to_string(),
+        done: false,
+    })
 }
 
 fn finish_claim(ip: &str, outcome: ClaimOutcome, now: u64) {
     let mut attempts = claim_attempts().lock().unwrap_or_else(|e| e.into_inner());
-    let Some(bucket) = attempts.get_mut(ip) else { return };
+    let Some(bucket) = attempts.get_mut(ip) else {
+        return;
+    };
     bucket.in_flight = bucket.in_flight.saturating_sub(1);
     match outcome {
         ClaimOutcome::Failure => {
-            bucket.failures.retain(|t| now.saturating_sub(*t) < CLAIM_WINDOW_SECS);
+            bucket
+                .failures
+                .retain(|t| now.saturating_sub(*t) < CLAIM_WINDOW_SECS);
             bucket.failures.push(now);
         }
         ClaimOutcome::Success => bucket.failures.clear(),
@@ -255,9 +241,13 @@ fn finish_claim(ip: &str, outcome: ClaimOutcome, now: u64) {
 /// (the old clear-all killed every QR on screen when a 9th was made).
 fn evict_oldest_pending(pending: &mut Pending) {
     while pending.len() >= MAX_PENDING {
-        let Some(oldest) = pending.iter()
+        let Some(oldest) = pending
+            .iter()
             .min_by_key(|(_, (expiry, _, _))| *expiry)
-            .map(|(hash, _)| hash.clone()) else { break };
+            .map(|(hash, _)| hash.clone())
+        else {
+            break;
+        };
         pending.remove(&oldest);
     }
 }
@@ -281,8 +271,12 @@ type DevicesStamp = Option<(u128, u64)>;
 
 fn devices_stamp(path: &std::path::Path) -> DevicesStamp {
     let meta = std::fs::metadata(path).ok()?;
-    let modified = meta.modified().ok()?
-        .duration_since(UNIX_EPOCH).ok()?.as_nanos();
+    let modified = meta
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
     Some((modified, meta.len()))
 }
 
@@ -296,8 +290,10 @@ fn devices_cache() -> &'static DevicesCache {
 fn cached_devices(app: &AppState) -> Arc<Vec<Value>> {
     let path = devices_path(app);
     let stamp = devices_stamp(&path);
-    if let Some((cached_stamp, devices)) =
-        devices_cache().lock().unwrap_or_else(|e| e.into_inner()).get(&path)
+    if let Some((cached_stamp, devices)) = devices_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&path)
     {
         if *cached_stamp == stamp {
             return Arc::clone(devices);
@@ -306,13 +302,17 @@ fn cached_devices(app: &AppState) -> Arc<Vec<Value>> {
     let devices = Arc::new(
         std::fs::read_to_string(&path)
             .ok()
-            .and_then(|text| serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok())
+            .and_then(|text| {
+                serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok()
+            })
             .and_then(|value| value["devices"].as_array().cloned())
             .unwrap_or_default(),
     );
     // Only cache when the file did not change under the read.
     if devices_stamp(&path) == stamp {
-        devices_cache().lock().unwrap_or_else(|e| e.into_inner())
+        devices_cache()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
             .insert(path, (stamp, Arc::clone(&devices)));
     }
     devices
@@ -334,13 +334,22 @@ fn save_devices(app: &AppState, devices: &[Value]) -> bool {
     if !(std::fs::write(&tmp, body).is_ok() && std::fs::rename(&tmp, &path).is_ok()) {
         return false;
     }
-    devices_cache().lock().unwrap_or_else(|e| e.into_inner())
-        .insert(path.clone(), (devices_stamp(&path), Arc::new(devices.to_vec())));
+    devices_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(
+            path.clone(),
+            (devices_stamp(&path), Arc::new(devices.to_vec())),
+        );
     true
 }
 
 fn error(status: StatusCode, message: &str, code: &str) -> Response {
-    (status, Json(json!({"ok": false, "error": message, "errorCode": code}))).into_response()
+    (
+        status,
+        Json(json!({"ok": false, "error": message, "errorCode": code})),
+    )
+        .into_response()
 }
 
 /// A QR/LAN address is only useful on a private or link-local
@@ -350,8 +359,9 @@ fn error(status: StatusCode, message: &str, code: &str) -> Response {
 pub(crate) fn valid_lan_ip(ip: std::net::IpAddr) -> bool {
     match ip {
         std::net::IpAddr::V4(ip) => ip.is_private() || ip.is_link_local(),
-        std::net::IpAddr::V6(ip) => (ip.segments()[0] & 0xfe00) == 0xfc00
-            || (ip.segments()[0] & 0xffc0) == 0xfe80,
+        std::net::IpAddr::V6(ip) => {
+            (ip.segments()[0] & 0xfe00) == 0xfc00 || (ip.segments()[0] & 0xffc0) == 0xfe80
+        }
     }
 }
 
@@ -391,7 +401,11 @@ pub async fn pair_token(State(app): State<std::sync::Arc<AppState>>, raw: Bytes)
         );
     };
     let Some(token) = random_token() else {
-        return error(StatusCode::INTERNAL_SERVER_ERROR, "Não foi possível gerar o código de pareamento.", "rngUnavailable");
+        return error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Não foi possível gerar o código de pareamento.",
+            "rngUnavailable",
+        );
     };
     {
         let mut pending = pending().lock().unwrap_or_else(|e| e.into_inner());
@@ -440,24 +454,46 @@ pub async fn pair_claim(
         Ok(value) => value,
         Err(_) => {
             slot.finish(ClaimOutcome::Failure, now_secs());
-            return error(StatusCode::BAD_REQUEST, "Corpo da solicitação inválido.", "badRequest");
+            return error(
+                StatusCode::BAD_REQUEST,
+                "Corpo da solicitação inválido.",
+                "badRequest",
+            );
         }
     };
     let token = body["token"].as_str().unwrap_or("");
-    let name: String = body["deviceName"].as_str().unwrap_or("Celular").trim().chars().take(60).collect();
+    let name: String = body["deviceName"]
+        .as_str()
+        .unwrap_or("Celular")
+        .trim()
+        .chars()
+        .take(60)
+        .collect();
     let hash = token_hash(token);
     // Reserve atomically under the lock: exactly one parallel claim
     // owns this QR. The reservation is released (not spent) if RNG or
     // saving the device fails, so the same QR can retry.
-    let role = if token.is_empty() { None } else { reserve_token(&hash, now_secs()) };
+    let role = if token.is_empty() {
+        None
+    } else {
+        reserve_token(&hash, now_secs())
+    };
     let Some(role) = role else {
         slot.finish(ClaimOutcome::Failure, now_secs());
-        return error(StatusCode::UNAUTHORIZED, "Código de pareamento inválido ou expirado. Gere um novo QR no PC.", "pairingInvalid");
+        return error(
+            StatusCode::UNAUTHORIZED,
+            "Código de pareamento inválido ou expirado. Gere um novo QR no PC.",
+            "pairingInvalid",
+        );
     };
     let (Some(session), Some(device_token)) = (random_token(), random_token()) else {
         release_token(&hash);
         slot.finish(ClaimOutcome::Neutral, now_secs());
-        return error(StatusCode::INTERNAL_SERVER_ERROR, "Não foi possível criar a sessão. Tente de novo.", "rngUnavailable");
+        return error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Não foi possível criar a sessão. Tente de novo.",
+            "rngUnavailable",
+        );
     };
     let ttl = session_ttl_secs(role);
     let device = json!({
@@ -476,49 +512,75 @@ pub async fn pair_claim(
         let _guard = devices_lock().lock().unwrap_or_else(|e| e.into_inner());
         let mut devices = load_devices(&app);
         devices.push(device);
+        prune_devices(&mut devices, now_secs());
         if !save_devices(&app, &devices) {
             release_token(&hash);
             slot.finish(ClaimOutcome::Neutral, now_secs());
-            return error(StatusCode::INTERNAL_SERVER_ERROR, "Não foi possível salvar o aparelho. Tente de novo com o mesmo QR.", "deviceSaveFailed");
+            return error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Não foi possível salvar o aparelho. Tente de novo com o mesmo QR.",
+                "deviceSaveFailed",
+            );
         }
     }
     // Device saved: now spend the one-time token; success decrements
     // the slot and clears past failures.
-    pending().lock().unwrap_or_else(|e| e.into_inner()).remove(&hash);
+    pending()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&hash);
     slot.finish(ClaimOutcome::Success, now_secs());
-    let cookie = format!("meetingpanel_session={session}; Path=/; HttpOnly; SameSite=Lax; Max-Age={ttl}");
+    let cookie =
+        format!("meetingpanel_session={session}; Path=/; HttpOnly; SameSite=Lax; Max-Age={ttl}");
     (
         [(header::SET_COOKIE, cookie)],
-        Json(json!({"ok": true, "deviceId": device_id, "sessionToken": session, "role": role,
-                    "sessionExpiresAt": now_secs() + ttl})),
+        Json(
+            json!({"ok": true, "deviceId": device_id, "sessionToken": session, "role": role,
+                    "sessionExpiresAt": now_secs() + ttl}),
+        ),
     )
         .into_response()
 }
 
 /// GET /api/pair/devices — paired devices without session hashes.
 pub async fn pair_devices(State(app): State<std::sync::Arc<AppState>>) -> Response {
+    let now = now_secs();
     let devices: Vec<Value> = load_devices(&app)
         .iter()
-        .map(|device| json!({
-            "id": device["id"], "name": device["name"], "role": device["role"],
-            "createdAt": device["createdAt"], "lastSeenAt": device["lastSeenAt"],
-            "sessionExpiresAt": session_expiry(device),
-        }))
+        .filter(|device| session_expiry(device) > now)
+        .map(|device| {
+            json!({
+                "id": device["id"], "name": device["name"], "role": device["role"],
+                "createdAt": device["createdAt"], "lastSeenAt": device["lastSeenAt"],
+                "sessionExpiresAt": session_expiry(device),
+            })
+        })
         .collect();
     Json(json!({"ok": true, "devices": devices})).into_response()
 }
 
 /// DELETE /api/pair/devices/{id} — revoke one device.
-pub async fn pair_revoke(State(app): State<std::sync::Arc<AppState>>, Path(id): Path<String>) -> Response {
+pub async fn pair_revoke(
+    State(app): State<std::sync::Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Response {
     let _guard = devices_lock().lock().unwrap_or_else(|e| e.into_inner());
     let mut devices = load_devices(&app);
     let before = devices.len();
     devices.retain(|device| device["id"].as_str() != Some(id.as_str()));
     if devices.len() == before {
-        return error(StatusCode::NOT_FOUND, "Dispositivo não encontrado.", "notFound");
+        return error(
+            StatusCode::NOT_FOUND,
+            "Dispositivo não encontrado.",
+            "notFound",
+        );
     }
     if !save_devices(&app, &devices) {
-        return error(StatusCode::INTERNAL_SERVER_ERROR, "Não foi possível salvar o dispositivo.", "");
+        return error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Não foi possível salvar o dispositivo.",
+            "",
+        );
     }
     Json(json!({"ok": true})).into_response()
 }
@@ -531,15 +593,20 @@ pub fn authenticate(app: &AppState, session_token: &str) -> Option<Value> {
     }
     let hash = token_hash(session_token);
     let devices = cached_devices(app);
-    let device = devices.iter().find(|device| {
-        device["sessionHash"].as_str() == Some(hash.as_str())
-            && session_expiry(device) > now_secs()
-    })?.clone();
-    // Refresh lastSeenAt at most hourly: authenticate runs per request
-    // and devices.json must not be rewritten on every poll.
-    if device["lastSeenUnix"].as_u64().unwrap_or(0) + 3600 < now_secs() {
+    let device = devices
+        .iter()
+        .find(|device| {
+            device["sessionHash"].as_str() == Some(hash.as_str())
+                && session_expiry(device) > now_secs()
+        })?
+        .clone();
+    // Refresh lastSeenAt at most every 5 min: authenticate runs per
+    // request and devices.json must not be rewritten on every poll,
+    // but the preflight network self-test needs a fresh "phone seen".
+    if device["lastSeenUnix"].as_u64().unwrap_or(0) + 300 < now_secs() {
         let _guard = devices_lock().lock().unwrap_or_else(|e| e.into_inner());
         let mut devices = load_devices(app);
+        prune_devices(&mut devices, now_secs());
         for entry in devices.iter_mut() {
             if entry["id"] == device["id"] {
                 entry["lastSeenAt"] = json!(now_iso());
@@ -554,13 +621,32 @@ pub fn authenticate(app: &AppState, session_token: &str) -> Option<Value> {
     }))
 }
 
+/// (paired device count, newest lastSeenUnix) over unexpired
+/// sessions — the preflight network self-test's phone-presence fact.
+/// No hashes or names leave this function.
+pub(crate) fn device_seen_summary(app: &AppState) -> (usize, Option<u64>) {
+    let now = now_secs();
+    let devices = cached_devices(app);
+    let live: Vec<&Value> = devices
+        .iter()
+        .filter(|device| session_expiry(device) > now)
+        .collect();
+    let newest = live
+        .iter()
+        .filter_map(|device| device["lastSeenUnix"].as_u64())
+        .max();
+    (live.len(), newest)
+}
+
 /// GET /api/session — role and expiry for the calling device (or local).
 pub async fn session_info(
     State(app): State<std::sync::Arc<AppState>>,
     headers: axum::http::HeaderMap,
 ) -> Response {
     let cookie = headers.get(header::COOKIE).and_then(|v| v.to_str().ok());
-    let authorization = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok());
+    let authorization = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok());
     let token = crate::auth::session_token(cookie, authorization).unwrap_or_default();
     match authenticate(&app, &token) {
         Some(device) => Json(json!({
@@ -569,8 +655,10 @@ pub async fn session_info(
             "sessionExpiresAt": device["sessionExpiresAt"],
         }))
         .into_response(),
-        None => Json(json!({"ok": true, "local": true, "role": "operate", "sessionExpiresAt": Value::Null}))
-            .into_response(),
+        None => Json(
+            json!({"ok": true, "local": true, "role": "operate", "sessionExpiresAt": Value::Null}),
+        )
+        .into_response(),
     }
 }
 
@@ -579,11 +667,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sha256_known_vector() {
+    fn token_hash_known_vector() {
         assert_eq!(
-            hex(&sha256(b"abc")),
+            token_hash("abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn prune_devices_drops_expired_and_caps_oldest() {
+        let now = 1_000_000;
+        let mut devices: Vec<Value> = (0..40)
+            .map(|i| json!({"id": i.to_string(), "role": "view",
+                "sessionExpiresAt": now + 1000, "lastSeenUnix": now - 40 + i}))
+            .collect();
+        devices.push(json!({"id": "expired", "role": "view",
+            "sessionExpiresAt": now - 1, "lastSeenUnix": now}));
+        prune_devices(&mut devices, now);
+        assert_eq!(devices.len(), MAX_DEVICES);
+        assert!(devices.iter().all(|d| d["id"] != "expired"));
+        // Oldest by lastSeen evicted first; newest kept.
+        assert!(devices.iter().all(|d| d["id"] != "0"));
+        assert!(devices.iter().any(|d| d["id"] == "39"));
     }
 
     #[test]
@@ -594,12 +699,17 @@ mod tests {
         for _ in 0..CLAIM_LIMIT {
             slots.push(begin_claim(ip, 1_000).expect("slot"));
         }
-        assert!(begin_claim(ip, 1_000).is_err(), "burst over the limit refused");
+        assert!(
+            begin_claim(ip, 1_000).is_err(),
+            "burst over the limit refused"
+        );
         // A neutral finish (server failure) frees its slot, no penalty.
         slots.pop().unwrap().finish(ClaimOutcome::Neutral, 1_000);
         slots.push(begin_claim(ip, 1_000).expect("slot freed"));
         // Failures keep counting after the slot is released.
-        for slot in slots { slot.finish(ClaimOutcome::Failure, 1_000); }
+        for slot in slots {
+            slot.finish(ClaimOutcome::Failure, 1_000);
+        }
         let retry = begin_claim(ip, 1_000).err().expect("limited");
         assert!((1..=CLAIM_WINDOW_SECS).contains(&retry));
         // Window passes; then a success clears past failures at once.
@@ -608,7 +718,8 @@ mod tests {
         let slot = begin_claim(ip, 1_000 + CLAIM_WINDOW_SECS).expect("one failure");
         slot.finish(ClaimOutcome::Success, 1_000 + CLAIM_WINDOW_SECS);
         for _ in 0..CLAIM_LIMIT {
-            begin_claim(ip, 1_000 + CLAIM_WINDOW_SECS).expect("cleared")
+            begin_claim(ip, 1_000 + CLAIM_WINDOW_SECS)
+                .expect("cleared")
                 .finish(ClaimOutcome::Neutral, 1_000 + CLAIM_WINDOW_SECS);
         }
     }
@@ -616,17 +727,23 @@ mod tests {
     #[test]
     fn same_token_reserves_for_exactly_one_parallel_claim() {
         let hash = token_hash("parallel-qr-token");
-        pending().lock().unwrap()
+        pending()
+            .lock()
+            .unwrap()
             .insert(hash.clone(), (now_secs() + 300, "operate", false));
         let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
-        let winners: Vec<_> = (0..8).map(|_| {
-            let (hash, barrier) = (hash.clone(), barrier.clone());
-            std::thread::spawn(move || {
-                barrier.wait();
-                reserve_token(&hash, now_secs())
+        let winners: Vec<_> = (0..8)
+            .map(|_| {
+                let (hash, barrier) = (hash.clone(), barrier.clone());
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    reserve_token(&hash, now_secs())
+                })
             })
-        }).collect::<Vec<_>>().into_iter()
-            .filter_map(|t| t.join().unwrap()).collect();
+            .collect::<Vec<_>>()
+            .into_iter()
+            .filter_map(|t| t.join().unwrap())
+            .collect();
         assert_eq!(winners, vec!["operate"], "exactly one device wins the QR");
         // Save/RNG failure releases it for the same QR to retry.
         release_token(&hash);
@@ -649,7 +766,14 @@ mod tests {
     #[test]
     fn lan_ip_must_be_private_or_link_local() {
         use std::net::IpAddr;
-        for ok in ["192.168.0.10", "10.0.0.5", "172.16.1.2", "169.254.3.4", "fd00::1", "fe80::1"] {
+        for ok in [
+            "192.168.0.10",
+            "10.0.0.5",
+            "172.16.1.2",
+            "169.254.3.4",
+            "fd00::1",
+            "fe80::1",
+        ] {
             assert!(valid_lan_ip(ok.parse::<IpAddr>().unwrap()), "{ok}");
         }
         for bad in ["127.0.0.1", "8.8.8.8", "0.0.0.0", "::1", "2001:db8::1"] {

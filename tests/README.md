@@ -42,6 +42,13 @@ para `tests/scratch/` e não é commitado). Scripts em `package.json`.
 - Unitários no próprio crate (`#[cfg(test)]` em `src/**/*.rs`, 217 testes
   anotados — 189 `#[test]` + 12 `#[tokio::test]` — contados em
   2026-12-17): `cargo test --locked` na raiz.
+- `fault-injection.cjs` (falha induzida hermética: kill -9 no timer e
+  no debounce, upstream 500 via proxy local, escrita falhando e disco
+  cheio em tmpfs; precisa do binário, `cargo build && npm run
+  test:fault`) e `perf-local.cjs` (latência comando→frame SSE do
+  overlay + CPU/RSS em repouso, binário release; `npm run
+  test:perf-local`). Casos, esperado e limites:
+  `docs/FAULT-INJECTION.md`.
 - `rust-parity.sh`: smoke de contrato contra o binário debug (health,
   state, timer, action, upload, calendar, sources/catalog status, 404/405).
 - CI `.github/workflows/rust.yml`: jobs `build-test` (build release + test

@@ -28,7 +28,11 @@ pub fn blend(color: &str, target: &str, amount: f64) -> String {
     };
     let amount = amount.clamp(0.0, 1.0);
     let mix = |from: u8, to: u8| (from as f64 + (to as f64 - from as f64) * amount).round() as u8;
-    hex((mix(source.0, destination.0), mix(source.1, destination.1), mix(source.2, destination.2)))
+    hex((
+        mix(source.0, destination.0),
+        mix(source.1, destination.1),
+        mix(source.2, destination.2),
+    ))
 }
 
 /// Dominant quantized color in a fractional region, like the PS1 sampler:
@@ -44,9 +48,13 @@ fn sample_region(
     let (width, height) = (image.width() as f64, image.height() as f64);
     let step = ((width.min(height) / 300.0).floor() as u32).max(1);
     let start_x = (width * region.0).floor().max(0.0) as u32;
-    let end_x = ((width * region.2).ceil() as i64).min(image.width() as i64 - 1).max(0) as u32;
+    let end_x = ((width * region.2).ceil() as i64)
+        .min(image.width() as i64 - 1)
+        .max(0) as u32;
     let start_y = (height * region.1).floor().max(0.0) as u32;
-    let end_y = ((height * region.3).ceil() as i64).min(image.height() as i64 - 1).max(0) as u32;
+    let end_y = ((height * region.3).ceil() as i64)
+        .min(image.height() as i64 - 1)
+        .max(0) as u32;
     let mut counts: HashMap<(u8, u8, u8), u32> = HashMap::new();
     let mut y = start_y;
     while y <= end_y {
@@ -87,7 +95,10 @@ fn sample_region(
             })
             .map(|(rgb, _)| *rgb)
     } else {
-        counts.iter().max_by_key(|(_, count)| *count).map(|(rgb, _)| *rgb)
+        counts
+            .iter()
+            .max_by_key(|(_, count)| *count)
+            .map(|(rgb, _)| *rgb)
     };
     winner.map(hex).unwrap_or_else(|| fallback.to_string())
 }

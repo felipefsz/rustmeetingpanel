@@ -18,7 +18,11 @@ pub fn sanitize_language(language: &str) -> String {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
         .collect();
-    if safe.is_empty() { "pt".into() } else { safe }
+    if safe.is_empty() {
+        "pt".into()
+    } else {
+        safe
+    }
 }
 
 pub fn week_scope(year: i64, week: i64) -> String {
@@ -29,7 +33,10 @@ pub fn week_scope(year: i64, week: i64) -> String {
 pub fn meeting_kind(meeting: &Value) -> &'static str {
     let midweek = meeting["program"].as_array().is_some_and(|parts| {
         parts.iter().any(|part| {
-            matches!(part["sectionKey"].as_str(), Some("treasures" | "ministry" | "life"))
+            matches!(
+                part["sectionKey"].as_str(),
+                Some("treasures" | "ministry" | "life")
+            )
         })
     });
     if !midweek && meeting["type"].as_str() == Some("weekend") {
@@ -43,7 +50,14 @@ pub fn cache_path(root: &Path, year: i64, week: i64, language: &str, kind: &str)
     root.join("cache/weeks")
         .join(week_scope(year, week))
         .join(sanitize_language(language))
-        .join(format!("{}.json", if kind == "weekend" { "weekend" } else { "midweek" }))
+        .join(format!(
+            "{}.json",
+            if kind == "weekend" {
+                "weekend"
+            } else {
+                "midweek"
+            }
+        ))
 }
 
 fn language_evidence(meeting: &Value, path: &Path) -> Option<String> {
@@ -128,7 +142,13 @@ pub fn load_cached(root: &Path, year: i64, week: i64, language: &str, kind: &str
 
 /// Get-SeedMeeting: bundled contingency week, identity-checked. The file
 /// next to the exe wins; the embedded copy keeps a lone exe usable offline.
-pub fn seed_meeting(root: &Path, year: i64, week: i64, language: &str, kind: &str) -> Option<Value> {
+pub fn seed_meeting(
+    root: &Path,
+    year: i64,
+    week: i64,
+    language: &str,
+    kind: &str,
+) -> Option<Value> {
     let language = sanitize_language(language);
     let path = root.join("seed/week-2026-36.json");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|_| SEED_JSON.to_string());
@@ -155,14 +175,17 @@ pub fn is_fresh(meeting: &Value, revalidate_hours: i64) -> bool {
         return false;
     };
     if meeting["publication"].is_object()
-        && meeting["publication"]["coverPath"].as_str().unwrap_or("").is_empty()
+        && meeting["publication"]["coverPath"]
+            .as_str()
+            .unwrap_or("")
+            .is_empty()
     {
         return false;
     }
     match crate::clock::parse_iso(fetched) {
         Some(at) => {
-            let age_hours = (crate::clock::now().timestamp().as_second()
-                - at.timestamp().as_second()) / 3600;
+            let age_hours =
+                (crate::clock::now().timestamp().as_second() - at.timestamp().as_second()) / 3600;
             age_hours >= 0 && age_hours < revalidate_hours.max(1)
         }
         None => false,
@@ -191,11 +214,15 @@ pub fn activate(root: &Path, state: &mut Value, mut meeting: Value, source: &str
     if meeting["publication"].is_object() {
         // Theme is derived from the current cover (Get-PublicationTheme);
         // recomputing here means a cached/previous theme never carries over.
-        let cover = meeting["publication"]["coverPath"].as_str().unwrap_or("").to_string();
+        let cover = meeting["publication"]["coverPath"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
         let editorial = meeting["publication"]["editorialColor"]
-            .as_str().unwrap_or("").to_string();
-        meeting["publication"]["theme"] =
-            crate::theme::publication_theme(root, &cover, &editorial);
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        meeting["publication"]["theme"] = crate::theme::publication_theme(root, &cover, &editorial);
     }
     let program = meeting["program"].as_array().cloned().unwrap_or_default();
     let part_qr_ids: Vec<Value> = program
@@ -207,11 +234,21 @@ pub fn activate(root: &Path, state: &mut Value, mut meeting: Value, source: &str
         })
         .filter_map(|part| part["id"].as_str().map(|id| json!(id)))
         .collect();
-    let selected = state["overlay"]["selectedPartId"].as_str().unwrap_or("").to_string();
-    let selected = if program.iter().any(|part| part["id"].as_str() == Some(&selected)) {
+    let selected = state["overlay"]["selectedPartId"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    let selected = if program
+        .iter()
+        .any(|part| part["id"].as_str() == Some(&selected))
+    {
         selected
     } else {
-        program.first().and_then(|part| part["id"].as_str()).unwrap_or("").to_string()
+        program
+            .first()
+            .and_then(|part| part["id"].as_str())
+            .unwrap_or("")
+            .to_string()
     };
     state["meeting"] = meeting;
     state["overlay"]["visible"] = json!(false);
@@ -235,16 +272,23 @@ pub fn activate(root: &Path, state: &mut Value, mut meeting: Value, source: &str
     // Watchtower optional data on by default (toggle per part still
     // wins until the next week install); respect an explicit off.
     let study_detail_ids: Vec<Value> = if state["meeting"]["type"] == "weekend" {
-        program.iter()
-            .filter(|part| part["study"].is_object()
-                && part["display"]["study"] != json!(false))
+        program
+            .iter()
+            .filter(|part| part["study"].is_object() && part["display"]["study"] != json!(false))
             .filter_map(|part| part["id"].as_str().map(|id| json!(id)))
             .collect()
-    } else { Vec::new() };
+    } else {
+        Vec::new()
+    };
     state["settings"]["partStudyDetailsIds"] = Value::Array(study_detail_ids);
-    crate::timeline::sync_schedule(state, &[],
+    crate::timeline::sync_schedule(
+        state,
+        &[],
         &crate::meeting_data::SourceProfile::for_language(
-            state["meeting"]["language"].as_str().unwrap_or("pt")).opening_comments_label);
+            state["meeting"]["language"].as_str().unwrap_or("pt"),
+        )
+        .opening_comments_label,
+    );
     crate::timeline::reset(state);
     state["activity"]["onlineStatus"] = json!(source);
     state["lastError"] = json!("");
@@ -301,12 +345,14 @@ fn cached_meetings(root: &Path) -> Vec<Value> {
     files
         .iter()
         .filter(|path| {
-            path.file_name().and_then(|n| n.to_str()).is_some_and(|name| {
-                ["midweek", "meeting", "weekend"].iter().any(|prefix| {
-                    name == format!("{prefix}.json")
-                        || (name.starts_with(&format!("{prefix}-")) && name.ends_with(".json"))
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|name| {
+                    ["midweek", "meeting", "weekend"].iter().any(|prefix| {
+                        name == format!("{prefix}.json")
+                            || (name.starts_with(&format!("{prefix}-")) && name.ends_with(".json"))
+                    })
                 })
-            })
         })
         .filter_map(|path| {
             std::fs::read_to_string(path)
@@ -376,7 +422,10 @@ pub fn prune(
             continue;
         }
         for field in ["url", "poster"] {
-            if let Some(file) = item[field].as_str().and_then(|url| local_cache_file(root, url)) {
+            if let Some(file) = item[field]
+                .as_str()
+                .and_then(|url| local_cache_file(root, url))
+            {
                 let _ = std::fs::remove_file(file);
             }
         }
@@ -412,7 +461,11 @@ pub fn prune(
                 for part in parts {
                     for value in [&part["imagePath"], &part["study"]["imagePath"]] {
                         if let Some(file) = value.as_str().and_then(|url| {
-                            url.split('?').next()?.rsplit('/').next().map(str::to_string)
+                            url.split('?')
+                                .next()?
+                                .rsplit('/')
+                                .next()
+                                .map(str::to_string)
                         }) {
                             referenced.insert(file);
                         }
@@ -421,10 +474,14 @@ pub fn prune(
             }
         }
         for file in files {
-            let Some(name) = file.file_name().and_then(|n| n.to_str()) else { continue };
+            let Some(name) = file.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
             let generated = name.starts_with("week-")
                 && name.contains("-part-")
-                && [".jpg", ".jpeg", ".png"].iter().any(|ext| name.ends_with(ext));
+                && [".jpg", ".jpeg", ".png"]
+                    .iter()
+                    .any(|ext| name.ends_with(ext));
             if generated && !referenced.contains(name) {
                 let _ = std::fs::remove_file(&file);
             }
@@ -446,7 +503,9 @@ pub fn prune(
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
             let generated = (name.starts_with("cover-") || name.starts_with("study-cover-"))
-                && [".jpg", ".jpeg", ".png"].iter().any(|ext| name.ends_with(ext));
+                && [".jpg", ".jpeg", ".png"]
+                    .iter()
+                    .any(|ext| name.ends_with(ext));
             if generated && !keep_covers.contains(&name) {
                 let _ = std::fs::remove_file(entry.path());
             }
@@ -489,10 +548,14 @@ pub fn prune(
 fn collect_referenced(items: &[Value], referenced: &mut HashSet<String>) {
     for item in items {
         for key in ["url", "canonicalUrl"] {
-            let Some(url) = item[key].as_str() else { continue };
+            let Some(url) = item[key].as_str() else {
+                continue;
+            };
             if let Some(name) = crate::download::local_name(url) {
                 referenced.insert(name);
-            } else if let Some(name) = url.split('?').next()
+            } else if let Some(name) = url
+                .split('?')
+                .next()
                 .and_then(|u| u.rsplit('/').next())
                 .filter(|name| !name.is_empty())
             {
@@ -508,7 +571,9 @@ fn dir_bytes(dir: &Path) -> u64 {
         let mut total = 0u64;
         if let Ok(entries) = std::fs::read_dir(dir) {
             for entry in entries.flatten() {
-                let Ok(kind) = entry.file_type() else { continue };
+                let Ok(kind) = entry.file_type() else {
+                    continue;
+                };
                 if kind.is_symlink() {
                     continue;
                 }
@@ -532,8 +597,13 @@ pub fn cache_bytes(root: &Path) -> u64 {
 /// Byte quota: drop oldest non-active weeks until the cache fits.
 /// Never touches the active week, manual media or shared files.
 fn enforce_quota(root: &Path, state: &Value, items: &[Value]) -> Vec<String> {
-    let quota = state["settings"]["cacheMaxGb"].as_i64().unwrap_or(8).clamp(2, 64) as u64
-        * 1024 * 1024 * 1024;
+    let quota = state["settings"]["cacheMaxGb"]
+        .as_i64()
+        .unwrap_or(8)
+        .clamp(2, 64) as u64
+        * 1024
+        * 1024
+        * 1024;
     enforce_quota_bytes(root, quota, state, items)
 }
 
@@ -545,7 +615,10 @@ fn enforce_quota_bytes(root: &Path, quota: u64, state: &Value, items: &[Value]) 
         return Vec::new();
     }
     let active_name = if state["meeting"].is_object() {
-        match (state["meeting"]["year"].as_i64(), state["meeting"]["week"].as_i64()) {
+        match (
+            state["meeting"]["year"].as_i64(),
+            state["meeting"]["week"].as_i64(),
+        ) {
             (Some(year), Some(week)) => Some(week_scope(year, week)),
             _ => None,
         }
@@ -599,8 +672,11 @@ fn enforce_quota_bytes(root: &Path, quota: u64, state: &Value, items: &[Value]) 
                 }
                 if let Ok(meta) = entry.metadata() {
                     if meta.is_file() {
-                        shared.push((meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-                                     entry.path(), meta.len()));
+                        shared.push((
+                            meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                            entry.path(),
+                            meta.len(),
+                        ));
                     }
                 }
             }
@@ -651,7 +727,10 @@ impl PruneReport {
 
 /// Append a notification entry (history capped at 100, as /api/notification).
 pub fn push_notification(state: &mut Value, entry: Value) {
-    let mut list = state["notifications"].as_array().cloned().unwrap_or_default();
+    let mut list = state["notifications"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     list.retain(|n| n["id"] != entry["id"]);
     list.push(entry);
     let start = list.len().saturating_sub(100);
@@ -659,22 +738,25 @@ pub fn push_notification(state: &mut Value, entry: Value) {
 }
 
 /// Retention from a state snapshot (settings.cacheWeeks + active meeting).
-pub fn prune_for_state(root: &Path, state: &Value) -> Vec<String> {
-    prune_for_state_report(root, state).expired_ids
-}
-
 pub fn prune_for_state_report(root: &Path, state: &Value) -> PruneReport {
     let keep = state["settings"]["cacheWeeks"].as_i64().unwrap_or(3);
     let items = state["mediaItems"].as_array().cloned().unwrap_or_default();
-    let active = if state["meeting"].is_object() { Some(&state["meeting"]) } else { None };
+    let active = if state["meeting"].is_object() {
+        Some(&state["meeting"])
+    } else {
+        None
+    };
     let weeks_before: HashSet<String> = week_folders(&root.join("cache/weeks"))
-        .into_iter().map(|(name, _, _)| name).collect();
+        .into_iter()
+        .map(|(name, _, _)| name)
+        .collect();
     let bytes_before = cache_bytes(root);
     let mut expired = prune(root, keep, active, &items);
     expired.extend(enforce_quota(root, state, &items));
     expired.sort();
     expired.dedup();
-    let mut removed_weeks: Vec<String> = weeks_before.into_iter()
+    let mut removed_weeks: Vec<String> = weeks_before
+        .into_iter()
         .filter(|name| !root.join("cache/weeks").join(name).is_dir())
         .collect();
     removed_weeks.sort();
@@ -686,9 +768,15 @@ pub fn prune_for_state_report(root: &Path, state: &Value) -> PruneReport {
 }
 
 pub fn drop_media_items(state: &mut Value, expired_ids: &[String]) {
-    if expired_ids.is_empty() { return; }
+    if expired_ids.is_empty() {
+        return;
+    }
     if let Some(items) = state["mediaItems"].as_array_mut() {
-        items.retain(|item| !item["id"].as_str().is_some_and(|id| expired_ids.iter().any(|e| e == id)));
+        items.retain(|item| {
+            !item["id"]
+                .as_str()
+                .is_some_and(|id| expired_ids.iter().any(|e| e == id))
+        });
     }
 }
 
@@ -765,7 +853,12 @@ mod tests {
                          "partStudyDetailsIds": ["old"]},
             "activity": {}, "operation": {},
         });
-        activate(Path::new("."), &mut state, meeting(2026, 51, "midweek"), "cached");
+        activate(
+            Path::new("."),
+            &mut state,
+            meeting(2026, 51, "midweek"),
+            "cached",
+        );
         assert_eq!(state["overlay"]["visible"], false);
         assert_eq!(state["overlay"]["mode"], "cover");
         assert_eq!(state["overlay"]["resource"]["url"], "");
@@ -785,8 +878,7 @@ mod tests {
         std::fs::create_dir_all(inside.parent().unwrap()).unwrap();
         std::fs::write(&inside, b"x").unwrap();
         std::fs::write(root.join("secret.txt"), b"x").unwrap();
-        assert!(local_cache_file(&root,
-            "/cache/external/week-2026-49/custom.jpg").is_some());
+        assert!(local_cache_file(&root, "/cache/external/week-2026-49/custom.jpg").is_some());
         for evil in [
             "/cache/../secret.txt",
             "/cache/..\\secret.txt",
@@ -824,7 +916,9 @@ mod tests {
         }
         for week in [49, 50] {
             assert!(!root.join(format!("cache/weeks/week-2026-{week}")).exists());
-            assert!(!root.join(format!("cache/external/week-2026-{week}")).exists());
+            assert!(!root
+                .join(format!("cache/external/week-2026-{week}"))
+                .exists());
         }
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -886,9 +980,15 @@ mod tests {
             "mediaLibrary": [{"url": url}]},
             "settings": {"cacheMaxGb": 8}});
         enforce_quota_bytes(&root, 1500, &state, &[]);
-        assert!(!shared.join("orphan.mp4").exists(), "orfao sai p/ caber na quota");
+        assert!(
+            !shared.join("orphan.mp4").exists(),
+            "orfao sai p/ caber na quota"
+        );
         assert!(shared.join(&kept_name).exists(), "referenciado nunca sai");
-        assert!(shared.join("downloading.mp4.part").exists(), ".part em andamento fica");
+        assert!(
+            shared.join("downloading.mp4.part").exists(),
+            ".part em andamento fica"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }

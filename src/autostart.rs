@@ -39,7 +39,10 @@ fn cache() -> &'static Mutex<Option<bool>> {
 }
 
 pub fn cached_active() -> bool {
-    cache().lock().map(|value| value.unwrap_or(false)).unwrap_or(false)
+    cache()
+        .lock()
+        .map(|value| value.unwrap_or(false))
+        .unwrap_or(false)
 }
 
 fn set_cached(active: bool) {
@@ -121,7 +124,11 @@ struct Probe {
 
 impl Probe {
     fn absent() -> Self {
-        Self { value: None, active: false, disabled: false }
+        Self {
+            value: None,
+            active: false,
+            disabled: false,
+        }
     }
 }
 
@@ -141,9 +148,7 @@ fn reconcile_action(
     disabled_in_os: bool,
 ) -> Reconcile {
     match stored {
-        Some(value) if desired && !disabled_in_os && value != expected => {
-            Reconcile::RewriteStale
-        }
+        Some(value) if desired && !disabled_in_os && value != expected => Reconcile::RewriteStale,
         _ => Reconcile::Nothing,
     }
 }
@@ -173,7 +178,9 @@ fn parse_desktop(content: &str) -> (Option<String>, bool) {
     let mut exec = None;
     let mut enabled = true;
     for line in content.lines() {
-        let Some((key, value)) = line.split_once('=') else { continue };
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
         match key.trim() {
             "Exec" => exec = Some(value.trim().to_string()),
             "X-GNOME-Autostart-enabled" | "Hidden" => {
@@ -199,7 +206,11 @@ fn linux_probe_at(path: &Path, exe: &Path) -> Probe {
     let (exec, enabled) = parse_desktop(&content);
     let active = enabled
         && desktop_exec(exe).is_ok_and(|expected| exec.as_deref() == Some(expected.as_str()));
-    Probe { value: exec, active, disabled: !enabled }
+    Probe {
+        value: exec,
+        active,
+        disabled: !enabled,
+    }
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -249,7 +260,9 @@ const VALUE_NAME: &str = "MeetingPanel";
 fn parse_reg_query(output: &str) -> Option<String> {
     for line in output.lines() {
         let line = line.trim();
-        let Some(rest) = line.strip_prefix(VALUE_NAME) else { continue };
+        let Some(rest) = line.strip_prefix(VALUE_NAME) else {
+            continue;
+        };
         let rest = rest.trim_start();
         for kind in ["REG_SZ", "REG_EXPAND_SZ", "REG_BINARY"] {
             if let Some(data) = rest.strip_prefix(kind) {
@@ -267,8 +280,7 @@ fn parse_reg_query(output: &str) -> Option<String> {
 fn approved_disabled(data: Option<&str>) -> bool {
     let Some(data) = data else { return false };
     let hex: String = data.chars().filter(|c| c.is_ascii_hexdigit()).collect();
-    u8::from_str_radix(hex.get(..2).unwrap_or(""), 16)
-        .is_ok_and(|first| first % 2 == 1)
+    u8::from_str_radix(hex.get(..2).unwrap_or(""), 16).is_ok_and(|first| first % 2 == 1)
 }
 
 /// `reg.exe` writes redirected stdout in the OEM codepage (CP850 on
@@ -283,21 +295,20 @@ fn decode_reg_output(bytes: &[u8]) -> String {
     }
     // CP850 high half (0x80..=0xFF), Latin range included.
     const HIGH: [char; 128] = [
-        '\u{c7}', '\u{fc}', '\u{e9}', '\u{e2}', '\u{e4}', '\u{e0}', '\u{e5}', '\u{e7}',
-        '\u{ea}', '\u{eb}', '\u{e8}', '\u{ef}', '\u{ee}', '\u{ec}', '\u{c4}', '\u{c5}',
-        '\u{c9}', '\u{e6}', '\u{c6}', '\u{f4}', '\u{f6}', '\u{f2}', '\u{fb}', '\u{f9}',
-        '\u{ff}', '\u{d6}', '\u{dc}', '\u{f8}', '\u{a3}', '\u{d8}', '\u{d7}', '\u{192}',
-        '\u{e1}', '\u{ed}', '\u{f3}', '\u{fa}', '\u{f1}', '\u{d1}', '\u{aa}', '\u{ba}',
-        '\u{bf}', '\u{ae}', '\u{ac}', '\u{bd}', '\u{bc}', '\u{a1}', '\u{ab}', '\u{bb}',
-        '\u{2591}', '\u{2592}', '\u{2593}', '\u{2502}', '\u{2524}', '\u{c1}', '\u{c2}', '\u{c0}',
-        '\u{a9}', '\u{2563}', '\u{2551}', '\u{2557}', '\u{255d}', '\u{a2}', '\u{a5}', '\u{2510}',
-        '\u{2514}', '\u{2534}', '\u{252c}', '\u{251c}', '\u{2500}', '\u{253c}', '\u{e3}', '\u{c3}',
-        '\u{255a}', '\u{2554}', '\u{2569}', '\u{2566}', '\u{2560}', '\u{2550}', '\u{256c}', '\u{a4}',
-        '\u{f0}', '\u{d0}', '\u{ca}', '\u{cb}', '\u{c8}', '\u{131}', '\u{cd}', '\u{ce}',
-        '\u{cf}', '\u{2518}', '\u{250c}', '\u{2588}', '\u{2584}', '\u{a6}', '\u{cc}', '\u{2580}',
-        '\u{d3}', '\u{df}', '\u{d4}', '\u{d2}', '\u{f5}', '\u{d5}', '\u{b5}', '\u{fe}',
-        '\u{de}', '\u{da}', '\u{db}', '\u{d9}', '\u{fd}', '\u{dd}', '\u{af}', '\u{b4}',
-        '\u{ad}', '\u{b1}', '\u{2017}', '\u{be}', '\u{b6}', '\u{a7}', '\u{f7}', '\u{b8}',
+        '\u{c7}', '\u{fc}', '\u{e9}', '\u{e2}', '\u{e4}', '\u{e0}', '\u{e5}', '\u{e7}', '\u{ea}',
+        '\u{eb}', '\u{e8}', '\u{ef}', '\u{ee}', '\u{ec}', '\u{c4}', '\u{c5}', '\u{c9}', '\u{e6}',
+        '\u{c6}', '\u{f4}', '\u{f6}', '\u{f2}', '\u{fb}', '\u{f9}', '\u{ff}', '\u{d6}', '\u{dc}',
+        '\u{f8}', '\u{a3}', '\u{d8}', '\u{d7}', '\u{192}', '\u{e1}', '\u{ed}', '\u{f3}', '\u{fa}',
+        '\u{f1}', '\u{d1}', '\u{aa}', '\u{ba}', '\u{bf}', '\u{ae}', '\u{ac}', '\u{bd}', '\u{bc}',
+        '\u{a1}', '\u{ab}', '\u{bb}', '\u{2591}', '\u{2592}', '\u{2593}', '\u{2502}', '\u{2524}',
+        '\u{c1}', '\u{c2}', '\u{c0}', '\u{a9}', '\u{2563}', '\u{2551}', '\u{2557}', '\u{255d}',
+        '\u{a2}', '\u{a5}', '\u{2510}', '\u{2514}', '\u{2534}', '\u{252c}', '\u{251c}', '\u{2500}',
+        '\u{253c}', '\u{e3}', '\u{c3}', '\u{255a}', '\u{2554}', '\u{2569}', '\u{2566}', '\u{2560}',
+        '\u{2550}', '\u{256c}', '\u{a4}', '\u{f0}', '\u{d0}', '\u{ca}', '\u{cb}', '\u{c8}',
+        '\u{131}', '\u{cd}', '\u{ce}', '\u{cf}', '\u{2518}', '\u{250c}', '\u{2588}', '\u{2584}',
+        '\u{a6}', '\u{cc}', '\u{2580}', '\u{d3}', '\u{df}', '\u{d4}', '\u{d2}', '\u{f5}', '\u{d5}',
+        '\u{b5}', '\u{fe}', '\u{de}', '\u{da}', '\u{db}', '\u{d9}', '\u{fd}', '\u{dd}', '\u{af}',
+        '\u{b4}', '\u{ad}', '\u{b1}', '\u{2017}', '\u{be}', '\u{b6}', '\u{a7}', '\u{f7}', '\u{b8}',
         '\u{b0}', '\u{a8}', '\u{b7}', '\u{b9}', '\u{b3}', '\u{b2}', '\u{25a0}', '\u{a0}',
     ];
     bytes
@@ -313,7 +324,9 @@ fn decode_reg_output(bytes: &[u8]) -> String {
 /// PATH/CWD, where a planted reg.exe could run instead.
 #[cfg(any(windows, test))]
 fn reg_exe_path(system_root: Option<&str>) -> PathBuf {
-    let root = system_root.filter(|root| !root.trim().is_empty()).unwrap_or(r"C:\Windows");
+    let root = system_root
+        .filter(|root| !root.trim().is_empty())
+        .unwrap_or(r"C:\Windows");
     PathBuf::from(root).join("System32").join("reg.exe")
 }
 
@@ -347,13 +360,19 @@ fn windows_probe(exe: &Path) -> Probe {
     let disabled = approved_disabled(approved.as_deref());
     let active = !disabled
         && command_value(exe).is_ok_and(|expected| value.as_deref() == Some(expected.as_str()));
-    Probe { value, active, disabled }
+    Probe {
+        value,
+        active,
+        disabled,
+    }
 }
 
 #[cfg(windows)]
 fn windows_enable(exe: &Path) -> Result<(), String> {
     let command = command_value(exe)?;
-    let output = reg(&["add", RUN_KEY, "/v", VALUE_NAME, "/t", "REG_SZ", "/d", &command, "/f"])?;
+    let output = reg(&[
+        "add", RUN_KEY, "/v", VALUE_NAME, "/t", "REG_SZ", "/d", &command, "/f",
+    ])?;
     if !output.status.success() {
         return Err("O Windows recusou gravar a inicialização automática.".into());
     }
@@ -384,14 +403,18 @@ fn probe() -> Probe {
     if !supported() {
         return Probe::absent();
     }
-    let Ok(exe) = exe_path() else { return Probe::absent() };
+    let Ok(exe) = exe_path() else {
+        return Probe::absent();
+    };
     #[cfg(windows)]
     {
         windows_probe(&exe)
     }
     #[cfg(target_os = "linux")]
     {
-        entry_path().map(|path| linux_probe_at(&path, &exe)).unwrap_or_else(|_| Probe::absent())
+        entry_path()
+            .map(|path| linux_probe_at(&path, &exe))
+            .unwrap_or_else(|_| Probe::absent())
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
@@ -407,12 +430,20 @@ fn apply(enabled: bool) -> Result<(), String> {
     let exe = exe_path()?;
     #[cfg(windows)]
     {
-        if enabled { windows_enable(&exe) } else { windows_disable() }
+        if enabled {
+            windows_enable(&exe)
+        } else {
+            windows_disable()
+        }
     }
     #[cfg(target_os = "linux")]
     {
         let path = entry_path()?;
-        if enabled { linux_enable_at(&path, &exe) } else { linux_disable_at(&path) }
+        if enabled {
+            linux_enable_at(&path, &exe)
+        } else {
+            linux_disable_at(&path)
+        }
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
@@ -611,24 +642,48 @@ mod tests {
     fn reconcile_only_rewrites_stale_when_desired() {
         let expected = "\"/new/meetingpanel\" --autostart";
         assert_eq!(
-            reconcile_action(true, Some("\"/old/meetingpanel\" --autostart"), expected, false),
+            reconcile_action(
+                true,
+                Some("\"/old/meetingpanel\" --autostart"),
+                expected,
+                false
+            ),
             Reconcile::RewriteStale
         );
-        assert_eq!(reconcile_action(true, Some(expected), expected, false), Reconcile::Nothing);
+        assert_eq!(
+            reconcile_action(true, Some(expected), expected, false),
+            Reconcile::Nothing
+        );
         // Removed by the user/OS: never recreated at boot.
-        assert_eq!(reconcile_action(true, None, expected, false), Reconcile::Nothing);
+        assert_eq!(
+            reconcile_action(true, None, expected, false),
+            Reconcile::Nothing
+        );
         // Desired off: boot never deletes either.
         assert_eq!(
-            reconcile_action(false, Some("\"/old/meetingpanel\" --autostart"), expected, false),
+            reconcile_action(
+                false,
+                Some("\"/old/meetingpanel\" --autostart"),
+                expected,
+                false
+            ),
             Reconcile::Nothing
         );
         // Turned off in the OS (StartupApproved/Hidden/GNOME false):
         // never reactivated at boot, even with a stale path.
         assert_eq!(
-            reconcile_action(true, Some("\"/old/meetingpanel\" --autostart"), expected, true),
+            reconcile_action(
+                true,
+                Some("\"/old/meetingpanel\" --autostart"),
+                expected,
+                true
+            ),
             Reconcile::Nothing
         );
-        assert_eq!(reconcile_action(true, Some(expected), expected, true), Reconcile::Nothing);
+        assert_eq!(
+            reconcile_action(true, Some(expected), expected, true),
+            Reconcile::Nothing
+        );
     }
 
     #[test]
@@ -663,8 +718,10 @@ mod tests {
         let moved = linux_probe_at(&path, Path::new("/elsewhere/meetingpanel"));
         assert!(moved.value.is_some() && !moved.active);
         // User disabled it in GNOME: present, matching, not active.
-        let content = std::fs::read_to_string(&path).unwrap()
-            .replace("X-GNOME-Autostart-enabled=true", "X-GNOME-Autostart-enabled=false");
+        let content = std::fs::read_to_string(&path).unwrap().replace(
+            "X-GNOME-Autostart-enabled=true",
+            "X-GNOME-Autostart-enabled=false",
+        );
         std::fs::write(&path, content).unwrap();
         let disabled = linux_probe_at(&path, exe);
         assert!(!disabled.active && disabled.disabled);

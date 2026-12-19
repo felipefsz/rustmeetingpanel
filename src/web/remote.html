@@ -28,7 +28,7 @@
     border-radius:var(--ui-radius-inner);padding:8px 12px;min-height:44px;font-size:.9375rem;cursor:pointer;
     display:inline-flex;align-items:center;justify-content:center;gap:8px;
     transition:background var(--motion-duration-quick) var(--ease),border-color var(--motion-duration-quick) var(--ease),scale 90ms var(--ease)}
-  button:active{scale:.975}
+  button:active:not(:disabled){scale:.975}
   button.primary{min-height:48px;background:var(--teal);border-color:var(--teal);color:#fff}
   button.active{background:var(--teal-soft);border-color:var(--accent-text);box-shadow:inset 0 0 0 1px var(--accent-text);color:var(--ink)}
   button:disabled{opacity:.45;cursor:default}
@@ -38,8 +38,8 @@
   header{position:sticky;top:0;z-index:6;margin:0 -12px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;
     background:color-mix(in oklch,var(--paper) 88%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
   .head-row{display:flex;align-items:center;gap:10px}
-  .mark{width:36px;height:36px;flex:none;border-radius:var(--ui-radius-element);background:var(--teal);display:grid;place-items:center;box-shadow:var(--shadow)}
-  .mark i{width:16px;height:16px;border-radius:var(--ui-radius-inner);background:#fff;display:block}
+  .mark{width:36px;height:36px;flex:none}
+  .mark svg{width:100%;height:100%;display:block}
   .head-copy{flex:1;min-width:0}
   h1{font-size:1.0625rem;letter-spacing:-.01em;margin:0;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .sub{color:var(--ink-soft);font-size:.78125rem;margin:1px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -98,6 +98,12 @@
   /* Cenas 1:1 com o painel (.scene-button): borda superior colorida por
      cena, ativa PREENCHIDA na cor da cena (capa teal, parte dourado,
      ocultar cinza, cronômetro vinho, QR tinta). */
+  .pending-automation{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:8px 10px;
+    border:1px solid var(--line);border-radius:var(--ui-radius-inner);color:var(--ink-soft);
+    font-size:.8125rem;font-weight:650}
+  .pending-automation[hidden]{display:none}
+  .pending-automation span{flex:1;min-width:0}
+  .pending-automation button{min-height:44px}
   .scene-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
   .scene-row.secondary{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:8px}
   .scene-btn{flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;
@@ -178,7 +184,7 @@
   .item .body{flex:1;min-width:0}
   .item .t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
   .item .m{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .item.done{opacity:.62} .item.next{box-shadow:inset 3px 0 0 var(--gold)}
+  .item.done .lead,.item.done .meta{opacity:.62} .item.next{box-shadow:inset 3px 0 0 var(--gold)}
   .item .m{color:var(--ink-soft);font-size:.8125rem;font-weight:600;flex:none}
   .item .chev{color:var(--ink-soft);flex:none;display:grid;place-items:center}
   .item .chev svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -336,6 +342,25 @@
   .media-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 10px}
   .media-actions .primary{grid-column:1/-1}
   .media-actions button.danger{color:var(--danger-text);border-color:color-mix(in oklch,var(--wine) 45%,var(--line))}
+  /* Transporte da mídia NO AR (seek/volume 1:1 com o mini-player do
+     painel: −10s/+15s, posição e volume). Só aparece com vídeo no ar
+     para quem pode operar; somente-leitura nem recebe posição/volume
+     na projeção, então não mostra valor inventado. */
+  .transport{margin:10px 0 0;padding:10px;border:1px solid var(--line);border-left:3px solid var(--wine);
+    border-radius:var(--ui-radius-inner);background:var(--surface-soft)}
+  .transport-head{display:flex;align-items:baseline;gap:8px;min-width:0}
+  .transport-head strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9375rem}
+  .transport-owner{flex:none;color:var(--ink-soft);font-size:.75rem;font-weight:700}
+  .transport-row{display:flex;align-items:center;gap:8px;margin-top:6px}
+  .transport-row .seek-btn{flex:none;min-width:52px;padding:8px 6px}
+  .transport-row .seek-btn small{font-size:.75rem;font-weight:800}
+  .transport-label{flex:none;font-size:.8125rem;font-weight:700;color:var(--ink-soft);min-width:52px}
+  .transport input[type="range"]{flex:1;min-width:0;height:44px;margin:0;accent-color:var(--month-line);cursor:pointer}
+  .transport input[type="range"]:disabled{cursor:default;opacity:.45}
+  .transport-time{flex:none;margin-left:auto;min-width:86px;text-align:right;font-variant-numeric:tabular-nums;
+    font-size:.8125rem;font-weight:700;color:var(--ink-soft)}
+  .transport-vol{flex:none;min-width:44px;text-align:right;font-variant-numeric:tabular-nums;
+    font-size:.8125rem;font-weight:700;color:var(--ink-soft)}
   .media-preview{border:1px solid var(--line);border-left:3px solid var(--month-line);
     border-radius:var(--ui-radius-inner);background:var(--surface-soft);padding:10px 12px;margin:0 0 10px}
   .media-preview .eyebrow{margin:0;font-size:.68rem;font-weight:800;letter-spacing:.12em;
@@ -429,12 +454,13 @@
   }
   .item.is-static{cursor:default}
   .item.is-static:active{scale:1}
+input,select,textarea{font-size:max(16px,1rem)}
 </style>
 </head>
 <body>
 <header>
   <div class="head-row">
-    <div class="mark" aria-hidden="true"><i></i></div>
+    <div class="mark" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="7" y="10" width="50" height="36" rx="7" style="fill:var(--ink)"/><rect x="15" y="17" width="34" height="6" rx="3" fill="#2a6b77"/><rect x="15" y="27" width="24" height="6" rx="3" fill="#ab7800"/><rect x="15" y="37" width="29" height="6" rx="3" fill="#942924"/><rect x="25" y="50" width="14" height="4" rx="2" style="fill:var(--ink)"/></svg></div>
     <div class="head-copy">
       <h1 id="viewTitle">Meeting Panel</h1>
       <p class="sub" id="meetingLabel">Conectando…</p>
@@ -526,7 +552,7 @@
 
   <section aria-label="Apresentação" style="--i:1">
     <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v3M8.5 20.5h7"/></svg></span><h2>Apresentação</h2><span class="sec-meta" id="airMeta"></span></div>
-    <button class="mini-stage" id="miniStage" type="button" data-kind="none" aria-live="polite">
+    <button class="mini-stage" id="miniStage" type="button" data-kind="none">
       <span class="stage-dot" aria-hidden="true"></span>
       <span class="stage-copy">
         <span class="stage-mode" id="stageMode">Nada no ar</span>
@@ -572,6 +598,10 @@
   <section aria-label="Linha do tempo" style="--i:2">
     <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"/></svg></span><h2>Linha do tempo</h2><span class="sec-meta" id="timelineMeta"></span></div>
     <p class="note">Toque numa parte para exibir; segure um item para mais ações.</p>
+    <div class="pending-automation" id="pendingAutomation" hidden>
+      <span id="pendingAutomationText"></span>
+      <button id="pendingAutomationCancel" type="button">Cancelar</button>
+    </div>
     <div id="timelineList"><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div></div>
   </section>
 </div>
@@ -615,6 +645,23 @@
     <div class="row">
       <button id="songPause" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg><span id="songPauseLabel">Pausar</span></button>
       <button id="songStop" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>Parar</button>
+    </div>
+    <div class="transport" id="mediaTransport" role="group" aria-label="Mídia no ar" hidden>
+      <div class="transport-head"><strong id="transportTitle"></strong><span class="transport-owner" id="transportOwner"></span></div>
+      <div class="transport-row">
+        <label class="transport-label" for="seekRange">Posição</label>
+        <span class="transport-time" id="transportTime" aria-hidden="true">00:00 / --:--</span>
+      </div>
+      <div class="transport-row">
+        <button class="seek-btn" id="seekBack" type="button" title="Retroceder 10s" aria-label="Retroceder 10 segundos"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7H4v4M4 11a8 8 0 1 0 3-6"/></svg><small>10</small></button>
+        <input type="range" id="seekRange" min="0" max="0" step="5" value="0" aria-label="Posição da mídia no ar">
+        <button class="seek-btn" id="seekForward" type="button" title="Avançar 15s" aria-label="Avançar 15 segundos"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 7h4v4m0 0a8 8 0 1 1-3-6"/></svg><small>15</small></button>
+      </div>
+      <div class="transport-row">
+        <label class="transport-label" for="volumeRange">Volume</label>
+        <input type="range" id="volumeRange" min="0" max="100" step="1" value="100" aria-label="Volume da mídia no ar">
+        <span class="transport-vol" id="transportVolume" aria-hidden="true">100%</span>
+      </div>
     </div>
   </section>
 
@@ -887,6 +934,7 @@
 let guidedStep = null;
 let state = null, revision = -1, toastTimer = 0, connState = "connecting", browserOffline = false, readonly = true, sessionKnown = false, currentView = "home";
 let selectedMediaId = "", editingMediaItem = null, editingSpeakerIndex = -1;
+let seekDragging = false, volumeDragging = false, pendingVolume = null, volumeTimer = 0;
 let songCatalog = [], songCatalogStatus = "idle", selectedSongNumber = 0;
 let calendarData = null, weekMode = "number";
 const ltBatchSelection = new Set();
@@ -935,6 +983,7 @@ function applyConnButtons() {
     if (b.closest("[data-theme-seg], [data-lang-seg], [data-font-seg]") || b.id === "moreReconnect" || b.id === "miniStage") return;
     let off = connState === "down" || readonly;
     if (b.id === "songPause" || b.id === "songStop") off = off || !mediaOnAir();
+    if (b.id === "seekBack" || b.id === "seekForward") off = off || !transportActive();
     if (b.id === "mediaShowTitleBtn") off = off || !mediaTitleTarget();
     if (b.id === "mediaPrevBtn" || b.id === "mediaNextBtn") off = off || mediaItems().length < 2;
     if (b.id === "mediaShowBtn" || b.id === "mediaEditBtn" || b.id === "mediaDeleteBtn") {
@@ -957,6 +1006,11 @@ function applyConnButtons() {
     el.disabled = connState === "down" || readonly
       || (el.id === "mediaDeleteBtn" && Boolean(selectedMediaItem()?.official));
   });
+  // Sliders do transporte: mesma regra dos botões (conexão/papel) e
+  // posição só com duração conhecida — sem duração, −10s/+15s seguem.
+  const transportOff = connState === "down" || readonly || !transportActive();
+  $("seekRange").disabled = transportOff || !(Number(state?.overlay?.video?.duration) > 0);
+  $("volumeRange").disabled = transportOff;
   if ($("timerReset").disabled) cancelResetConfirm();
   updateDock();
 }
@@ -986,6 +1040,8 @@ function toast(msg, opts = {}) {
   // still warns): host it in the top open dialog when there is one.
   const host = [...document.querySelectorAll("dialog[open]")].at(-1) || document.body;
   if (el.parentElement !== host) host.append(el);
+  // Success/info is polite; only errors interrupt (role=alert).
+  el.setAttribute("role", opts.ok || opts.info ? "status" : "alert");
   $("toastMsg").textContent = msg;
   el.classList.toggle("ok", Boolean(opts.ok));
   el.classList.toggle("info", Boolean(opts.info));
@@ -1253,13 +1309,12 @@ function timerSeconds() {
     // Monotonic anchor: phone/PC clock steps must not jump the count.
     // Base from the server elapsed (ms-precise), re-anchored on disagreement.
     const serverElapsed = serverElapsedSeconds(t); // may be negative after +adjust
-    // elapsedMillis only moves on the server per-second tick, so the
-    // first sample can be ~1 s stale: snap forward on a fresher sample,
-    // never backward on a stale one.
+    // No per-second revision from the server (NET-02): between events
+    // the sample is frozen while the anchor counts. Snap forward on a
+    // fresher sample, never backward on a stale one.
     const predicted = timerAnchor && timerAnchor.key === t.startedAt
       ? timerAnchor.base + (performance.now() - timerAnchor.at) / 1000 : null;
-    if (predicted === null || serverElapsed - predicted > 0.04
-        || predicted - serverElapsed > 2) {
+    if (predicted === null || serverElapsed - predicted > 0.04) {
       timerAnchor = { key: t.startedAt, base: serverElapsed, at: performance.now() };
     }
     const elapsed = timerAnchor.base + (performance.now() - timerAnchor.at) / 1000;
@@ -1290,6 +1345,7 @@ function renderClock() {
   thumb.setAttribute("aria-pressed", String(running));
   $("clockState").textContent = clockMode ? "Hora atual" : running ? "Rodando" : s !== 0 ? "Pausado" : "Parado";
   if ($("miniStage").dataset.kind === "timer") $("stageTitle").textContent = fmt(shown);
+  if (!$("mediaTransport").hidden) renderTransport();
   // −1 min perde o sentido ao cruzar o zero, mesmo sem novo estado.
   const minus = $("timerMinus");
   const minusOff = connState === "down" || readonly || timerButtonOff("timerMinus");
@@ -1473,6 +1529,108 @@ function mediaOnAir() {
     && video.url && video.sessionId
     && !["idle", "ended", "error"].includes(String(video.status || "")));
 }
+// Transporte (seek/volume) só para VÍDEO no ar: imagem não tem posição
+// nem som, e selecionar uma mídia não a coloca no ar — os controles
+// mexem sempre na sessão que está no ar, nunca na selecionada.
+function transportActive() {
+  const ov = state?.overlay || {}, video = ov.video || {};
+  return mediaOnAir() && ov.mode === "video" && video.mediaType !== "image";
+}
+// Posição estimada como no painel: telemetria do dono do áudio +
+// tempo decorrido (teto de 6 s sem telemetria nova).
+function mediaPositionNow() {
+  const video = state?.overlay?.video || {};
+  const base = Math.max(0, Number(video.currentTime) || 0);
+  const duration = Math.max(0, Number(video.duration) || 0);
+  if (!video.playing || video.status !== "playing") return duration > 0 ? Math.min(base, duration) : base;
+  const age = Number(video.telemetryAt) > 0
+    ? Math.min(6, Math.max(0, (Date.now() - Number(video.telemetryAt)) / 1000)) : 0;
+  const position = base + age;
+  return duration > 0 ? Math.min(position, duration) : position;
+}
+function seekValueText(position, duration) {
+  return MobileKit.isEn()
+    ? fmt(position) + " of " + fmt(duration)
+    : fmt(position) + " de " + fmt(duration);
+}
+function renderTransport() {
+  const box = $("mediaTransport");
+  const video = state?.overlay?.video || {};
+  // Somente-leitura não controla e a projeção nem traz posição/volume:
+  // esconder é honesto; mostrar 0/100% inventaria estado.
+  const show = transportActive() && !readonly;
+  if (!show) {
+    if (!box.hidden && box.contains(document.activeElement)) {
+      // Não largar o foco no body quando a mídia sai do ar/papel muda.
+      const fallback = $("songPause");
+      (fallback && !fallback.disabled ? fallback : document.querySelector('[data-tab="media"]'))?.focus();
+    }
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  $("transportTitle").textContent = video.title || "Vídeo";
+  // Dono único do áudio: o volume mexe na saída de quem está tocando.
+  $("transportOwner").textContent = video.audioOwner === "overlay" ? "Som pelo overlay (OBS)"
+    : video.audioOwner === "panel" ? "Som pelo painel" : "";
+  const duration = Math.max(0, Number(video.duration) || 0);
+  const position = mediaPositionNow();
+  const seek = $("seekRange");
+  seek.max = String(Math.floor(duration));
+  // Não brigar com quem arrasta; focado, o valor acompanha em passos
+  // de 5 s (o step) e só muda quando o passo muda — sem tagarelar no
+  // leitor de tela a cada telemetria/tick.
+  if (!seekDragging) {
+    const snapped = Math.min(Math.round(position / 5) * 5, Math.floor(duration) || Math.round(position));
+    if (Number(seek.value) !== snapped || !seek.getAttribute("aria-valuetext")) {
+      seek.value = String(snapped);
+      seek.setAttribute("aria-valuetext", seekValueText(snapped, duration));
+    }
+  }
+  $("transportTime").textContent = fmt(position) + " / " + (duration > 0 ? fmt(duration) : "--:--");
+  const volume = Math.max(0, Math.min(100, Number(video.volume ?? 100)));
+  const volumeRange = $("volumeRange");
+  if (!volumeDragging && pendingVolume === null
+      && (Number(volumeRange.value) !== Math.round(volume) || !volumeRange.getAttribute("aria-valuetext"))) {
+    volumeRange.value = String(volume);
+    volumeRange.setAttribute("aria-valuetext", Math.round(volume) + "%");
+    $("transportVolume").textContent = Math.round(volume) + "%";
+  }
+}
+function sendSeek(position, sessionId, button) {
+  post("/api/video", { action: "seek", position, sessionId },
+    { button, log: "Posição da mídia" });
+}
+function seekBy(delta, button) {
+  const sessionId = state?.overlay?.video?.sessionId || "";
+  post("/api/video", null, {
+    button, log: "Posição da mídia",
+    plan: () => {
+      const video = state?.overlay?.video || {};
+      const duration = Math.max(0, Number(video.duration) || 0);
+      let position = Math.max(0, mediaPositionNow() + delta);
+      if (duration > 0) position = Math.min(position, duration);
+      // sessionId do toque: se a mídia trocou na fila, o servidor
+      // ignora (sessão antiga) em vez de pular a mídia nova.
+      return { body: { action: "seek", position, sessionId } };
+    }
+  });
+}
+function flushVolume() {
+  clearTimeout(volumeTimer); volumeTimer = 0;
+  if (!pendingVolume) return;
+  const { volume, sessionId } = pendingVolume;
+  pendingVolume = null;
+  post("/api/video", { action: "volume", volume, sessionId }, { log: "Volume da mídia" });
+}
+function queueVolume(value) {
+  pendingVolume = {
+    volume: Math.max(0, Math.min(100, Number(value) || 0)),
+    sessionId: state?.overlay?.video?.sessionId || ""
+  };
+  clearTimeout(volumeTimer);
+  volumeTimer = setTimeout(flushVolume, 120);
+}
 function airDescriptor() {
   const ov = state?.overlay || {}, video = ov.video || {};
   const rehearsal = Boolean(state?.operation?.rehearsal);
@@ -1579,8 +1737,26 @@ function tapPart(part, btn) {
           label: "Selecionada: " + (part.title || "Parte") + " — toque Atualizar parte" }) });
   } else sendScene({ kind: "part", partId: part.id }, btn);
 }
+// Same gate as panel/backend: closing comments unlock from the Bible
+// study itself (manual advance) or once the meeting moved past it.
+function closingUnlockedRemote() {
+  const tl = state?.operation?.timeline || {};
+  if (tl.activeItemId === "closing-comments" && tl.phase === "running") return true;
+  const items = timelineItemsRemote();
+  const closingIdx = items.findIndex((i) => i.id === "closing-comments");
+  if (closingIdx <= 0) return false;
+  const idxOf = (id) => items.findIndex((i) => i.id === id);
+  return (tl.completedItemIds || []).some((id) => idxOf(id) >= closingIdx - 1)
+    || [tl.lastCompletedItemId, tl.activeItemId].some((id) => idxOf(id) > closingIdx - 1)
+    || idxOf(tl.expectedItemId) > closingIdx
+    || idxOf(tl.activeItemId) === closingIdx - 1;
+}
 async function startCommentsRemote(kind, btn) {
   if (readonly) { toast("Somente leitura neste aparelho."); return; }
+  if (kind === "closing" && !closingUnlockedRemote()) {
+    toast("Comentários finais só depois do estudo bíblico.");
+    return;
+  }
   const tl = state?.operation?.timeline || {};
   if (tl.activeItemId === kind + "-comments" && tl.phase === "running") {
     toast(kind === "closing" ? "Comentários finais já estão contando."
@@ -1667,15 +1843,14 @@ function guidedStepFor() {
     return { kind: "opening", label: "Iniciar comentários iniciais", sub: "1 minuto" };
   }
   const closingIdx = items.findIndex((i) => i.id === "closing-comments");
-  const idxOf = (id) => items.findIndex((i) => i.id === id);
-  const closingUnlocked = closingIdx > 0 && (
-    (tl.completedItemIds || []).some((id) => idxOf(id) >= closingIdx - 1)
-    || idxOf(tl.lastCompletedItemId) > closingIdx - 1
-    || idxOf(activeId) > closingIdx - 1
-    || idxOf(expectedId) > closingIdx);
-  if (closingUnlocked && phase !== "running"
-      && (activeId === "closing-comments" || expectedId === "closing-comments")) {
-    return { kind: "closing", label: "Iniciar comentários finais", sub: "Depois do estudo bíblico" };
+  const fromStudy = closingIdx > 0
+    && items[closingIdx - 1]?.id === activeId && phase === "running";
+  if (closingUnlockedRemote() && phase !== "running"
+      && (activeId === "closing-comments" || expectedId === "closing-comments"
+        || fromStudy)) {
+    return { kind: "closing",
+      label: fromStudy ? "Avançar para comentários finais" : "Iniciar comentários finais",
+      sub: "Depois do estudo bíblico" };
   }
   if (partOnAir()) {
     return { kind: "hidePart", label: "Ocultar parte",
@@ -1702,7 +1877,10 @@ async function runGuidedStep(btn) {
     sendScene({ kind: step.kind === "cover" ? "cover" : "timer" }, btn);
   } else if (step.kind === "startTimer") {
     if (!sceneIsActive("timer")) await sendScene({ kind: "timer" }, btn);
-    if (!(Number(state?.timer?.durationSeconds) > 0)) {
+    // Pre-meeting countdown always starts from the configured value,
+    // unless the operator explicitly set this one; a leftover 1/3 min
+    // from another part must never become the countdown.
+    if (state?.timer?.preMeetingExplicit !== true) {
       await post("/api/timer", { action: "setDuration",
         value: Number(state?.settings?.timelineOpeningSeconds) || 300 }, { button: btn });
     }
@@ -1732,7 +1910,23 @@ async function runGuidedStep(btn) {
     if (target) sendScene({ kind: "part", partId: target.id }, btn);
   }
 }
+function renderPendingAutomation() {
+  const box = $("pendingAutomation");
+  if (!box) return;
+  const tl = state?.operation?.timeline || {};
+  const cover = Boolean(String(tl.pendingCoverAt || "").trim());
+  const prepareId = String(tl.pendingPartId || "").trim();
+  if (!cover && !prepareId) { box.hidden = true; return; }
+  const part = programParts().find((item) => item.id === prepareId);
+  $("pendingAutomationText").textContent = cover
+    ? "A seguir automático: capa"
+    : "A seguir automático: preparar " + (part?.title || prepareId);
+  $("pendingAutomationCancel").dataset.kind = cover ? "cover" : "prepare";
+  $("pendingAutomationCancel").disabled = readonly;
+  box.hidden = false;
+}
 function renderTimeline() {
+  renderPendingAutomation();
   const tl = state?.operation?.timeline || {};
   const items = (Array.isArray(tl.schedule) ? tl.schedule : []).filter((i) => i && i.id);
   const phase = tl.phase || "idle";
@@ -1822,6 +2016,7 @@ function render() {
   $("badgeMedia").setAttribute("aria-label", video.playing === false ? "mídia pausada" : "mídia no ar");
   $("badgeMedia").title = video.playing === false ? "Mídia pausada" : "Mídia no ar";
   $("songPauseLabel").textContent = mediaOnAir() && video.playing === false ? "Retomar" : "Pausar";
+  renderTransport();
 
   const stage = $("miniStage");
   stage.dataset.kind = d.kind;
@@ -1995,21 +2190,21 @@ $("timerReset").addEventListener("click", (e) => {
   post("/api/timer", { action: "reset" }, { button: b });
 });
 $("timerMinus").addEventListener("click", (e) =>
-  post("/api/timer", { action: "adjust", value: -60 }, { button: e.currentTarget }));
+  post("/api/timer", { action: "adjust", value: -60, explicit: true }, { button: e.currentTarget }));
 $("timerPlus").addEventListener("click", (e) =>
-  post("/api/timer", { action: "adjust", value: 60 }, { button: e.currentTarget }));
+  post("/api/timer", { action: "adjust", value: 60, explicit: true }, { button: e.currentTarget }));
 document.querySelectorAll("[data-timer-mode]").forEach((b) =>
   b.addEventListener("click", () => post("/api/timer",
     { action: "displayMode", value: b.dataset.timerMode },
     { button: b, log: "Modo do cronômetro" })));
 document.querySelectorAll("[data-timer-minutes]").forEach((b) =>
   b.addEventListener("click", () => post("/api/timer",
-    { action: "setDuration", value: Number(b.dataset.timerMinutes) * 60 },
+    { action: "setDuration", value: Number(b.dataset.timerMinutes) * 60, explicit: true },
     { button: b, log: "Temporizador " + b.dataset.timerMinutes + " min" })));
 $("timerMinutesApply").addEventListener("click", (e) => {
   const minutes = Math.max(1, Math.min(180, Number($("timerMinutes").value) || 5));
   $("timerMinutes").value = String(minutes);
-  post("/api/timer", { action: "setDuration", value: minutes * 60 },
+  post("/api/timer", { action: "setDuration", value: minutes * 60, explicit: true },
     { button: e.currentTarget, log: "Temporizador " + minutes + " min" });
 });
 document.querySelectorAll("[data-cover-display]").forEach((btn) =>
@@ -2045,6 +2240,31 @@ $("songPause").addEventListener("click", (e) =>
   }));
 $("songStop").addEventListener("click", (e) =>
   post("/api/video", { action: "stop", sessionId: state?.overlay?.video?.sessionId || "" }, { button: e.currentTarget }));
+$("seekBack").addEventListener("click", (e) => seekBy(-10, e.currentTarget));
+$("seekForward").addEventListener("click", (e) => seekBy(15, e.currentTarget));
+$("seekRange").addEventListener("pointerdown", () => { seekDragging = true; });
+$("seekRange").addEventListener("input", (e) => {
+  const duration = Math.max(0, Number(state?.overlay?.video?.duration) || 0);
+  const position = Math.max(0, Number(e.currentTarget.value) || 0);
+  e.currentTarget.setAttribute("aria-valuetext", seekValueText(position, duration));
+  $("transportTime").textContent = fmt(position) + " / " + (duration > 0 ? fmt(duration) : "--:--");
+});
+$("seekRange").addEventListener("change", (e) => {
+  seekDragging = false;
+  sendSeek(Math.max(0, Number(e.currentTarget.value) || 0),
+    state?.overlay?.video?.sessionId || "");
+});
+$("seekRange").addEventListener("pointercancel", () => { seekDragging = false; renderTransport(); });
+$("volumeRange").addEventListener("pointerdown", () => { volumeDragging = true; });
+$("volumeRange").addEventListener("input", (e) => {
+  const volume = Math.max(0, Math.min(100, Number(e.currentTarget.value) || 0));
+  e.currentTarget.setAttribute("aria-valuetext", Math.round(volume) + "%");
+  $("transportVolume").textContent = Math.round(volume) + "%";
+  queueVolume(volume);
+});
+$("volumeRange").addEventListener("change", () => { volumeDragging = false; flushVolume(); });
+$("volumeRange").addEventListener("pointercancel", () => { volumeDragging = false; flushVolume(); });
+$("volumeRange").addEventListener("blur", flushVolume);
 
 $("thumbTimer").addEventListener("click", (e) =>
   post("/api/timer", null, {
@@ -2056,21 +2276,31 @@ $("thumbPart").addEventListener("click", (e) => sendScene({ kind: "part" }, e.cu
 $("thumbHide").addEventListener("click", (e) => sendScene({ kind: "hide" }, e.currentTarget));
 $("thumbNext").addEventListener("click", (e) => sendScene({ kind: "next" }, e.currentTarget));
 setInterval(renderClock, 250);
-let polling = 0, eventSource = null, watchdog = 0, retryTimer = 0;
+let polling = 0, eventSource = null, watchdog = 0, retryTimer = 0, pollFailures = 0, pollGeneration = 0;
 let sseEverOpened = false, firstStatePending = false;
 function startPolling() {
   if (polling) return;
+  const generation = ++pollGeneration;
   const tick = async () => {
+    let ok = false;
     try {
       const r = await fetch("/api/state");
       if (!r.ok) throw new Error("HTTP " + r.status);
       apply(await r.json(), "poll");
+      ok = true;
+      pollFailures = 0;
       if (connState === "down" || connState === "connecting") setConn("polling");
-    } catch { setConn("down"); }
+    } catch { setConn("down"); pollFailures += 1; }
+    if (!polling || generation !== pollGeneration) return;
+    // Server down: exponential backoff with jitter (3 s -> cap
+    // 15 s) instead of a fixed 3 s hammer; first success resets.
+    const delay = ok ? 3000
+      : Math.min(15000, 3000 * 2 ** Math.min(3, pollFailures - 1)) * (0.8 + Math.random() * 0.4);
+    polling = setTimeout(tick, delay);
   };
-  tick(); polling = setInterval(tick, 3000);
+  polling = setTimeout(tick, 0);
 }
-function stopPolling() { clearInterval(polling); polling = 0; }
+function stopPolling() { clearTimeout(polling); polling = 0; pollFailures = 0; pollGeneration += 1; }
 // Server `ping` every 15 s; 35 s of silence = frozen half-open stream
 // (no error fires): fall back to polling and reconnect from scratch.
 function armWatchdog(source) {
@@ -2124,10 +2354,54 @@ function connectEvents() {
     startPolling(); // EventSource reconnects itself; activity stops polling
   });
 }
+// Session expiry: server sends unix SECONDS (pairing.rs); tolerate ms.
+// Operate lasts 12 h and used to expire silently mid-meeting: warn once,
+// 15 min ahead, via the polite toast (role=status). No sliding renewal:
+// the cookie Max-Age is fixed at pairing and SSE activity would keep an
+// operate session alive forever over plain HTTP — re-pairing is the
+// renewal, and the warning says so in time. View (30 d) never warns.
+function sessionExpiryMs(value) {
+  const n = Number(value) || 0;
+  return n > 1e12 ? n : n * 1000;
+}
+function sessionWarningDelayMs(expiresAtMs, nowMs) {
+  if (!expiresAtMs || expiresAtMs <= nowMs) return -1;
+  return Math.max(0, expiresAtMs - nowMs - 15 * 60 * 1000);
+}
+let sessionWarnTimer = 0, sessionWarnedFor = 0;
+function scheduleSessionWarning(role, expiresAtMs) {
+  clearTimeout(sessionWarnTimer);
+  if (role !== "operate" || sessionWarnedFor === expiresAtMs) return;
+  const delay = sessionWarningDelayMs(expiresAtMs, Date.now());
+  if (delay < 0) return;
+  sessionWarnTimer = setTimeout(() => {
+    if (sessionWarnedFor === expiresAtMs) return;
+    sessionWarnedFor = expiresAtMs;
+    const mins = Math.max(1, Math.round((expiresAtMs - Date.now()) / 60000));
+    toast("Sua permissão de operar expira em " + mins + " min. Para continuar operando depois, pareie de novo pelo QR no PC.",
+      { info: true, duration: 12000 });
+  }, delay);
+}
+// Wake Lock: keep the phone screen on while operating. Optional and
+// silent — unavailable on plain-HTTP LAN in some browsers, denied in
+// battery saver; either way the remote works exactly as before.
+let wakeLock = null, wakeLockWanted = false;
+async function acquireWakeLock() {
+  if (!wakeLockWanted || wakeLock || document.hidden) return;
+  try {
+    wakeLock = await navigator.wakeLock?.request("screen");
+    wakeLock?.addEventListener?.("release", () => { wakeLock = null; });
+  } catch { wakeLock = null; }
+}
+window.addEventListener("pointerdown", () => {
+  wakeLockWanted = true;
+  acquireWakeLock();
+}, { once: true });
 function loadSession() {
   fetch("/api/session").then((r) => r.json()).then((s) => {
     sessionKnown = true;
     if (s.local) {
+      scheduleSessionWarning("", 0);
       readonly = false;
       document.body.classList.remove("readonly");
       $("metaRole").textContent = "Neste PC";
@@ -2135,7 +2409,9 @@ function loadSession() {
       applyConnButtons();
       return;
     }
-    const until = s.sessionExpiresAt ? " até " + new Date(s.sessionExpiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+    const expiresAtMs = sessionExpiryMs(s.sessionExpiresAt);
+    scheduleSessionWarning(s.role, expiresAtMs);
+    const until = expiresAtMs ? " até " + new Date(expiresAtMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
     const label = (s.role === "operate" ? "Pode operar" : "Só ver") + until;
     $("metaRole").textContent = label;
     $("menuRole").textContent = "Permissão: " + label;
@@ -2157,6 +2433,7 @@ window.addEventListener("online", retryNow);
 window.addEventListener("offline", () => { browserOffline = true; setConn("down"); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
+  acquireWakeLock(); // o SO solta o wake lock ao ocultar a aba
   loadSession(); // papel pode ter expirado/mudado com a tela apagada
   if (connState === "down") retryNow();
 });
@@ -2440,13 +2717,25 @@ $("mediaOverviewBtn").addEventListener("click", () => {
 });
 
 // Editor de mídia (mesmos campos/payload do painel; upload fica no PC)
+const dialogInvokers = new WeakMap();
 function openDialog(id) {
   const dialog = $(id);
-  if (!dialog.open) dialog.showModal();
+  if (!dialog.open) {
+    dialogInvokers.set(dialog, document.activeElement);
+    dialog.showModal();
+    // Same convention as the panel: focus the first field (or the
+    // title), never the X, so screen readers hear what opened.
+    const field = dialog.querySelector("input:not([type=hidden]), select, textarea");
+    const title = dialog.querySelector("h2, h3");
+    if (title && !title.hasAttribute("tabindex")) title.tabIndex = -1;
+    (field || title)?.focus({ preventScroll: true });
+  }
   return dialog;
 }
 document.querySelectorAll("dialog.sheet").forEach((dialog) => {
   dialog.addEventListener("close", () => {
+    const invoker = dialogInvokers.get(dialog);
+    if (invoker?.isConnected) invoker.focus({ preventScroll: true });
     // Toast hosted in this dialog moves to the next open one (or body)
     // instead of vanishing with it while still on screen.
     const el = $("toast");
@@ -2583,7 +2872,15 @@ function renderSpeakers(ov, activeIdx) {
         air.type = "button";
         air.textContent = activeIdx.includes(i) ? "Ocultar" : "Exibir";
         air.setAttribute("aria-pressed", String(activeIdx.includes(i)));
-        air.addEventListener("click", () => post("/api/speaker", null, {
+        air.addEventListener("click", () => {
+          if (!activeIdx.includes(i)
+              && !String(speaker?.name || "").trim()
+              && !String(speaker?.description || "").trim()) {
+            toast("Escreva o nome ou a descrição antes de exibir.");
+            openSpeakerEditor(i);
+            return;
+          }
+          post("/api/speaker", null, {
           button: air,
           plan: () => {
             const cur = state?.overlay?.activeSpeakerIndices || [];
@@ -2593,7 +2890,8 @@ function renderSpeakers(ov, activeIdx) {
               patch: nextIdx.length ? { activeSpeakerIndices: nextIdx, visible: false } : { activeSpeakerIndices: nextIdx }
             };
           }
-        }));
+          });
+        });
         const edit = document.createElement("button");
         edit.type = "button"; edit.textContent = "Editar";
         edit.className = "edit-only"; edit.dataset.editOnly = "";
@@ -2656,8 +2954,15 @@ document.querySelectorAll("[data-batch-index]").forEach((btn) =>
     render();
   }));
 $("ltBatchShow").addEventListener("click", (e) => {
-  const indices = [...ltBatchSelection].sort((a, b) => a - b);
-  if (!indices.length) return;
+  const slots = speakerSlots();
+  const indices = [...ltBatchSelection]
+    .filter((i) => String(slots[i]?.name || "").trim()
+      || String(slots[i]?.description || "").trim())
+    .sort((a, b) => a - b);
+  if (!indices.length) {
+    toast("Escreva o nome ou a descrição antes de exibir.");
+    return;
+  }
   const cur = state?.overlay?.activeSpeakerIndices || [];
   const same = cur.length === indices.length && cur.every((x) => indices.includes(x));
   post("/api/speaker", { action: "set", indices: same ? [] : indices },
@@ -2670,8 +2975,17 @@ $("ltVisibilityBtn").addEventListener("click", (e) => {
       { button: e.currentTarget, log: "Lower thirds ocultadas" });
     return;
   }
-  const indices = ltBatchSelection.size ? [...ltBatchSelection].sort((a, b) => a - b)
-    : [Math.max(0, speakerSlots().findIndex((s) => s?.name))];
+  const named = speakerSlots()
+    .map((s, i) => (String(s?.name || "").trim() || String(s?.description || "").trim() ? i : -1))
+    .filter((i) => i >= 0);
+  const indices = ltBatchSelection.size
+    ? [...ltBatchSelection].filter((i) => named.includes(i)).sort((a, b) => a - b)
+    : named.slice(0, 1);
+  if (!indices.length) {
+    toast("Escreva o nome ou a descrição antes de exibir.");
+    openSpeakerEditor(0);
+    return;
+  }
   post("/api/speaker", { action: "set", indices },
     { button: e.currentTarget, log: "Lower thirds no ar" });
 });
@@ -2887,6 +3201,13 @@ $("weekDateRemote").addEventListener("change", (event) => {
     "Semana " + identity.week + " de " + identity.year + " · de "
     + dateLabelRemote(identity.monday) + " a "
     + dateLabelRemote(addDaysIsoRemote(identity.monday, 6)) + ".";
+  // Selecting an atypical week warns right away (selector stays
+  // open); confirmation still gates the actual load.
+  const special = specialMarksInWeekRemote(identity);
+  if (special.length) {
+    toast(special.map((mark) => mark.label).join(" ")
+      + " Semana atípica: sem reunião local.");
+  }
 });
 $("chooseWeekBtn").addEventListener("click", () => {
   const meeting = state?.meeting || {};
@@ -2909,12 +3230,21 @@ function specialMarksInWeekRemote(identity) {
     .filter((mark) => (mark.endDate || mark.date) >= monday && mark.date <= sunday);
 }
 let pendingSpecialWeekRemote = null;
-async function loadWeekRemote(identity, button) {
+function weekLoadLiveRemote(identity) {
+  const meeting = state?.meeting || {};
+  if (!meeting.year || (Number(meeting.year) === identity.year
+      && Number(meeting.week) === identity.week)) return false;
+  return ["running", "media", "waiting"]
+      .includes(state?.operation?.timeline?.phase)
+    || state?.overlay?.video?.playing === true;
+}
+async function loadWeekRemote(identity, button, confirmLive = false) {
   // Carregar semana revalida a fonte oficial (force), igual ao painel.
   const special = specialMarksInWeekRemote(identity);
   const labels = special.map((m) => m.label);
   const result = await post("/api/refresh",
-    { year: identity.year, week: identity.week, force: true },
+    { year: identity.year, week: identity.week, force: true,
+      ...(confirmLive ? { confirmLive: true } : {}) },
     { button, timeoutMs: 90000, log: "Semana carregada" });
   if (result) {
     if ($("weekDialog").open) $("weekDialog").close();
@@ -2935,10 +3265,16 @@ $("weekForm").addEventListener("submit", async (event) => {
     : { year: Number($("weekYearRemote").value), week: Number($("weekNumberRemote").value) };
   if (!identity.year || !identity.week) return;
   const special = specialMarksInWeekRemote(identity);
-  if (special.length) {
-    pendingSpecialWeekRemote = { identity, marks: special, labels: special.map((m) => m.label) };
-    $("specialWeekMessageRemote").textContent =
-      [...new Set(special.map((m) => m.label))].join(" · ") + " Carregar esta semana mesmo assim?";
+  const live = weekLoadLiveRemote(identity);
+  if (special.length || live) {
+    pendingSpecialWeekRemote = { identity, marks: special,
+      labels: special.map((m) => m.label), confirmLive: live };
+    $("specialWeekTitleRemote").textContent = live
+      ? "Reunião em andamento" : "Sem reunião local nesta semana";
+    $("specialWeekMessageRemote").textContent = [
+      ...new Set(special.map((m) => m.label)),
+      live ? "Carregar outra semana agora troca o programa no meio da reunião." : ""
+    ].filter(Boolean).join(" · ") + " Carregar esta semana mesmo assim?";
     // Confirmation over the still-open week dialog: cancelling returns
     // to the untouched choice; confirming closes both.
     openDialog("specialWeekDialogRemote");
@@ -2951,16 +3287,19 @@ $("specialWeekConfirmRemote").addEventListener("click", async (e) => {
   pendingSpecialWeekRemote = null;
   $("specialWeekDialogRemote").close();
   if ($("weekDialog").open) $("weekDialog").close();
-  if (pending) await loadWeekRemote(pending.identity, e.currentTarget);
+  if (pending) await loadWeekRemote(pending.identity, e.currentTarget, pending.confirmLive);
 });
 $("specialWeekDialogRemote").addEventListener("close", () => {
   // Cancelar/fechar fica na semana atual e deixa o aviso, como o painel.
   if (!pendingSpecialWeekRemote) return;
   const pending = pendingSpecialWeekRemote;
   pendingSpecialWeekRemote = null;
-  toast([...new Set(pending.labels)].join(" · "),
-    { duration: 6000,
-      info: !(pending.marks || []).some((m) => m.kind === "memorial") });
+  const labels = [...new Set(pending.labels)];
+  if (labels.length) {
+    toast(labels.join(" · "),
+      { duration: 6000,
+        info: !(pending.marks || []).some((m) => m.kind === "memorial") });
+  }
 });
 $("specialWeekCancelRemote").addEventListener("click", () =>
   $("specialWeekDialogRemote").close());
@@ -2975,6 +3314,12 @@ $("refreshWeekBtn").addEventListener("click", async (e) => {
 });
 loadCalendarMarks();
 
+$("pendingAutomationCancel").addEventListener("click", (e) => {
+  post("/api/action", { action: "cancelPendingAutomation", kind: e.currentTarget.dataset.kind || "cover" },
+    { button: e.currentTarget, toastLabel: true,
+      plan: () => ({ body: { action: "cancelPendingAutomation", kind: e.currentTarget.dataset.kind || "cover" },
+        label: "Automação cancelada." }) });
+});
 loadSession();
 connectEvents();
 fetch("/api/state").then((r) => r.json()).then(apply).then(() => setConn("ok")).catch(() => { $("meetingLabel").textContent = "Sem conexão com o PC"; setConn("down"); startPolling(); });
@@ -2984,8 +3329,19 @@ MobileKit.i18n({
   "Linha do tempo": "Timeline",
   "Mostrar cronômetro": "Show timer",
   "Iniciar cronômetro": "Start timer",
+  "Mostrar temporizador": "Show countdown",
+  "Iniciar temporizador": "Start countdown",
+  "Temporizador no ar": "Countdown on air",
+  "Comentários finais só depois do estudo bíblico.": "Closing comments only after the Bible study.",
   "Iniciar mídia": "Start media",
   "Mostrar capa": "Show cover",
+  "Exibir capa": "Show cover",
+  "A seguir automático: capa": "Up next automatically: cover",
+  "Automação cancelada.": "Automation cancelled.",
+  "Exibir capa + texto do ano": "Show cover + year text",
+  "Exibir texto do ano": "Show year text",
+  "Capa, depois texto do ano": "Cover, then year text",
+  "Texto do ano": "Year text",
   "Iniciar comentários iniciais": "Start opening comments",
   "Iniciar comentários finais": "Start closing comments",
   "Ocultar parte": "Hide part",
@@ -3285,7 +3641,17 @@ MobileKit.i18n({
   "O PC demorou para responder. Confira a tela antes de repetir.": "The PC took too long to respond. Check the screen before repeating.",
   "mídia pausada": "paused media",
   "lower third no ar": "lower third on air",
-  "modo ensaio": "rehearsal mode"
+  "modo ensaio": "rehearsal mode",
+  "Posição da mídia no ar": "Position of the media on air",
+  "Posição da mídia": "Media position",
+  "Volume da mídia no ar": "Volume of the media on air",
+  "Volume da mídia": "Media volume",
+  "Retroceder 10s": "Back 10s",
+  "Retroceder 10 segundos": "Back 10 seconds",
+  "Avançar 15s": "Forward 15s",
+  "Avançar 15 segundos": "Forward 15 seconds",
+  "Som pelo overlay (OBS)": "Sound from the overlay (OBS)",
+  "Som pelo painel": "Sound from the panel"
 }, [
   [/^Selecionada: (.+) — toque Atualizar parte$/, "Selected: $1 — tap Update part"],
   [/^Selecionada: (.+) — toque Atualizar$/, "Selected: $1 — tap Update"],
@@ -3294,6 +3660,7 @@ MobileKit.i18n({
   [/^Iniciar cronômetro: (.+)$/, "Start timer: $1"],
   [/^Iniciar mídia: (.+)$/, "Start media: $1"],
   [/^Mostrar capa: (.+)$/, "Show cover: $1"],
+  [/^A seguir automático: preparar (.+)$/, "Up next automatically: prepare $1"],
   [/^Iniciar comentários iniciais: (.+)$/, "Start opening comments: $1"],
   [/^Iniciar comentários finais: (.+)$/, "Start closing comments: $1"],
   [/^Ocultar parte: (.+)$/, "Hide part: $1"],
@@ -3315,6 +3682,11 @@ MobileKit.i18n({
   [/^(\d+) partes$/, "$1 parts"],
   [/^(\d+) itens$/, "$1 items"],
   [/^Congregação: (.+) \(troca só no PC\)$/, "Congregation: $1 (switch on the PC)"],
+  [/^Sua permissão de operar expira em (\d+) min\. Para continuar operando depois, pareie de novo pelo QR no PC\.$/, "Your operate permission expires in $1 min. To keep operating afterwards, pair again with the QR code on the PC."],
+  [/^Permissão: Pode operar até (.+)$/, "Permission: Can operate until $1"],
+  [/^Permissão: Só ver até (.+)$/, "Permission: View only until $1"],
+  [/^Pode operar até (.+)$/, "Can operate until $1"],
+  [/^Só ver até (.+)$/, "View only until $1"],
   [/^Permissão: (.+)$/, "Permission: $1"],
   [/^Próxima: (.+)$/, "Next: $1"],
   [/^Cântico (\d+)$/, "Song $1"],

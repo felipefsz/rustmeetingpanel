@@ -1,6 +1,6 @@
 # Pendências dos críticos (não ignorar)
 
-Atualizado 2026-12-18 (v2.7.0 publicada; camadas 0–5 fechadas no essencial). Varredura original do port: 2026-12-14. Itens riscados
+Atualizado 2026-12-19 (v2.7.0 publicada; 2.8.0 em desenvolvimento local; camadas 0–5 fechadas no essencial). Varredura original do port: 2026-12-14. Itens riscados
 foram verificados no código/testes; o restante é o que falta de verdade.
 
 ## Engenharia
@@ -46,7 +46,7 @@ foram verificados no código/testes; o restante é o que falta de verdade.
       docs/SOAK-AND-VISUAL-CI.md e disparar `update_baselines`
       uma vez; PNG de baseline não viaja no push da integração
       (só texto/UTF-8), baseline nasce no CI como artefato.
-- [ ] Soak de 2h em release antes de publicar a 2.7.0 (reenquadrado; 2.6.0 já publicada sem ele):
+- [ ] Soak de 2h em release antes de publicar a 2.8.0 (2.7.0 já publicada sem ele):
       `cargo build --release --locked && npm run test:soak:long`
       (rodar no Linux; RSS/FD via /proc). Rodada de 20 min limpa
       em 2026-12-16: 30.204 ciclos, 0 falhas, sem vazamento.
@@ -89,21 +89,25 @@ foram verificados no código/testes; o restante é o que falta de verdade.
       bandeja, restaurar, fechar destrói webview). rusqlite 0.44 e
       tower-http 0.7 entraram depois (ver item do reqwest acima);
       reqwest 0.13 segue fora.
-- [ ] Assembleia A/B sem grupo configurado no perfil: hub casa por
-      prefixo e traz A e B; selo mostra a mais próxima. Operador deve
-      setar o grupo; avaliar aviso na tela quando o grupo estiver vazio.
-- [ ] Labels/detalhes do checklist ainda vêm PT do servidor (ids
-      existem para mapear no front); `copyDiagnostics` ainda sem o
-      fallback de clipboard do relatório.
+- [x] Assembleia A/B sem grupo configurado: servidor marca
+      `ambiguousGroup` (não marca data nenhuma) e o painel avisa pra
+      escolher o grupo (`dateHubAmbiguousGroup`, PT/EN).
+- [x] Labels/detalhes do checklist com `labelKey`/`detailKey`/
+      `detailParams` em todos os checks/itens (EN completo, teste Rust
+      confere as chaves nos dois catálogos); `copyDiagnostics` usa o
+      mesmo `copyTextWithFallback` do relatório.
+- [ ] Renovação deslizante da sessão operar: NÃO implementada de
+      propósito (aviso 15 min antes feito no remote). O cookie nasce
+      com `Max-Age` fixo no pareamento e atividade via SSE manteria a
+      sessão viva pra sempre no HTTP da LAN; renovar exige reemitir o
+      cookie + teto absoluto desde o pareamento — decisão própria.
 
 ## Auditoria v2.5.0 — bloco 1 (pareamento/LAN/janela)
 
-- [ ] Iniciar com o Windows: NÃO existe hoje (sem chave Run, sem tarefa
-      agendada, sem atalho na pasta Inicializar; o instalador NSIS também
-      não cria). Não implementado nesta rodada por decisão expressa —
-      quando for feito, precisa ser opt-in na tela do servidor, sem
-      admin (HKCU\...\Run ou pasta Inicializar do usuário), removível
-      pela mesma tela, e respeitar MEETINGPANEL_NO_TRAY/NO_WINDOW.
+- [x] Iniciar com o sistema: opt-in desligado por padrão na tela do
+      servidor (`/app` e janela nativa), sem admin — HKCU Run no
+      Windows, `.desktop` de autostart no Linux, removível pela mesma
+      tela; `--autostart` sobe só bandeja/servidor, sem janela.
 - [x] Sem sessão, navegação HTML `/` e `/remote` redireciona para
       `/pair?notice=expired` (PT/EN por navigator.language, erro por
       errorCode); API segue 401 JSON.
@@ -172,8 +176,7 @@ foram verificados no código/testes; o restante é o que falta de verdade.
       tolerância por canal e orçamento de 0,1% (`npm run test:visual`,
       baselines em tests/visual-baselines/). Provado: quebrar o token
       --paper reprova (34,4% dos pixels); revertido, volta a passar.
-- [ ] Iniciar com o Windows: continua não existindo (ver bloco 1);
-      nada implementado nesta rodada, por decisão registrada.
+- [x] Iniciar com o Windows: implementado depois (ver bloco 1).
 
 ## Críticos v2.5.0 — rodada final (eng 7,0 / design 7,8)
 

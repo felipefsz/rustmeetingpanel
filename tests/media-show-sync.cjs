@@ -52,10 +52,22 @@ assert.ok(!/body\.dock-on \.media-show-bar/.test(remote),
   "aba Midias sem dock: flutuante so acima da tabbar (2 barras)");
 assert.match(remote, /currentView !== "home" && currentView !== "media"/,
   "dock desligado na aba Midias");
-assert.match(remote, /body\[data-view="media"\] \.toast\{bottom:calc\(160px/,
-  "toast acima da barra flutuante no remote");
-assert.match(remote, /body\.dock-on \.toast\{bottom:calc\(148px/,
-  "toast acima do dock no remote");
+// Geometria, não número mágico: toast sempre acima da barra flutuante
+// (bottom 76 + altura 58+16 padding+2 borda = topo em 152) e do dock
+// (thumbbar bottom 72 + ~70 de altura = topo em ~142), com folga.
+const px = (re, label) => {
+  const m = remote.match(re);
+  assert.ok(m, label);
+  return Number(m[1]);
+};
+const mediaToast = px(/body\[data-view="media"\] \.toast\{bottom:calc\((\d+)px/,
+  "toast da aba Midias sem bottom");
+assert.ok(mediaToast >= 152 + 8,
+  `toast (${mediaToast}px) atras da barra flutuante (topo 152px) no remote`);
+const dockToast = px(/body\.dock-on \.toast\{bottom:calc\((\d+)px/,
+  "toast do dock sem bottom");
+assert.ok(dockToast >= 142 + 4,
+  `toast (${dockToast}px) atras do dock (topo ~142px) no remote`);
 // Acao primaria unica: sem Exibir no OBS duplicado, toggles indicadores.
 assert.ok(!panelHtml.includes('id="mediaPlayBtn"'), "painel sem mediaPlayBtn duplicado");
 assert.ok(!remote.includes('id="mediaPlayBtn"'), "remote sem mediaPlayBtn duplicado");
@@ -76,16 +88,20 @@ assert.match(remote, /\$\("mediaShowTitleBtn"\)\.addEventListener\("click", togg
 assert.match(mediaJs, /mediaPreviewVisual\?\.addEventListener\("dblclick"[\s\S]*?playSelectedMedia\(\)/);
 assert.match(remote, /\$\("mediaPreviewVisual"\)\.addEventListener\("dblclick"[\s\S]*?playMedia\(item/);
 // Visão geral: clique simples segurado, dblclick cancela (sem piscar).
-assert.match(mediaJs, /overviewClickTimer = window\.setTimeout\(\(\) => toggleOverviewCard\(item\.id\), 280\)/);
+assert.match(mediaJs, /overviewClickTimer = window\.setTimeout\(\s*\(\) => openOverviewMediaDetails\(item, context, trigger\), 280\)/);
 assert.match(mediaJs, /addEventListener\("dblclick"[\s\S]*?clearTimeout\(overviewClickTimer\)/);
 
 // --- Sincronização ---
 // Tick alinhado à virada (sem setInterval de 1 s no relógio).
 assert.ok(!/setInterval\([^)]*formatClock/.test(panelJs), "painel ainda usa interval 1s p/ relógio");
-assert.ok(!overlayJs.includes("}, 1000);"), "overlay ainda usa tick de 1s");
+assert.ok(!/setInterval\([^)]*tickTimerScene/.test(overlayJs),
+  "overlay ainda usa interval p/ tick do relogio");
 assert.match(panelJs, /setTimeout\(tickTimerDisplay, nextTimerTickDelay\(timer\)\)/);
 assert.match(overlayJs, /setTimeout\(tickTimerScene, nextTimerTickDelay/);
-assert.match(overlayJs, /sendVideoTelemetry\(\), 250\)/, "telemetria 250ms");
+// NET-01: heartbeat de telemetria a cada 5 s tocando (gate de 1 s so
+// confere o relogio, nao envia), transicoes enviam na hora.
+assert.match(overlayJs, /Date\.now\(\) - lastVideoTelemetryAt >= 5000/,
+  "heartbeat de telemetria 5s");
 assert.match(storeRs, /currentTime"\]\.as_f64\(\)\.unwrap_or\(0\.0\) \* 4\.0/,
   "fingerprint 0,25s");
 // Overlay pula QR/i18n sem mudança de assinatura/locale.
@@ -123,15 +139,17 @@ assert.match(overlayJs, /if \(locale !== lastAppliedLocale\)/);
   assert.equal(rate(-2, true), 1.05);
   assert.equal(rate(NaN, true), 1);
 }
-// Seek em erro grande tocando; pausado, drift > 0,15 ja busca o frame.
-assert.match(panelJs, /const seekThreshold = videoState\.playing \? 0\.6 : 0\.15;/);
+// Seek em erro grande tocando (0,6; 0,25 quando o audio volta ao
+// painel); pausado, drift > 0,15 ja busca o frame. Dono do audio e o
+// relogio: nunca seeka contra a propria telemetria velha.
+assert.match(panelJs, /const seekThreshold = !videoState\.playing \? 0\.15\s*: ownerChanged && ownsAudio \? 0\.25 : 0\.6;/);
 assert.match(panelJs, /Math\.abs\(drift\) > seekThreshold/);
 
 // --- Lank na seleção + cache ---
 assert.match(mediaJs, /action: "resolve", url/);
 assert.match(remote, /action: "resolve", url/);
 assert.match(videoRs, /if action == "resolve"/);
-assert.match(refreshRs, /fn lank_cache\(\)/);
+assert.match(refreshRs, /fn lank_cache\(\s*\)/);
 assert.match(refreshRs, /from_secs\(30 \* 60\)/);
 // Warm no cliente: TTL 30min, chave idioma+qualidade, cooldown de falha.
 for (const src of [mediaJs, remote]) {

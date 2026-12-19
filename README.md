@@ -1,10 +1,12 @@
+<picture><source media="(prefers-color-scheme: dark)" srcset="brand/logo-cor-escuro.svg"><img src="brand/logo-cor.svg" width="72" alt="Meeting Panel"></picture>
+
 # Meeting Panel - Reuniões de Meio de Semana e Fim de Semana
 
 **v2.7.0**
 
 Painel local para anunciar, no OBS Studio, a capa da semana, as partes das reuniões, o relógio, mídia e até quatro pessoas. O conteúdo oficial pode ser carregado em português ou inglês.
 
-> **Estado atual:** v2.7.0 publicada — backend **Rust oficial** (Cargo na raiz, `meetingpanel.exe` único). PowerShell v1.1.0 arquivado em `legacy/ps1/` e como pacote baixável nas Releases. Testes Rust: 217/217; CI verde run #121 (`d8e5133`) (`cargo test` na raiz).
+> **Estado atual:** v2.7.0 publicada — backend **Rust oficial** (Cargo na raiz, `meetingpanel.exe` único). PowerShell v1.1.0 arquivado em `legacy/ps1/` e como pacote baixável nas Releases. Testes Rust: 258 locais (`cargo test` na raiz); CI verde da 2.7.0 foi a run #121 (`d8e5133`).
 
 ## Como iniciar
 
@@ -22,7 +24,7 @@ Por padrão o painel e a fonte funcionam no mesmo PC, só em loopback (`127.0.0.
 1. Execute `meetingpanel.exe`. No Windows ele abre a janela do app (status, semana ativa, QR de pareamento, aparelhos pareados, atualização e OBS) e fica na bandeja do sistema; fechar a janela destrói o WebView (nada de Chromium residente ao lado do OBS) e a bandeja a reabre sob demanda. O painel e o overlay abrem no navegador do operador, nas mesmas URLs de sempre.
 2. Painel, overlay e remoto sincronizam por SSE (`GET /api/events`), com polling de `/api/state` apenas como fallback.
 3. **Rede local + QR:** ligue a rede local na janela do app, gere o QR escolhendo o papel do aparelho (**só ver**, sessão de 30 dias, ou **operar**, sessão de 12 h) e leia com o celular. O token do QR é de uso único e expira em 5 minutos; aparelhos podem ser revogados na janela do app. Configurações, uploads, atualização, desligar o servidor e o overlay continuam acessíveis só do próprio PC, mesmo para aparelhos "operar".
-4. **Controle remoto/PWA:** o celular pareado usa `/remote` (pareamento em `/pair`); é um PWA instalável (manifest + service worker só do shell; API/SSE/mídia sempre pela rede).
+4. **Controle remoto:** o celular pareado usa `/remote` (pareamento em `/pair`). Há manifest e service worker do shell, mas eles só registram em **contexto seguro** (HTTPS ou localhost): na rede local HTTP o controle funciona como página web pareada, **sem instalação como PWA** e sem cache offline (API/SSE/mídia sempre pela rede). PWA instalável de verdade depende de HTTPS na LAN, adiado — ver `PRIVACY.md` e `docs/ROADMAP.md`.
 5. **OBS (opcional, desligado por padrão):** com o obs-websocket v5 ligado no OBS, o app troca a cena do programa conforme capa/parte/oculto (nomes de cena configuráveis). A senha do OBS fica fora do `state.json` e só é enviada a host local/privado.
 6. **Atualização automática:** a janela do app consulta as releases do GitHub e, ao aplicar, exige o digest SHA-256 publicado, testa o binário novo numa porta descartável, mantém o antigo como `.old.exe` para rollback e reinicia sozinho. Depois que a versão nova abre e serve, o `.old.exe` é removido automaticamente (limpeza no boot seguinte, no máximo).
 

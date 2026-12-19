@@ -71,6 +71,9 @@ const elements = {
     timelineToggle: document.querySelector("#timelineToggle"),
     timelinePanelBody: document.querySelector("#timelinePanelBody"),
     timelineTrack: document.querySelector("#timelineTrack"),
+    pendingAutomation: document.querySelector("#pendingAutomation"),
+    pendingAutomationText: document.querySelector("#pendingAutomationText"),
+    pendingAutomationCancel: document.querySelector("#pendingAutomationCancel"),
     timelinePacing: document.querySelector("#timelinePacing"),
     timelineStatus: document.querySelector("#timelineStatus"),
     timelineReset: document.querySelector("#timelineReset"),
@@ -271,6 +274,7 @@ const elements = {
     timelinePacingWarningSeconds: document.querySelector("#timelinePacingWarningSeconds"),
     multiviewEnabled: document.querySelector("#multiviewEnabled"),
     preflightEnabled: document.querySelector("#preflightEnabled"),
+    keepAwakeEnabled: document.querySelector("#keepAwakeEnabled"),
     touchGestures: document.querySelector("#touchGestures"),
     touchLongPressMs: document.querySelector("#touchLongPressMs"),
     touchSwipeThreshold: document.querySelector("#touchSwipeThreshold"),
@@ -345,7 +349,8 @@ const elements = {
     preflightList: document.querySelector("#preflightList"),
     preflightCheckedAt: document.querySelector("#preflightCheckedAt"),
     mediaVisibilityToggle: document.querySelector("#mediaVisibilityToggle"),
-    mediaVisibilityLabel: document.querySelector("#mediaVisibilityLabel")
+    mediaVisibilityLabel: document.querySelector("#mediaVisibilityLabel"),
+    audioOwnerChip: document.querySelector("#audioOwnerChip")
 };
 
 const priorityElements = {
@@ -708,6 +713,7 @@ function defaultPanelSettings() {
         timelinePacingWarningSeconds: 120,
         multiviewEnabled: true,
         preflightEnabled: true,
+        keepAwakeEnabled: true,
         touchGestures: false,
         touchLongPressMs: 1000,
         touchSwipeThreshold: 72,
@@ -1266,6 +1272,11 @@ function notify(message, tone = "info", options = {}) {
     const detail = toast.querySelector(".toast-detail");
     detail.textContent = options.detail || "";
     detail.hidden = !options.detail;
+    // Progress detail (%/ETA) updates constantly inside role=status:
+    // keep it visual-only so screen readers hear start/finish, not %.
+    if (Number.isFinite(Number(options.progress)) && options.progress != null) {
+        detail.setAttribute("aria-hidden", "true");
+    } else detail.removeAttribute("aria-hidden");
     const actionButton = toast.querySelector(".toast-action");
     if (actionButton) {
         const action = options.action;
@@ -1281,7 +1292,14 @@ function notify(message, tone = "info", options = {}) {
         if (options.progressId) progress.id = options.progressId;
         progress.firstElementChild.style.width = `${percent}%`;
     }
-    armToast(toast, options.duration ?? 3600);
+    // Reading time scales with length; errors stay long enough to
+    // read (history keeps them after). Same corner always.
+    const toastChars = String(originalMessage || "").length
+        + String(options.detail || "").length;
+    const toastDuration = options.duration
+        ?? Math.max(tone === "error" ? 12000 : 6000,
+            Math.min(20000, 4000 + toastChars * 45));
+    armToast(toast, toastDuration);
     if (options.record !== false) {
         const historyKey = options.historyKey || "";
         if (!historyKey || !recordedToastHistoryKeys.has(historyKey)) {
@@ -2251,10 +2269,10 @@ function isLoopbackHost() {
 
 let panelTimerAnchor = null;
 // Elapsed seconds now, anchored on performance.now() (monotonic: a PC
-// clock step must not jump the count). elapsedMillis is only rewritten
-// on the server's per-second tick, so a sample can be up to ~1 s stale
-// at first sight: snap forward when a fresher sample proves the anchor
-// behind, never backward on a stale one.
+// clock step must not jump the count). The server no longer bumps the
+// revision per second (NET-02), so between events the sample is frozen
+// while the anchor keeps counting: snap forward only when a fresher
+// sample proves the anchor behind, never backward on a stale one.
 function timerElapsedNow(timer) {
     if (timer?.status !== "running" || !timer.startedAt) {
         panelTimerAnchor = null;
@@ -2274,8 +2292,7 @@ function timerElapsedNow(timer) {
     const predicted = panelTimerAnchor && panelTimerAnchor.key === timer.startedAt
         ? panelTimerAnchor.base + (performance.now() - panelTimerAnchor.at) / 1000
         : null;
-    if (predicted === null || serverElapsed - predicted > 0.04
-        || predicted - serverElapsed > 2) {
+    if (predicted === null || serverElapsed - predicted > 0.04) {
         panelTimerAnchor = { key: timer.startedAt, base: serverElapsed, at: performance.now() };
         return serverElapsed;
     }
@@ -2355,6 +2372,16 @@ function renderActionState() {
     const mediaVisible = visible && ["video", "image"].includes(mode) && Boolean(state?.overlay?.video?.url);
     elements.mediaVisibilityToggle.checked = mediaVisible;
     elements.mediaVisibilityLabel.textContent = mediaVisible ? uiText("onAir", "No ar") : uiText("hidden", "Oculto");
+    if (elements.audioOwnerChip) {
+        const owner = state?.overlay?.video?.audioOwner === "overlay" ? "overlay" : "panel";
+        const overlayClients = Number(state?.overlay?.video?.overlayClients) || 0;
+        elements.audioOwnerChip.textContent = owner !== "overlay"
+            ? uiText("audioOwnerPanel", "Som: painel")
+            : overlayClients > 1
+                ? uiTextFormat("audioOwnerOverlayCount", "Som: overlay ({count} conectados)", { count: overlayClients })
+                : uiText("audioOwnerOverlay", "Som: overlay");
+        elements.audioOwnerChip.dataset.owner = owner;
+    }
     elements.visibilityToggle.checked = visible;
     elements.visibilityLabel.textContent = visible ? uiText("onAir", "No ar") : uiText("hidden", "Oculto");
     elements.timerVisibilityToggle.checked = timerVisible;
@@ -3455,7 +3482,26 @@ function closingCommentsUnlocked() {
         || indexOf(timeline.activeItemId) === predecessorIndex;
 }
 
+// Armed automation (pending cover / pending prepare) is visible and
+// cancellable; cancelling never touches the running segment.
+function renderPendingAutomation() {
+    const box = elements.pendingAutomation;
+    if (!box) return;
+    const tl = state?.operation?.timeline || {};
+    const cover = Boolean(String(tl.pendingCoverAt || "").trim());
+    const prepareId = String(tl.pendingPartId || "").trim();
+    if (!cover && !prepareId) { box.hidden = true; return; }
+    const part = (state?.meeting?.program || []).find((item) => item?.id === prepareId);
+    elements.pendingAutomationText.textContent = cover
+        ? uiText("pendingAutoCover", "A seguir automático: capa")
+        : uiTextFormat("pendingAutoPrepare", "A seguir automático: preparar {title}",
+            { title: part?.title || prepareId });
+    elements.pendingAutomationCancel.dataset.kind = cover ? "cover" : "prepare";
+    box.hidden = false;
+}
+
 function renderTimelineTrack() {
+    renderPendingAutomation();
     const track = elements.timelineTrack;
     if (!track) return;
     const items = timelineItems();
@@ -3525,7 +3571,7 @@ function renderTimelineTrack() {
             segment.dataset.selected = "true";
         }
         segment.title = item.title;
-        segment.setAttribute("aria-label", `${item.title}${item.known ? `, ${formatTime(item.duration)}` : ""}`);
+        segment.setAttribute("aria-label", `${item.title}${item.known ? `, ${formatTime(item.duration)}` : ""}${item.id === activeId ? `, ${uiText("timelineOnAir", "no ar")}` : item.id === dashedId ? `, ${uiText("timelinePreselected", "pré-selecionado")}` : ""}`);
         const number = document.createElement("span");
         number.className = "timeline-segment-number";
         number.textContent = item.kind === "part"
@@ -4478,6 +4524,19 @@ function toggleMultiviewPanel() {
     renderMultiview();
 }
 
+// Every check/item carries labelKey/detailKey from the server; the PT
+// label/detail are only the fallback. Dialog, print sheet and .txt
+// export all go through these so EN never leaks PT in one of them.
+function preflightEntryLabel(entry) {
+    return entry.labelKey
+        ? uiText(entry.labelKey, entry.label || uiText("check", "Verificação"))
+        : entry.label || entry.title || uiText("check", "Verificação");
+}
+function preflightEntryDetail(entry) {
+    return entry.detailKey
+        ? uiTextFormat(entry.detailKey, entry.detail || "", entry.detailParams || {})
+        : entry.detail || "";
+}
 function preflightStatusLabel(status) {
     return status === "ok" ? uiText("checkOk", "Pronto") : status === "warning" ? uiText("checkWarning", "Atenção") : status === "error" ? uiText("checkError", "Corrigir") : uiText("checkUnknown", "Não verificável");
 }
@@ -4495,9 +4554,9 @@ function renderPreflightReport(report) {
         dot.className = "preflight-status-dot";
         const copy = document.createElement("div");
         const title = document.createElement("strong");
-        title.textContent = check.label || uiText("check", "Verificação");
+        title.textContent = preflightEntryLabel(check);
         const detail = document.createElement("p");
-        detail.textContent = check.detail || "";
+        detail.textContent = preflightEntryDetail(check);
         copy.append(title, detail);
         const status = document.createElement("span");
         status.className = "preflight-status-label";
@@ -4528,7 +4587,7 @@ function renderPreflightReport(report) {
             const title = document.createElement("strong");
             title.textContent = entry.title || uiText("untitled", "Sem título");
             const detail = document.createElement("p");
-            detail.textContent = entry.detail || "";
+            detail.textContent = preflightEntryDetail(entry);
             copy.append(title, detail);
             const status = document.createElement("span");
             status.className = "preflight-status-label";
@@ -4936,6 +4995,7 @@ function syncSettingsDraftForm() {
     elements.timelinePacingWarningSeconds.value = String(Math.max(Number(settings.timelinePacingToleranceSeconds) || 30, Math.min(1800, Number(settings.timelinePacingWarningSeconds) || 120)));
     elements.multiviewEnabled.value = String(settings.multiviewEnabled !== false);
     elements.preflightEnabled.value = String(settings.preflightEnabled !== false);
+    if (elements.keepAwakeEnabled) elements.keepAwakeEnabled.value = String(settings.keepAwakeEnabled !== false);
     elements.touchGestures.value = String(settings.touchGestures === true);
     elements.touchLongPressMs.value = String(Math.max(500, Math.min(3000, Number(settings.touchLongPressMs) || 1000)));
     elements.touchSwipeThreshold.value = String(Math.max(48, Math.min(180, Number(settings.touchSwipeThreshold) || 72)));
@@ -5536,14 +5596,29 @@ function syncSectionNavigation() {
     const buttons = new Map(elements.sectionRailButtons.map(button => [button.dataset.sectionTarget, button]));
     // Dock order = real visual order of the cards in the masonry (row by
     // row, left to right), not DOM order: Preferências can sit visually
-    // above Lower thirds while coming later in the DOM.
+    // above Lower thirds while coming later in the DOM. Layout offsets,
+    // not getBoundingClientRect: the rect includes the in-flight FLIP
+    // transform, so a sync during the reorder animation scrambled the
+    // rail (timer before speakers) until the next tick repaired it.
+    const layoutPosition = (section) => {
+        let top = 0;
+        let left = 0;
+        let node = section;
+        while (node && node !== elements.dockSections) {
+            top += node.offsetTop || 0;
+            left += node.offsetLeft || 0;
+            node = node.offsetParent;
+        }
+        return { top, left };
+    };
+    const positions = new Map(sections.map(section => [section, layoutPosition(section)]));
     const visualSections = [...sections].sort((a, b) => {
         if (a.hidden !== b.hidden) return a.hidden ? 1 : -1;
-        const ra = a.getBoundingClientRect();
-        const rb = b.getBoundingClientRect();
-        if (!ra.height || !rb.height) return 0;
-        if (Math.abs(ra.top - rb.top) > 40) return ra.top - rb.top;
-        return ra.left - rb.left;
+        if (!a.offsetHeight || !b.offsetHeight) return 0;
+        const pa = positions.get(a);
+        const pb = positions.get(b);
+        if (Math.abs(pa.top - pb.top) > 40) return pa.top - pb.top;
+        return pa.left - pb.left;
     });
     const orderedButtons = visualSections.map(section => buttons.get(section.dataset.sectionId)).filter(Boolean);
     const currentOrder = [...elements.sectionRailList.querySelectorAll(":scope > [data-section-target]")]
@@ -6192,10 +6267,17 @@ function startFallbackPolling() {
     fallbackPolling = true;
     const poll = async () => {
         if (!fallbackPolling) return;
-        await loadState({ polling: true });
+        const result = await loadState({ polling: true });
         if (!fallbackPolling) return;
         const features = performanceOptionsFor(normalizePerformance(state?.overlay?.performanceMode), state?.settings);
-        const delay = document.hidden ? 2500 : features.fastUpdates ? 260 : 650;
+        let delay = document.hidden ? 2500 : features.fastUpdates ? 260 : 650;
+        // NET-03: server down/unreachable backs off exponentially with
+        // jitter (cap 5 s) instead of hammering every 260 ms; the
+        // first success returns to the normal cadence.
+        if (!result) {
+            delay = Math.min(5000, delay * 2 ** Math.min(4, pollFailureCount))
+                * (0.8 + Math.random() * 0.4);
+        }
         pollTimer = window.setTimeout(poll, delay);
     };
     pollTimer = window.setTimeout(poll, 250);
@@ -6235,7 +6317,8 @@ function connectEventStream() {
     if (typeof window.EventSource !== "function") { startFallbackPolling(); return; }
     window.clearTimeout(sseRetryTimer);
     eventSource?.close();
-    const source = new window.EventSource("/api/events");
+    const source = new window.EventSource(
+        `/api/events?client=panel&clientId=${encodeURIComponent(panelClientId)}`);
     eventSource = source;
     armSseWatchdog(source);
     source.addEventListener("open", () => {
@@ -6453,6 +6536,9 @@ let studyRotationAt = 0;
 // guard (expectedStudyMaterialIndex) makes a double advance
 // impossible even across browsers.
 const studyRotationTabId = Math.random().toString(36).slice(2);
+// Per-page identity for the server audio election: exactly one panel
+// tab/window owns preview audio when no overlay is connected.
+const panelClientId = "panel-" + Math.random().toString(36).slice(2, 14);
 function studyRotationIsLeader() {
     const now = Date.now();
     const visible = document.visibilityState === "visible";
@@ -6470,14 +6556,17 @@ function studyRotationIsLeader() {
     }
 }
 function studyRotationTick() {
+    if (document.hidden) return;
     if (!studyRotationIsLeader()) return;
     const settings = state?.settings || {};
     if (settings.studyMaterialRotationMode !== "auto") { studyRotationKey = ""; return; }
     if (!state?.overlay?.visible || !["part", "qr"].includes(state.overlay.mode)) {
         studyRotationKey = ""; return;
     }
+    // Rotation acts on the part ON AIR, never the merely selected
+    // one (selecting != updating).
     const part = (state.meeting?.program || [])
-        .find((item) => item.id === state.overlay.selectedPartId);
+        .find((item) => item.id === state.overlay.activePartId);
     const materials = part ? resourcesForPart(part) : [];
     if (materials.length < 2) { studyRotationKey = ""; return; }
     const currentIndex = Number(state.overlay.studyMaterialIndex) || 0;
@@ -6536,7 +6625,22 @@ function toggleResource() {
     });
 }
 
+function speakerSlotHasText(index) {
+    const name = document.getElementById(`speakerName${index}`)?.value || "";
+    const description = document.getElementById(`speakerDescription${index}`)?.value || "";
+    const saved = state?.overlay?.speakers?.[index] || {};
+    return Boolean(name.trim() || description.trim()
+        || String(saved.name || "").trim() || String(saved.description || "").trim());
+}
 function toggleSpeaker(index) {
+    // A blank slot is a white card on the TV: guide to the field
+    // instead of airing it (the server filters blanks too).
+    if (!getActiveSpeakerIndices().includes(index) && !speakerSlotHasText(index)) {
+        notifyKey("lowerThirdEmpty",
+            "Escreva o nome ou a descrição da lower third antes de exibir.", "error");
+        document.getElementById(`speakerName${index}`)?.focus({ preventScroll: false });
+        return Promise.resolve(null);
+    }
     return enqueuePresentation(async () => {
         const wasActive = getActiveSpeakerIndices().includes(index);
         if (!wasActive && speakerDraftDirty.has(index)) await saveSpeakerNowInQueue(index);
@@ -6555,7 +6659,13 @@ function toggleSpeaker(index) {
 }
 
 function showSelectedSpeakers() {
-    const indices = [...speakerBatchSelection].sort((a, b) => a - b);
+    const selected = [...speakerBatchSelection].sort((a, b) => a - b);
+    const indices = selected.filter((index) => speakerSlotHasText(index));
+    if (selected.length && !indices.length) {
+        notifyKey("lowerThirdEmpty",
+            "Escreva o nome ou a descrição da lower third antes de exibir.", "error");
+        return Promise.resolve(null);
+    }
     if (!indices.length) {
         notifyKey("selectLowerThird", "Selecione pelo menos uma lower third.", "error");
         return Promise.resolve(null);
@@ -6691,6 +6801,31 @@ async function refreshWeek(payload = {}) {
         completed = true;
     }
     catch (error) {
+        if (error?.code === "liveMeeting" && !payload.confirmLive
+            && !pendingConfirmAction && !elements.confirmDialog.open) {
+            // Other week mid-meeting: nothing loaded yet; the operator
+            // confirms (or not) with the meeting untouched.
+            hideLoading(loading);
+            pendingConfirmAction = () => {
+                restoreConfirmLabels();
+                void refreshWeek({ ...payload, confirmLive: true });
+            };
+            elements.confirmTitle.textContent = uiText("liveWeekLoadTitle", "Reunião em andamento");
+            elements.confirmMessage.textContent = uiText("liveWeekLoadMessage",
+                "Carregar outra semana agora troca o programa no meio da reunião. Continuar mesmo assim?");
+            if (elements.confirmAction) {
+                elements.confirmAction.textContent = uiText("liveWeekLoadAction", "Carregar outra semana");
+            }
+            if (elements.confirmCancel) {
+                elements.confirmCancel.textContent = uiText("cancel", "Cancelar");
+            }
+            showDialog(elements.confirmDialog);
+            elements.confirmDialog.addEventListener("close", () => {
+                if (pendingConfirmAction) pendingConfirmAction = null;
+                restoreConfirmLabels();
+            }, { once: true });
+            return;
+        }
         setConnection("error", error.message);
         notify(error, "error", { duration: 12000, action: { label: uiText("retry", "Tentar novamente"), onClick: () => refreshWeek(payload) } });
         showLoadingError(loading, error);
@@ -7052,7 +7187,7 @@ const PAGE_DEFAULT_KEYS = {
         "timelineSongCompletePercent",
         "timelinePrepareLeadSeconds", "timelinePrepareAfterHideSeconds",
         "timelineUnknownPolicy", "timelinePacingToleranceSeconds",
-        "timelinePacingWarningSeconds", "multiviewEnabled", "preflightEnabled",
+        "timelinePacingWarningSeconds", "multiviewEnabled", "preflightEnabled", "keepAwakeEnabled",
         "touchGestures", "touchLongPressMs", "touchSwipeThreshold", "waveformMarkers"],
     home: ["sectionVisibility", "sectionOrder", "sectionLayout", "sectionHeight",
         "gridColumns"],
@@ -7603,6 +7738,12 @@ elements.timelineToggle?.addEventListener("click", () => {
     setTimelineCollapsed(elements.meetingTimeline?.dataset.collapsed !== "true");
 });
 elements.timelineReset?.addEventListener("click", () => sendOperationAction("timelineReset"));
+elements.pendingAutomationCancel?.addEventListener("click", async (event) => {
+    const kind = event.currentTarget.dataset.kind || "cover";
+    if (await sendOperationAction("cancelPendingAutomation", { kind })) {
+        notifyKey("pendingAutoCancelled", "Automação cancelada.", "success");
+    }
+});
 elements.timelineNextPart?.addEventListener("click", () => void nextTimelineStep().run());
 elements.multiviewTake?.addEventListener("click", () => {
     if (elements.multiviewTake.dataset.previewKind === "media" && typeof playSelectedMedia === "function") void playSelectedMedia();
@@ -7684,6 +7825,18 @@ document.getElementById("specialWeekDialog")?.addEventListener("close", cancelSp
 elements.weekModeButtons.forEach((button) => button.addEventListener("click", () => setWeekPickerMode(button.dataset.weekMode)));
 [elements.weekYear, elements.weekNumber, elements.weekDate].forEach((field) =>
     field.addEventListener("input", () => { weekPickerDirty = true; }));
+[elements.weekYear, elements.weekNumber].forEach((field) =>
+    field.addEventListener("change", () => {
+        // Same immediate warning as the date mode, before any load.
+        const identity = { year: Number(elements.weekYear.value),
+            week: Number(elements.weekNumber.value) };
+        if (!identity.year || !identity.week) return;
+        const special = specialDatesInWeek(identity);
+        const key = `${identity.year}-W${identity.week}|${special.map((m) => `${m.kind}:${m.date}`).join(",")}`;
+        if (!special.length || specialWeekNotifiedFor === key) return;
+        specialWeekNotifiedFor = key;
+        notifySpecialWeek(special, `special-week-select-${key}`);
+    }));
 elements.weekDate.addEventListener("change", () => {
     weekPickerDirty = true;
     updateWeekDateResult();
@@ -7903,6 +8056,7 @@ elements.timelinePacingWarningSeconds?.addEventListener("change", () => {
 });
 elements.multiviewEnabled?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.multiviewEnabled = elements.multiviewEnabled.value === "true"; markSettingsDraft(); } });
 elements.preflightEnabled?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.preflightEnabled = elements.preflightEnabled.value === "true"; markSettingsDraft(); } });
+elements.keepAwakeEnabled?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.keepAwakeEnabled = elements.keepAwakeEnabled.value === "true"; markSettingsDraft(); } });
 elements.touchGestures?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.touchGestures = elements.touchGestures.value === "true"; markSettingsDraft(); } });
 elements.touchLongPressMs?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.touchLongPressMs = Math.max(500, Math.min(3000, Number(elements.touchLongPressMs.value) || 1000)); elements.touchLongPressMs.value = String(settingsDraft.settings.touchLongPressMs); markSettingsDraft(); } });
 elements.touchSwipeThreshold?.addEventListener("change", () => { if (settingsDraft) { settingsDraft.settings.touchSwipeThreshold = Math.max(48, Math.min(180, Number(elements.touchSwipeThreshold.value) || 72)); elements.touchSwipeThreshold.value = String(settingsDraft.settings.touchSwipeThreshold); markSettingsDraft(); } });
@@ -8331,8 +8485,9 @@ function buildChecklistText(report) {
             { time: formatTimestamp(report.checkedAt) }));
     }
     for (const entry of [...checks, ...items]) {
-        const detail = entry.detail ? ` — ${entry.detail}` : "";
-        lines.push(`- ${entry.label || entry.title || uiText("check", "Verificação")}: ${preflightStatusLabel(entry.status)}${detail}`);
+        const text = preflightEntryDetail(entry);
+        const detail = text ? ` — ${text}` : "";
+        lines.push(`- ${preflightEntryLabel(entry)}: ${preflightStatusLabel(entry.status)}${detail}`);
     }
     return lines.join("\n");
 }
@@ -8451,8 +8606,8 @@ function buildPrintSheet(report) {
         const body = el("tbody");
         for (const entry of [...checks, ...items]) {
             const row = el("tr");
-            row.append(el("td", entry.label || entry.title || uiText("check", "Verificação")));
-            row.append(el("td", entry.detail || "", "print-detail"));
+            row.append(el("td", preflightEntryLabel(entry)));
+            row.append(el("td", preflightEntryDetail(entry), "print-detail"));
             const status = ["ok", "warning", "error"].includes(entry.status)
                 ? entry.status : "unknown";
             row.append(el("td", preflightStatusLabel(entry.status),
@@ -8540,8 +8695,11 @@ window.addEventListener("afterprint", () => document.body.classList.remove("prin
 document.getElementById("copyDiagnostics").addEventListener("click", async () => {
     try {
         const result = await request("/api/diagnostics");
-        await navigator.clipboard.writeText(result.diagnostics);
-        notifyKey("diagnosticsCopied", "Diagnóstico copiado. Cole onde pedir ajuda.");
+        if (await copyTextWithFallback(result.diagnostics)) {
+            notifyKey("diagnosticsCopied", "Diagnóstico copiado. Cole onde pedir ajuda.");
+        } else {
+            notifyKey("copyFailed", "Não deu para copiar automaticamente.", "error");
+        }
     } catch (error) { notify(error, "error"); }
 });
 elements.speakerPositionFields.forEach((field) => field.addEventListener("change", () => {
@@ -8640,7 +8798,10 @@ document.addEventListener("keydown", (event) => {
 
 document.addEventListener("pointerup", (event) => {
     if (event.target.closest(".section-drag-handle, .section-resize-handle")) return;
-    event.target.closest("button")?.blur();
+    // Deferred: blur on pointerup ran before click, so showDialog saw
+    // activeElement=body and focus return after a modal landed nowhere.
+    const button = event.target.closest("button");
+    if (button) setTimeout(() => { if (document.activeElement === button) button.blur(); }, 0);
 });
 
 const panelDialogs = [...new Set([
@@ -8766,7 +8927,16 @@ async function start() {
         clockTimer = window.setTimeout(tickTimerDisplay, nextTimerTickDelay(timer));
     };
     tickTimerDisplay();
-    timelineClockTimer = window.setInterval(() => updateTimelinePacing(), 250);
+    // Adaptive pacing tick: 250 ms only while a meeting runs in a
+    // visible tab; idle/hidden costs almost nothing on the laptop.
+    const tickPacing = () => {
+        updateTimelinePacing();
+        const phase = state?.operation?.timeline?.phase;
+        const delay = document.hidden ? 2000
+            : (phase === "running" || phase === "media") ? 250 : 1000;
+        timelineClockTimer = window.setTimeout(tickPacing, delay);
+    };
+    tickPacing();
 }
 
 window.addEventListener("beforeunload", () => {
@@ -8776,7 +8946,7 @@ window.addEventListener("beforeunload", () => {
     window.clearTimeout(sseWatchdogTimer);
     eventSource?.close();
     window.clearTimeout(clockTimer);
-    window.clearInterval(timelineClockTimer);
+    window.clearTimeout(timelineClockTimer);
     window.clearTimeout(commandPaletteSearchTimer);
     textSaveTimers.forEach((timer) => window.clearTimeout(timer));
     window.cancelAnimationFrame(dockLayoutFrame);
@@ -8856,7 +9026,7 @@ function adoptVideoState(video, serverNow = 0) {
     // Age from the local wall clock only on loopback (same PC): a LAN
     // device's skewed clock would fake up to 2 s of preview lead.
     const now = Number(serverNow) || (isLoopbackHost() ? Date.now() : 0);
-    next.ageSeconds = reportedAt && now ? Math.max(0, Math.min(2, (now - reportedAt) / 1000)) : 0;
+    next.ageSeconds = reportedAt && now ? Math.max(0, Math.min(6, (now - reportedAt) / 1000)) : 0;
     return next;
 }
 
@@ -8867,7 +9037,7 @@ function videoPositionNow(video = videoState) {
     const elapsed = (video.ageSeconds || 0)
         + Math.max(0, (performance.now() - (video.receivedAt || performance.now())) / 1000);
     const duration = Math.max(0, Number(video.duration) || 0);
-    const position = base + Math.min(3, elapsed);
+    const position = base + Math.min(6, elapsed);
     return duration > 0 ? Math.min(position, duration) : position;
 }
 
@@ -9064,7 +9234,11 @@ function syncPanelPreview() {
         // beat muted so the overlay processes its mute first.
         const ownerId = videoState.audioOwnerClientId
             || (videoState.audioOwner === "panel" ? "panel" : "");
-        const ownsAudio = ownerId === "panel";
+        // "panel" generic only in polling fallback (no SSE election);
+        // with SSE the elected page id decides, so two panels never
+        // sound together.
+        const ownsAudio = ownerId === panelClientId
+            || (ownerId === "panel" && !sseConnected);
         const ownerChanged = panelAppliedAudioOwnerId !== ownerId;
         if (ownerChanged) {
             panelAppliedAudioOwnerId = ownerId;
@@ -9364,10 +9538,13 @@ if (panelVideoElement) {
     // newer session (server also sanity-checks the position).
     panelVideoElement.addEventListener("ended", () => {
         if (videoState.audioOwner !== "panel"
+            || (videoState.audioOwnerClientId
+                && videoState.audioOwnerClientId !== "panel"
+                && videoState.audioOwnerClientId !== panelClientId)
             || !panelVideoElement.dataset.sessionId
             || panelVideoElement.dataset.sessionId !== videoState.sessionId) return;
         request("/api/video", { method: "POST", body: JSON.stringify({
-            action: "ended", source: "panel",
+            action: "ended", source: "panel", sourceClientId: panelClientId,
             sessionId: panelVideoElement.dataset.sessionId,
             commandRevision: Number(panelVideoElement.dataset.commandRevision || 0),
             currentTime: panelVideoElement.currentTime || 0,
@@ -9386,6 +9563,8 @@ if (panelVideoElement) {
     }
     panelVideoElement.addEventListener("volumechange", () => {
         const audible = videoState.audioOwner === "panel"
+            && (videoState.audioOwnerClientId === panelClientId
+                || (videoState.audioOwnerClientId === "panel" && !sseConnected))
             && Date.now() - panelAudioOwnerSince >= 120;
         if (!audible
             && (!panelVideoElement.muted || panelVideoElement.volume !== 0)) {
@@ -10176,14 +10355,24 @@ function renderHistory() {
         remove.type = "button";
         remove.className = "button button-secondary";
         remove.textContent = uiText("historyDelete", "Excluir");
-        remove.addEventListener("click", async () => {
-            try {
-                const result = await request("/api/history", {
-                    method: "POST", body: JSON.stringify({ action: "delete", id: entry.id })
-                });
-                historyEntries = result.history || [];
-                renderHistory();
-            } catch (error) { notify(error, "error"); }
+        remove.addEventListener("click", () => {
+            // Every deletion warns first, history included.
+            if (pendingConfirmAction || elements.confirmDialog.open) return;
+            pendingConfirmAction = async () => {
+                try {
+                    const result = await request("/api/history", {
+                        method: "POST", body: JSON.stringify({ action: "delete", id: entry.id })
+                    });
+                    historyEntries = result.history || [];
+                    renderHistory();
+                    notifyKey("historyDeleted", "Registro excluído do histórico.");
+                } catch (error) { notify(error, "error"); }
+            };
+            elements.confirmTitle.textContent = uiText("historyDeleteConfirm", "Excluir este registro?");
+            elements.confirmMessage.textContent = uiTextFormat("historyDeleteMessage",
+                `O relatório de ${entry.dateRange || entry.date || ""} será removido do histórico.`,
+                { date: entry.dateRange || entry.date || "" });
+            showDialog(elements.confirmDialog, remove);
         });
         card.append(title, summary, details, remove);
         list.append(card);
@@ -10291,6 +10480,8 @@ function hubOriginLine(kind, effect) {
         "Não achei esta data no site oficial. Você pode informar manualmente; ela é conferida de novo todo dia.");
     if (status === "unavailable") return uiText("dateHubUnavailable",
         "Não deu para conferir no site oficial agora (sem conexão?). A última data conhecida continua valendo.");
+    if (status === "ambiguousGroup") return uiText("dateHubAmbiguousGroup",
+        "Achei assembleias dos grupos A e B neste circuito. Informe o grupo (A ou B) para eu marcar a data certa.");
     if (status === "notConfigured") return uiText("dateHubNeedsCircuit",
         "Informe o circuito (e o grupo) para buscar esta data no site oficial automaticamente.");
     return "";

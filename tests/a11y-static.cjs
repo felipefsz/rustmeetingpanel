@@ -126,4 +126,51 @@ assert.match(panelJs, /setTimeout\(\(\) => URL\.revokeObjectURL/);
 assert.match(panelCss, /thead \{ display: table-header-group; \}/);
 assert.match(panelCss, /color: #111/);
 
+// 9. Pair page (A11Y-01..05, FE-07, SEC-06c) + overlay (A11Y-06/FE-08).
+const pair = read("src/web/pair.html");
+assert.match(pair, /prefers-color-scheme:dark[^}]*--wine:#e2a49d/);
+assert.match(pair, /setAttribute\("role", isError \? "alert" : "status"\)/);
+assert.doesNotMatch(pair, /location\.reload/);
+assert.match(pair, /history\.replaceState/);
+assert.match(pair, /:focus-visible/);
+assert.match(pair, /min-height:44px/);
+assert.match(pair, /autocomplete="off"/);
+assert.match(pair, /T\.network/); // mapped network error, never raw e.message
+assert.doesNotMatch(pair, /e\.message/);
+const overlay = read("src/web/overlay.html");
+assert.doesNotMatch(overlay, /aria-live/);
+for (const key of ["overlayCoverAlt", "overlayPartAlt", "overlayMediaAlt"]) {
+  assert.match(overlay, new RegExp(`data-i18n-attr="alt:${key}"`));
+}
+// FE-05: SW cache versioned, pair/token URLs never cached.
+const sw = read("src/web/sw.js");
+assert.match(sw, /meetingpanel-shell-v\d+\.\d+\.\d+/);
+assert.doesNotMatch(sw, /"\/pair\.html"/);
+assert.match(sw, /url\.search\.includes\("token="\)/);
+
+// 10. Remote: mini-stage timer is not a live region; operate-session
+// expiry warns once 15 min ahead (polite toast); wake lock optional.
+const remote = read("src/web/remote.html");
+const miniStage = remote.match(/<[^>]*\bid="miniStage"[^>]*>/)[0];
+assert.doesNotMatch(miniStage, /aria-live/, "#miniStage not live");
+assert.match(remote, /navigator\.wakeLock\?\.request\("screen"\)/);
+assert.match(remote, /addEventListener\("pointerdown"[\s\S]*?once: true/);
+assert.match(remote, /visibilitychange[\s\S]*?acquireWakeLock\(\)/);
+assert.match(remote, /sessionWarnedFor === expiresAtMs/); // warn once
+assert.match(remote, /\{ info: true, duration: 12000 \}/); // role=status
+assert.match(remote, /Your operate permission expires in/);
+const expiryFn = remote.match(/function sessionExpiryMs[\s\S]*?\n}/)[0];
+const delayFn = remote.match(/function sessionWarningDelayMs[\s\S]*?\n}/)[0];
+const { sessionExpiryMs, sessionWarningDelayMs } =
+  new Function(expiryFn + delayFn + "return { sessionExpiryMs, sessionWarningDelayMs };")();
+assert.equal(sessionExpiryMs(1_800_000_000), 1_800_000_000_000); // server: seconds
+assert.equal(sessionExpiryMs(1_800_000_000_000), 1_800_000_000_000); // tolerated: ms
+assert.equal(sessionExpiryMs(null), 0);
+const now = 1_800_000_000_000;
+assert.equal(sessionWarningDelayMs(now + 60 * 60000, now), 45 * 60000);
+assert.equal(sessionWarningDelayMs(now + 15 * 60000, now), 0);
+assert.equal(sessionWarningDelayMs(now + 5 * 60000, now), 0); // already inside: warn now
+assert.equal(sessionWarningDelayMs(now - 1, now), -1); // expired: no warning
+assert.equal(sessionWarningDelayMs(0, now), -1);
+
 console.log("a11y-static: ok");

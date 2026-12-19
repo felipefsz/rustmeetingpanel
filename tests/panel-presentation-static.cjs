@@ -19,8 +19,8 @@ has("function enqueuePresentation(taskFn)");
 for (const entry of [
     "return enqueuePresentation(() => saveOverlayNow(prepared));",
     "return enqueuePresentation(() => sendOutputActionNow(action, extra));",
-    "return enqueuePresentation(() => togglePresentationNow(mode));",
-    "return enqueuePresentation(() => timerActionNow(action, value));",
+    "return enqueuePresentation(() => togglePresentationNow(mode, coverDisplay));",
+    "return enqueuePresentation(() => timerActionNow(action, value, options));",
     "return enqueuePresentation(() => saveSpeakerNowInQueue(index));",
     "const task = enqueuePresentation(async () => {", // sendOperationAction
     'if (action === "play" || action === "stop")', // videoAction joins the queue
@@ -44,11 +44,8 @@ has("if (!result) return null;"); // showSelectedSpeakers
 has("if (!await saveOverlayNow(prepareOverlayPatch({ resource: resourcePatch }))) return null;",
     "failed QR save must not put the previous resource on air");
 
-// 4. Rehearsal toggle uses its response, guards double-clicks, and
-// reports errors instead of failing silently.
-has("let rehearsalTogglePending = false;");
-has("if (rehearsalTogglePending) return;");
-has('const payload = await request("/api/rehearsal"');
-has("renderState(nextState);\n            document.getElementById(\"rehearsalBadge\").hidden = !(nextState.operation?.rehearsal);");
+// 4. Modo ensaio removido da UI (decisao do Andrey): nenhum toggle
+// volta sem ele pedir.
+lacks("/api/rehearsal", "toggle de ensaio nao volta a UI");
 
 console.log("panel-presentation-static ok");

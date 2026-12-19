@@ -22,8 +22,12 @@
 //!   localhost-only routes also require the X-MeetingPanel-Action header
 //!   or a loopback Origin/Referer (selfupdate::csrf_ok). The panel/app
 //!   always send one (same-origin fetch/XHR Origin, header on app calls).
-//!   The operate POSTs stay exempt: they are the documented Stream Deck
-//!   surface (docs/STREAM-DECK.md) and only run the meeting.
+//!   The operate POSTs stay exempt from the header proof: they are the
+//!   documented Stream Deck surface (docs/STREAM-DECK.md) and only run
+//!   the meeting. They are not exempt from a foreign Origin/Referer or
+//!   `Sec-Fetch-Site: cross-site` (SEC-01): a browser page always sends
+//!   one of those on a cross-site POST, a Stream Deck/local client
+//!   sends neither (or a loopback Origin, like the panel/overlay).
 
 use std::net::IpAddr;
 
@@ -96,6 +100,9 @@ pub struct RequestInfo<'a> {
     pub local_csrf_ok: bool,
     /// Accept header asks for HTML (browser navigation, not fetch/API).
     pub accept_html: bool,
+    /// `Sec-Fetch-Site: cross-site` present (browser cross-site fetch/
+    /// form; local clients and same-origin pages never send it).
+    pub sec_fetch_cross_site: bool,
 }
 
 const CSRF: Access = Access::Deny(403, "csrfRejected", "Solicitação recusada por segurança.");
@@ -112,7 +119,10 @@ fn hostname(host: &str) -> &str {
 }
 
 fn host_ip(host: &str) -> Option<IpAddr> {
-    hostname(host).trim_matches(|c| c == '[' || c == ']').parse().ok()
+    hostname(host)
+        .trim_matches(|c| c == '[' || c == ']')
+        .parse()
+        .ok()
 }
 
 fn host_is_loopback(host: &str) -> bool {
@@ -136,14 +146,17 @@ fn host_is_lan_ip(host: &str) -> bool {
 fn is_public(method: &str, path: &str) -> bool {
     // The pair page's own assets (stylesheet/manifest/icon) carry no data.
     if matches!(method, "GET" | "HEAD")
-        && (path.starts_with("/icons/") || matches!(path, "/ui-kit.css" | "/mobile-kit.css" | "/mobile-kit.js" | "/manifest.webmanifest"))
+        && (path.starts_with("/icons/")
+            || matches!(
+                path,
+                "/ui-kit.css" | "/mobile-kit.css" | "/mobile-kit.js" | "/manifest.webmanifest"
+            ))
     {
         return true;
     }
     matches!(
         (method, path),
-        ("GET" | "HEAD", "/pair" | "/pair.html" | "/favicon.ico")
-            | ("POST", "/api/pair/claim")
+        ("GET" | "HEAD", "/pair" | "/pair.html" | "/favicon.ico") | ("POST", "/api/pair/claim")
     )
 }
 
@@ -156,10 +169,32 @@ fn is_localhost_only(method: &str, path: &str) -> bool {
         return true;
     }
     match path {
-        "/api/pair/token" | "/api/shutdown" | "/api/app/status" | "/api/autostart" | "/api/settings" | "/api/profiles" | "/api/history" | "/api/backup" | "/api/backup/restore" | "/api/backup/undo" | "/api/diagnostics" | "/api/congregations" | "/api/rehearsal" | "/api/cache/prune" | "/api/obs/scenes"
-        | "/api/media/upload" | "/api/video/upload"
-        | "/api/catalog/refresh" | "/api/program" | "/api/meeting-type"
-        | "/api/obs/password" | "/app.html" | "/overlay.html" | "/app" | "/overlay" => true,
+        "/api/pair/token"
+        | "/api/shutdown"
+        | "/api/app/status"
+        | "/api/app/focus"
+        | "/api/autostart"
+        | "/api/settings"
+        | "/api/profiles"
+        | "/api/history"
+        | "/api/backup"
+        | "/api/backup/restore"
+        | "/api/backup/undo"
+        | "/api/diagnostics"
+        | "/api/congregations"
+        | "/api/rehearsal"
+        | "/api/cache/prune"
+        | "/api/obs/scenes"
+        | "/api/media/upload"
+        | "/api/video/upload"
+        | "/api/catalog/refresh"
+        | "/api/program"
+        | "/api/meeting-type"
+        | "/api/obs/password"
+        | "/app.html"
+        | "/overlay.html"
+        | "/app"
+        | "/overlay" => true,
         "/api/state" => method != "GET" && method != "HEAD",
         _ => false,
     }
@@ -169,8 +204,15 @@ fn is_localhost_only(method: &str, path: &str) -> bool {
 fn is_view_api(path: &str) -> bool {
     matches!(
         path,
-        "/api/health" | "/api/state" | "/api/events" | "/api/video/state"
-            | "/api/calendar" | "/api/languages" | "/api/session" | "/api/song-catalog" | "/api/preflight"
+        "/api/health"
+            | "/api/state"
+            | "/api/events"
+            | "/api/video/state"
+            | "/api/calendar"
+            | "/api/languages"
+            | "/api/session"
+            | "/api/song-catalog"
+            | "/api/preflight"
     )
 }
 
@@ -183,8 +225,14 @@ fn is_view_api(path: &str) -> bool {
 fn is_operate_api(path: &str) -> bool {
     matches!(
         path,
-        "/api/timer" | "/api/action" | "/api/video" | "/api/speaker" | "/api/notification"
-            | "/api/media" | "/api/weekend-opening-song" | "/api/refresh"
+        "/api/timer"
+            | "/api/action"
+            | "/api/video"
+            | "/api/speaker"
+            | "/api/notification"
+            | "/api/media"
+            | "/api/weekend-opening-song"
+            | "/api/refresh"
     )
 }
 
@@ -193,7 +241,10 @@ fn is_operate_api(path: &str) -> bool {
 /// operator's browser must not delete media or swap the week.
 fn needs_local_csrf(method: &str, path: &str) -> bool {
     is_localhost_only(method, path)
-        || matches!(path, "/api/media" | "/api/weekend-opening-song" | "/api/refresh")
+        || matches!(
+            path,
+            "/api/media" | "/api/weekend-opening-song" | "/api/refresh"
+        )
 }
 
 pub fn authorize(info: &RequestInfo) -> Access {
@@ -206,12 +257,17 @@ pub fn authorize(info: &RequestInfo) -> Access {
         // Cross-site CSRF from the operator's browser arrives from
         // loopback with a loopback Host; only the header/Origin proof
         // separates it from the panel. Operate POSTs (Stream Deck) and
-        // reads stay exempt.
-        if !matches!(info.method, "GET" | "HEAD")
-            && needs_local_csrf(info.method, info.path)
-            && !info.local_csrf_ok
-        {
-            return CSRF;
+        // reads stay exempt from the proof, but no loopback mutation
+        // may carry a foreign Origin/Referer or Sec-Fetch-Site:
+        // cross-site (SEC-01) — a browser always sends one of those,
+        // a local automation sends neither.
+        if !matches!(info.method, "GET" | "HEAD") {
+            if needs_local_csrf(info.method, info.path) && !info.local_csrf_ok {
+                return CSRF;
+            }
+            if !info.origin_ok || info.sec_fetch_cross_site {
+                return CSRF;
+            }
         }
         return Access::Allow;
     }
@@ -229,7 +285,10 @@ pub fn authorize(info: &RequestInfo) -> Access {
         // API/fetch callers keep the 401 JSON with errorCode.
         if info.accept_html
             && matches!(info.method, "GET" | "HEAD")
-            && matches!(info.path, "/" | "/remote" | "/remote.html" | "/panel" | "/panel.html" | "/app" | "/app.html")
+            && matches!(
+                info.path,
+                "/" | "/remote" | "/remote.html" | "/panel" | "/panel.html" | "/app" | "/app.html"
+            )
         {
             return Access::Redirect("/pair?notice=expired");
         }
@@ -303,6 +362,7 @@ mod tests {
             origin_ok: true,
             local_csrf_ok: true,
             accept_html: true,
+            sec_fetch_cross_site: false,
         }
     }
 
@@ -340,16 +400,33 @@ mod tests {
     #[test]
     fn pairing_flow_is_the_only_public_surface() {
         assert_eq!(authorize(&remote("GET", "/pair", None)), Access::Allow);
-        assert_eq!(authorize(&remote("POST", "/api/pair/claim", None)), Access::Allow);
+        assert_eq!(
+            authorize(&remote("POST", "/api/pair/claim", None)),
+            Access::Allow
+        );
         // /panel and /app navigations redirect too (accept_html in
         // this helper); without the HTML accept they stay 401 below.
         assert_eq!(authorize(&remote("GET", "/api/state", None)), UNAUTHORIZED);
-        assert_eq!(authorize(&remote("GET", "/cache/x.jpg", None)), UNAUTHORIZED);
+        assert_eq!(
+            authorize(&remote("GET", "/cache/x.jpg", None)),
+            UNAUTHORIZED
+        );
         // Unauthenticated HTML navigation (/, /remote, /panel, /app) redirects to
         // pairing; the API (and non-HTML fetch) keeps 401 JSON.
-        for path in ["/", "/remote", "/remote.html", "/panel", "/panel.html", "/app", "/app.html"] {
-            assert_eq!(authorize(&remote("GET", path, None)),
-                Access::Redirect("/pair?notice=expired"), "{path}");
+        for path in [
+            "/",
+            "/remote",
+            "/remote.html",
+            "/panel",
+            "/panel.html",
+            "/app",
+            "/app.html",
+        ] {
+            assert_eq!(
+                authorize(&remote("GET", path, None)),
+                Access::Redirect("/pair?notice=expired"),
+                "{path}"
+            );
             let mut fetch = remote("GET", path, None);
             fetch.accept_html = false;
             assert_eq!(authorize(&fetch), UNAUTHORIZED, "fetch {path}");
@@ -360,8 +437,14 @@ mod tests {
 
     #[test]
     fn view_is_read_only_allowlist() {
-        assert_eq!(authorize(&remote("GET", "/api/state", Some("view"))), Access::Allow);
-        assert_eq!(authorize(&remote("GET", "/api/events", Some("view"))), Access::Allow);
+        assert_eq!(
+            authorize(&remote("GET", "/api/state", Some("view"))),
+            Access::Allow
+        );
+        assert_eq!(
+            authorize(&remote("GET", "/api/events", Some("view"))),
+            Access::Allow
+        );
         assert_eq!(
             authorize(&remote("GET", "/panel.html", Some("view"))),
             Access::Redirect("/remote?notice=view-only")
@@ -372,46 +455,109 @@ mod tests {
                 Access::Redirect("/remote?notice=view-only"),
                 "{path}"
             );
-            assert_eq!(authorize(&remote("GET", path, Some("operate"))), Access::Allow, "{path}");
+            assert_eq!(
+                authorize(&remote("GET", path, Some("operate"))),
+                Access::Allow,
+                "{path}"
+            );
         }
-        assert_eq!(authorize(&remote("HEAD", "/panel", Some("view"))),
-            Access::Redirect("/remote?notice=view-only"));
-        assert_eq!(authorize(&remote("GET", "/remote", Some("view"))), Access::Allow);
-        assert_eq!(authorize(&remote("POST", "/panel", Some("view"))), VIEW_ONLY);
-        assert_eq!(authorize(&remote("GET", "/api/sources/status", Some("view"))), FORBIDDEN);
-        assert_eq!(authorize(&remote("POST", "/api/timer", Some("view"))), VIEW_ONLY);
+        assert_eq!(
+            authorize(&remote("HEAD", "/panel", Some("view"))),
+            Access::Redirect("/remote?notice=view-only")
+        );
+        assert_eq!(
+            authorize(&remote("GET", "/remote", Some("view"))),
+            Access::Allow
+        );
+        assert_eq!(
+            authorize(&remote("POST", "/panel", Some("view"))),
+            VIEW_ONLY
+        );
+        assert_eq!(
+            authorize(&remote("GET", "/api/sources/status", Some("view"))),
+            FORBIDDEN
+        );
+        assert_eq!(
+            authorize(&remote("POST", "/api/timer", Some("view"))),
+            VIEW_ONLY
+        );
     }
 
     #[test]
     fn operate_runs_the_meeting_but_not_the_server() {
-        for path in ["/api/timer", "/api/action", "/api/video", "/api/speaker",
-            "/api/media", "/api/weekend-opening-song", "/api/refresh"] {
-            assert_eq!(authorize(&remote("POST", path, Some("operate"))), Access::Allow, "{path}");
+        for path in [
+            "/api/timer",
+            "/api/action",
+            "/api/video",
+            "/api/speaker",
+            "/api/media",
+            "/api/weekend-opening-song",
+            "/api/refresh",
+        ] {
+            assert_eq!(
+                authorize(&remote("POST", path, Some("operate"))),
+                Access::Allow,
+                "{path}"
+            );
         }
         // Real methods from the route table in main.rs.
         for (method, path) in [
-            ("POST", "/api/pair/token"), ("GET", "/api/pair/devices"),
-            ("POST", "/api/shutdown"), ("POST", "/api/update/apply"),
-            ("GET", "/api/update/check"), ("POST", "/api/media/upload"),
-            ("POST", "/api/video/upload"), ("POST", "/api/settings"),
+            ("POST", "/api/pair/token"),
+            ("GET", "/api/pair/devices"),
+            ("POST", "/api/shutdown"),
+            ("POST", "/api/update/apply"),
+            ("GET", "/api/update/check"),
+            ("POST", "/api/media/upload"),
+            ("POST", "/api/video/upload"),
+            ("POST", "/api/settings"),
             ("POST", "/api/import-playlist/commit"),
             ("POST", "/api/program"),
-            ("POST", "/api/profiles"), ("GET", "/api/congregations"),
-            ("GET", "/api/backup"), ("POST", "/api/backup/restore"),
-            ("POST", "/api/backup/undo"), ("POST", "/api/cache/prune"),
-            ("GET", "/api/diagnostics"), ("POST", "/api/rehearsal"),
-            ("GET", "/api/obs/scenes"), ("POST", "/api/obs/password"),
+            ("POST", "/api/profiles"),
+            ("GET", "/api/congregations"),
+            ("GET", "/api/backup"),
+            ("POST", "/api/backup/restore"),
+            ("POST", "/api/backup/undo"),
+            ("POST", "/api/cache/prune"),
+            ("GET", "/api/diagnostics"),
+            ("POST", "/api/rehearsal"),
+            ("GET", "/api/obs/scenes"),
+            ("POST", "/api/obs/password"),
             ("POST", "/api/autostart"),
         ] {
-            assert_eq!(authorize(&remote(method, path, Some("operate"))), LOCAL_ONLY, "{method} {path}");
+            assert_eq!(
+                authorize(&remote(method, path, Some("operate"))),
+                LOCAL_ONLY,
+                "{method} {path}"
+            );
         }
-        assert_eq!(authorize(&remote("DELETE", "/api/pair/devices/abc", Some("operate"))), LOCAL_ONLY);
-        assert_eq!(authorize(&remote("GET", "/app.html", Some("operate"))), LOCAL_ONLY);
-        assert_eq!(authorize(&remote("GET", "/overlay.html", Some("operate"))), LOCAL_ONLY);
-        assert_eq!(authorize(&remote("POST", "/api/state", Some("operate"))), LOCAL_ONLY);
+        assert_eq!(
+            authorize(&remote("DELETE", "/api/pair/devices/abc", Some("operate"))),
+            LOCAL_ONLY
+        );
+        assert_eq!(
+            authorize(&remote("GET", "/app.html", Some("operate"))),
+            LOCAL_ONLY
+        );
+        assert_eq!(
+            authorize(&remote("GET", "/overlay.html", Some("operate"))),
+            LOCAL_ONLY
+        );
+        assert_eq!(
+            authorize(&remote("POST", "/api/state", Some("operate"))),
+            LOCAL_ONLY
+        );
         // View-only never edits, not even the new content routes.
-        for path in ["/api/media", "/api/weekend-opening-song", "/api/refresh", "/api/speaker"] {
-            assert_eq!(authorize(&remote("POST", path, Some("view"))), VIEW_ONLY, "view {path}");
+        for path in [
+            "/api/media",
+            "/api/weekend-opening-song",
+            "/api/refresh",
+            "/api/speaker",
+        ] {
+            assert_eq!(
+                authorize(&remote("POST", path, Some("view"))),
+                VIEW_ONLY,
+                "view {path}"
+            );
         }
     }
 
@@ -419,10 +565,16 @@ mod tests {
     fn operate_post_needs_csrf_signal() {
         let mut info = remote("POST", "/api/action", Some("operate"));
         info.csrf_signal = false;
-        assert!(matches!(authorize(&info), Access::Deny(403, "csrfRejected", _)));
+        assert!(matches!(
+            authorize(&info),
+            Access::Deny(403, "csrfRejected", _)
+        ));
         info.csrf_signal = true;
         info.origin_ok = false;
-        assert!(matches!(authorize(&info), Access::Deny(403, "csrfRejected", _)));
+        assert!(matches!(
+            authorize(&info),
+            Access::Deny(403, "csrfRejected", _)
+        ));
     }
 
     #[test]
@@ -430,31 +582,64 @@ mod tests {
         // Without header/loopback Origin (cross-site browser POST, or a
         // bare local client): destructive/localhost-only mutations refuse.
         for (method, path) in [
-            ("POST", "/api/settings"), ("POST", "/api/profiles"),
-            ("POST", "/api/backup/restore"), ("POST", "/api/backup/undo"),
-            ("POST", "/api/cache/prune"), ("POST", "/api/media"),
-            ("POST", "/api/media/upload"), ("POST", "/api/video/upload"),
-            ("POST", "/api/import-playlist/upload"), ("POST", "/api/program"),
-            ("POST", "/api/refresh"), ("POST", "/api/shutdown"),
-            ("POST", "/api/update/apply"), ("POST", "/api/pair/token"),
-            ("DELETE", "/api/pair/devices/abc"), ("POST", "/api/state"),
-            ("POST", "/api/obs/password"), ("POST", "/api/rehearsal"),
+            ("POST", "/api/settings"),
+            ("POST", "/api/profiles"),
+            ("POST", "/api/backup/restore"),
+            ("POST", "/api/backup/undo"),
+            ("POST", "/api/cache/prune"),
+            ("POST", "/api/media"),
+            ("POST", "/api/media/upload"),
+            ("POST", "/api/video/upload"),
+            ("POST", "/api/import-playlist/upload"),
+            ("POST", "/api/program"),
+            ("POST", "/api/refresh"),
+            ("POST", "/api/shutdown"),
+            ("POST", "/api/update/apply"),
+            ("POST", "/api/pair/token"),
+            ("DELETE", "/api/pair/devices/abc"),
+            ("POST", "/api/state"),
+            ("POST", "/api/obs/password"),
+            ("POST", "/api/rehearsal"),
             ("POST", "/api/autostart"),
         ] {
             let mut info = loopback(method, path);
             info.local_csrf_ok = false;
             assert_eq!(authorize(&info), CSRF, "{method} {path} sem prova");
             info.local_csrf_ok = true;
-            assert_eq!(authorize(&info), Access::Allow, "{method} {path} com Origin loopback/header");
+            assert_eq!(
+                authorize(&info),
+                Access::Allow,
+                "{method} {path} com Origin loopback/header"
+            );
         }
-        // Documented Stream Deck surface stays header-free.
-        for path in ["/api/action", "/api/timer", "/api/speaker", "/api/video", "/api/notification"] {
+        // Documented Stream Deck surface stays header-free (no Origin,
+        // no Sec-Fetch-Site: origin_ok defaults true in the helper).
+        for path in [
+            "/api/action",
+            "/api/timer",
+            "/api/speaker",
+            "/api/video",
+            "/api/notification",
+        ] {
             let mut info = loopback("POST", path);
             info.local_csrf_ok = false;
             assert_eq!(authorize(&info), Access::Allow, "Stream Deck {path}");
+            // SEC-01: the same POST from a cross-site browser page
+            // (foreign Origin, or Sec-Fetch-Site: cross-site with the
+            // Origin stripped) is refused even on the operate surface.
+            info.origin_ok = false;
+            assert_eq!(authorize(&info), CSRF, "Origin externo {path}");
+            info.origin_ok = true;
+            info.sec_fetch_cross_site = true;
+            assert_eq!(authorize(&info), CSRF, "sec-fetch cross-site {path}");
         }
         // Reads are not mutations.
-        for path in ["/api/backup", "/api/congregations", "/api/diagnostics", "/api/state"] {
+        for path in [
+            "/api/backup",
+            "/api/congregations",
+            "/api/diagnostics",
+            "/api/state",
+        ] {
             let mut info = loopback("GET", path);
             info.local_csrf_ok = false;
             assert_eq!(authorize(&info), Access::Allow, "GET {path}");
@@ -464,18 +649,33 @@ mod tests {
     #[test]
     fn snapshot_access_full_only_for_loopback_and_operate() {
         assert_eq!(snapshot_access(true, None), SnapshotAccess::Full);
-        assert_eq!(snapshot_access(false, Some("operate")), SnapshotAccess::Full);
-        assert_eq!(snapshot_access(false, Some("view")), SnapshotAccess::Reduced);
+        assert_eq!(
+            snapshot_access(false, Some("operate")),
+            SnapshotAccess::Full
+        );
+        assert_eq!(
+            snapshot_access(false, Some("view")),
+            SnapshotAccess::Reduced
+        );
         // Fail-closed: unknown or missing remote role = minimal projection.
-        assert_eq!(snapshot_access(false, Some("admin")), SnapshotAccess::Reduced);
+        assert_eq!(
+            snapshot_access(false, Some("admin")),
+            SnapshotAccess::Reduced
+        );
         assert_eq!(snapshot_access(false, Some("")), SnapshotAccess::Reduced);
         assert_eq!(snapshot_access(false, None), SnapshotAccess::Reduced);
     }
 
     #[test]
     fn session_token_from_cookie_or_bearer() {
-        assert_eq!(session_token(Some("a=1; meetingpanel_session=tok; b=2"), None).as_deref(), Some("tok"));
-        assert_eq!(session_token(None, Some("Bearer tok2")).as_deref(), Some("tok2"));
+        assert_eq!(
+            session_token(Some("a=1; meetingpanel_session=tok; b=2"), None).as_deref(),
+            Some("tok")
+        );
+        assert_eq!(
+            session_token(None, Some("Bearer tok2")).as_deref(),
+            Some("tok2")
+        );
         assert_eq!(session_token(Some("meetingpanel_session="), None), None);
         assert_eq!(session_token(None, None), None);
     }

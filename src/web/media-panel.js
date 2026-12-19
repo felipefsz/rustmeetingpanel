@@ -18,7 +18,6 @@ const mediaOverviewPageSize = 24;
 let mediaOverviewSelectedIds = new Set();
 let mediaOverviewViewMode = "list";
 let mediaOverviewViewBeforeDelete = "list";
-let mediaOverviewExpandedId = null;
 let mediaOverviewRenderSignature = "";
 let mediaOverviewQuery = "";
 let mediaOverviewTypeFilter = "all";
@@ -128,49 +127,7 @@ function syncMediaViewControls() {
     }
 }
 
-function overviewCardById(id) {
-    return [...(mediaElements.mediaOverviewList?.querySelectorAll("[data-media-card]") || [])]
-        .find(card => card.dataset.mediaId === String(id)) || null;
-}
-
 const CHEVRON_SVG = '<svg class="ui-collapsible-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>';
-
-function setPreviewToggleLabel(toggle, expanded) {
-    const label = toggle?.querySelector(".preview-expand-label");
-    const text = expanded ? uiText("collapsePreview", "Hide details") : uiText("expandPreview", "Details");
-    if (label) label.textContent = text;
-    else if (toggle) toggle.textContent = text;
-}
-
-function setOverviewCardExpanded(card, expanded) {
-    if (!card) return;
-    const trigger = card.querySelector("[data-media-card-trigger]");
-    const details = card.querySelector(".media-overview-details");
-    if (!trigger || !details) return;
-    trigger.setAttribute("aria-expanded", String(expanded));
-    card.classList.toggle("is-expanded", expanded);
-    if (!expanded) {
-        if (!window.PanelMotion?.collapseCard(details)) details.hidden = true;
-        return;
-    }
-    details.hidden = false;
-    details.classList.remove("is-expanded");
-    if (!window.PanelMotion?.expandCard(details, true)) details.classList.add("is-expanded");
-}
-
-function toggleOverviewCard(itemId) {
-    if (mediaOverviewDeleteMode) return;
-    const card = overviewCardById(itemId);
-    if (!card || card.hidden || card.closest("[hidden]")) return;
-    if (mediaOverviewExpandedId === String(itemId)) {
-        setOverviewCardExpanded(card, false);
-        mediaOverviewExpandedId = null;
-        return;
-    }
-    if (mediaOverviewExpandedId) setOverviewCardExpanded(overviewCardById(mediaOverviewExpandedId), false);
-    mediaOverviewExpandedId = String(itemId);
-    setOverviewCardExpanded(card, true);
-}
 
 function appendOverviewDetail(container, label, value, rowClass = "") {
     const text = String(value || "").trim();
@@ -718,13 +675,6 @@ function toggleMediaOverviewGroup(groupKey) {
         return;
     }
     headings.forEach(heading => heading.setAttribute("aria-expanded", String(!collapsing)));
-    if (collapsing && mediaOverviewExpandedId) {
-        const expandedItem = availableMedia().find(item => String(item.id) === String(mediaOverviewExpandedId));
-        if (expandedItem && mediaGroupKey(expandedItem) === groupKey) {
-            setOverviewCardExpanded(overviewCardById(mediaOverviewExpandedId), false);
-            mediaOverviewExpandedId = null;
-        }
-    }
     // Toggle in place instead of rebuilding: rebuilding (now, or from a
     // concurrent SSE/search render) replaces the animating nodes and cuts
     // the collapse/expand. Renders are deferred while this runs (see
@@ -811,16 +761,11 @@ function renderMediaOverview() {
     // Search/filter ignores collapsed groups so matches are never hidden.
     const collapsedGroups = (mediaOverviewQuery || mediaOverviewTypeFilter !== "all")
         ? {} : readCollapsedMediaGroups();
-    if (mediaOverviewExpandedId) {
-        const expandedItem = pageItems.find(item => String(item.id) === String(mediaOverviewExpandedId));
-        if (!expandedItem || collapsedGroups[mediaGroupKey(expandedItem)] === true || mediaOverviewDeleteMode) mediaOverviewExpandedId = null;
-    }
     const renderSignature = JSON.stringify({
         meeting: [state?.meeting?.year, state?.meeting?.week, state?.meeting?.type, state?.activeProfileId],
         mode: mediaOverviewDeleteMode ? "delete" : "browse",
         view: mediaOverviewDeleteMode ? "list" : mediaOverviewViewMode,
         page: mediaOverviewPage,
-        expanded: mediaOverviewExpandedId,
         selected: [...selectedIds].sort(),
         query: mediaOverviewQuery,
         typeFilter: mediaOverviewTypeFilter,
@@ -1165,7 +1110,6 @@ async function openMediaOverview(deleteMode = false, source = document.activeEle
     mediaOverviewDeleteMode = deleteMode;
     mediaOverviewPage = 0;
     mediaOverviewSelectedIds = new Set();
-    mediaOverviewExpandedId = null;
     mediaOverviewRenderSignature = "";
     mediaOverviewQuery = "";
     mediaOverviewTypeFilter = "all";
@@ -1417,7 +1361,6 @@ mediaElements.mediaOverviewListView?.addEventListener("click", () => {
     if (mediaOverviewDeleteMode || mediaOverviewViewMode === "list") return;
     mediaOverviewViewMode = "list";
     writeMediaViewMode(mediaOverviewViewMode);
-    mediaOverviewExpandedId = null;
     mediaOverviewRenderSignature = "";
     renderMediaOverview();
 });
@@ -1425,7 +1368,6 @@ mediaElements.mediaOverviewGridView?.addEventListener("click", () => {
     if (mediaOverviewDeleteMode || mediaOverviewViewMode === "grid") return;
     mediaOverviewViewMode = "grid";
     writeMediaViewMode(mediaOverviewViewMode);
-    mediaOverviewExpandedId = null;
     mediaOverviewRenderSignature = "";
     renderMediaOverview();
 });
@@ -1434,7 +1376,6 @@ mediaElements.mediaOverviewCancel.addEventListener("click", () => {
     mediaOverviewDeleteMode = false;
     mediaOverviewViewMode = mediaOverviewViewBeforeDelete;
     mediaOverviewSelectedIds.clear();
-    mediaOverviewExpandedId = null;
     mediaOverviewRenderSignature = "";
     closeDialog(mediaElements.mediaOverviewDialog);
 });
@@ -1446,14 +1387,6 @@ mediaElements.mediaOverviewList.addEventListener("scroll", () => {
     if (top > 96) dialog.classList.add("is-compact");
     else if (top < 24) dialog.classList.remove("is-compact");
 }, { passive: true });
-// Shared modal convention: the first Escape closes expanded details only;
-// with nothing expanded it falls through and closes the dialog (top only).
-dialogCancelInterceptors.set(mediaElements.mediaOverviewDialog, () => {
-    if (!mediaOverviewExpandedId) return false;
-    setOverviewCardExpanded(overviewCardById(mediaOverviewExpandedId), false);
-    mediaOverviewExpandedId = null;
-    return true;
-});
 mediaElements.mediaOverviewRefresh.addEventListener("click", async () => {
     try {
         const result = await request("/api/media", { method: "POST", body: JSON.stringify({ action: "reconcile" }) });
@@ -1464,7 +1397,6 @@ mediaElements.mediaOverviewSelectDelete.addEventListener("click", () => {
     mediaOverviewViewBeforeDelete = mediaOverviewViewMode;
     mediaOverviewViewMode = "list";
     mediaOverviewDeleteMode = true;
-    mediaOverviewExpandedId = null;
     mediaOverviewSelectedIds.clear();
     mediaOverviewRenderSignature = "";
     renderMediaOverview();
@@ -1473,12 +1405,11 @@ mediaElements.mediaOverviewDeleteCancel.addEventListener("click", () => {
     mediaOverviewDeleteMode = false;
     mediaOverviewViewMode = mediaOverviewViewBeforeDelete;
     mediaOverviewSelectedIds.clear();
-    mediaOverviewExpandedId = null;
     mediaOverviewRenderSignature = "";
     renderMediaOverview();
 });
-mediaElements.mediaOverviewPrevious.addEventListener("click", () => { mediaOverviewPage = Math.max(0, mediaOverviewPage - 1); mediaOverviewExpandedId = null; mediaOverviewRenderSignature = ""; renderMediaOverview(); });
-mediaElements.mediaOverviewNext.addEventListener("click", () => { mediaOverviewPage += 1; mediaOverviewExpandedId = null; mediaOverviewRenderSignature = ""; renderMediaOverview(); });
+mediaElements.mediaOverviewPrevious.addEventListener("click", () => { mediaOverviewPage = Math.max(0, mediaOverviewPage - 1); mediaOverviewRenderSignature = ""; renderMediaOverview(); });
+mediaElements.mediaOverviewNext.addEventListener("click", () => { mediaOverviewPage += 1; mediaOverviewRenderSignature = ""; renderMediaOverview(); });
 mediaElements.mediaOverviewForm.addEventListener("submit", async event => {
     event.preventDefault();
     // Only the explicit delete button may start deletion (Enter in search
@@ -1551,12 +1482,33 @@ window.PanelI18n?.onChange(() => {
 // preview clock so an overlay opening mid-song resumes at the same
 // timestamp; the server ignores reports from the non-owner.
 let panelTelemetryPending = false;
+let panelTelemetryAt = 0;
+let panelTelemetryKey = "";
+let panelTelemetryFailures = 0;
+let panelTelemetryRetryAt = 0;
+let panelTelemetryFailedKey = "";
 window.setInterval(() => {
     const video = state?.overlay?.video;
     const element = document.getElementById("panelVideo");
     if (panelTelemetryPending || !element || !video?.url
         || video.mediaType === "image" || video.audioOwner !== "panel"
         || !video.sessionId) return;
+    // NET-01: 5 s heartbeat while playing, one report per transition
+    // (pause/ended/session change), silence while paused. Consumers
+    // extrapolate the position from telemetryAt between heartbeats.
+    const status = element.ended ? "ended" : element.paused ? "paused" : "playing";
+    const key = `${video.sessionId}|${status}`;
+    const transition = key !== panelTelemetryKey;
+    if (!transition && (status !== "playing" || Date.now() - panelTelemetryAt < 5000)) return;
+    // A failed transition is retried by this same tick (the key is
+    // only stamped after a confirmed send), with short backoff so a
+    // down server is not hit every second; a new transition (key
+    // change) goes immediately. Pending guard = no duplicates.
+    if (key !== panelTelemetryFailedKey) {
+        panelTelemetryFailures = 0;
+        panelTelemetryRetryAt = 0;
+    }
+    if (Date.now() < panelTelemetryRetryAt) return;
     panelTelemetryPending = true;
     request("/api/video", { method: "POST", body: JSON.stringify({
         action: element.ended ? "ended" : "sync",
@@ -1566,8 +1518,19 @@ window.setInterval(() => {
         currentTime: element.currentTime || 0,
         duration: Number.isFinite(element.duration) ? element.duration : 0,
         status: element.paused ? "paused" : "playing"
-    }) }).catch(() => {}).finally(() => { panelTelemetryPending = false; });
-}, 250);
+    }) }).then(() => {
+        panelTelemetryKey = key;
+        panelTelemetryAt = Date.now();
+        panelTelemetryFailures = 0;
+        panelTelemetryRetryAt = 0;
+        panelTelemetryFailedKey = "";
+    }).catch(() => {
+        panelTelemetryFailedKey = key;
+        panelTelemetryFailures += 1;
+        panelTelemetryRetryAt = Date.now()
+            + Math.min(8000, 1000 * 2 ** Math.min(3, panelTelemetryFailures - 1));
+    }).finally(() => { panelTelemetryPending = false; });
+}, 1000);
 
 document.getElementById("videoFileInput").addEventListener("change", event => {
     const file = event.target.files?.[0];

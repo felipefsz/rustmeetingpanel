@@ -207,3 +207,5 @@ dialog.sheet .sheet-actions .danger{flex:0 1 auto;margin-right:auto;background:v
   dialog.sheet form{max-height:calc(100dvh - 12px)}
   dialog.sheet .sheet-actions{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
 }
+
+input,select,textarea{font-size:max(16px,1rem)}

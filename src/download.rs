@@ -3,7 +3,14 @@
 
 use crate::AppState;
 use serde_json::{json, Value};
-use std::{path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, Arc}, time::{Duration, Instant}};
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::{Duration, Instant},
+};
 use tokio::io::AsyncWriteExt;
 
 const MAX_BYTES: u64 = 1_610_612_736; // 1.5 GiB
@@ -15,14 +22,23 @@ fn sha1_hex(input: &[u8]) -> String {
     let bit_len = (input.len() as u64) * 8;
     let mut msg = input.to_vec();
     msg.push(0x80);
-    while msg.len() % 64 != 56 { msg.push(0); }
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
     msg.extend_from_slice(&bit_len.to_be_bytes());
     for chunk in msg.chunks(64) {
         let mut w = [0u32; 80];
         for i in 0..16 {
-            w[i] = u32::from_be_bytes([chunk[i * 4], chunk[i * 4 + 1], chunk[i * 4 + 2], chunk[i * 4 + 3]]);
+            w[i] = u32::from_be_bytes([
+                chunk[i * 4],
+                chunk[i * 4 + 1],
+                chunk[i * 4 + 2],
+                chunk[i * 4 + 3],
+            ]);
         }
-        for i in 16..80 { w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1); }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
         let (mut a, mut b, mut c, mut d, mut e) = (h[0], h[1], h[2], h[3], h[4]);
         for (i, &wi) in w.iter().enumerate() {
             let (f, k) = match i {
@@ -31,11 +47,23 @@ fn sha1_hex(input: &[u8]) -> String {
                 40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDC),
                 _ => (b ^ c ^ d, 0xCA62C1D6),
             };
-            let tmp = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(wi);
-            e = d; d = c; c = b.rotate_left(30); b = a; a = tmp;
+            let tmp = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(wi);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = tmp;
         }
-        h[0] = h[0].wrapping_add(a); h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c); h[3] = h[3].wrapping_add(d); h[4] = h[4].wrapping_add(e);
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
     }
     h.iter().map(|x| format!("{x:08x}")).collect()
 }
@@ -47,18 +75,31 @@ pub fn local_name(url: &str) -> Option<String> {
     let path = parsed.path();
     let leaf = path.rsplit('/').next().unwrap_or("");
     let ext = leaf.rsplit('.').next().unwrap_or("").to_lowercase();
-    if !matches!(ext.as_str(), "mp4" | "m4v" | "webm") { return None; }
-    let safe: String = leaf.chars()
-        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' })
+    if !matches!(ext.as_str(), "mp4" | "m4v" | "webm") {
+        return None;
+    }
+    let safe: String = leaf
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     Some(format!("{}-{}", &sha1_hex(path.as_bytes())[..8], safe))
 }
 
 fn valid_url(url: &str) -> bool {
-    reqwest::Url::parse(url).map(|u| {
-        u.scheme() == "https"
-            && u.host_str().map(|host| host == "jw-cdn.org" || host.ends_with(".jw-cdn.org")).unwrap_or(false)
-    }).unwrap_or(false)
+    reqwest::Url::parse(url)
+        .map(|u| {
+            u.scheme() == "https"
+                && u.host_str()
+                    .map(|host| host == "jw-cdn.org" || host.ends_with(".jw-cdn.org"))
+                    .unwrap_or(false)
+        })
+        .unwrap_or(false)
 }
 
 /// Redirect guard, checked right after `send()` before any body byte
@@ -80,7 +121,9 @@ fn sidecar_path(dest: &std::path::Path) -> PathBuf {
 
 /// Get-LocalMediaUrl: /cache URL of a valid local copy, if present.
 pub fn local_media_url(root: &std::path::Path, url: &str) -> Option<String> {
-    if !valid_url(url) { return None; }
+    if !valid_url(url) {
+        return None;
+    }
     let name = local_name(url)?;
     let path = root.join("cache/shared/media").join(&name);
     head_signature_ok(&path).then(|| format!("/cache/shared/media/{name}"))
@@ -95,8 +138,7 @@ fn media_stem(leaf: &str) -> String {
     let stem = leaf.rsplit_once('.').map(|(s, _)| s).unwrap_or(leaf);
     let stem = stem.strip_suffix('p').unwrap_or(stem);
     match stem.rsplit_once('_') {
-        Some((base, tail)) if QUALITIES.contains(&tail) && !base.is_empty() =>
-            base.to_string(),
+        Some((base, tail)) if QUALITIES.contains(&tail) && !base.is_empty() => base.to_string(),
         _ => stem.to_string(),
     }
 }
@@ -117,13 +159,24 @@ impl LocalMediaIndex {
         };
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            let Some(media_name) = name.strip_suffix(".json") else { continue };
-            let Ok(text) = std::fs::read_to_string(entry.path()) else { continue };
-            let Ok(sidecar) = serde_json::from_str::<Value>(&text) else { continue };
-            if !head_signature_ok(&dir.join(media_name)) { continue; }
+            let Some(media_name) = name.strip_suffix(".json") else {
+                continue;
+            };
+            let Ok(text) = std::fs::read_to_string(entry.path()) else {
+                continue;
+            };
+            let Ok(sidecar) = serde_json::from_str::<Value>(&text) else {
+                continue;
+            };
+            if !head_signature_ok(&dir.join(media_name)) {
+                continue;
+            }
             let local = format!("/cache/shared/media/{media_name}");
             if let Some(id) = sidecar["id"].as_str().filter(|id| !id.is_empty()) {
-                index.by_id.entry(id.to_string()).or_insert_with(|| local.clone());
+                index
+                    .by_id
+                    .entry(id.to_string())
+                    .or_insert_with(|| local.clone());
             }
             let source = sidecar["sourceUrl"].as_str().unwrap_or("");
             if let Ok(parsed) = reqwest::Url::parse(source) {
@@ -140,7 +193,10 @@ impl LocalMediaIndex {
     /// with the same item id, then a sidecar whose source URL is the
     /// same video at another quality. Local always wins over streaming.
     pub fn local_media_for(
-        &self, root: &std::path::Path, candidates: &[&str], item_id: &str,
+        &self,
+        root: &std::path::Path,
+        candidates: &[&str],
+        item_id: &str,
     ) -> Option<String> {
         for url in candidates {
             if let Some(local) = local_media_url(root, url) {
@@ -152,7 +208,8 @@ impl LocalMediaIndex {
                 return Some(local.clone());
             }
         }
-        candidates.iter()
+        candidates
+            .iter()
             .filter_map(|url| reqwest::Url::parse(url).ok())
             .filter_map(|parsed| parsed.path().rsplit('/').next().map(media_stem))
             .find_map(|stem| self.by_stem.get(&stem).cloned())
@@ -162,7 +219,9 @@ impl LocalMediaIndex {
 /// One-shot wrapper for single lookups; bulk callers (refresh) build a
 /// `LocalMediaIndex` once and reuse it for every item.
 pub fn local_media_for(
-    root: &std::path::Path, candidates: &[&str], item_id: &str,
+    root: &std::path::Path,
+    candidates: &[&str],
+    item_id: &str,
 ) -> Option<String> {
     LocalMediaIndex::build(root).local_media_for(root, candidates, item_id)
 }
@@ -178,14 +237,19 @@ fn head_signature_ok(path: &std::path::Path) -> bool {
 
 fn signature_ok(head: &[u8]) -> bool {
     // MP4/M4V ftyp box or WebM EBML header.
-    (head.len() > 8 && &head[4..8] == b"ftyp")
-        || head.starts_with(&[0x1A, 0x45, 0xDF, 0xA3])
+    (head.len() > 8 && &head[4..8] == b"ftyp") || head.starts_with(&[0x1A, 0x45, 0xDF, 0xA3])
 }
 
 /// Point-in-time progress. `total`/`speed` are 0 when unknown; the extra
 /// fields are additive, the original mediaDownload contract is unchanged.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-struct Snapshot { percent: i64, eta: i64, bytes: u64, total: u64, speed: u64 }
+struct Snapshot {
+    percent: i64,
+    eta: i64,
+    bytes: u64,
+    total: u64,
+    speed: u64,
+}
 
 /// Continuous queue progress: percent never resets between files and never
 /// regresses when the total estimate grows (HEAD missing/wrong, GET length
@@ -197,24 +261,33 @@ struct Snapshot { percent: i64, eta: i64, bytes: u64, total: u64, speed: u64 }
 struct Progress {
     sizes: Vec<Option<u64>>, // HEAD, revised by GET length / actual size
     failed: Vec<bool>,
-    done_bytes: u64,         // actual bytes of finished files
+    done_bytes: u64, // actual bytes of finished files
     finished: usize,
     current: usize,
     current_done: bool,
-    written: u64,            // bytes of the current file so far
-    transferred: u64,        // cumulative bytes seen (speed sampling)
-    peak: i64,               // monotonic percent floor
-    ema_speed: Option<f64>,  // bytes/s
+    written: u64,                    // bytes of the current file so far
+    transferred: u64,                // cumulative bytes seen (speed sampling)
+    peak: i64,                       // monotonic percent floor
+    ema_speed: Option<f64>,          // bytes/s
     last_sample: Option<(f64, u64)>, // (secs, transferred)
 }
 
 impl Progress {
     fn new(sizes: Vec<Option<u64>>) -> Self {
         let count = sizes.len();
-        Self { sizes: sizes.into_iter().map(|s| s.filter(|&n| n > 0)).collect(),
-               failed: vec![false; count], done_bytes: 0, finished: 0,
-               current: 0, current_done: false, written: 0, transferred: 0, peak: 0,
-               ema_speed: None, last_sample: None }
+        Self {
+            sizes: sizes.into_iter().map(|s| s.filter(|&n| n > 0)).collect(),
+            failed: vec![false; count],
+            done_bytes: 0,
+            finished: 0,
+            current: 0,
+            current_done: false,
+            written: 0,
+            transferred: 0,
+            peak: 0,
+            ema_speed: None,
+            last_sample: None,
+        }
     }
 
     fn begin(&mut self, index: usize, now_secs: f64) {
@@ -252,7 +325,9 @@ impl Progress {
             return;
         };
         let dt = now_secs - last_t;
-        if dt < 0.4 { return; } // sample window; bytes keep accumulating
+        if dt < 0.4 {
+            return;
+        } // sample window; bytes keep accumulating
         let inst = (self.transferred - last_bytes) as f64 / dt;
         // Time-weighted EMA (tau ~2.5 s): one bad window only nudges it.
         let alpha = 1.0 - (-dt / 2.5).exp();
@@ -286,18 +361,33 @@ impl Progress {
     fn total_estimate(&self) -> Option<u64> {
         let (mut sum, mut n) = (0u64, 0u64);
         for (i, size) in self.sizes.iter().enumerate() {
-            if !self.failed[i] { if let Some(size) = size { sum += size; n += 1; } }
+            if !self.failed[i] {
+                if let Some(size) = size {
+                    sum += size;
+                    n += 1;
+                }
+            }
         }
         let avg = (n > 0).then(|| sum / n);
         let mut total = self.done_bytes;
-        let from = if self.current_done { self.current + 1 } else { self.current };
+        let from = if self.current_done {
+            self.current + 1
+        } else {
+            self.current
+        };
         for i in from..self.sizes.len() {
-            if self.failed[i] { continue; }
+            if self.failed[i] {
+                continue;
+            }
             let size = match self.sizes[i] {
                 Some(n) => n,
                 None => avg?,
             };
-            total += if i == self.current { size.max(self.written) } else { size };
+            total += if i == self.current {
+                size.max(self.written)
+            } else {
+                size
+            };
         }
         Some(total)
     }
@@ -306,39 +396,51 @@ impl Progress {
         let bytes = self.done_bytes + self.written;
         let total = self.total_estimate();
         let raw = match total {
-            Some(total) if total > 0 =>
-                ((bytes as f64 / total as f64) * 100.0).floor() as i64,
-            _ if !self.sizes.is_empty() =>
-                (self.finished * 100 / self.sizes.len()) as i64,
+            Some(total) if total > 0 => ((bytes as f64 / total as f64) * 100.0).floor() as i64,
+            _ if !self.sizes.is_empty() => (self.finished * 100 / self.sizes.len()) as i64,
             _ => 0,
         };
         self.peak = self.peak.max(raw.min(99));
         let eta = match (total, self.ema_speed) {
-            (Some(total), Some(speed)) if speed > 1024.0 && total > bytes =>
-                ((total - bytes) as f64 / speed).ceil() as i64,
+            (Some(total), Some(speed)) if speed > 1024.0 && total > bytes => {
+                ((total - bytes) as f64 / speed).ceil() as i64
+            }
             _ => -1,
         };
-        Snapshot { percent: self.peak, eta, bytes,
-                   total: total.unwrap_or(0),
-                   speed: self.ema_speed.map(|s| s.round() as u64).unwrap_or(0) }
+        Snapshot {
+            percent: self.peak,
+            eta,
+            bytes,
+            total: total.unwrap_or(0),
+            speed: self.ema_speed.map(|s| s.round() as u64).unwrap_or(0),
+        }
     }
 }
 
-async fn set_progress(app: &Arc<AppState>, status: &str, snap: Snapshot,
-                      index: usize, count: usize, title: &str, message: String) {
+async fn set_progress(
+    app: &Arc<AppState>,
+    status: &str,
+    snap: Snapshot,
+    index: usize,
+    count: usize,
+    title: &str,
+    message: String,
+) {
     let now = crate::clock::now_iso_frac();
-    app.store.update_quiet(|state| {
-        state["mediaDownload"] = json!({
-            "status": status, "percent": snap.percent, "etaSeconds": snap.eta,
-            "fileIndex": index, "fileCount": count, "title": title,
-            "message": message, "updatedAt": now,
-            "bytesDownloaded": snap.bytes, "totalBytes": snap.total,
-            "bytesPerSecond": snap.speed,
-        });
-        // Visible change bumps revision (spec); persistence only on finish.
-        let revision = state["revision"].as_i64().unwrap_or(0) + 1;
-        state["revision"] = json!(revision);
-    }).await;
+    app.store
+        .update_quiet(|state| {
+            state["mediaDownload"] = json!({
+                "status": status, "percent": snap.percent, "etaSeconds": snap.eta,
+                "fileIndex": index, "fileCount": count, "title": title,
+                "message": message, "updatedAt": now,
+                "bytesDownloaded": snap.bytes, "totalBytes": snap.total,
+                "bytesPerSecond": snap.speed,
+            });
+            // Visible change bumps revision (spec); persistence only on finish.
+            let revision = state["revision"].as_i64().unwrap_or(0) + 1;
+            state["revision"] = json!(revision);
+        })
+        .await;
 }
 
 /// What to do with an existing `.part` given the response to a (possibly
@@ -360,16 +462,30 @@ fn parse_content_range(value: &str) -> Option<(u64, u64, Option<u64>)> {
     let rest = value.trim().strip_prefix("bytes ")?;
     let (range, total) = rest.split_once('/')?;
     let (start, end) = range.split_once('-')?;
-    Some((start.trim().parse().ok()?, end.trim().parse().ok()?,
-          if total.trim() == "*" { None } else { Some(total.trim().parse().ok()?) }))
+    Some((
+        start.trim().parse().ok()?,
+        end.trim().parse().ok()?,
+        if total.trim() == "*" {
+            None
+        } else {
+            Some(total.trim().parse().ok()?)
+        },
+    ))
 }
 
-fn resume_plan(status: u16, content_range: Option<&str>, content_length: Option<u64>,
-               offset: u64) -> ResumePlan {
+fn resume_plan(
+    status: u16,
+    content_range: Option<&str>,
+    content_length: Option<u64>,
+    offset: u64,
+) -> ResumePlan {
     match status {
-        200 => ResumePlan::Restart { total: content_length },
+        200 => ResumePlan::Restart {
+            total: content_length,
+        },
         206 => match content_range.and_then(parse_content_range) {
-            Some((start, end, total)) if start == offset && end >= start
+            Some((start, end, total))
+                if start == offset && end >= start
                 // Range must fit inside the announced total, and a
                 // Content-Length must describe exactly this range —
                 // otherwise the splice would corrupt the file.
@@ -400,8 +516,15 @@ fn resume_plan(status: u16, content_range: Option<&str>, content_length: Option<
 /// Existing .part size usable for resume (0 = start fresh). Oversize or
 /// unreadable partials are discarded by the caller via Restart.
 async fn part_offset(part: &PathBuf) -> u64 {
-    tokio::fs::metadata(part).await
-        .map(|m| if m.is_file() && m.len() <= MAX_BYTES { m.len() } else { 0 })
+    tokio::fs::metadata(part)
+        .await
+        .map(|m| {
+            if m.is_file() && m.len() <= MAX_BYTES {
+                m.len()
+            } else {
+                0
+            }
+        })
         .unwrap_or(0)
 }
 
@@ -426,7 +549,10 @@ async fn read_head(path: &PathBuf) -> Vec<u8> {
 /// still discards the `.part`. No validator from the server = resume
 /// relies on the Content-Range checks alone (documented residual).
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
-struct Validator { etag: Option<String>, last_modified: Option<String> }
+struct Validator {
+    etag: Option<String>,
+    last_modified: Option<String>,
+}
 
 fn validator_path(part: &std::path::Path) -> PathBuf {
     let mut path = part.as_os_str().to_owned();
@@ -436,13 +562,22 @@ fn validator_path(part: &std::path::Path) -> PathBuf {
 
 impl Validator {
     fn from_headers(headers: &reqwest::header::HeaderMap) -> Self {
-        let get = |name: reqwest::header::HeaderName| headers.get(name)
-            .and_then(|v| v.to_str().ok()).map(str::trim)
-            .filter(|v| !v.is_empty()).map(str::to_string);
-        Self { etag: get(reqwest::header::ETAG),
-               last_modified: get(reqwest::header::LAST_MODIFIED) }
+        let get = |name: reqwest::header::HeaderName| {
+            headers
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string)
+        };
+        Self {
+            etag: get(reqwest::header::ETAG),
+            last_modified: get(reqwest::header::LAST_MODIFIED),
+        }
     }
-    fn is_empty(&self) -> bool { self.etag.is_none() && self.last_modified.is_none() }
+    fn is_empty(&self) -> bool {
+        self.etag.is_none() && self.last_modified.is_none()
+    }
     /// If-Range value: strong ETag preferred (weak `W/` is not a valid
     /// If-Range validator), else the Last-Modified date.
     fn if_range(&self) -> Option<String> {
@@ -458,12 +593,15 @@ impl Validator {
             _ => false,
         };
         differs(&self.etag, &other.etag)
-            || (self.etag.is_none() && other.etag.is_none()
+            || (self.etag.is_none()
+                && other.etag.is_none()
                 && differs(&self.last_modified, &other.last_modified))
     }
     fn serialize(&self) -> String {
         let mut out = String::new();
-        if let Some(etag) = &self.etag { out.push_str(&format!("etag: {etag}\n")); }
+        if let Some(etag) = &self.etag {
+            out.push_str(&format!("etag: {etag}\n"));
+        }
         if let Some(lm) = &self.last_modified {
             out.push_str(&format!("last-modified: {lm}\n"));
         }
@@ -483,8 +621,10 @@ impl Validator {
 }
 
 async fn read_validator(part: &std::path::Path) -> Validator {
-    tokio::fs::read_to_string(validator_path(part)).await
-        .map(|text| Validator::parse(&text)).unwrap_or_default()
+    tokio::fs::read_to_string(validator_path(part))
+        .await
+        .map(|text| Validator::parse(&text))
+        .unwrap_or_default()
 }
 
 /// Fetch `url` into `part`, resuming from its current size with Range when
@@ -493,16 +633,30 @@ async fn read_validator(part: &std::path::Path) -> Validator {
 /// signature / oversize / final-host mismatch discards it (caller decides
 /// via `keep_part` in the error). Returns (total bytes, head, final url).
 #[derive(Debug)]
-struct FetchError { message: String, keep_part: bool }
+struct FetchError {
+    message: String,
+    keep_part: bool,
+}
 
 #[allow(clippy::too_many_arguments)]
-async fn fetch_to_part(client: &reqwest::Client, url: &str, part: &PathBuf,
-                       app: Option<&Arc<AppState>>, progress: &mut Progress,
-                       index: usize, count: usize, title: &str,
-                       started: Instant) -> Result<(u64, Vec<u8>, String), FetchError> {
+async fn fetch_to_part(
+    client: &reqwest::Client,
+    url: &str,
+    part: &PathBuf,
+    app: Option<&Arc<AppState>>,
+    progress: &mut Progress,
+    index: usize,
+    count: usize,
+    title: &str,
+    started: Instant,
+) -> Result<(u64, Vec<u8>, String), FetchError> {
     let fail = |message: String, keep_part: bool| FetchError { message, keep_part };
     let offset = part_offset(part).await;
-    let stored = if offset > 0 { read_validator(part).await } else { Validator::default() };
+    let stored = if offset > 0 {
+        read_validator(part).await
+    } else {
+        Validator::default()
+    };
     let mut request = client.get(url);
     if offset > 0 {
         request = request.header(reqwest::header::RANGE, format!("bytes={offset}-"));
@@ -510,7 +664,9 @@ async fn fetch_to_part(client: &reqwest::Client, url: &str, part: &PathBuf,
             request = request.header(reqwest::header::IF_RANGE, if_range);
         }
     }
-    let mut response = request.send().await
+    let mut response = request
+        .send()
+        .await
         .map_err(|e| fail(e.to_string(), offset > 0))?;
     let final_url = response.url().to_string();
     // Redirect off the official CDN: refuse before reading the body.
@@ -518,14 +674,23 @@ async fn fetch_to_part(client: &reqwest::Client, url: &str, part: &PathBuf,
         return Err(fail("host final fora do padrão oficial".into(), false));
     }
     let served = Validator::from_headers(response.headers());
-    let content_range = response.headers().get(reqwest::header::CONTENT_RANGE)
-        .and_then(|v| v.to_str().ok()).map(str::to_string);
-    let plan = resume_plan(response.status().as_u16(), content_range.as_deref(),
-                           response.content_length(), offset);
+    let content_range = response
+        .headers()
+        .get(reqwest::header::CONTENT_RANGE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let plan = resume_plan(
+        response.status().as_u16(),
+        content_range.as_deref(),
+        response.content_length(),
+        offset,
+    );
     // File replaced on the server and If-Range ignored: appending (or
     // finalizing) would splice two versions. Discard and retry fresh.
-    if matches!(plan, ResumePlan::Append { .. } | ResumePlan::AlreadyComplete { .. })
-        && stored.changed(&served)
+    if matches!(
+        plan,
+        ResumePlan::Append { .. } | ResumePlan::AlreadyComplete { .. }
+    ) && stored.changed(&served)
     {
         return Err(fail("arquivo mudou no servidor".into(), false));
     }
@@ -535,10 +700,14 @@ async fn fetch_to_part(client: &reqwest::Client, url: &str, part: &PathBuf,
         ResumePlan::AlreadyComplete { total } => {
             return Ok((total, read_head(part).await, final_url));
         }
-        ResumePlan::Fail => return Err(fail(
-            format!("resposta inesperada do servidor ({})", response.status()),
-            // A 5xx/429 may heal; a mismatched range or 4xx will not.
-            matches!(response.status().as_u16(), 408 | 429) || response.status().is_server_error())),
+        ResumePlan::Fail => {
+            return Err(fail(
+                format!("resposta inesperada do servidor ({})", response.status()),
+                // A 5xx/429 may heal; a mismatched range or 4xx will not.
+                matches!(response.status().as_u16(), 408 | 429)
+                    || response.status().is_server_error(),
+            ));
+        }
     };
     if total.map(|len| len > MAX_BYTES).unwrap_or(false) {
         return Err(fail("arquivo acima do limite".into(), false));
@@ -555,15 +724,28 @@ async fn fetch_to_part(client: &reqwest::Client, url: &str, part: &PathBuf,
     progress.resume_baseline(append_at);
     progress.restart_sampling(started.elapsed().as_secs_f64());
     if let Some(app) = app {
-        set_progress(app, "running", progress.snapshot(), index, count, title,
-            format!("Baixando mídias ({index} de {count})")).await;
+        set_progress(
+            app,
+            "running",
+            progress.snapshot(),
+            index,
+            count,
+            title,
+            format!("Baixando mídias ({index} de {count})"),
+        )
+        .await;
     }
     let mut file = if append_at > 0 {
         tokio::fs::OpenOptions::new().append(true).open(part).await
     } else {
         tokio::fs::File::create(part).await
-    }.map_err(|e| fail(e.to_string(), append_at > 0))?;
-    let mut head = if append_at > 0 { read_head(part).await } else { Vec::new() };
+    }
+    .map_err(|e| fail(e.to_string(), append_at > 0))?;
+    let mut head = if append_at > 0 {
+        read_head(part).await
+    } else {
+        Vec::new()
+    };
     let mut written = append_at;
     let mut last_report = Instant::now();
     let mut last_snap = progress.snapshot();
@@ -586,8 +768,12 @@ async fn fetch_to_part(client: &reqwest::Client, url: &str, part: &PathBuf,
         if total.map(|total| written > total).unwrap_or(false) {
             return Err(fail("download maior que o anunciado".into(), false));
         }
-        if head.len() < 16 { head.extend_from_slice(&chunk[..chunk.len().min(16 - head.len())]); }
-        file.write_all(&chunk).await.map_err(|e| fail(e.to_string(), true))?;
+        if head.len() < 16 {
+            head.extend_from_slice(&chunk[..chunk.len().min(16 - head.len())]);
+        }
+        file.write_all(&chunk)
+            .await
+            .map_err(|e| fail(e.to_string(), true))?;
         progress.advance(written, started.elapsed().as_secs_f64());
         // At most every 400 ms, and only on a visible change (percent/ETA),
         // plus a 2 s heartbeat so bytes/speed stay fresh while percent
@@ -596,12 +782,22 @@ async fn fetch_to_part(client: &reqwest::Client, url: &str, part: &PathBuf,
             let since = last_report.elapsed();
             if since >= Duration::from_millis(400) {
                 let snap = progress.snapshot();
-                if snap.percent != last_snap.percent || snap.eta != last_snap.eta
-                    || since >= Duration::from_secs(2) {
+                if snap.percent != last_snap.percent
+                    || snap.eta != last_snap.eta
+                    || since >= Duration::from_secs(2)
+                {
                     last_snap = snap;
                     last_report = Instant::now();
-                    set_progress(app, "running", snap, index, count, title,
-                        format!("Baixando mídias ({index} de {count})")).await;
+                    set_progress(
+                        app,
+                        "running",
+                        snap,
+                        index,
+                        count,
+                        title,
+                        format!("Baixando mídias ({index} de {count})"),
+                    )
+                    .await;
                 }
             }
         }
@@ -624,13 +820,34 @@ async fn fetch_to_part(client: &reqwest::Client, url: &str, part: &PathBuf,
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn download_one(client: &reqwest::Client, url: &str, dest: &PathBuf,
-                      app: &Arc<AppState>, progress: &mut Progress,
-                      index: usize, count: usize, title: &str, started: Instant) -> Result<u64, String> {
-    let part = dest.with_extension(format!("{}.part",
-        dest.extension().and_then(|e| e.to_str()).unwrap_or("mp4")));
+async fn download_one(
+    client: &reqwest::Client,
+    url: &str,
+    dest: &PathBuf,
+    app: &Arc<AppState>,
+    progress: &mut Progress,
+    index: usize,
+    count: usize,
+    title: &str,
+    started: Instant,
+) -> Result<u64, String> {
+    let part = dest.with_extension(format!(
+        "{}.part",
+        dest.extension().and_then(|e| e.to_str()).unwrap_or("mp4")
+    ));
     let (written, head, final_url) = match fetch_to_part(
-        client, url, &part, Some(app), progress, index, count, title, started).await {
+        client,
+        url,
+        &part,
+        Some(app),
+        progress,
+        index,
+        count,
+        title,
+        started,
+    )
+    .await
+    {
         Ok(done) => done,
         Err(error) => {
             if !error.keep_part {
@@ -650,7 +867,9 @@ async fn download_one(client: &reqwest::Client, url: &str, dest: &PathBuf,
         let _ = tokio::fs::remove_file(validator_path(&part)).await;
         return Err("assinatura inválida".into());
     }
-    tokio::fs::rename(&part, dest).await.map_err(|e| e.to_string())?;
+    tokio::fs::rename(&part, dest)
+        .await
+        .map_err(|e| e.to_string())?;
     let _ = tokio::fs::remove_file(validator_path(&part)).await;
     Ok(written)
 }
@@ -665,8 +884,15 @@ async fn current_library_items(app: &Arc<AppState>) -> Vec<Value> {
     if snapshot["meeting"].is_null() || !download_enabled(&snapshot) {
         return Vec::new();
     }
-    snapshot["meeting"]["mediaLibrary"].as_array()
-        .map(|items| items.iter().filter(|item| item["type"] == "video").cloned().collect())
+    snapshot["meeting"]["mediaLibrary"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter(|item| item["type"] == "video")
+                .cloned()
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -676,17 +902,23 @@ async fn current_library_items(app: &Arc<AppState>) -> Vec<Value> {
 /// backoff (120s check + 8min) with the then-current library, like the
 /// PowerShell tick re-planning on every pass.
 pub async fn enqueue(app: Arc<AppState>, items: Vec<Value>) {
-    if RUNNING.swap(true, Ordering::SeqCst) { return; }
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
     tokio::spawn(async move {
         let mut items = items;
         loop {
-            if !download_enabled(&app.store.snapshot().await) { break; }
+            if !download_enabled(&app.store.snapshot().await) {
+                break;
+            }
             match run_queue(&app, items).await {
                 Ok(()) => break,
                 Err(()) => {
                     tokio::time::sleep(Duration::from_secs(120 + 480)).await;
                     items = current_library_items(&app).await;
-                    if items.is_empty() { break; }
+                    if items.is_empty() {
+                        break;
+                    }
                 }
             }
         }
@@ -712,13 +944,21 @@ async fn run_queue(app: &Arc<AppState>, items: Vec<Value>) -> Result<(), ()> {
     let mut plan: Vec<(Value, String, PathBuf)> = Vec::new();
     for item in items {
         let url = item["url"].as_str().unwrap_or("").to_string();
-        if !valid_url(&url) || !seen.insert(url.to_lowercase()) { continue; }
-        let Some(name) = local_name(&url) else { continue };
+        if !valid_url(&url) || !seen.insert(url.to_lowercase()) {
+            continue;
+        }
+        let Some(name) = local_name(&url) else {
+            continue;
+        };
         let dest = dir.join(&name);
-        if head_signature_ok(&dest) { continue; }
+        if head_signature_ok(&dest) {
+            continue;
+        }
         plan.push((item, url, dest));
     }
-    if plan.is_empty() { return Ok(()); }
+    if plan.is_empty() {
+        return Ok(());
+    }
     // Per-file HEAD sizes for percent/eta; missing/failed HEAD stays
     // unknown and is revised by the GET length or the actual size.
     // Parallel with a small cap so a slow CDN cannot delay the first
@@ -731,9 +971,29 @@ async fn run_queue(app: &Arc<AppState>, items: Vec<Value>) -> Result<(), ()> {
     for (i, (item, url, dest)) in plan.iter().enumerate() {
         let title = item["title"].as_str().unwrap_or("").to_string();
         progress.begin(i, started.elapsed().as_secs_f64());
-        set_progress(app, "running", progress.snapshot(), i + 1, count, &title,
-            format!("Baixando mídias ({} de {count})", i + 1)).await;
-        match download_one(&client, url, dest, app, &mut progress, i + 1, count, &title, started).await {
+        set_progress(
+            app,
+            "running",
+            progress.snapshot(),
+            i + 1,
+            count,
+            &title,
+            format!("Baixando mídias ({} de {count})", i + 1),
+        )
+        .await;
+        match download_one(
+            &client,
+            url,
+            dest,
+            app,
+            &mut progress,
+            i + 1,
+            count,
+            &title,
+            started,
+        )
+        .await
+        {
             Ok(bytes) => {
                 progress.finish_current(bytes);
                 let sidecar = json!({
@@ -742,18 +1002,42 @@ async fn run_queue(app: &Arc<AppState>, items: Vec<Value>) -> Result<(), ()> {
                 });
                 let _ = tokio::fs::write(sidecar_path(dest), sidecar.to_string()).await;
             }
-            Err(_) => { progress.fail_current(); failed.push(title); }
+            Err(_) => {
+                progress.fail_current();
+                failed.push(title);
+            }
         }
     }
-    let snap = Snapshot { percent: 100, eta: -1, speed: 0, ..progress.snapshot() };
+    let snap = Snapshot {
+        percent: 100,
+        eta: -1,
+        speed: 0,
+        ..progress.snapshot()
+    };
     if failed.is_empty() {
-        set_progress(app, "done", snap, count, count, "",
-            "Mídias salvas neste computador.".into()).await;
+        set_progress(
+            app,
+            "done",
+            snap,
+            count,
+            count,
+            "",
+            "Mídias salvas neste computador.".into(),
+        )
+        .await;
         schedule_idle(app.clone());
         Ok(())
     } else {
-        set_progress(app, "error", snap, count, count, "",
-            format!("Não foi possível baixar: {}", failed.join(", "))).await;
+        set_progress(
+            app,
+            "error",
+            snap,
+            count,
+            count,
+            "",
+            format!("Não foi possível baixar: {}", failed.join(", ")),
+        )
+        .await;
         schedule_idle(app.clone());
         Err(())
     }
@@ -761,14 +1045,25 @@ async fn run_queue(app: &Arc<AppState>, items: Vec<Value>) -> Result<(), ()> {
 
 const HEAD_CONCURRENCY: usize = 4;
 
-async fn head_sizes(client: &reqwest::Client, plan: &[(Value, String, PathBuf)]) -> Vec<Option<u64>> {
+async fn head_sizes(
+    client: &reqwest::Client,
+    plan: &[(Value, String, PathBuf)],
+) -> Vec<Option<u64>> {
     use futures_util::{stream, StreamExt};
     let urls: Vec<String> = plan.iter().map(|(_, url, _)| url.clone()).collect();
     let mut indexed: Vec<(usize, Option<u64>)> = stream::iter(urls.into_iter().enumerate())
         .map(|(i, url)| async move {
-            let size = match client.head(&url).timeout(Duration::from_secs(5)).send().await {
-                Ok(response) if response.status().is_success()
-                    && valid_url(response.url().as_str()) => response.content_length(),
+            let size = match client
+                .head(&url)
+                .timeout(Duration::from_secs(5))
+                .send()
+                .await
+            {
+                Ok(response)
+                    if response.status().is_success() && valid_url(response.url().as_str()) =>
+                {
+                    response.content_length()
+                }
                 _ => None,
             };
             (i, size)
@@ -785,9 +1080,23 @@ fn schedule_idle(app: Arc<AppState>) {
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(30)).await;
         let snapshot = app.store.snapshot().await;
-        if matches!(snapshot["mediaDownload"]["status"].as_str(), Some("done" | "error")) {
-            set_progress(&app, "idle", Snapshot { eta: -1, ..Default::default() },
-                0, 0, "", String::new()).await;
+        if matches!(
+            snapshot["mediaDownload"]["status"].as_str(),
+            Some("done" | "error")
+        ) {
+            set_progress(
+                &app,
+                "idle",
+                Snapshot {
+                    eta: -1,
+                    ..Default::default()
+                },
+                0,
+                0,
+                "",
+                String::new(),
+            )
+            .await;
         }
     });
 }
@@ -800,15 +1109,20 @@ mod tests {
     fn local_name_matches_spec() {
         // SHA-1("/path/file.mp4") first 4 bytes in hex + leaf; query ignored.
         let name = local_name("https://b.jw-cdn.org/path/file.mp4?x=1").unwrap();
-        assert_eq!(name, format!("{}-file.mp4", &sha1_hex(b"/path/file.mp4")[..8]));
+        assert_eq!(
+            name,
+            format!("{}-file.mp4", &sha1_hex(b"/path/file.mp4")[..8])
+        );
         assert_eq!(name.len(), 8 + 1 + "file.mp4".len());
         assert!(local_name("https://b.jw-cdn.org/a/b.png").is_none());
     }
 
     #[test]
     fn sidecar_appends_json() {
-        assert_eq!(sidecar_path(std::path::Path::new("/cache/ab-file.mp4")),
-                   PathBuf::from("/cache/ab-file.mp4.json"));
+        assert_eq!(
+            sidecar_path(std::path::Path::new("/cache/ab-file.mp4")),
+            PathBuf::from("/cache/ab-file.mp4.json")
+        );
     }
 
     #[test]
@@ -825,13 +1139,17 @@ mod tests {
         assert!(local_media_url(&root, url).is_none());
         let name = local_name(url).unwrap();
         std::fs::write(dir.join(&name), b"\0\0\0\x18ftypmp42rest").unwrap();
-        assert_eq!(local_media_url(&root, url).as_deref(),
-                   Some(format!("/cache/shared/media/{name}").as_str()));
+        assert_eq!(
+            local_media_url(&root, url).as_deref(),
+            Some(format!("/cache/shared/media/{name}").as_str())
+        );
         std::fs::write(dir.join(&name), b"not a video at all").unwrap();
         assert!(local_media_url(&root, url).is_none());
         let _ = std::fs::remove_dir_all(&root);
         assert!(download_enabled(&json!({})));
-        assert!(!download_enabled(&json!({"settings": {"mediaDownloadEnabled": false}})));
+        assert!(!download_enabled(
+            &json!({"settings": {"mediaDownloadEnabled": false}})
+        ));
     }
 
     #[test]
@@ -843,20 +1161,32 @@ mod tests {
         let downloaded = "https://b.jw-cdn.org/path/song_49_720p.mp4";
         let name = local_name(downloaded).unwrap();
         std::fs::write(dir.join(&name), b"\0\0\0\x18ftypmp42rest").unwrap();
-        std::fs::write(dir.join(format!("{name}.json")), json!({
-            "id": "official-song:0:49", "title": "Cântico 49",
-            "sourceUrl": downloaded,
-        }).to_string()).unwrap();
+        std::fs::write(
+            dir.join(format!("{name}.json")),
+            json!({
+                "id": "official-song:0:49", "title": "Cântico 49",
+                "sourceUrl": downloaded,
+            })
+            .to_string(),
+        )
+        .unwrap();
         let resolved_480 = "https://b.jw-cdn.org/path/song_49_480p.mp4";
         assert_eq!(
             local_media_for(&root, &[resolved_480], "").as_deref(),
-            Some(format!("/cache/shared/media/{name}").as_str()));
+            Some(format!("/cache/shared/media/{name}").as_str())
+        );
         assert_eq!(
-            local_media_for(&root, &["https://b.jw-cdn.org/other/x.mp4"],
-                "official-song:0:49").as_deref(),
-            Some(format!("/cache/shared/media/{name}").as_str()));
-        assert!(local_media_for(&root,
-            &["https://b.jw-cdn.org/path/song_50_480p.mp4"], "").is_none());
+            local_media_for(
+                &root,
+                &["https://b.jw-cdn.org/other/x.mp4"],
+                "official-song:0:49"
+            )
+            .as_deref(),
+            Some(format!("/cache/shared/media/{name}").as_str())
+        );
+        assert!(
+            local_media_for(&root, &["https://b.jw-cdn.org/path/song_50_480p.mp4"], "").is_none()
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -924,7 +1254,10 @@ mod tests {
         p.set_current_len(None);
         p.advance(500, 1.0);
         let snap = p.snapshot();
-        assert_eq!((snap.percent, snap.bytes, snap.total, snap.eta), (0, 500, 0, -1));
+        assert_eq!(
+            (snap.percent, snap.bytes, snap.total, snap.eta),
+            (0, 500, 0, -1)
+        );
         p.finish_current(500); // actual size seeds the estimate for file 2
         p.begin(1, 1.0);
         let snap = p.snapshot();
@@ -973,8 +1306,8 @@ mod tests {
         let snap = p.snapshot();
         assert_eq!(snap.speed, 500_000);
         assert_eq!(snap.eta, 19); // ceil(9.5 MB / 500 kB/s)
-        // Link collapses to 10 kB/s: EMA follows recent throughput down,
-        // smoothly (one window does not crash it to the instant rate).
+                                  // Link collapses to 10 kB/s: EMA follows recent throughput down,
+                                  // smoothly (one window does not crash it to the instant rate).
         p.advance(510_000, 2.0);
         let speed = p.snapshot().speed;
         assert!(speed < 500_000 && speed > 10_000, "speed={speed}");
@@ -983,72 +1316,127 @@ mod tests {
         }
         let snap = p.snapshot();
         let since_start = snap.bytes / 8; // distorted average: ~71 kB/s
-        assert!(snap.speed < since_start, "ema={} avg={since_start}", snap.speed);
+        assert!(
+            snap.speed < since_start,
+            "ema={} avg={since_start}",
+            snap.speed
+        );
         assert!(snap.eta > ((snap.total - snap.bytes) / since_start) as i64);
     }
 
     #[test]
     fn resume_plan_table() {
         // Fresh / server ignores Range: restart, never append duplicates.
-        assert_eq!(resume_plan(200, None, Some(100), 0),
-                   ResumePlan::Restart { total: Some(100) });
-        assert_eq!(resume_plan(200, None, Some(100), 40),
-                   ResumePlan::Restart { total: Some(100) });
+        assert_eq!(
+            resume_plan(200, None, Some(100), 0),
+            ResumePlan::Restart { total: Some(100) }
+        );
+        assert_eq!(
+            resume_plan(200, None, Some(100), 40),
+            ResumePlan::Restart { total: Some(100) }
+        );
         // Proper 206 at the .part size appends; total from Content-Range.
-        assert_eq!(resume_plan(206, Some("bytes 40-99/100"), Some(60), 40),
-                   ResumePlan::Append { offset: 40, total: Some(100) });
-        assert_eq!(resume_plan(206, Some("bytes 40-99/*"), Some(60), 40),
-                   ResumePlan::Append { offset: 40, total: Some(100) });
+        assert_eq!(
+            resume_plan(206, Some("bytes 40-99/100"), Some(60), 40),
+            ResumePlan::Append {
+                offset: 40,
+                total: Some(100)
+            }
+        );
+        assert_eq!(
+            resume_plan(206, Some("bytes 40-99/*"), Some(60), 40),
+            ResumePlan::Append {
+                offset: 40,
+                total: Some(100)
+            }
+        );
         // Mismatched/garbled range must not splice two files together.
-        assert_eq!(resume_plan(206, Some("bytes 0-99/100"), Some(100), 40), ResumePlan::Fail);
+        assert_eq!(
+            resume_plan(206, Some("bytes 0-99/100"), Some(100), 40),
+            ResumePlan::Fail
+        );
         assert_eq!(resume_plan(206, None, Some(60), 40), ResumePlan::Fail);
-        assert_eq!(resume_plan(206, Some("bytes x-y/z"), None, 40), ResumePlan::Fail);
+        assert_eq!(
+            resume_plan(206, Some("bytes x-y/z"), None, 40),
+            ResumePlan::Fail
+        );
         // 416 only finalizes when .part already holds every byte.
-        assert_eq!(resume_plan(416, Some("bytes */100"), None, 100),
-                   ResumePlan::AlreadyComplete { total: 100 });
-        assert_eq!(resume_plan(416, Some("bytes */100"), None, 40), ResumePlan::Fail);
+        assert_eq!(
+            resume_plan(416, Some("bytes */100"), None, 100),
+            ResumePlan::AlreadyComplete { total: 100 }
+        );
+        assert_eq!(
+            resume_plan(416, Some("bytes */100"), None, 40),
+            ResumePlan::Fail
+        );
         assert_eq!(resume_plan(404, None, None, 0), ResumePlan::Fail);
         assert_eq!(resume_plan(503, None, None, 40), ResumePlan::Fail);
         // Content-Range past the total, or Content-Length describing a
         // different span than the range: never splice.
-        assert_eq!(resume_plan(206, Some("bytes 40-120/100"), Some(81), 40),
-                   ResumePlan::Fail);
-        assert_eq!(resume_plan(206, Some("bytes 40-99/100"), Some(80), 40),
-                   ResumePlan::Fail);
-        assert_eq!(resume_plan(206, Some("bytes 100-100/100"), Some(1), 100),
-                   ResumePlan::Fail);
+        assert_eq!(
+            resume_plan(206, Some("bytes 40-120/100"), Some(81), 40),
+            ResumePlan::Fail
+        );
+        assert_eq!(
+            resume_plan(206, Some("bytes 40-99/100"), Some(80), 40),
+            ResumePlan::Fail
+        );
+        assert_eq!(
+            resume_plan(206, Some("bytes 100-100/100"), Some(1), 100),
+            ResumePlan::Fail
+        );
         // No Content-Length (chunked): range alone still appends; the
         // streaming written>total guard bounds the body.
-        assert_eq!(resume_plan(206, Some("bytes 40-99/100"), None, 40),
-                   ResumePlan::Append { offset: 40, total: Some(100) });
+        assert_eq!(
+            resume_plan(206, Some("bytes 40-99/100"), None, 40),
+            ResumePlan::Append {
+                offset: 40,
+                total: Some(100)
+            }
+        );
     }
 
     #[test]
     fn final_host_and_validator_rules() {
         // Official start must end official; redirect off-CDN refused.
-        assert!(final_host_ok("https://b.jw-cdn.org/x.mp4",
-                              "https://cdn.jw-cdn.org/x.mp4"));
-        assert!(!final_host_ok("https://b.jw-cdn.org/x.mp4",
-                               "https://evil.example/x.mp4"));
-        assert!(!final_host_ok("https://b.jw-cdn.org/x.mp4",
-                               "http://b.jw-cdn.org/x.mp4"));
+        assert!(final_host_ok(
+            "https://b.jw-cdn.org/x.mp4",
+            "https://cdn.jw-cdn.org/x.mp4"
+        ));
+        assert!(!final_host_ok(
+            "https://b.jw-cdn.org/x.mp4",
+            "https://evil.example/x.mp4"
+        ));
+        assert!(!final_host_ok(
+            "https://b.jw-cdn.org/x.mp4",
+            "http://b.jw-cdn.org/x.mp4"
+        ));
         // If-Range: strong ETag wins, weak falls back to the date.
-        let strong = Validator { etag: Some("\"v1\"".into()),
-            last_modified: Some("Wed, 01 Jan 2025 00:00:00 GMT".into()) };
+        let strong = Validator {
+            etag: Some("\"v1\"".into()),
+            last_modified: Some("Wed, 01 Jan 2025 00:00:00 GMT".into()),
+        };
         assert_eq!(strong.if_range().as_deref(), Some("\"v1\""));
-        let weak = Validator { etag: Some("W/\"v1\"".into()),
-            last_modified: strong.last_modified.clone() };
+        let weak = Validator {
+            etag: Some("W/\"v1\"".into()),
+            last_modified: strong.last_modified.clone(),
+        };
         assert_eq!(weak.if_range(), strong.last_modified);
         // Changed detection only when both sides carry a validator.
-        let v2 = Validator { etag: Some("\"v2\"".into()), last_modified: None };
+        let v2 = Validator {
+            etag: Some("\"v2\"".into()),
+            last_modified: None,
+        };
         assert!(strong.changed(&v2));
         assert!(!strong.changed(&strong.clone()));
         assert!(!strong.changed(&Validator::default()));
         assert!(!Validator::default().changed(&v2));
         // Sidecar round-trip.
         assert_eq!(Validator::parse(&strong.serialize()), strong);
-        assert_eq!(validator_path(std::path::Path::new("a.mp4.part")),
-                   PathBuf::from("a.mp4.part.validator"));
+        assert_eq!(
+            validator_path(std::path::Path::new("a.mp4.part")),
+            PathBuf::from("a.mp4.part.validator")
+        );
     }
 
     #[test]
@@ -1060,7 +1448,11 @@ mod tests {
         p.advance(910_000, 1.0); // 10 kB actually transferred in 1 s
         let snap = p.snapshot();
         assert_eq!(snap.bytes, 910_000);
-        assert!(snap.speed < 50_000, "speed={} (resumed bytes leaked in)", snap.speed);
+        assert!(
+            snap.speed < 50_000,
+            "speed={} (resumed bytes leaked in)",
+            snap.speed
+        );
         // 416 already-complete finish must not spike the next file.
         let mut p = Progress::new(vec![Some(500_000), Some(500_000)]);
         p.begin(0, 0.0);
@@ -1092,15 +1484,24 @@ mod tests {
                 let mut buf = [0u8; 1024];
                 while !request.windows(4).any(|w| w == b"\r\n\r\n") {
                     let read = socket.read(&mut buf).await.unwrap();
-                    if read == 0 { break; }
+                    if read == 0 {
+                        break;
+                    }
                     request.extend_from_slice(&buf[..read]);
                 }
                 let text = String::from_utf8_lossy(&request).to_lowercase();
-                let range = text.lines().find(|l| l.starts_with("range:"))
-                    .map(|l| l.trim().to_string()).unwrap_or_default();
+                let range = text
+                    .lines()
+                    .find(|l| l.starts_with("range:"))
+                    .map(|l| l.trim().to_string())
+                    .unwrap_or_default();
                 ranges.push(range.clone());
-                if_ranges.push(text.lines().find(|l| l.starts_with("if-range:"))
-                    .map(|l| l.trim().to_string()).unwrap_or_default());
+                if_ranges.push(
+                    text.lines()
+                        .find(|l| l.starts_with("if-range:"))
+                        .map(|l| l.trim().to_string())
+                        .unwrap_or_default(),
+                );
                 match attempt {
                     // Drop after 40% despite the full Content-Length.
                     0 => {
@@ -1110,8 +1511,11 @@ mod tests {
                     }
                     // Honor Range with the remainder.
                     1 => {
-                        let offset: usize = range.trim_start_matches("range: bytes=")
-                            .trim_end_matches('-').parse().unwrap();
+                        let offset: usize = range
+                            .trim_start_matches("range: bytes=")
+                            .trim_end_matches('-')
+                            .parse()
+                            .unwrap();
                         let head = format!("HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {offset}-{}/{total}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n",
                             total - offset, total - 1);
                         socket.write_all(head.as_bytes()).await.unwrap();
@@ -1130,8 +1534,11 @@ mod tests {
                     }
                     // File replaced, If-Range ignored: 206 with a new ETag.
                     4 => {
-                        let offset: usize = range.trim_start_matches("range: bytes=")
-                            .trim_end_matches('-').parse().unwrap();
+                        let offset: usize = range
+                            .trim_start_matches("range: bytes=")
+                            .trim_end_matches('-')
+                            .parse()
+                            .unwrap();
                         let head = format!("HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {offset}-{}/{total}\r\nETag: \"v2\"\r\nConnection: close\r\n\r\n",
                             total - offset, total - 1);
                         socket.write_all(head.as_bytes()).await.unwrap();
@@ -1139,8 +1546,11 @@ mod tests {
                     }
                     // Chunked body longer than the Content-Range total.
                     _ => {
-                        let offset: usize = range.trim_start_matches("range: bytes=")
-                            .trim_end_matches('-').parse().unwrap();
+                        let offset: usize = range
+                            .trim_start_matches("range: bytes=")
+                            .trim_end_matches('-')
+                            .parse()
+                            .unwrap();
                         let head = format!("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {offset}-{}/{total}\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
                             total - 1);
                         socket.write_all(head.as_bytes()).await.unwrap();
@@ -1163,48 +1573,68 @@ mod tests {
         let url = format!("http://{addr}/video.mp4");
         let mut progress = Progress::new(vec![None]);
         progress.begin(0, 0.0);
-        async fn fetch(client: &reqwest::Client, url: &str, part: &PathBuf,
-                       progress: &mut Progress)
-                       -> Result<(u64, Vec<u8>, String), FetchError> {
-            fetch_to_part(client, url, part, None, progress, 1, 1, "t",
-                          Instant::now()).await
+        async fn fetch(
+            client: &reqwest::Client,
+            url: &str,
+            part: &PathBuf,
+            progress: &mut Progress,
+        ) -> Result<(u64, Vec<u8>, String), FetchError> {
+            fetch_to_part(client, url, part, None, progress, 1, 1, "t", Instant::now()).await
         }
         // 1) Connection drops: error, .part kept at the dropped size.
-        let error = fetch(&client, &url, &part, &mut progress).await.expect_err("drop must fail");
+        let error = fetch(&client, &url, &part, &mut progress)
+            .await
+            .expect_err("drop must fail");
         assert!(error.keep_part, "{}", error.message);
         // RST may discard in-flight bytes: resume from whatever landed.
         let landed = std::fs::metadata(&part).unwrap().len() as usize;
         assert!(landed > 0 && landed < total, "landed={landed}");
         // 2) Retry resumes and completes byte-identical.
-        let (written, head, _) = fetch(&client, &url, &part, &mut progress).await.expect("resume");
+        let (written, head, _) = fetch(&client, &url, &part, &mut progress)
+            .await
+            .expect("resume");
         assert_eq!(written as usize, total);
         assert!(signature_ok(&head));
         let got = std::fs::read(&part).unwrap();
-        assert!(got == fixture, "len {} vs {}, first diff {:?}",
-                got.len(), fixture.len(),
-                got.iter().zip(&fixture).position(|(a, b)| a != b));
+        assert!(
+            got == fixture,
+            "len {} vs {}, first diff {:?}",
+            got.len(),
+            fixture.len(),
+            got.iter().zip(&fixture).position(|(a, b)| a != b)
+        );
         // 3) Range ignored (200): truncate+restart, no duplicated prefix.
         std::fs::write(&part, &fixture[..1000]).unwrap();
-        let (written, _, _) = fetch(&client, &url, &part, &mut progress).await.expect("restart");
+        let (written, _, _) = fetch(&client, &url, &part, &mut progress)
+            .await
+            .expect("restart");
         assert_eq!(written as usize, total);
         let got = std::fs::read(&part).unwrap();
-        assert!(got == fixture, "len {} vs {}, first diff {:?}",
-                got.len(), fixture.len(),
-                got.iter().zip(&fixture).position(|(a, b)| a != b));
+        assert!(
+            got == fixture,
+            "len {} vs {}, first diff {:?}",
+            got.len(),
+            fixture.len(),
+            got.iter().zip(&fixture).position(|(a, b)| a != b)
+        );
         // 4) Complete .part + 416: finalize as-is.
-        let (written, head, _) = fetch(&client, &url, &part, &mut progress).await.expect("416 complete");
+        let (written, head, _) = fetch(&client, &url, &part, &mut progress)
+            .await
+            .expect("416 complete");
         assert_eq!(written as usize, total);
         assert!(signature_ok(&head));
         // 5) Validator changed under an ignored If-Range: discard .part.
         std::fs::write(&part, &fixture[..1000]).unwrap();
         std::fs::write(validator_path(&part), "etag: \"v1\"\n").unwrap();
-        let error = fetch(&client, &url, &part, &mut progress).await
+        let error = fetch(&client, &url, &part, &mut progress)
+            .await
             .expect_err("changed etag must fail");
         assert!(!error.keep_part, "{}", error.message);
         // 6) Body longer than the announced total: discard, never publish.
         std::fs::write(&part, &fixture[..1000]).unwrap();
         let _ = std::fs::remove_file(validator_path(&part));
-        let error = fetch(&client, &url, &part, &mut progress).await
+        let error = fetch(&client, &url, &part, &mut progress)
+            .await
             .expect_err("overrun must fail");
         assert!(!error.keep_part, "{}", error.message);
         let (ranges, if_ranges) = server.await.unwrap();

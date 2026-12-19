@@ -69,9 +69,14 @@ function applyPost(url, body) {
     if (body.action === "hide") { ov.visible = false; ov.activeSpeakerIndices = []; ov.video = {}; }
     else if (["cover", "timer", "qr"].includes(body.action)) {
       ov.visible = true; ov.mode = body.action; ov.activeSpeakerIndices = []; ov.video = {};
+      if (body.action === "cover" && body.coverDisplay) ov.coverDisplay = body.coverDisplay;
     } else if (body.action === "part") {
       ov.visible = true; ov.mode = "part"; ov.activeSpeakerIndices = []; ov.video = {};
       if (body.partId) { ov.selectedPartId = body.partId; ov.activePartId = body.partId; }
+    } else if (body.action === "cancelPendingAutomation") {
+      const tl = state.operation.timeline || (state.operation.timeline = {});
+      if (body.kind === "cover") tl.pendingCoverAt = "";
+      if (body.kind === "prepare") { tl.pendingPartId = ""; tl.pendingPrepareAt = ""; }
     } else if (body.action === "select") {
       ov.selectedPartId = body.partId; // só seleciona, não mexe no ar
     } else if (body.action === "nextCue") {
@@ -101,6 +106,8 @@ function applyPost(url, body) {
     if (body.action === "pause" && ov.video) ov.video.playing = false;
     if (body.action === "resume" && ov.video) ov.video.playing = true;
     if (body.action === "stop") ov.video = {};
+    if (body.action === "seek" && ov.video) ov.video.currentTime = body.position;
+    if (body.action === "volume" && ov.video) ov.video.volume = body.volume;
     if (body.action === "play") ov.video = { url: body.url, title: body.title, playing: true, sourceId: body.sourceId };
   }
 }
@@ -160,21 +167,25 @@ async function waitText(page, sel, expected) {
     assert.equal(await text(page, "#stageMode"), "No ar · Parte");
     assert.equal(await text(page, "#stageTitle"), "Joias espirituais");
     assert.equal(await text(page, "#onAir"), "No ar: Joias espirituais");
-    assert.equal(await text(page, "#partHint"), "Joias espirituais", "Parte exibe a selecionada");
+    assert.equal(await text(page, "#partHint"), "No ar · Joias espirituais", "Parte exibe a selecionada no ar");
     assert.equal(await pressed(page, "#partBtn"), "true");
     assert.equal(await pressed(page, "#hideBtn"), "false");
     const layout = await page.evaluate(() => {
       const box = (id) => document.getElementById(id).getBoundingClientRect();
       return {
         overflow: document.documentElement.scrollWidth - innerWidth,
-        rowY: [box("coverBtn").top, box("partBtn").top, box("hideBtn").top],
-        secondaryBelow: box("timerBtn").top > box("coverBtn").bottom - 1 && box("qrBtn").top === box("timerBtn").top,
-        small: ["coverBtn", "partBtn", "hideBtn", "timerBtn", "qrBtn", "miniStage"]
+        coverRowY: [box("coverYearTextBtn").top, box("coverBtn").top, box("yearTextBtn").top],
+        partRowY: [box("partBtn").top, box("hideBtn").top],
+        coverAbovePart: box("coverBtn").bottom <= box("partBtn").top + 1,
+        secondaryBelow: box("timerBtn").top > box("partBtn").bottom - 1 && box("qrBtn").top === box("timerBtn").top,
+        small: ["coverYearTextBtn", "coverBtn", "yearTextBtn", "partBtn", "hideBtn", "timerBtn", "qrBtn", "miniStage"]
           .filter((id) => box(id).height < 44)
       };
     });
     assert.equal(layout.overflow, 0, "overflow em 320");
-    assert.ok(Math.max(...layout.rowY) - Math.min(...layout.rowY) < 2, "Capa/Parte/Ocultar na mesma linha");
+    assert.ok(Math.max(...layout.coverRowY) - Math.min(...layout.coverRowY) < 2, "cenas de capa na mesma linha");
+    assert.ok(Math.max(...layout.partRowY) - Math.min(...layout.partRowY) < 2, "Parte/Ocultar na mesma linha");
+    assert.equal(layout.coverAbovePart, true, "capa acima de Parte/Ocultar (3 linhas de cenas)");
     assert.equal(layout.secondaryBelow, true, "Cronômetro/QR na linha secundária");
     assert.deepEqual(layout.small, [], "alvos das cenas ≥44px");
     // Dock fora do Início: 5 botões ícone+label, Parte ativa, Próxima nomeada.
@@ -280,7 +291,7 @@ async function waitText(page, sel, expected) {
     assert.deepEqual(partStates[2], { title: "Leitura da Bíblia", active: false, selected: true, chips: ["selecionada"] });
     assert.equal(await pressed(page, "#partBtn"), "false", "selecionada ≠ ativa: Parte não pressionada");
     assert.equal(await text(page, "#nextPartLabel"), "Preparar próxima: Faça seu melhor no ministério");
-    assert.equal(await text(page, "#homeNextKind"), "Próxima parte · preparar");
+    assert.equal(await text(page, "#homeNextKind"), "Mostrar capa", "passo guiado: capa antes da mídia");
     await page.click("#prevPart");
     await waitText(page, "#toastMsg", "Selecionada: Joias espirituais");
     assert.deepEqual(requests.at(-1).body, { action: "select", partId: "p2" }, "Anterior só seleciona");
@@ -313,7 +324,7 @@ async function waitText(page, sel, expected) {
     resetMock((s) => { delete s.settings; });
     page = await openPage({ width: 390, height: 844 });
     assert.equal(await text(page, "#nextPartLabel"), "Próxima: Leitura da Bíblia");
-    assert.equal(await text(page, "#homeNextKind"), "Próxima parte");
+    assert.equal(await text(page, "#homeNextKind"), "Mostrar capa", "passo guiado sem settings: capa");
     await page.close();
 
     /* 7. Ensaio nunca diz "No ar"; lower third conta; vídeo pausado qualifica. */
@@ -353,7 +364,7 @@ async function waitText(page, sel, expected) {
 
     resetMock((s) => {
       s.overlay = { ...s.overlay, visible: true, mode: "video",
-        video: { url: "/x.mp4", title: "Vídeo da parte", playing: false, sourceId: "m1" } };
+        video: { url: "/x.mp4", title: "Vídeo da parte", playing: false, sourceId: "m1", sessionId: "vid1" } };
     });
     page = await openPage({ width: 390, height: 844 });
     assert.equal(await text(page, "#stageMode"), "No ar · Vídeo pausado");
@@ -388,16 +399,154 @@ async function waitText(page, sel, expected) {
     assert.deepEqual(requests.map((r) => r.body.action), ["reset"]);
     await page.close();
 
-    /* 9. EN pelo MobileKit.i18n. */
+    /* 9. Automação armada visível e cancelável (capa e preparar). */
+    resetMock((s) => {
+      s.operation.timeline = { phase: "waiting", activeItemId: "p2",
+        pendingCoverAt: "2026-12-19T19:00:05-03:00", pendingPartId: "", pendingPrepareAt: "" };
+    });
+    page = await openPage({ width: 390, height: 844 });
+    assert.equal(await page.evaluate(() => document.getElementById("pendingAutomation").hidden), false);
+    assert.equal(await text(page, "#pendingAutomationText"), "A seguir automático: capa");
+    await page.click("#pendingAutomationCancel");
+    await waitText(page, "#toastMsg", "Automação cancelada.");
+    assert.deepEqual(requests.at(-1).body, { action: "cancelPendingAutomation", kind: "cover" });
+    await page.waitForFunction(() => document.getElementById("pendingAutomation").hidden);
+    await page.close();
+
+    resetMock((s) => {
+      s.operation.timeline = { phase: "running", activeItemId: "p2", segmentElapsedSeconds: 120,
+        pendingCoverAt: "", pendingPartId: "p3", pendingPrepareAt: "2026-12-19T19:01:00-03:00" };
+    });
+    page = await openPage({ width: 390, height: 844 });
+    assert.equal(await text(page, "#pendingAutomationText"),
+      "A seguir automático: preparar Leitura da Bíblia");
+    await page.click("#pendingAutomationCancel");
+    await waitText(page, "#toastMsg", "Automação cancelada.");
+    assert.deepEqual(requests.at(-1).body, { action: "cancelPendingAutomation", kind: "prepare" });
+    assert.equal(state.operation.timeline.segmentElapsedSeconds, 120, "cancelar não contamina o segmento");
+    assert.equal(state.overlay.activePartId, "p2", "cancelar não mexe no ar");
+    await page.close();
+
+    /* 10. Transporte da mídia no ar: seek −10/+15, slider de posição,
+       volume com debounce, dono do áudio; imagem e somente-leitura
+       não mostram controle (projeção só-ver nem traz posição/volume). */
+    const videoAir = (extra = {}) => (s) => {
+      s.overlay = { ...s.overlay, visible: true, mode: "video",
+        video: { url: "/x.mp4", title: "Vídeo da parte", playing: false, status: "paused",
+          mediaType: "video", sourceId: "m1", sessionId: "vid1", currentTime: 60,
+          duration: 180, volume: 80, audioOwner: "overlay", ...extra } };
+    };
+    resetMock(videoAir());
+    page = await openPage({ width: 390, height: 844 });
+    await page.click('[data-tab="media"]');
+    await page.waitForTimeout(200);
+    const transport = await page.evaluate(() => {
+      const box = (id) => document.getElementById(id).getBoundingClientRect();
+      return {
+        hidden: document.getElementById("mediaTransport").hidden,
+        title: document.getElementById("transportTitle").textContent,
+        owner: document.getElementById("transportOwner").textContent,
+        time: document.getElementById("transportTime").textContent,
+        seek: document.getElementById("seekRange").value,
+        seekMax: document.getElementById("seekRange").max,
+        seekLabel: document.getElementById("seekRange").getAttribute("aria-label"),
+        seekText: document.getElementById("seekRange").getAttribute("aria-valuetext"),
+        volume: document.getElementById("volumeRange").value,
+        volumeLabel: document.getElementById("volumeRange").getAttribute("aria-label"),
+        small: ["seekBack", "seekForward", "seekRange", "volumeRange"]
+          .filter((id) => box(id).height < 44 || box(id).width < 44),
+        overflow: document.documentElement.scrollWidth - innerWidth
+      };
+    });
+    assert.deepEqual(transport, {
+      hidden: false, title: "Vídeo da parte", owner: "Som pelo overlay (OBS)",
+      time: "01:00 / 03:00", seek: "60", seekMax: "180",
+      seekLabel: "Posição da mídia no ar", seekText: "01:00 de 03:00",
+      volume: "80", volumeLabel: "Volume da mídia no ar", small: [], overflow: 0
+    }, `transporte ${JSON.stringify(transport)}`);
+    await page.click("#seekForward");
+    await page.waitForFunction(() => document.getElementById("transportTime").textContent === "01:15 / 03:00");
+    assert.deepEqual(requests.at(-1).body, { action: "seek", position: 75, sessionId: "vid1" }, "+15s com sessão");
+    await page.click("#seekBack");
+    await page.waitForFunction(() => document.getElementById("transportTime").textContent === "01:05 / 03:00");
+    assert.deepEqual(requests.at(-1).body, { action: "seek", position: 65, sessionId: "vid1" }, "−10s com sessão");
+    // Teclado no slider: seta = passo de 5 s e envia no change.
+    await page.focus("#seekRange");
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction(() => document.getElementById("transportTime").textContent === "01:10 / 03:00");
+    assert.deepEqual(requests.at(-1).body, { action: "seek", position: 70, sessionId: "vid1" }, "seta do teclado busca +5s");
+    // Volume: arrastar gera input repetido, mas só o valor final sai.
+    const volumeRequestsBefore = requests.filter((r) => r.body.action === "volume").length;
+    await page.evaluate(() => {
+      const range = document.getElementById("volumeRange");
+      range.focus();
+      for (const value of ["60", "50", "40"]) {
+        range.value = value;
+        range.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      range.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await page.waitForFunction(() => document.getElementById("transportVolume").textContent === "40%");
+    await page.waitForTimeout(250); // debounce de 120 ms não pode duplicar
+    const volumeRequests = requests.filter((r) => r.body.action === "volume");
+    assert.equal(volumeRequests.length, volumeRequestsBefore + 1, "volume coalescido num envio só");
+    assert.deepEqual(volumeRequests.at(-1).body, { action: "volume", volume: 40, sessionId: "vid1" });
+    await page.close();
+
+    // Imagem no ar: sem posição nem som — transporte some.
+    resetMock((s) => {
+      s.overlay = { ...s.overlay, visible: true, mode: "image",
+        video: { url: "/x.jpg", title: "Imagem", playing: false, mediaType: "image", sessionId: "img1" } };
+    });
+    page = await openPage({ width: 390, height: 844 });
+    await page.click('[data-tab="media"]');
+    assert.equal(await page.evaluate(() => document.getElementById("mediaTransport").hidden), true,
+      "imagem não mostra seek/volume");
+    await page.close();
+
+    // Somente-leitura: não controla nem vê valor inventado.
+    resetMock(videoAir());
+    role = "view";
+    page = await openPage({ width: 390, height: 844 });
+    await page.click('[data-tab="media"]');
+    await page.waitForTimeout(200);
+    assert.equal(await page.evaluate(() => document.getElementById("mediaTransport").hidden), true,
+      "somente-leitura sem transporte");
+    assert.equal(requests.filter((r) => ["seek", "volume"].includes(r.body.action)).length, 0);
+    await page.close();
+
+    // EN do transporte (labels, dono do áudio, valuetext).
+    resetMock(videoAir({ audioOwner: "panel" }));
+    page = await openPage({ width: 390, height: 844 }, "en-US");
+    await page.click('[data-tab="media"]');
+    await page.waitForTimeout(200);
+    const transportEn = await page.evaluate(() => ({
+      group: document.getElementById("mediaTransport").getAttribute("aria-label"),
+      owner: document.getElementById("transportOwner").textContent,
+      seekLabel: document.getElementById("seekRange").getAttribute("aria-label"),
+      seekText: document.getElementById("seekRange").getAttribute("aria-valuetext"),
+      back: document.getElementById("seekBack").getAttribute("aria-label"),
+      volumeLabel: document.getElementById("volumeRange").getAttribute("aria-label")
+    }));
+    assert.deepEqual(transportEn, {
+      group: "Media on air", owner: "Sound from the panel",
+      seekLabel: "Position of the media on air", seekText: "01:00 of 03:00",
+      back: "Back 10 seconds", volumeLabel: "Volume of the media on air"
+    }, `transporte EN ${JSON.stringify(transportEn)}`);
+    await page.close();
+
+    /* 11. EN pelo MobileKit.i18n. */
     resetMock();
     page = await openPage({ width: 390, height: 844 }, "en-US");
-    assert.equal(await text(page, "#coverBtn .scene-label"), "Cover");
+    assert.equal(await text(page, "#coverBtn .scene-label"), "Show cover");
     assert.equal(await text(page, "#hideBtn .scene-label"), "Hide");
     assert.equal(await text(page, "#stageMode"), "On air · Part");
+    assert.equal(await text(page, "#coverYearTextBtn .scene-label"), "Show cover + year text");
+    assert.equal(await text(page, "#yearTextBtn .scene-label"), "Show year text");
     await page.close();
 
     assert.deepEqual(errors, [], `erros de página: ${errors}`);
-    console.log("remote-presentation: ok (cenas, mini-stage, dock, fila/coalescing/undo, selecionada≠no ar, ensaio/LT/vídeo, readonly, timer, EN)");
+    console.log("remote-presentation: ok (cenas, mini-stage, dock, fila/coalescing/undo, selecionada≠no ar, ensaio/LT/vídeo, transporte seek/volume, readonly, timer, EN)");
   } finally {
     await browser.close();
     server.close();

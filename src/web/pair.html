@@ -10,19 +10,24 @@
 <link rel="stylesheet" href="/ui-kit.css">
 <style>
   :root{color-scheme:light dark;--bg:#f4f2ee;--surface:#fff;--ink:#292929;--muted:#6b6b66;--teal:#00696e;--wine:#942924}
-  @media(prefers-color-scheme:dark){:root{--bg:#171512;--surface:#22201c;--ink:#f0efe9;--muted:#a8a49a}}
+  /* A11Y-01: error ink must lighten in dark mode (same dark wine the
+     panel uses, #e2a49d on #22201c ≈ 7.8:1); palette unchanged. */
+  @media(prefers-color-scheme:dark){:root{--bg:#171512;--surface:#22201c;--ink:#f0efe9;--muted:#a8a49a;--wine:#e2a49d}}
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding:24px 16px}
   main{max-width:440px;margin:8vh auto 0;background:var(--surface);border:1px solid var(--ui-hairline);border-radius:var(--ui-radius-container);padding:22px}
+  .mark{width:44px;height:44px;margin:0 0 12px}
+  .mark svg{width:100%;height:100%;display:block}
   h1{font-size:20px;margin:0 0 6px} p{color:var(--muted);margin:0 0 16px}
   label{display:block;font-weight:650;margin:0 0 6px}
-  input{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--ui-hairline);border-radius:var(--ui-radius-element);padding:12px;margin:0 0 14px}
-  button{width:100%;font:inherit;font-weight:700;background:var(--teal);border:1px solid var(--teal);color:#fff;border-radius:var(--ui-radius-element);padding:13px;cursor:pointer}
+  input{width:100%;min-height:48px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--ui-hairline);border-radius:var(--ui-radius-element);padding:12px;margin:0 0 14px}
+  button{width:100%;min-height:48px;font:inherit;font-weight:700;background:var(--teal);border:1px solid var(--teal);color:#fff;border-radius:var(--ui-radius-element);padding:13px;cursor:pointer}
   button:disabled{opacity:.5}
+  button:focus-visible,input:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
   .msg{min-height:1.5em;margin:14px 0 0;font-weight:600}
   .msg.error{color:var(--wine)}
   .lang{display:flex;gap:8px;justify-content:flex-end;margin:0 0 14px}
-  .lang button{width:auto;padding:8px 14px;background:var(--bg);color:var(--ink);border-color:var(--ui-hairline)}
+  .lang button{width:auto;min-height:44px;padding:8px 14px;background:var(--bg);color:var(--ink);border-color:var(--ui-hairline)}
   .lang button[aria-pressed="true"]{background:var(--teal);color:#fff;border-color:var(--teal)}
 </style>
 </head>
@@ -32,11 +37,12 @@
     <button type="button" data-lang="pt">Português</button>
     <button type="button" data-lang="en">English</button>
   </div>
+  <div class="mark" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="7" y="10" width="50" height="36" rx="7" style="fill:var(--ink)"/><rect x="15" y="17" width="34" height="6" rx="3" fill="#2a6b77"/><rect x="15" y="27" width="24" height="6" rx="3" fill="#ab7800"/><rect x="15" y="37" width="29" height="6" rx="3" fill="#942924"/><rect x="25" y="50" width="14" height="4" rx="2" style="fill:var(--ink)"/></svg></div>
   <h1 id="title">Parear este celular</h1>
   <p id="intro">Confirme para controlar a reunião por este aparelho. O código do QR vale uma vez e expira em minutos.</p>
   <form id="pairForm">
     <label for="deviceName" id="nameLabel">Nome do aparelho</label>
-    <input id="deviceName" autocomplete="off" maxlength="60" placeholder="Ex.: Celular do operador">
+    <input id="deviceName" autocomplete="off" autocapitalize="words" enterkeyhint="go" maxlength="60" placeholder="Ex.: Celular do operador" aria-describedby="msg">
     <button id="claim" type="submit">Parear e abrir o controle</button>
   </form>
   <p class="msg" id="msg" role="status"></p>
@@ -46,71 +52,103 @@
 // Pairing page has no PanelI18n (it must work before any session):
 // small PT/EN dictionary by navigator.language, server errors mapped
 // by errorCode — never raw server PT on an EN phone.
-const savedLang = (() => { try { return localStorage.getItem("mp-device-lang"); } catch (_) { return ""; } })();
-const EN = savedLang === "en" || (savedLang !== "pt" && !/^pt\b/i.test(navigator.language || "pt"));
-document.querySelectorAll("[data-lang]").forEach((b) => {
-  b.setAttribute("aria-pressed", String((b.dataset.lang === "en") === EN));
-  b.addEventListener("click", () => {
-    try { localStorage.setItem("mp-device-lang", b.dataset.lang); } catch (_) {}
-    location.reload();
-  });
-});
-const T = EN ? {
-  title: "Pair this phone", intro: "Confirm to control the meeting from this device. The QR code works once and expires in minutes.",
-  name: "Device name", placeholder: "E.g.: Operator phone", claim: "Pair and open the control",
-  expired: "This device is not paired (the session may have expired). Scan a new QR code shown on the PC.",
-  noToken: "Link without a code. Generate a new QR code on the PC and scan it again.",
-  pairing: "Pairing…", paired: "Paired. Opening the control…", device: "Phone",
-  errors: { pairingInvalid: "Invalid or expired pairing code. Generate a new QR code on the PC.",
-    rateLimited: "Too many pairing attempts. Wait a minute and try again.",
-    rngUnavailable: "The PC could not create the session. Try again.",
-    deviceSaveFailed: "The PC could not save this device. Try again with the same QR code.",
-    badRequest: "Invalid request. Scan the QR code again." },
-  fallback: "Pairing failed. Generate a new QR code on the PC and try again."
-} : {
-  title: "Parear este celular", intro: "Confirme para controlar a reunião por este aparelho. O código do QR vale uma vez e expira em minutos.",
-  name: "Nome do aparelho", placeholder: "Ex.: Celular do operador", claim: "Parear e abrir o controle",
-  expired: "Este aparelho não está pareado (a sessão pode ter expirado). Leia um novo QR code na tela do PC.",
-  noToken: "Link sem código. Gere um novo QR no PC e escaneie de novo.",
-  pairing: "Pareando…", paired: "Pareado. Abrindo o controle…", device: "Celular",
-  errors: { pairingInvalid: "Código de pareamento inválido ou expirado. Gere um novo QR no PC.",
-    rateLimited: "Muitas tentativas de pareamento. Aguarde um minuto e tente de novo.",
-    rngUnavailable: "Não foi possível criar a sessão. Tente de novo.",
-    deviceSaveFailed: "Não foi possível salvar o aparelho. Tente de novo com o mesmo QR.",
-    badRequest: "Solicitação inválida. Escaneie o QR de novo." },
-  fallback: "Não foi possível parear. Gere um novo QR no PC e tente de novo."
+const STRINGS = {
+  en: {
+    title: "Pair this phone", intro: "Confirm to control the meeting from this device. The QR code works once and expires in minutes.",
+    name: "Device name", placeholder: "E.g.: Operator phone", claim: "Pair and open the control",
+    expired: "This device is not paired (the session may have expired). Scan a new QR code shown on the PC.",
+    noToken: "Link without a code. Generate a new QR code on the PC and scan it again.",
+    pairing: "Pairing…", paired: "Paired. Opening the control…", device: "Phone",
+    network: "Could not reach the PC. Check that the phone is on the same Wi-Fi network and try again.",
+    errors: { pairingInvalid: "Invalid or expired pairing code. Generate a new QR code on the PC.",
+      rateLimited: "Too many pairing attempts. Wait a minute and try again.",
+      rngUnavailable: "The PC could not create the session. Try again.",
+      deviceSaveFailed: "The PC could not save this device. Try again with the same QR code.",
+      badRequest: "Invalid request. Scan the QR code again." },
+    fallback: "Pairing failed. Generate a new QR code on the PC and try again."
+  },
+  pt: {
+    title: "Parear este celular", intro: "Confirme para controlar a reunião por este aparelho. O código do QR vale uma vez e expira em minutos.",
+    name: "Nome do aparelho", placeholder: "Ex.: Celular do operador", claim: "Parear e abrir o controle",
+    expired: "Este aparelho não está pareado (a sessão pode ter expirado). Leia um novo QR code na tela do PC.",
+    noToken: "Link sem código. Gere um novo QR no PC e escaneie de novo.",
+    pairing: "Pareando…", paired: "Pareado. Abrindo o controle…", device: "Celular",
+    network: "Não foi possível falar com o PC. Confira se o celular está na mesma rede Wi-Fi e tente de novo.",
+    errors: { pairingInvalid: "Código de pareamento inválido ou expirado. Gere um novo QR no PC.",
+      rateLimited: "Muitas tentativas de pareamento. Aguarde um minuto e tente de novo.",
+      rngUnavailable: "Não foi possível criar a sessão. Tente de novo.",
+      deviceSaveFailed: "Não foi possível salvar o aparelho. Tente de novo com o mesmo QR.",
+      badRequest: "Solicitação inválida. Escaneie o QR de novo." },
+    fallback: "Não foi possível parear. Gere um novo QR no PC e tente de novo."
+  }
 };
-document.documentElement.lang = EN ? "en" : "pt-BR";
-document.title = "Meeting Panel — " + T.title;
-document.getElementById("title").textContent = T.title;
-document.getElementById("intro").textContent = T.intro;
-document.getElementById("nameLabel").textContent = T.name;
-document.getElementById("deviceName").placeholder = T.placeholder;
 const params = new URLSearchParams(location.search);
 const token = params.get("token") || "";
+const notice = params.get("notice");
+// SEC-06c: the single-use token must not linger in the address bar,
+// history or a shared screenshot after the page reads it.
+if (location.search) history.replaceState(null, "", location.pathname);
 const msg = document.getElementById("msg");
 const button = document.getElementById("claim");
-button.textContent = T.claim;
-if (params.get("notice") === "expired" && !token) {
-  msg.textContent = T.expired; msg.classList.add("error"); button.disabled = true;
+const nameInput = document.getElementById("deviceName");
+let lang = (() => { try { return localStorage.getItem("mp-device-lang"); } catch (_) { return ""; } })();
+if (lang !== "pt" && lang !== "en") lang = /^pt\b/i.test(navigator.language || "pt") ? "pt" : "en";
+let T = STRINGS[lang];
+let msgState = null; // {key} for notice states re-rendered on language switch
+function setMsg(text, isError) {
+  // A11Y-02: errors interrupt (role=alert); progress stays polite.
+  msg.setAttribute("role", isError ? "alert" : "status");
+  msg.classList.toggle("error", Boolean(isError));
+  msg.textContent = text;
+}
+function applyLang(next) {
+  // A11Y-03: switch language in place — no reload, typed name and the
+  // already-read token survive.
+  lang = next; T = STRINGS[lang];
+  document.documentElement.lang = lang === "en" ? "en" : "pt-BR";
+  document.title = "Meeting Panel — " + T.title;
+  document.getElementById("title").textContent = T.title;
+  document.getElementById("intro").textContent = T.intro;
+  document.getElementById("nameLabel").textContent = T.name;
+  nameInput.placeholder = T.placeholder;
+  button.textContent = T.claim;
+  document.querySelectorAll("[data-lang]").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+  if (msgState) setMsg(T[msgState], true);
+}
+document.querySelectorAll("[data-lang]").forEach((b) => {
+  b.addEventListener("click", () => {
+    try { localStorage.setItem("mp-device-lang", b.dataset.lang); } catch (_) {}
+    applyLang(b.dataset.lang);
+  });
+});
+applyLang(lang);
+if (notice === "expired" && !token) {
+  msgState = "expired"; setMsg(T.expired, true); button.disabled = true;
 } else if (!token) {
-  msg.textContent = T.noToken; msg.classList.add("error"); button.disabled = true;
+  msgState = "noToken"; setMsg(T.noToken, true); button.disabled = true;
 }
 document.getElementById("pairForm").addEventListener("submit", async (event) => {
   event.preventDefault();
-  button.disabled = true; msg.classList.remove("error"); msg.textContent = T.pairing;
+  msgState = null;
+  button.disabled = true; setMsg(T.pairing, false);
+  let response;
   try {
-    const r = await fetch("/api/pair/claim", {
+    response = await fetch("/api/pair/claim", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token, deviceName: document.getElementById("deviceName").value.trim() || T.device })
+      body: JSON.stringify({ token, deviceName: nameInput.value.trim() || T.device })
     });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(T.errors[data.errorCode] || T.fallback);
-    msg.textContent = T.paired;
-    location.replace("/remote");
-  } catch (e) {
-    msg.textContent = e.message || T.fallback; msg.classList.add("error"); button.disabled = false;
+  } catch (_) {
+    // FE-07: never show the browser's raw "Failed to fetch".
+    setMsg(T.network, true); button.disabled = false; return;
   }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    setMsg(T.errors[data.errorCode] || T.fallback, true);
+    button.disabled = false; return;
+  }
+  setMsg(T.paired, false);
+  location.replace("/remote");
 });
 </script>
 </body>

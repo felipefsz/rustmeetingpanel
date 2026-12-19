@@ -174,6 +174,77 @@ assert.doesNotMatch(legacyUnknown, /Diferença/);
   assert.match(panelJs, /function renderPreflightReport\(report\) \{[\s\S]*?updatePreflightBadge\(report\);/);
   assert.match(panelJs, /preflightAllReady/);
   assert.match(panelJs, /preflightUnavailable/);
+  // OBS/overlay checks carry labelKey/detailKey: EN renders translated,
+  // and the audio-owner chip reads the published owner.
+  assert.match(panelJs, /entry\.labelKey/);
+  assert.match(panelJs, /entry\.detailKey/);
+  assert.match(panelJs, /audioOwnerChip/);
+  for (const key of ["checkObs", "checkObsDisabled", "checkObsConnected", "checkObsDisconnected",
+                     "checkOverlay", "checkOverlayConnected", "checkOverlayAbsent", "checkOverlayDuplicate",
+                     "audioOwnerOverlay", "audioOwnerOverlayCount", "audioOwnerPanel"]) {
+    assert.ok(catalogs.pt[key] && catalogs.en[key], `catalog key ${key}`);
+  }
+  // Checklist EN completo: todo check/item do servidor traz
+  // labelKey/detailKey; diálogo, impressão e .txt usam os mesmos
+  // helpers, então nenhum caminho vaza o PT do fallback.
+  assert.match(panelJs, /function preflightEntryLabel\(entry\)/);
+  assert.match(panelJs, /function preflightEntryDetail\(entry\)/);
+  // (contagens incluem a definição do helper)
+  assert.equal((panelJs.match(/preflightEntryLabel\(entry\)/g) || []).length, 3,
+    "export .txt e folha de impressão usam o helper de label");
+  assert.equal((panelJs.match(/preflightEntryDetail\(entry\)/g) || []).length, 4,
+    "itens do diálogo, export .txt e impressão usam o helper de detalhe");
+  const checklistKeys = [
+    "checkMeeting", "checkMeetingReady", "checkMeetingNoParts", "checkMeetingNone",
+    "checkMedia", "checkMediaNone", "checkMediaMissing", "checkMediaAvailable",
+    "checkSource", "checkSourceCached", "checkSourceOnline", "checkSourceOffline",
+    "checkSourceUnknown", "checkSpeakers", "checkSpeakersCount", "checkSpeakersNone",
+    "checkServer", "checkServerDetail", "checkNetwork", "checkNetworkOff",
+    "checkNetworkRestart", "checkNetworkNoAddress", "checkNetworkNoPhone",
+    "checkNetworkPhoneSeen", "checkNetworkPhoneAbsent", "checkNetworkAltHotspot",
+    "checkNetworkAltUsb", "checkNetworkAltRouter", "checkItemUnavailable",
+    "checkItemLocal", "checkItemOnlineOnly", "closeChecklist"
+  ];
+  for (const key of checklistKeys) {
+    assert.ok(catalogs.pt[key] && catalogs.en[key], `catalog key ${key}`);
+  }
+  const loadChecklistText = (locale) => {
+    const keys = catalogs[locale];
+    const uiText = (key, fallback) => keys[key] || fallback;
+    const uiTextFormat = (key, fallback, values) =>
+      Object.entries(values).reduce((t, [n, v]) => t.replaceAll(`{${n}}`, String(v)), uiText(key, fallback));
+    const formatTimestamp = (value) => value;
+    return new Function("uiText", "uiTextFormat", "formatTimestamp",
+      ["preflightEntryLabel", "preflightEntryDetail", "preflightStatusLabel", "buildChecklistText"]
+        .map((name) => extractFunction(panelJs, name)).join("\n")
+      + "; return buildChecklistText;")(uiText, uiTextFormat, formatTimestamp);
+  };
+  const report = {
+    checks: [
+      { id: "meeting", status: "ok", label: "Dados da reunião", labelKey: "checkMeeting",
+        detail: "Semana 51/2026 pronta", detailKey: "checkMeetingReady",
+        detailParams: { week: "51", year: "2026" } },
+      { id: "network", status: "warning", label: "Rede e celular (remote)", labelKey: "checkNetwork",
+        detail: "Nenhum celular pareado ainda.", detailKey: "checkNetworkNoPhone", detailParams: { minutes: 0 } },
+      { id: "server", status: "ok", label: "Servidor local", labelKey: "checkServer",
+        detail: "Painel e API disponíveis", detailKey: "checkServerDetail" }
+    ],
+    items: [
+      { id: "m1", title: "Song 49", status: "ok", detail: "Cópia local pronta", detailKey: "checkItemLocal" },
+      { id: "m2", title: "Video", status: "warning", detail: "Só online — sem cópia local", detailKey: "checkItemOnlineOnly" }
+    ]
+  };
+  const checklistEn = loadChecklistText("en")(report);
+  assert.match(checklistEn, /- Meeting data: Ready — Week 51\/2026 ready/);
+  assert.match(checklistEn, /- Network and phone \(remote\): Attention — No phone paired yet\./);
+  assert.match(checklistEn, /- Local server: Ready — Panel and API available/);
+  assert.match(checklistEn, /- Song 49: Ready — Local copy ready/);
+  assert.match(checklistEn, /- Video: Attention — Online only — no local copy/);
+  assert.doesNotMatch(checklistEn, /Dados da reunião|Semana|Servidor|Cópia|celular pareado/,
+    "checklist EN sem vazamento de PT");
+  const checklistPt = loadChecklistText("pt")(report);
+  assert.match(checklistPt, /- Dados da reunião: Pronto — Semana 51\/2026 pronta/);
+  assert.match(checklistPt, /- Song 49: Pronto — Cópia local pronta/);
   assert.doesNotMatch(panelJs, /item\(ns\)|item\(s\) to check/);
   const loadPending = (locale) => {
     const keys = catalogs[locale];

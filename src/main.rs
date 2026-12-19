@@ -1,4 +1,8 @@
-#![forbid(unsafe_code)]
+// deny (não forbid): a macro do Slint gera `allow(unsafe_code)` no código
+// dela e `forbid` rejeita até isso. O allow fica só no módulo gerado
+// dentro de native_ui.rs (feature `native`); unsafe escrito à mão em
+// qualquer lugar do crate continua erro.
+#![deny(unsafe_code)]
 // No console window on Windows: the panel opens in the browser and logs go
 // to storage/meetingpanel.log.
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -7,6 +11,7 @@
 //! Contract frozen: same routes/JSON as the PowerShell server.
 
 mod action;
+mod ids;
 
 #[derive(rust_embed::RustEmbed)]
 #[folder = "src/web"]
@@ -43,6 +48,13 @@ mod video;
 mod static_assets;
 mod store;
 mod weekcache;
+mod supervisor;
+mod instance;
+mod keepawake;
+#[cfg(feature = "native")]
+mod native_client;
+#[cfg(feature = "native")]
+mod native_ui;
 
 use axum::{extract::{DefaultBodyLimit, Request, State}, http::StatusCode, response::{IntoResponse, Redirect}, routing::{get, post}, Json, Router};
 use serde_json::{json, Value};
@@ -74,6 +86,12 @@ impl AppState {
 }
 
 async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
+    // Filho do supervisor prova a identidade sem revelar o segredo:
+    // só o SHA-256 dele. Sem env (uso normal/web), campo ausente.
+    let supervisor_proof = std::env::var(supervisor::ENV_SECRET)
+        .ok()
+        .filter(|secret| !secret.is_empty())
+        .map(|secret| supervisor::proof_of(&secret));
     Json(json!({
         "ok": true,
         "appId": "meetingpanel",
@@ -82,6 +100,8 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
         "releaseVersion": env!("CARGO_PKG_VERSION"),
         "buildSha": selfupdate::build_sha(),
         "buildRunId": selfupdate::build_run_id(),
+        "supervisorProof": supervisor_proof,
+        "nativeWindow": instance::native_window(),
         "apiVersion": 3,
         "schemaVersion": 9,
         "capabilities": {
@@ -163,16 +183,88 @@ pub(crate) fn error_code(message: &str) -> &'static str {
     }
 }
 
+/// SEC-01: the CSRF signal is a real JSON media type, not a substring.
+/// `text/plain; application/json` is a CORS-safelisted simple request a
+/// cross-site page can send without preflight; only the exact essence
+/// `application/json` (parameters allowed) forces the preflight we
+/// never answer.
+fn is_json_content_type(value: &str) -> bool {
+    value
+        .split(';')
+        .next()
+        .is_some_and(|essence| essence.trim().eq_ignore_ascii_case("application/json"))
+}
+
+/// SEC-03: `/cache` serves media only. The raw ServeDir also exposed
+/// sidecar JSON, `.part` downloads and any other file that landed in
+/// the cache tree to paired devices; an extension allowlist (the same
+/// media kinds upload/download produce, plus the icon font) closes
+/// that without touching the per-profile scoping planned for 2.8.
+const CACHE_EXTENSIONS: &[&str] = &[
+    "mp4", "m4v", "webm", "ogv", "ogg", "mp3", "m4a", "aac", "wav", "jpg", "jpeg", "png",
+    "webp", "gif", "svg", "avif", "woff", "woff2",
+];
+
+fn cache_path_allowed(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("/cache/") else {
+        return false;
+    };
+    // Judge the name ServeDir will open: percent-decoded last segment.
+    let segment = rest.rsplit('/').next().unwrap_or("");
+    let decoded = percent_decode(segment);
+    if decoded.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    let Some((stem, extension)) = decoded.rsplit_once('.') else {
+        return false;
+    };
+    !stem.is_empty()
+        && CACHE_EXTENSIONS
+            .iter()
+            .any(|allowed| extension.eq_ignore_ascii_case(allowed))
+}
+
+/// SVG judgement on the percent-decoded last segment (the name the
+/// file server will open): `icone%2Esvg` is an SVG document too and
+/// must get the sandbox CSP, not slip past a raw-suffix check.
+fn is_svg_path(path: &str) -> bool {
+    let segment = path.rsplit('/').next().unwrap_or("");
+    percent_decode(segment).to_ascii_lowercase().ends_with(".svg")
+}
+
+fn percent_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let decoded_byte = if bytes[index] == b'%' && index + 2 < bytes.len() {
+            u8::from_str_radix(&value[index + 1..index + 3], 16).ok()
+        } else {
+            None
+        };
+        if let Some(byte) = decoded_byte {
+            out.push(byte);
+            index += 3;
+        } else {
+            out.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// Route/method contract for 405s: PS1 $script:ApiRouteContract
 /// (Start-Panel.ps1) plus the Rust-only routes.
 const API_ROUTES: &[(&str, &[&str])] = &[
     ("/api/health", &["GET", "HEAD"]),
     ("/api/app/status", &["GET"]),
+    ("/api/app/focus", &["POST"]),
     ("/api/autostart", &["POST"]),
     ("/api/events", &["GET"]),
     ("/api/pair/token", &["POST"]),
     ("/api/pair/claim", &["POST"]),
     ("/api/pair/devices", &["GET"]),
+    ("/api/pair/devices/{id}", &["DELETE"]),
     ("/api/session", &["GET"]),
     ("/api/shutdown", &["POST"]),
     ("/api/state", &["GET", "HEAD", "POST"]),
@@ -215,8 +307,20 @@ const API_ROUTES: &[(&str, &[&str])] = &[
     ("/api/update/apply", &["POST"]),
 ];
 
+fn api_route(path: &str) -> Option<&'static [&'static str]> {
+    // SEC-10a: "{id}" routes match one non-empty trailing segment.
+    API_ROUTES.iter().find_map(|(route, allowed)| {
+        let matches = match route.strip_suffix("{id}") {
+            Some(prefix) => path.strip_prefix(prefix)
+                .is_some_and(|rest| !rest.is_empty() && !rest.contains('/')),
+            None => *route == path,
+        };
+        matches.then_some(*allowed)
+    })
+}
+
 fn method_not_allowed(path: &str) -> Option<axum::response::Response> {
-    let (_, allowed) = API_ROUTES.iter().find(|(route, _)| *route == path)?;
+    let allowed = api_route(path)?;
     Some((StatusCode::METHOD_NOT_ALLOWED, Json(json!({
         "ok": false, "code": "methodNotAllowed", "errorCode": "methodNotAllowed",
         "error": "O método HTTP não é permitido nesta rota.",
@@ -267,9 +371,11 @@ async fn state(
     access: Option<axum::Extension<auth::SnapshotAccess>>,
     headers: axum::http::HeaderMap,
 ) -> axum::response::Response {
-    let snapshot = app.store.snapshot().await;
     let reduced = access.map(|axum::Extension(a)| a) != Some(auth::SnapshotAccess::Full);
-    let revision = snapshot["revision"].as_i64().unwrap_or(0);
+    // ENG-03: revision first — a 304 poll must not clone/serialize the
+    // whole state. The body path still snapshots fresh, so timer
+    // fields are current after a quiet run (NET-02).
+    let revision = app.store.revision().await;
     let etag = if reduced {
         format!("\"state-view-{revision}\"")
     } else {
@@ -283,7 +389,9 @@ async fn state(
              (axum::http::header::CONTENT_TYPE, "application/json; charset=utf-8".to_string())],
             "").into_response();
     }
-    let body = if reduced { store::view_projection(&snapshot) } else { store::without_history(&snapshot) };
+    let snapshot = app.store.snapshot().await;
+    let mut body = if reduced { store::view_projection(&snapshot) } else { store::without_history(&snapshot) };
+    store::refresh_timer_fields(&mut body);
     ([(axum::http::header::ETAG, etag)], Json(body)).into_response()
 }
 
@@ -303,44 +411,109 @@ async fn shutdown(
     Json(json!({"ok": true})).into_response()
 }
 
-/// Single instance: if a Meeting Panel already answers on the port, a
-/// second launch just opens the panel in the browser and exits (no
-/// zombie tray, no bind panic). The self-update restart sets
-/// MEETINGPANEL_RESTART=1 because the old process is still answering.
-fn already_running(port: u16) -> bool {
-    use std::io::{Read, Write};
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    let Ok(mut stream) = std::net::TcpStream::connect_timeout(
-        &addr, std::time::Duration::from_millis(300)) else { return false };
-    let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(500)));
-    if stream.write_all(b"GET /api/health HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").is_err() {
-        return false;
+/// Acquire the single-instance lock, or show the running instance
+/// and exit. Self-update restart (MEETINGPANEL_RESTART) retries while
+/// the old process exits; a plain second launch waits briefly for the
+/// first to answer health, then focuses it (instance.rs).
+async fn acquire_instance(
+    root: &std::path::Path,
+    port: u16,
+    autostart_launch: bool,
+) -> Option<instance::InstanceLock> {
+    let restarting = std::env::var_os("MEETINGPANEL_RESTART").is_some();
+    let mut attempt = 0;
+    loop {
+        match instance::acquire(root, port) {
+            instance::Acquire::Held(lock) => return Some(lock),
+            instance::Acquire::Unavailable => return None,
+            instance::Acquire::Taken(other_port) => {
+                attempt += 1;
+                if restarting && attempt < 50 {
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                    continue;
+                }
+                if restarting {
+                    eprintln!("meetingpanel: a instância anterior não encerrou; fechando esta.");
+                    std::process::exit(2);
+                }
+                if autostart_launch {
+                    std::process::exit(0);
+                }
+                let other = other_port.unwrap_or(port);
+                // First instance may still be booting: give it a few
+                // seconds to answer before focusing/opening.
+                for _ in 0..20 {
+                    if instance::health(other).is_some() {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                }
+                instance::focus_existing(other);
+                std::process::exit(0);
+            }
+        }
     }
-    let mut body = String::new();
-    let _ = stream.read_to_string(&mut body);
-    body.contains("\"appId\":\"meetingpanel\"")
 }
 
 /// Plain-language reason shown/logged when the port is taken.
-fn port_busy_message(port: u16) -> String {
+pub(crate) fn port_busy_message(port: u16) -> String {
     format!("Porta {port} ocupada por outro programa. Feche o outro programa ou reinicie o computador e abra o Meeting Panel de novo.")
 }
 
 fn main() {
     // Launched by the OS autostart entry: tray/server only, never a
     // window or browser tab at logon (also when already running).
-    let autostart = std::env::args().any(|arg| arg == autostart::FLAG);
+    let args: Vec<String> = std::env::args().collect();
+    let autostart = args.iter().any(|arg| arg == autostart::FLAG);
     let port: u16 = std::env::var("MEETINGPANEL_PORT")
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(9387);
-    if std::env::var_os("MEETINGPANEL_RESTART").is_none() && already_running(port) {
+    // Supervisor/janela nativa (Fase 1a/1b, docs/APP-RUST-PLAN.md):
+    // opt-in por flag; sem flag o comportamento abaixo é o de sempre.
+    // Só a flag liga o modo filho. O env é só marcador: ele é herdado
+    // por processos que o servidor lança (self-update relança o exe
+    // novo) e, se ligasse o modo filho, o servidor atualizado nasceria
+    // vigiando o pipe do supervisor antigo e morreria com ele.
+    let supervised_child = args.iter().any(|arg| arg == supervisor::FLAG_SERVER_CHILD);
+    if supervised_child {
+        // Filho do supervisor: sem instância-única/bandeja/navegador
+        // próprios; encerra quando o pipe do pai fechar (anti-órfão).
+        supervisor::watch_parent_pipe();
+        run_server(port, autostart);
+        return;
+    }
+    if args.iter().any(|arg| arg == supervisor::FLAG_SUPERVISOR || arg == supervisor::FLAG_NATIVE) {
+        let config = supervisor::Config {
+            exe: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("meetingpanel")),
+            port,
+            root: resolve_root(),
+            autostart,
+            native: args.iter().any(|arg| arg == supervisor::FLAG_NATIVE),
+        };
+        let code = if args.iter().any(|arg| arg == supervisor::FLAG_NATIVE) {
+            #[cfg(feature = "native")]
+            {
+                native_ui::run(config)
+            }
+            #[cfg(not(feature = "native"))]
+            {
+                eprintln!("meetingpanel: esta build não tem a janela nativa; recompile com `cargo build --features native` ou use --supervisor.");
+                let _ = config;
+                2
+            }
+        } else {
+            supervisor::run_headless(config)
+        };
+        std::process::exit(code);
+    }
+    if std::env::var_os("MEETINGPANEL_RESTART").is_none() && instance::health(port).is_some() {
         if autostart {
             return;
         }
-        // Second launch: the first instance is the server; just show it.
-        eprintln!("meetingpanel: já está aberto em http://127.0.0.1:{port}/panel — abrindo no navegador.");
-        open_browser(port);
+        // Second launch: the first instance is the server; focus its
+        // native window when it has one, else open the panel.
+        instance::focus_existing(port);
         return;
     }
     // Windows: server on a worker thread, tray + event loop on the main
@@ -465,6 +638,10 @@ async fn serve(port: u16, autostart_launch: bool) {
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS
     ));
+    // Single instance (instance.rs): the OS file lock closes the
+    // boot race and the different-port-same-storage hole the health
+    // check alone missed. Held until this process exits.
+    let _instance_lock = acquire_instance(&root, port, autostart_launch).await;
     sweep_part_files(&root);
     let store = store::Store::load(&root).await;
     // Real autostart state into the status cache; repairs only a stale
@@ -514,16 +691,14 @@ async fn serve(port: u16, autostart_launch: bool) {
         .route("/app", get(|headers: axum::http::HeaderMap| async move {
             page_asset("app.html", &headers)
         }))
-        .route("/favicon.ico", get(|| async {
-            (StatusCode::NO_CONTENT,
-             [(axum::http::header::CONTENT_TYPE, "image/x-icon")], "")
-        }))
+        .route("/favicon.ico", get(icons::favicon))
         .route("/pair", get(|headers: axum::http::HeaderMap| async move {
             page_asset("pair.html", &headers)
         }))
         .route("/icons/{name}", get(icons::icon))
         .route("/api/health", get(health))
         .route("/api/app/status", get(appstatus::status))
+        .route("/api/app/focus", post(instance::focus))
         .route("/api/autostart", post(autostart::autostart_post))
         .route("/api/events", get(events::events))
         .route("/api/pair/token", post(pairing::pair_token))
@@ -531,28 +706,28 @@ async fn serve(port: u16, autostart_launch: bool) {
         .route("/api/pair/devices", get(pairing::pair_devices))
         .route("/api/session", get(pairing::session_info))
         .route("/api/pair/devices/{id}", axum::routing::delete(pairing::pair_revoke))
-        .route("/api/state", get(state).post(update::state_post))
+        .route("/api/state", get(state).post(update::state_post).layer(DefaultBodyLimit::max(4 * 1024 * 1024)))
         .route("/api/timer", post(ops::timer))
         .route("/api/notification", post(ops::notification))
         .route("/api/speaker", post(ops::speaker))
         .route("/api/video/state", get(ops::video_state))
         .route("/api/video", post(video::video))
-        .route("/api/settings", post(update::settings_post))
-        .route("/api/profiles", post(profiles::profiles_post))
-        .route("/api/history", get(history::history_get).post(history::history_post))
+        .route("/api/settings", post(update::settings_post).layer(DefaultBodyLimit::max(4 * 1024 * 1024)))
+        .route("/api/profiles", post(profiles::profiles_post).layer(DefaultBodyLimit::max(4 * 1024 * 1024)))
+        .route("/api/history", get(history::history_get).post(history::history_post).layer(DefaultBodyLimit::max(4 * 1024 * 1024)))
         .route("/api/backup", get(backup::export))
-        .route("/api/backup/restore", post(backup::restore))
+        .route("/api/backup/restore", post(backup::restore).layer(DefaultBodyLimit::max(32 * 1024 * 1024)))
         .route("/api/backup/undo", post(backup::undo_restore))
         .route("/api/diagnostics", get(backup::diagnostics))
         .route("/api/action", post(action::action))
         .route("/api/rehearsal", post(action::rehearsal))
         .route("/api/cache/prune", post(backup::cache_prune))
         .route("/api/obs/scenes", get(obs::scenes))
-        .route("/api/program", post(program::program))
+        .route("/api/program", post(program::program).layer(DefaultBodyLimit::max(4 * 1024 * 1024)))
         .route("/api/meeting-type", post(program::meeting_type))
-        .route("/api/media", post(media::media))
-        .route("/api/media/upload", post(upload::media_upload))
-        .route("/api/video/upload", post(upload::video_upload))
+        .route("/api/media", post(media::media).layer(DefaultBodyLimit::max(16 * 1024 * 1024)))
+        .route("/api/media/upload", post(upload::media_upload).layer(DefaultBodyLimit::max(2 * 1024 * 1024 * 1024)))
+        .route("/api/video/upload", post(upload::video_upload).layer(DefaultBodyLimit::max(2 * 1024 * 1024 * 1024)))
         .route("/api/weekend-opening-song", post(media::weekend_opening_song))
         .route("/api/calendar", get(calendar::calendar))
         .route("/api/congregations", get(calendar::congregations))
@@ -563,8 +738,8 @@ async fn serve(port: u16, autostart_launch: bool) {
         .route("/api/catalog/refresh", post(sources::catalog_refresh))
         .route("/api/refresh", post(refresh::refresh))
         .route("/api/import-playlist", post(playlist::import_playlist))
-        .route("/api/import-playlist/upload", post(playlist::import_playlist_upload))
-        .route("/api/import-playlist/commit", post(playlist::import_playlist_commit))
+        .route("/api/import-playlist/upload", post(playlist::import_playlist_upload).layer(DefaultBodyLimit::max(512 * 1024 * 1024)))
+        .route("/api/import-playlist/commit", post(playlist::import_playlist_commit).layer(DefaultBodyLimit::max(16 * 1024 * 1024)))
         .route("/api/preflight", get(preflight::preflight))
         .route("/api/obs/password", post(obs::set_password))
         .route("/api/update/check", get(selfupdate::check))
@@ -628,9 +803,29 @@ async fn serve(port: u16, autostart_launch: bool) {
                 }
             }
         })
+        // SEC-03: /cache is media-only (see cache_path_allowed). Inside
+        // the auth layer, so unpaired devices still get 401 first.
+        .layer(axum::middleware::from_fn(|request: Request, next: axum::middleware::Next| async move {
+            let path = request.uri().path();
+            if path.starts_with("/cache/") && !cache_path_allowed(path) {
+                return StatusCode::NOT_FOUND.into_response();
+            }
+            let svg = is_svg_path(path);
+            let mut response = next.run(request).await;
+            if svg {
+                // An official SVG opened as a document must not run
+                // script in this origin; as <img> it never could.
+                response.headers_mut().insert(
+                    "content-security-policy",
+                    "sandbox".parse().unwrap(),
+                );
+            }
+            response
+        }))
         .layer(axum::middleware::from_fn_with_state(app_state.clone(), auth_middleware))
         .layer(axum::middleware::from_fn(|request: Request, next: axum::middleware::Next| async move {
             let cache_path = request.uri().path().starts_with("/cache/");
+            let req_path = request.uri().path().to_string();
             let mut response = next.run(request).await;
             let status = response.status();
             let headers = response.headers_mut();
@@ -638,6 +833,19 @@ async fn serve(port: u16, autostart_launch: bool) {
             headers.insert("referrer-policy", "no-referrer".parse().unwrap());
             headers.insert("permissions-policy",
                 "camera=(), microphone=(), geolocation=()".parse().unwrap());
+            // SEC-04 (partial): panel/overlay must stay frameable (OBS
+            // custom dock / browser source), so frame-ancestors 'none'
+            // covers only the surfaces never legitimately framed and
+            // the JSON API. Strict CSP waits for inline removal (3.0).
+            if req_path.starts_with("/api/")
+                || matches!(req_path.as_str(),
+                    "/pair" | "/pair.html" | "/app" | "/app.html"
+                    | "/remote" | "/remote.html")
+            {
+                headers.insert("content-security-policy",
+                    "frame-ancestors 'none'".parse().unwrap());
+                headers.insert("x-frame-options", "DENY".parse().unwrap());
+            }
             if cache_path {
                 // Only a real 200 file may be cached: a 404/206/5xx under
                 // /cache/ cached for an hour would keep serving the error
@@ -649,9 +857,14 @@ async fn serve(port: u16, autostart_launch: bool) {
             }
             response
         }))
-        .layer(DefaultBodyLimit::max(2 * 1024 * 1024 * 1024))
+        // SEC-02: small default body limit; the routes that legitimately
+        // carry more (backup restore, media data URL, playlist commit,
+        // streaming uploads with their own caps) raise it per route.
+        .layer(DefaultBodyLimit::max(1024 * 1024))
         .with_state(app_state.clone());
     tokio::spawn(ops::timer_tick(app_state.clone()));
+    keepawake::spawn(app_state.clone());
+    backup::spawn_auto_backup(app_state.clone());
     // WOL catalog: background auto-refresh when missing/stale; fresh
     // catalog or mode off means zero network and boot never waits.
     sources::spawn_catalog_auto_refresh(app_state.clone());
@@ -706,6 +919,20 @@ async fn serve(port: u16, autostart_launch: bool) {
     axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.expect("serve");
 }
 
+/// SEC-10b: strict Origin/Referer authority check. Only http(s),
+/// no userinfo (a "@" would make the real host the part after it),
+/// authority compared whole (host:port, case-insensitive) to Host.
+fn origin_same_host(value: &str, host: &str) -> bool {
+    let Some(rest) = value.strip_prefix("http://").or_else(|| value.strip_prefix("https://"))
+    else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    !authority.is_empty()
+        && !authority.contains('@')
+        && authority.eq_ignore_ascii_case(host.trim())
+}
+
 /// LAN access control (auth.rs): loopback keeps full access; remote
 /// clients need the LAN opt-in plus a paired session, by role.
 async fn auth_middleware(
@@ -730,13 +957,10 @@ async fn auth_middleware(
         .and_then(|token| pairing::authenticate(&app, token))
         .and_then(|device| device["role"].as_str().map(str::to_string));
     let csrf_signal = header("x-meetingpanel-action").is_some()
-        || header("content-type").is_some_and(|v| v.contains("application/json"));
+        || header("content-type").is_some_and(is_json_content_type);
     let origin_ok = match header("origin").or_else(|| header("referer")) {
         None => true,
-        Some(value) => value
-            .split("://").nth(1)
-            .map(|rest| rest.split('/').next().unwrap_or(rest))
-            .is_some_and(|origin_host| origin_host == host),
+        Some(value) => origin_same_host(value, &host),
     };
     let info = auth::RequestInfo {
         method: request.method().as_str(),
@@ -751,6 +975,8 @@ async fn auth_middleware(
         // Origin; app calls also send X-MeetingPanel-Action.
         local_csrf_ok: selfupdate::csrf_ok(headers),
         accept_html: header("accept").is_some_and(|v| v.contains("text/html")),
+        sec_fetch_cross_site: header("sec-fetch-site")
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("cross-site")),
     };
     match auth::authorize(&info) {
         auth::Access::Allow => {
@@ -839,11 +1065,16 @@ fn install_log_hook(root: &std::path::Path) {
 /// Open the panel in the default browser, like the PS1 menu option [1] —
 /// automatic here since there is no console menu. Opt out with
 /// MEETINGPANEL_NO_BROWSER=1 (tests, CI, self-update restart).
-fn open_browser(port: u16) {
+pub(crate) fn open_browser(port: u16) {
     if std::env::var_os("MEETINGPANEL_NO_BROWSER").is_some() {
         return;
     }
-    let url = format!("http://127.0.0.1:{port}/panel");
+    open_url(&format!("http://127.0.0.1:{port}/panel"));
+}
+
+/// Abre uma URL local no navegador padrão (janela nativa/supervisor).
+pub(crate) fn open_url(url: &str) {
+    let url = url.to_string();
     #[cfg(windows)]
     let _ = std::process::Command::new("cmd").args(["/C", "start", "", &url]).spawn();
     #[cfg(target_os = "macos")]
@@ -862,16 +1093,95 @@ fn cache_control_for(status: StatusCode) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{cache_control_for, choose_root, error_code, jw_icons_font_response,
+    use super::{cache_control_for, cache_path_allowed, choose_root, error_code, is_svg_path,
+        is_json_content_type, jw_icons_font_response,
         sweep_part_files,
         migrate_storage_if_needed};
     use std::path::PathBuf;
     use axum::http::StatusCode;
 
     #[test]
-    fn port_busy_message_is_plain() {
+    pub(crate) fn port_busy_message_is_plain() {
         let message = super::port_busy_message(9387);
         assert!(message.contains("Porta 9387 ocupada por outro programa"));
+    }
+
+    #[test]
+    fn json_content_type_is_exact_essence_not_substring() {
+        // SEC-01: simple-request smuggling must not count as JSON.
+        assert!(is_json_content_type("application/json"));
+        assert!(is_json_content_type("application/json; charset=utf-8"));
+        assert!(is_json_content_type(" Application/JSON ; charset=utf-8"));
+        assert!(!is_json_content_type("text/plain; application/json"));
+        assert!(!is_json_content_type("text/plain"));
+        assert!(!is_json_content_type("application/jsonx"));
+        assert!(!is_json_content_type("application/x-json"));
+        assert!(!is_json_content_type(""));
+    }
+
+    #[test]
+    fn api_route_table_covers_pair_device_delete() {
+        // SEC-10a parity: DELETE /api/pair/devices/{id} is in the table.
+        assert_eq!(super::api_route("/api/pair/devices/abc123"), Some(&["DELETE"][..]));
+        assert_eq!(super::api_route("/api/pair/devices"), Some(&["GET"][..]));
+        assert_eq!(super::api_route("/api/pair/devices/"), None);
+        assert_eq!(super::api_route("/api/pair/devices/a/b"), None);
+        assert!(super::method_not_allowed("/api/pair/devices/abc").is_some());
+    }
+
+    #[test]
+    fn origin_same_host_is_strict() {
+        assert!(super::origin_same_host("http://192.168.0.2:9387", "192.168.0.2:9387"));
+        assert!(super::origin_same_host("http://127.0.0.1:9387/panel", "127.0.0.1:9387"));
+        assert!(!super::origin_same_host("http://127.0.0.1:9387@evil.example", "127.0.0.1:9387"));
+        assert!(!super::origin_same_host("http://evil.example", "127.0.0.1:9387"));
+        assert!(!super::origin_same_host("null", "127.0.0.1:9387"));
+        assert!(!super::origin_same_host("//127.0.0.1:9387", "127.0.0.1:9387"));
+        assert!(!super::origin_same_host("http://127.0.0.1:9387.evil.example", "127.0.0.1:9387"));
+    }
+
+    #[test]
+    fn cache_serves_media_extensions_only() {
+        // SEC-03 allowlist: media/font kinds pass, everything else in
+        // the cache tree (sidecars, partials, pages) is a 404.
+        for path in [
+            "/cache/shared/media/abc-video.mp4",
+            "/cache/external/manual/foto.JPG",
+            "/cache/external/week-2026-51/pt/midweek/manual/custom-part-x.webp",
+            "/cache/shared/runtime/jw-icons-all-ad2eb6a.woff",
+            "/cache/shared/images/icone.svg",
+            "/cache/shared/media/cantico.m4a",
+        ] {
+            assert!(cache_path_allowed(path), "{path}");
+        }
+        for path in [
+            "/cache/shared/media/abc-video.mp4.json",
+            "/cache/shared/media/abc-video.mp4.part",
+            "/cache/week-2026-51.json",
+            "/cache/external/manual/index.html",
+            "/cache/external/manual/sem-extensao",
+            "/cache/external/manual/.jpg",
+            "/cache/",
+            "/cache",
+            "/storage/state.json",
+            // Percent-encoded extension is judged decoded.
+            "/cache/shared/media/abc%2ejson",
+            "/cache/shared/media/abc.json%00.jpg",
+        ] {
+            assert!(!cache_path_allowed(path), "{path}");
+        }
+        assert!(cache_path_allowed("/cache/shared/media/foto%2Ejpg"));
+    }
+
+    #[test]
+    fn svg_csp_judges_decoded_path() {
+        assert!(is_svg_path("/cache/shared/images/icone.svg"));
+        assert!(is_svg_path("/cache/shared/images/icone%2Esvg"));
+        assert!(is_svg_path("/cache/shared/images/icone%2esvg"));
+        assert!(is_svg_path("/vendor/plyr/plyr.SVG"));
+        assert!(!is_svg_path("/cache/shared/media/foto%2Ejpg"));
+        assert!(!is_svg_path("/cache/shared/images/icone.svg.json"));
+        assert!(!is_svg_path("/panel"));
     }
 
     #[test]

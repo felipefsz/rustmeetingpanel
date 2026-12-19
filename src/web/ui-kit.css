@@ -1154,11 +1154,11 @@ input[type="file"]::file-selector-button {
     border-radius: var(--ui-radius-action);
 }
 .toast-message {
-    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4;
     overflow: hidden; overflow-wrap: anywhere;
 }
 .toast-detail {
-    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4;
     overflow: hidden;
 }
 .toast-close { width: 44px; height: 44px; }
@@ -1388,14 +1388,24 @@ dialog.details-popup .modal-heading { margin-top: -20px; padding-top: 20px; back
     .timeline-segment { min-width: 96px; }
     .timeline-segment.is-opening-flow { min-width: 124px; }
 }
-/* Modal aberto: toast no canto superior esquerdo — nunca sobre o
-   rodapé/controles do modal (ações ficam embaixo) nem sobre o X
-   (canto superior direito). Fora de modal, segue embaixo à direita. */
-body:has(dialog[open]) .toast-region,
-body:has(.week-picker[open]) .toast-region,
-body:has(dialog[open]) #priorityHud .toast-region,
-body:has(.week-picker[open]) #priorityHud .toast-region {
-    top: calc(var(--live-hud-top, 0px) + 12px); left: 12px; right: auto; bottom: auto;
-    width: min(280px, calc(100vw - 24px));
-    max-height: min(30dvh, 220px);
+/* Toast sempre no mesmo canto (baixo-direita, protegido da barra
+   de mídia), inclusive com modal aberto: regra do operador. */
+
+/* Alto contraste do Windows: contorno e estado sem depender de
+   fundo/sombra (overlay OBS fica fora). */
+@media (forced-colors: active) {
+    button, .button, [role="button"], input, select, textarea {
+        border: 1px solid ButtonText;
+    }
+    [aria-pressed="true"], [aria-current], .is-active, .is-selected {
+        outline: 2px solid Highlight; outline-offset: 1px;
+    }
+    :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+}
+/* Toque: alvos de 44px da regra do kit, sem depender da largura. */
+@media (pointer: coarse) {
+    .slot-update, .timeline-toggle,
+    button[class*="qr-"], .mini-player button, .ribbon button {
+        min-width: 44px; min-height: 44px;
+    }
 }

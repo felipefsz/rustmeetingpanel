@@ -7,6 +7,7 @@
     <meta name="application-name" content="Meeting Panel">
     <link rel="manifest" href="manifest.webmanifest">
     <title data-i18n="panelTitle">Painel da Reunião</title>
+    <link rel="icon" href="/icons/icon-192.png">
     <script>try{var mpFontScale=localStorage.getItem("mp-panel-font-scale");if(mpFontScale==="small"||mpFontScale==="large")document.documentElement.style.setProperty("--mp-font-scale",mpFontScale==="small"?"0.9":"1.125")}catch(e){}</script>
     <link rel="stylesheet" href="/panel.css">
     <link rel="stylesheet" href="/cover.css">
@@ -22,7 +23,7 @@
     <main class="app-shell">
         <header class="app-header" role="navigation" data-i18n-attr="aria-label:panelTopBar" aria-label="Barra superior do painel">
             <div class="app-header-title">
-                <span class="app-brand" aria-hidden="true">M</span>
+                <span class="app-brand" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="7" y="10" width="50" height="36" rx="7" style="fill:var(--ink)"/><rect x="15" y="17" width="34" height="6" rx="3" fill="#2a6b77"/><rect x="15" y="27" width="24" height="6" rx="3" fill="#ab7800"/><rect x="15" y="37" width="29" height="6" rx="3" fill="#942924"/><rect x="25" y="50" width="14" height="4" rx="2" style="fill:var(--ink)"/></svg></span>
                 <h1 data-i18n="panelTitle">Painel da Reunião</h1>
             </div>
             <div class="header-tools">
@@ -226,6 +227,10 @@
                         <button class="timeline-toggle" id="timelineToggle" type="button" aria-expanded="true" aria-controls="timelinePanelBody" aria-label="Recolher ritmo da reunião" title="Recolher ritmo da reunião"><svg class="ui-collapsible-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
                     </div>
                     <div class="timeline-panel-body" id="timelinePanelBody">
+                        <div class="pending-automation" id="pendingAutomation" hidden>
+                            <span id="pendingAutomationText"></span>
+                            <button class="button button-quiet" id="pendingAutomationCancel" type="button" data-i18n="cancel">Cancelar</button>
+                        </div>
                         <div class="timeline-track" id="timelineTrack" role="group" aria-label="Sequência editorial" data-ui-scrollable></div>
                         <div class="timeline-footer">
                             <span class="timeline-footer-copy"><span class="timeline-status" id="timelineStatus" data-i18n="timelineAutoHint">O ritmo começa quando o primeiro temporizador é iniciado.</span>
@@ -511,6 +516,7 @@
                         <span class="scene-button-hint" id="mediaShowTitleHint">Só para imagens</span>
                     </button>
                 </div>
+                <p class="audio-owner-chip" id="audioOwnerChip" role="status" data-i18n="audioOwnerPanel">Som: painel</p>
             </section>
 
             <section class="control-block dock-section speaker-block" data-section-id="speakers" aria-labelledby="speakerHeading">
@@ -957,6 +963,7 @@
                 <label><span data-i18n="nextCueBehaviorLabel">Comportamento da próxima deixa</span><select id="nextCueBehavior" name="nextCueBehavior"><option value="preview" data-i18n="nextCuePreview">Somente preparar</option><option value="air" data-i18n="nextCueAir">Preparar e colocar no ar</option></select></label>
                 <label><span data-i18n="multiviewEnabledLabel">Multiview</span><select id="multiviewEnabled" name="multiviewEnabled"><option value="true" data-i18n="enabled">Ativado</option><option value="false" data-i18n="disabled">Desativado</option></select></label>
                 <label><span data-i18n="preflightEnabledLabel">Checklist pré-reunião</span><select id="preflightEnabled" name="preflightEnabled"><option value="true" data-i18n="enabled">Ativado</option><option value="false" data-i18n="disabled">Desativado</option></select></label>
+                <label><span data-i18n="keepAwakeEnabledLabel">Manter o PC acordado na reunião</span><select id="keepAwakeEnabled" name="keepAwakeEnabled"><option value="true" data-i18n="enabled">Ativado</option><option value="false" data-i18n="disabled">Desativado</option></select><small class="field-help" data-i18n="keepAwakeEnabledHelp">Impede a suspensão/tela desligada enquanto a reunião ou o OBS estiverem ativos. Fora da reunião, o PC volta ao normal.</small></label>
                 <p class="settings-group-heading" data-i18n="settingsGroupTouch">Toque e áudio</p>
                 <label><span data-i18n="touchGesturesLabel">Gestos de toque</span><select id="touchGestures" name="touchGestures"><option value="false" data-i18n="disabled">Desativados</option><option value="true" data-i18n="enabled">Ativados</option></select></label>
                 <label><span data-i18n="touchLongPressLabel">Toque longo</span><span class="settings-number-field"><input id="touchLongPressMs" name="touchLongPressMs" type="number" min="500" max="3000" step="100" inputmode="numeric"><span data-i18n="milliseconds">ms</span></span></label>
@@ -1214,7 +1221,7 @@
         <form id="preflightForm" class="program-form">
             <header class="modal-heading">
                 <div><p class="eyebrow" data-i18n="preflightEyebrow">Antes de começar</p><h2 id="preflightTitle" data-i18n="preflightTitle">Checklist pré-reunião</h2></div>
-                <button type="button" class="icon-button modal-close" id="preflightClose" aria-label="Fechar checklist"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+                <button type="button" class="icon-button modal-close" id="preflightClose" data-i18n-attr="aria-label:closeChecklist" aria-label="Fechar checklist"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
             </header>
             <p class="control-help" id="preflightSummary" role="status" data-i18n="preflightSummary">Verifique os dados disponíveis antes de colocar a reunião no ar.</p>
             <div class="preflight-list" id="preflightList" aria-busy="false" data-ui-scrollable></div>

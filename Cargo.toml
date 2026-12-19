@@ -15,7 +15,17 @@ CompanyName = "Meeting Panel"
 LegalCopyright = "Copyright (c) Meeting Panel contributors. MIT License."
 OriginalFilename = "meetingpanel.exe"
 
+[features]
+# Janela nativa Slint (docs/APP-RUST-PLAN.md, Fase 1b): opt-in, fora do
+# build padrão para não inflar o exe de quem usa o painel web. Renderer
+# software (sem GPU), acessibilidade (AccessKit) e bandeja do Slint.
+native = ["dep:slint", "dep:qrcode"]
+
 [dependencies]
+slint = { version = "1.19", optional = true, default-features = false, features = ["std", "backend-winit", "renderer-software", "accessibility", "system-tray", "compat-1-2"] }
+# QR de pareamento na janela nativa (paridade com o /app web, que usa o
+# vendor JS). Só o encoder, sem image/svg: a matriz vira pixels no Slint.
+qrcode = { version = "0.14", optional = true, default-features = false }
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "fs", "time", "sync", "io-util"] }
 tower-http = { version = "0.7", features = ["fs"] }
@@ -33,6 +43,10 @@ rust-embed = "8"
 rusqlite = { version = "0.44", features = ["bundled"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+# Wake lock while a meeting is live (keepawake.rs): safe OS wrapper
+# (Windows SetThreadExecutionState, Linux logind inhibitor), MIT.
+# Library only — the CLI bin feature (clap/sysinfo/...) stays off.
+keepawake = { version = "0.6", default-features = false }
 
 [profile.release]
 # Size over speed: the panel is I/O-bound; strip+LTO+opt-s cuts the exe

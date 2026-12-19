@@ -57,11 +57,7 @@ fn error(message: &str) -> Response {
 }
 
 fn guid() -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    format!("{:032x}", nanos ^ (std::process::id() as u128) << 64)
+    crate::ids::guid()
 }
 
 fn s(value: &Value) -> String {
@@ -106,9 +102,7 @@ fn signature_kind(head: &[u8]) -> &'static str {
     {
         return "image";
     }
-    if head.starts_with(&[0x1A, 0x45, 0xDF, 0xA3])
-        || (head.len() >= 12 && &head[4..8] == b"ftyp")
-    {
+    if head.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) || (head.len() >= 12 && &head[4..8] == b"ftyp") {
         return "video";
     }
     if head.starts_with(b"OggS") || head.starts_with(b"ID3") || head.starts_with(&[0xFF, 0xFB]) {
@@ -170,13 +164,21 @@ fn runtime_scope(state: &Value) -> String {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
         .collect();
-    let language = if language.is_empty() { "pt".to_string() } else { language };
+    let language = if language.is_empty() {
+        "pt".to_string()
+    } else {
+        language
+    };
     let mode = state["settings"]["meetingMode"].as_str().unwrap_or("auto");
     let kind = match mode {
         "weekend" => "weekend",
         "midweek" => "midweek",
         _ => {
-            if crate::clock::is_weekend_now() { "weekend" } else { "midweek" }
+            if crate::clock::is_weekend_now() {
+                "weekend"
+            } else {
+                "midweek"
+            }
         }
     };
     format!("week-{year}-{week:02}/{language}/{kind}")
@@ -277,7 +279,12 @@ fn copy_asset(
     }
     let name = s(prop(
         media,
-        &["OriginalFilename", "originalFilename", "FileName", "fileName"],
+        &[
+            "OriginalFilename",
+            "originalFilename",
+            "FileName",
+            "fileName",
+        ],
     ));
     let mut extension = extension_of(&name);
     if extension.is_empty() {
@@ -430,9 +437,7 @@ fn import_playlist_file(
     playlist_name: &str,
 ) -> Result<(Value, Vec<PendingLocation>, PathBuf, String), String> {
     if state["settings"]["sourceOptions"]["allowPlaylist"] == json!(false) {
-        return Err(
-            "A importação de playlists está desativada em Configurações > Fontes.".into(),
-        );
+        return Err("A importação de playlists está desativada em Configurações > Fontes.".into());
     }
     if extension_of(&file_path.to_string_lossy()) != ".jwlplaylist" || !file_path.is_file() {
         return Err("Selecione um arquivo .jwlplaylist existente.".into());
@@ -449,7 +454,8 @@ fn import_playlist_file(
         let entry = zip
             .by_index(index)
             .map_err(|_| "A playlist contém um caminho de arquivo inválido.".to_string())?;
-        let name = entry.name()
+        let name = entry
+            .name()
             .map_err(|_| "A playlist contém um caminho de arquivo inválido.".to_string())?
             .replace('\\', "/");
         if name.split('/').any(|part| part == "..") || name.starts_with('/') {
@@ -465,7 +471,11 @@ fn import_playlist_file(
         .ok()
         .and_then(|mut entry| {
             let mut text = String::new();
-            entry.by_ref().take(1024 * 1024).read_to_string(&mut text).ok()?;
+            entry
+                .by_ref()
+                .take(1024 * 1024)
+                .read_to_string(&mut text)
+                .ok()?;
             serde_json::from_str::<Value>(&text).ok()
         })
         .and_then(|manifest| {
@@ -531,7 +541,12 @@ fn import_playlist_file(
     .map_err(|e| e.to_string())?;
     let available = manifest["items"]
         .as_array()
-        .map(|items| items.iter().filter(|item| item["available"] == json!(true)).count())
+        .map(|items| {
+            items
+                .iter()
+                .filter(|item| item["available"] == json!(true))
+                .count()
+        })
         .unwrap_or(0);
     let payload = json!({
         "ok": true, "token": token, "items": manifest["items"].clone(),
@@ -554,7 +569,11 @@ async fn resolve_pending_locations(
     if pending.is_empty() {
         return payload;
     }
-    let lang = if state["settings"]["sourceLanguage"] == "en" { "E" } else { "T" };
+    let lang = if state["settings"]["sourceLanguage"] == "en" {
+        "E"
+    } else {
+        "T"
+    };
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
         .user_agent(concat!("MeetingPanel/", env!("CARGO_PKG_VERSION")))
@@ -564,11 +583,20 @@ async fn resolve_pending_locations(
         HashMap::new();
     let mut failures: i64 = 0;
     for reference in &pending {
-        let key = (reference.pub_code.clone(), reference.issue.clone(), reference.track);
+        let key = (
+            reference.pub_code.clone(),
+            reference.issue.clone(),
+            reference.track,
+        );
         if !cache.contains_key(&key) {
             let quality = state["settings"]["videoQuality"].as_str().unwrap_or("720p");
             let resolved = crate::refresh::resolve_media(
-                &client, &reference.pub_code, &reference.issue, reference.track, lang, lang,
+                &client,
+                &reference.pub_code,
+                &reference.issue,
+                reference.track,
+                lang,
+                lang,
                 quality,
             )
             .await;
@@ -578,7 +606,8 @@ async fn resolve_pending_locations(
             failures += 1;
             continue;
         };
-        if let Some(item) = payload["items"].as_array_mut()
+        if let Some(item) = payload["items"]
+            .as_array_mut()
             .and_then(|items| items.get_mut(reference.index))
         {
             item["url"] = json!(resolved.url);
@@ -588,15 +617,18 @@ async fn resolve_pending_locations(
             }
             item["sourceUrl"] = json!(resolved.api);
             item["canonicalUrl"] = json!(resolved.url);
-            item["resolvedAt"] =
-                json!(crate::clock::now_iso_frac());
+            item["resolvedAt"] = json!(crate::clock::now_iso_frac());
             item["available"] = json!(true);
             item["warning"] = json!("");
         }
     }
     let items = payload["items"].clone();
-    payload["itemCount"] = json!(items.as_array()
-        .map(|items| items.iter().filter(|item| item["available"] == json!(true)).count())
+    payload["itemCount"] = json!(items
+        .as_array()
+        .map(|items| items
+            .iter()
+            .filter(|item| item["available"] == json!(true))
+            .count())
         .unwrap_or(0));
     payload["skipped"] = json!(payload["skipped"].as_i64().unwrap_or(0) + failures);
     let manifest = json!({
@@ -616,11 +648,9 @@ fn parse_database(
     root: &Path,
     state: &Value,
 ) -> Result<(String, Vec<Value>, i64, Vec<PendingLocation>), String> {
-    let conn = rusqlite::Connection::open_with_flags(
-        db_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .map_err(|_| "A playlist não possui itens reconhecíveis.".to_string())?;
+    let conn =
+        rusqlite::Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|_| "A playlist não possui itens reconhecíveis.".to_string())?;
     let tables: Vec<String> = query_table(&conn, "sqlite_master")
         .iter()
         .filter(|row| s(&row["type"]) == "table")
@@ -692,24 +722,33 @@ fn parse_database(
                 .filter(|map| s(&map["PlaylistItemId"]) == playlist_id)
             {
                 let location_id = s(prop(map, &["LocationId", "locationId"]));
-                let location = locations.iter()
+                let location = locations
+                    .iter()
                     .find(|row| s(prop(row, &["LocationId", "locationId"])) == location_id);
                 let pub_code = location
                     .map(|row| s(prop(row, &["KeySymbol", "keySymbol"])))
                     .unwrap_or_default();
                 let track = location
-                    .map(|row| prop(row, &["Track", "track"]).as_i64()
-                        .or_else(|| s(prop(row, &["Track", "track"])).parse().ok())
-                        .unwrap_or(0))
+                    .map(|row| {
+                        prop(row, &["Track", "track"])
+                            .as_i64()
+                            .or_else(|| s(prop(row, &["Track", "track"])).parse().ok())
+                            .unwrap_or(0)
+                    })
                     .unwrap_or(0);
                 let issue = location
-                    .map(|row| normalize_issue(&s(prop(row, &["IssueTagNumber", "issueTagNumber"]))))
+                    .map(|row| {
+                        normalize_issue(&s(prop(row, &["IssueTagNumber", "issueTagNumber"])))
+                    })
                     .unwrap_or_default();
                 if pub_code.is_empty() || track <= 0 {
                     skipped += 1;
                 } else {
                     pending.push(PendingLocation {
-                        index: items.len(), pub_code, track, issue,
+                        index: items.len(),
+                        pub_code,
+                        track,
+                        issue,
                     });
                 }
                 items.push(review_item(
@@ -755,21 +794,40 @@ fn strip_accents(name: &str) -> String {
             'æ' | 'Æ' => "ae",
             'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' | 'Ç' | 'Ć' | 'Ĉ' | 'Ċ' | 'Č' => "c",
             'ď' | 'đ' | 'ð' | 'Ď' | 'Đ' | 'Ð' => "d",
-            'è'..='ë' | 'È'..='Ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' | 'Ē' | 'Ĕ' | 'Ė' | 'Ę' | 'Ě' => "e",
+            'è'..='ë' | 'È'..='Ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' | 'Ē' | 'Ĕ' | 'Ė' | 'Ę' | 'Ě' => {
+                "e"
+            }
             'ĝ' | 'ğ' | 'ġ' | 'ģ' | 'Ĝ' | 'Ğ' | 'Ġ' | 'Ģ' => "g",
             'ĥ' | 'ħ' | 'Ĥ' | 'Ħ' => "h",
-            'ì'..='ï' | 'Ì'..='Ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' | 'Ĩ' | 'Ī' | 'Ĭ' | 'Į' | 'İ' => "i",
+            'ì'..='ï' | 'Ì'..='Ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' | 'Ĩ' | 'Ī' | 'Ĭ' | 'Į' | 'İ' => {
+                "i"
+            }
             'ĵ' | 'Ĵ' => "j",
             'ķ' | 'Ķ' => "k",
             'ĺ' | 'ļ' | 'ľ' | 'ŀ' | 'ł' | 'Ĺ' | 'Ļ' | 'Ľ' | 'Ŀ' | 'Ł' => "l",
             'ñ' | 'ń' | 'ņ' | 'ň' | 'Ñ' | 'Ń' | 'Ņ' | 'Ň' => "n",
-            'ò'..='ö' | 'ø' | 'Ò'..='Ö' | 'Ø' | 'ō' | 'ŏ' | 'ő' | 'Ō' | 'Ŏ' | 'Ő' => "o",
+            'ò'..='ö' | 'ø' | 'Ò'..='Ö' | 'Ø' | 'ō' | 'ŏ' | 'ő' | 'Ō' | 'Ŏ' | 'Ő' => {
+                "o"
+            }
             'œ' | 'Œ' => "oe",
             'ŕ' | 'ŗ' | 'ř' | 'Ŕ' | 'Ŗ' | 'Ř' => "r",
             'ś' | 'ŝ' | 'ş' | 'š' | 'ș' | 'Ś' | 'Ŝ' | 'Ş' | 'Š' | 'Ș' => "s",
             'ß' => "ss",
             'ţ' | 'ť' | 'ŧ' | 'ț' | 'Ţ' | 'Ť' | 'Ŧ' | 'Ț' => "t",
-            'ù'..='ü' | 'Ù'..='Ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' | 'Ũ' | 'Ū' | 'Ŭ' | 'Ů' | 'Ű' | 'Ų' => "u",
+            'ù'..='ü'
+            | 'Ù'..='Ü'
+            | 'ũ'
+            | 'ū'
+            | 'ŭ'
+            | 'ů'
+            | 'ű'
+            | 'ų'
+            | 'Ũ'
+            | 'Ū'
+            | 'Ŭ'
+            | 'Ů'
+            | 'Ű'
+            | 'Ų' => "u",
             'ý' | 'ÿ' | 'ŷ' | 'Ý' | 'Ŷ' | 'Ÿ' => "y",
             'þ' | 'Þ' => "th",
             'ź' | 'ż' | 'ž' | 'Ź' | 'Ż' | 'Ž' => "z",
@@ -806,7 +864,11 @@ fn external_folder_name(name: &str) -> String {
     while safe.contains("--") {
         safe = safe.replace("--", "-");
     }
-    let safe = safe.trim_matches(['-', '.']).chars().take(80).collect::<String>();
+    let safe = safe
+        .trim_matches(['-', '.'])
+        .chars()
+        .take(80)
+        .collect::<String>();
     let safe = safe.trim_matches(['-', '.', ' ']).to_string();
     if safe.is_empty() {
         "playlist".to_string()
@@ -823,13 +885,14 @@ fn move_file(source: &Path, target: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-
 /// Only plain GUID-style basenames may be joined into staging (manifest is
 /// untrusted input at commit time).
 fn safe_staged_name(name: &str) -> Option<String> {
     let valid = !name.is_empty()
         && name.len() <= 80
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
         && !name.contains("..");
     valid.then(|| name.to_string())
 }
@@ -843,12 +906,13 @@ pub async fn import_playlist(State(app): State<Arc<AppState>>, raw: Bytes) -> Re
     let state = app.store.snapshot().await;
     let root = app.root.clone();
     let state_clone = state.clone();
-    match tokio::task::spawn_blocking(move || {
-        import_playlist_file(&root, &state_clone, &path, "")
-    }).await {
-        Ok(Ok((payload, pending, manifest_path, name))) => Json(
-            resolve_pending_locations(&state, payload, pending, &manifest_path, &name).await,
-        ).into_response(),
+    match tokio::task::spawn_blocking(move || import_playlist_file(&root, &state_clone, &path, ""))
+        .await
+    {
+        Ok(Ok((payload, pending, manifest_path, name))) => {
+            Json(resolve_pending_locations(&state, payload, pending, &manifest_path, &name).await)
+                .into_response()
+        }
         Ok(Err(message)) => error(&message),
         Err(_) => error("A playlist não possui itens reconhecíveis."),
     }
@@ -946,9 +1010,10 @@ pub async fn import_playlist_upload(
     })
     .await;
     match result {
-        Ok(Ok((payload, pending, manifest_path, name))) => Json(
-            resolve_pending_locations(&state, payload, pending, &manifest_path, &name).await,
-        ).into_response(),
+        Ok(Ok((payload, pending, manifest_path, name))) => {
+            Json(resolve_pending_locations(&state, payload, pending, &manifest_path, &name).await)
+                .into_response()
+        }
         Ok(Err(message)) => error(&message),
         Err(_) => error("A playlist não possui itens reconhecíveis."),
     }
@@ -975,10 +1040,7 @@ fn percent_decode(value: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-pub async fn import_playlist_commit(
-    State(app): State<Arc<AppState>>,
-    raw: Bytes,
-) -> Response {
+pub async fn import_playlist_commit(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
     let body: Value = match serde_json::from_slice(&raw) {
         Ok(value) => value,
         Err(_) => return error("Corpo da solicitação inválido."),
@@ -992,10 +1054,9 @@ pub async fn import_playlist_commit(
     let root = app.root.clone();
     let token_clone = token.clone();
     let state_clone = state.clone();
-    let committed = tokio::task::spawn_blocking(move || {
-        commit(&root, &state_clone, &token_clone, &item_ids)
-    })
-    .await;
+    let committed =
+        tokio::task::spawn_blocking(move || commit(&root, &state_clone, &token_clone, &item_ids))
+            .await;
     // Staging is disposable after every commit attempt, like Routes.ps1.
     if valid_token(&token) {
         remove_staging(&app.root, &state, &token);
@@ -1075,9 +1136,10 @@ fn commit(
         return Err("A revisão da playlist expirou. Importe o arquivo novamente.".into());
     }
     let staging = find_staging(root, state, token);
-    let manifest_text =
-        std::fs::read_to_string(staging.join(format!("playlist-import-{token}.json")))
-            .map_err(|_| "A revisão da playlist expirou. Importe o arquivo novamente.".to_string())?;
+    let manifest_text = std::fs::read_to_string(
+        staging.join(format!("playlist-import-{token}.json")),
+    )
+    .map_err(|_| "A revisão da playlist expirou. Importe o arquivo novamente.".to_string())?;
     let manifest: Value = serde_json::from_str(&manifest_text)
         .map_err(|_| "A revisão da playlist expirou. Importe o arquivo novamente.".to_string())?;
     let selected: Vec<Value> = manifest["items"]
@@ -1104,7 +1166,9 @@ fn commit(
     for mut item in selected {
         let staged_file = s(&item["stagedFile"]);
         if !staged_file.is_empty() {
-            let Some(staged_file) = safe_staged_name(&staged_file) else { continue; };
+            let Some(staged_file) = safe_staged_name(&staged_file) else {
+                continue;
+            };
             let source = staging.join(&staged_file);
             if !source.is_file() {
                 return Err(
@@ -1124,13 +1188,14 @@ fn commit(
         }
         let poster_file = s(&item["posterStagedFile"]);
         if !poster_file.is_empty() {
-            let Some(poster_file) = safe_staged_name(&poster_file) else { continue; };
+            let Some(poster_file) = safe_staged_name(&poster_file) else {
+                continue;
+            };
             let source = staging.join(&poster_file);
             if source.is_file() {
                 let poster_name =
                     format!("playlist-thumb-{}{}", guid(), extension_of(&poster_file));
-                move_file(&source, &target_folder.join(&poster_name))
-                    .map_err(|e| e.to_string())?;
+                move_file(&source, &target_folder.join(&poster_name)).map_err(|e| e.to_string())?;
                 item["poster"] = json!(format!("/cache/external/{target_scope}/{poster_name}"));
             }
             item["posterStagedFile"] = json!("");
@@ -1182,7 +1247,9 @@ mod tests {
         assert!(s(&items[0]["poster"]).ends_with(".jpg"));
         // Label HTML stripped.
         assert_eq!(items[2]["title"], json!("João 9:1-7"));
-        assert!(items[1..].iter().all(|item| item["available"] == json!(true)));
+        assert!(items[1..]
+            .iter()
+            .all(|item| item["available"] == json!(true)));
         assert!(items[1..]
             .iter()
             .all(|item| s(&item["poster"]).ends_with(".jpg")));
@@ -1210,8 +1277,14 @@ mod tests {
     #[test]
     fn folder_name_strips_accents() {
         assert_eq!(external_folder_name("Reunião"), "Reuniao");
-        assert_eq!(external_folder_name("Reunia\u{0303}o do Meio"), "Reuniao-do-Meio");
-        assert_eq!(external_folder_name("Cânticos & Vídeos!"), "Canticos-Videos");
+        assert_eq!(
+            external_folder_name("Reunia\u{0303}o do Meio"),
+            "Reuniao-do-Meio"
+        );
+        assert_eq!(
+            external_folder_name("Cânticos & Vídeos!"),
+            "Canticos-Videos"
+        );
         assert_eq!(external_folder_name(""), "playlist");
     }
 
@@ -1228,8 +1301,14 @@ mod tests {
         std::fs::create_dir_all(&staging).unwrap();
         std::fs::write(staging.join(format!("playlist-import-{token}.json")), "{}").unwrap();
         std::fs::write(staging.join("a.jpg"), b"x").unwrap();
-        mirror_file(&staging.join("a.jpg"), &public_dir(&root, &token).join("a.jpg")).unwrap();
-        assert!(root.join(format!("cache/external/staged/{token}/a.jpg")).is_file());
+        mirror_file(
+            &staging.join("a.jpg"),
+            &public_dir(&root, &token).join("a.jpg"),
+        )
+        .unwrap();
+        assert!(root
+            .join(format!("cache/external/staged/{token}/a.jpg"))
+            .is_file());
         // Scope change between import and commit still finds the manifest.
         let other = json!({"meeting": {"year": 2027, "week": 1},
                            "settings": {"sourceLanguage": "pt", "meetingMode": "weekend"}});

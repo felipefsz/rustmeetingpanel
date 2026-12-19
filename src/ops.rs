@@ -7,7 +7,10 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 fn error(message: &str) -> impl IntoResponse {
-    (StatusCode::BAD_REQUEST, Json(json!({"ok": false, "error": message, "errorCode": crate::error_code(message)})))
+    (
+        StatusCode::BAD_REQUEST,
+        Json(json!({"ok": false, "error": message, "errorCode": crate::error_code(message)})),
+    )
 }
 
 fn now_iso() -> String {
@@ -15,11 +18,7 @@ fn now_iso() -> String {
 }
 
 fn guid() -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    format!("{:032x}", nanos ^ (std::process::id() as u128) << 64)
+    crate::ids::guid()
 }
 
 fn timer_reset(timer: &mut Value) {
@@ -34,7 +33,11 @@ fn timer_reset(timer: &mut Value) {
 
 fn timer_elapsed_ms(timer: &Value, now: &jiff::ZonedDateTime) -> Option<i64> {
     let started = crate::clock::parse_iso(timer["startedAt"].as_str().unwrap_or(""))?;
-    Some(now.timestamp().duration_since(started.timestamp()).as_millis() as i64)
+    Some(
+        now.timestamp()
+            .duration_since(started.timestamp())
+            .as_millis() as i64,
+    )
 }
 
 /// Retroactive startedAt: resume keeps elapsed/remaining.
@@ -50,8 +53,7 @@ fn timer_start(timer: &mut Value, mode: &str, now: &jiff::ZonedDateTime) {
     // elapsedMillis of the finished run must not win over the reset
     // (it re-anchored in the past and the timer was born expired).
     if mode == "timer"
-        && (timer["status"] == "waiting"
-            || timer["remainingSeconds"].as_i64().unwrap_or(0) <= 0)
+        && (timer["status"] == "waiting" || timer["remainingSeconds"].as_i64().unwrap_or(0) <= 0)
     {
         timer["remainingSeconds"] = timer["durationSeconds"].clone();
         timer["elapsedSeconds"] = json!(0);
@@ -64,16 +66,23 @@ fn timer_start(timer: &mut Value, mode: &str, now: &jiff::ZonedDateTime) {
     // duration until it catches up. Clamping it lost part of the adjust.
     let already_ms = match timer["elapsedMillis"].as_i64() {
         Some(ms) => ms,
-        None => (if mode == "stopwatch" {
-            timer["elapsedSeconds"].as_i64().unwrap_or(0)
-        } else {
-            timer["durationSeconds"].as_i64().unwrap_or(0)
-                - timer["remainingSeconds"].as_i64().unwrap_or(0)
-        }) * 1000,
+        None => {
+            (if mode == "stopwatch" {
+                timer["elapsedSeconds"].as_i64().unwrap_or(0)
+            } else {
+                timer["durationSeconds"].as_i64().unwrap_or(0)
+                    - timer["remainingSeconds"].as_i64().unwrap_or(0)
+            }) * 1000
+        }
     };
-    let already_ms = if mode == "stopwatch" { already_ms.max(0) } else { already_ms };
+    let already_ms = if mode == "stopwatch" {
+        already_ms.max(0)
+    } else {
+        already_ms
+    };
     timer["startedAt"] = json!(crate::clock::iso_frac(
-        &(now - jiff::SignedDuration::from_millis(already_ms))));
+        &(now - jiff::SignedDuration::from_millis(already_ms))
+    ));
     timer["elapsedMillis"] = json!(already_ms);
     timer["zeroAt"] = json!("");
     timer["status"] = json!("running");
@@ -87,7 +96,11 @@ fn timer_pause(timer: &mut Value, mode: &str, now: &jiff::ZonedDateTime) {
     // for resume; flooring to integer seconds here would hand back up
     // to 1 s on every pause, accumulating over a long meeting.
     if let Some(elapsed_ms) = timer_elapsed_ms(timer, now) {
-        let elapsed_ms = if mode == "stopwatch" { elapsed_ms.max(0) } else { elapsed_ms };
+        let elapsed_ms = if mode == "stopwatch" {
+            elapsed_ms.max(0)
+        } else {
+            elapsed_ms
+        };
         timer["elapsedMillis"] = json!(elapsed_ms);
         let elapsed = elapsed_ms.div_euclid(1000);
         if mode == "stopwatch" {
@@ -114,14 +127,19 @@ fn timer_adjust(timer: &mut Value, mode: &str, v: i64, now: &jiff::ZonedDateTime
         if let Some(elapsed_ms) = timer_elapsed_ms(timer, now) {
             // Stopwatch: +v means more elapsed. Countdown: +v means more
             // remaining, i.e. less elapsed.
-            let delta_ms = if mode == "stopwatch" { v * 1000 } else { -v * 1000 };
+            let delta_ms = if mode == "stopwatch" {
+                v * 1000
+            } else {
+                -v * 1000
+            };
             let new_elapsed_ms = if mode == "stopwatch" {
                 (elapsed_ms + delta_ms).max(0)
             } else {
                 (elapsed_ms + delta_ms).min(duration * 1000)
             };
             timer["startedAt"] = json!(crate::clock::iso_frac(
-                &(now - jiff::SignedDuration::from_millis(new_elapsed_ms))));
+                &(now - jiff::SignedDuration::from_millis(new_elapsed_ms))
+            ));
             timer["elapsedMillis"] = json!(new_elapsed_ms);
             timer["elapsedSeconds"] = json!(new_elapsed_ms.div_euclid(1000));
             timer["remainingSeconds"] = json!(if mode == "stopwatch" {
@@ -133,7 +151,8 @@ fn timer_adjust(timer: &mut Value, mode: &str, v: i64, now: &jiff::ZonedDateTime
         }
     }
     // Paused/idle: adjust the precise count too, so resume stays exact.
-    let base_ms = timer["elapsedMillis"].as_i64()
+    let base_ms = timer["elapsedMillis"]
+        .as_i64()
         .unwrap_or_else(|| timer["elapsedSeconds"].as_i64().unwrap_or(0) * 1000);
     if mode == "stopwatch" {
         let elapsed_ms = (base_ms + v * 1000).max(0);
@@ -143,20 +162,40 @@ fn timer_adjust(timer: &mut Value, mode: &str, v: i64, now: &jiff::ZonedDateTime
     } else if mode == "timer" {
         let remaining_ms = (duration * 1000 - base_ms + v * 1000).max(0);
         timer["elapsedMillis"] = json!(duration * 1000 - remaining_ms);
-        timer["elapsedSeconds"] = json!(timer["elapsedMillis"].as_i64().unwrap_or(0).div_euclid(1000));
+        timer["elapsedSeconds"] = json!(timer["elapsedMillis"]
+            .as_i64()
+            .unwrap_or(0)
+            .div_euclid(1000));
         timer["remainingSeconds"] = json!((remaining_ms + 999) / 1000);
     }
 }
 
+/// A card duration/adjust only becomes the pre-meeting countdown plan
+/// when the operator sets it before the meeting (idle/complete, or the
+/// countdown segment itself). Mid-meeting card use (a part timer, the
+/// closing-comments card) must never rewrite next meeting's countdown:
+/// it clears any stale explicit flag instead.
+fn pre_meeting_explicit_applies(state: &Value) -> bool {
+    let timeline = &state["operation"]["timeline"];
+    matches!(timeline["phase"].as_str(), None | Some("" | "idle" | "complete"))
+        || timeline["activeItemId"].as_str() == Some("pre-meeting-timer")
+}
+
 pub async fn timer(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoResponse {
-    let body: Value = match serde_json::from_slice(&raw) { Ok(v) => v, Err(_) => return error("Corpo da solicitação inválido.").into_response() };
+    let body: Value = match serde_json::from_slice(&raw) {
+        Ok(v) => v,
+        Err(_) => return error("Corpo da solicitação inválido.").into_response(),
+    };
     let action = body["action"].as_str().unwrap_or("reset").to_string();
     let value = body.get("value").cloned();
     // Validate before mutating, mirroring PowerShell error messages.
     match action.as_str() {
         "start" | "pause" | "reset" | "autoCover" => {}
         "displayMode" => {
-            if !matches!(value.as_ref().and_then(Value::as_str), Some("timer" | "stopwatch" | "clock")) {
+            if !matches!(
+                value.as_ref().and_then(Value::as_str),
+                Some("timer" | "stopwatch" | "clock")
+            ) {
                 return error("Modo de relógio inválido.").into_response();
             }
         }
@@ -170,69 +209,102 @@ pub async fn timer(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoRes
         },
         _ => return error("Ação de temporizador inválida.").into_response(),
     }
-    let state = app.store.update(|state| {
-        let now = crate::clock::steady_now();
-        // Only the first stopwatch start arms the timeline (and shows the
-        // cover). Card-timer pause/reset/duration never touch the timeline.
-        if action == "start" {
-            crate::timeline::start_for_timer(state, now.clone(), &guid());
-        }
-        // Pausing/resetting before the delayed cover appears cancels it.
-        if matches!(action.as_str(), "pause" | "reset" | "displayMode" | "setDuration") {
-            crate::timeline::cancel_pending_cover(state);
-        }
-        let timer = &mut state["timer"];
-        let mode = timer["displayMode"].as_str().unwrap_or("timer").to_string();
-        match action.as_str() {
-            "start" => {
-                if mode == "clock" {
-                    timer["status"] = json!("idle");
-                } else {
-                    timer_start(timer, &mode, &now);
+    let state = app
+        .store
+        .update(|state| {
+            let now = crate::clock::steady_now();
+            // Only the first stopwatch start arms the timeline (and shows the
+            // cover). Card-timer pause/reset/duration never touch the timeline.
+            if action == "start" {
+                crate::timeline::start_for_timer(state, now.clone(), &guid());
+            }
+            // Pausing/resetting before the delayed cover appears cancels it.
+            if matches!(
+                action.as_str(),
+                "pause" | "reset" | "displayMode" | "setDuration"
+            ) {
+                crate::timeline::cancel_pending_cover(state);
+            }
+            let explicit_applies = pre_meeting_explicit_applies(state);
+            let timer = &mut state["timer"];
+            let mode = timer["displayMode"].as_str().unwrap_or("timer").to_string();
+            match action.as_str() {
+                "start" => {
+                    if mode == "clock" {
+                        timer["status"] = json!("idle");
+                    } else {
+                        timer_start(timer, &mode, &now);
+                    }
                 }
-            }
-            "pause" => {
-                timer_pause(timer, &mode, &now);
-            }
-            "reset" => timer_reset(timer),
-            "displayMode" => {
-                timer["displayMode"] = value.clone().unwrap_or(json!("timer"));
-                timer_reset(timer);
-            }
-            "setDuration" => {
-                let v = value.as_ref().and_then(Value::as_i64).unwrap_or(300);
-                timer["durationSeconds"] = json!(v);
-                if body["explicit"] == true {
-                    timer["preMeetingExplicit"] = json!(true);
+                "pause" => {
+                    timer_pause(timer, &mode, &now);
                 }
-                timer_reset(timer);
-            }
-            "adjust" => {
-                let v = value.as_ref().and_then(Value::as_i64).unwrap_or(0);
-                if body["explicit"] == true {
-                    timer["preMeetingExplicit"] = json!(true);
+                "reset" => timer_reset(timer),
+                "displayMode" => {
+                    timer["displayMode"] = value.clone().unwrap_or(json!("timer"));
+                    timer_reset(timer);
                 }
-                timer_adjust(timer, &mode, v, &now);
-            }
-            "autoCover" => {
-                if let Some(v) = &value {
-                    timer["autoCover"] = json!(v.as_bool().unwrap_or(false));
+                "setDuration" => {
+                    let v = value.as_ref().and_then(Value::as_i64).unwrap_or(300);
+                    timer["durationSeconds"] = json!(v);
+                    if body["explicit"] == true {
+                        timer["preMeetingExplicit"] = json!(explicit_applies);
+                    } else if body["explicit"] == false {
+                        timer["preMeetingExplicit"] = json!(false);
+                    }
+                    timer_reset(timer);
                 }
+                "adjust" => {
+                    let v = value.as_ref().and_then(Value::as_i64).unwrap_or(0);
+                    if body["explicit"] == true {
+                        timer["preMeetingExplicit"] = json!(explicit_applies);
+                    } else if body["explicit"] == false {
+                        timer["preMeetingExplicit"] = json!(false);
+                    }
+                    timer_adjust(timer, &mode, v, &now);
+                }
+                "autoCover" => {
+                    if let Some(v) = &value {
+                        timer["autoCover"] = json!(v.as_bool().unwrap_or(false));
+                    }
+                }
+                _ => {}
             }
-            _ => {}
-        }
-    }).await;
+            // The timeline segment must show the explicit countdown
+            // right away (panel/remote label), not the stale plan.
+            if matches!(action.as_str(), "setDuration" | "adjust")
+                && explicit_applies
+                && !state["meeting"].is_null()
+            {
+                crate::timeline::sync_schedule(state, &[], "Comentários iniciais");
+            }
+        })
+        .await;
     Json(json!({"ok": true, "state": state})).into_response()
 }
 
 pub async fn notification(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoResponse {
-    let body: Value = match serde_json::from_slice(&raw) { Ok(v) => v, Err(_) => return error("Corpo da solicitação inválido.").into_response() };
-    let message: String = body["message"].as_str().unwrap_or("").trim().chars().take(220).collect();
+    let body: Value = match serde_json::from_slice(&raw) {
+        Ok(v) => v,
+        Err(_) => return error("Corpo da solicitação inválido.").into_response(),
+    };
+    let message: String = body["message"]
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(220)
+        .collect();
     if message.is_empty() {
         return error("A notificação precisa ter uma mensagem.").into_response();
     }
-    let id_raw: String = body["id"].as_str().unwrap_or("").chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').take(80).collect();
+    let id_raw: String = body["id"]
+        .as_str()
+        .unwrap_or("")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .take(80)
+        .collect();
     let entry = json!({
         "id": if id_raw.is_empty() { guid() } else { id_raw },
         "message": message,
@@ -242,22 +314,89 @@ pub async fn notification(State(app): State<Arc<AppState>>, raw: Bytes) -> impl 
         "timestamp": now_iso(),
     });
     let entry_clone = entry.clone();
-    app.store.update(|state| {
-        let list = state["notifications"].as_array_mut().cloned().unwrap_or_default();
-        let mut list: Vec<Value> = list.into_iter().filter(|n| n["id"] != entry_clone["id"]).collect();
-        list.push(entry_clone);
-        let start = list.len().saturating_sub(100);
-        state["notifications"] = Value::Array(list[start..].to_vec());
-    }).await;
+    app.store
+        .update(|state| {
+            let list = state["notifications"]
+                .as_array_mut()
+                .cloned()
+                .unwrap_or_default();
+            let mut list: Vec<Value> = list
+                .into_iter()
+                .filter(|n| n["id"] != entry_clone["id"])
+                .collect();
+            list.push(entry_clone);
+            let start = list.len().saturating_sub(100);
+            state["notifications"] = Value::Array(list[start..].to_vec());
+        })
+        .await;
     Json(json!({"ok": true, "notification": entry})).into_response()
 }
 
 fn trunc_text(value: &Value, max: usize) -> String {
-    value.as_str().unwrap_or("").trim().chars().take(max).collect()
+    value
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(max)
+        .collect()
+}
+
+/// A lower-third slot with neither name nor description is a blank
+/// card on the TV: it never goes on air.
+pub fn speaker_slot_has_text(state: &Value, index: i64) -> bool {
+    let slot = &state["overlay"]["speakers"][index as usize];
+    ["name", "description"].iter().any(|field| {
+        slot[field].as_str().is_some_and(|v| !v.trim().is_empty())
+    })
+}
+
+/// Resulting on-air lower thirds for a toggle/set, blank slots
+/// filtered out. `newly_aired` tells whether a card actually enters
+/// the air — only then may the video stop (hiding lower thirds, or
+/// tapping a blank slot, must never kill the song/media on air).
+pub fn speaker_air_indices(
+    state: &Value,
+    requested: Option<&[i64]>,
+    toggle: Option<i64>,
+) -> (Vec<i64>, bool) {
+    let current: Vec<i64> = state["overlay"]["activeSpeakerIndices"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_i64)
+                .filter(|i| (0..=3).contains(i))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut indices: Vec<i64> = match (requested, toggle) {
+        (Some(list), _) => list
+            .iter()
+            .copied()
+            .filter(|i| (0..=3).contains(i) && speaker_slot_has_text(state, *i))
+            .collect(),
+        (None, Some(idx)) => {
+            let mut v = current.clone();
+            if v.contains(&idx) {
+                v.retain(|i| *i != idx);
+            } else if speaker_slot_has_text(state, idx) {
+                v.push(idx);
+            }
+            v
+        }
+        (None, None) => current.clone(),
+    };
+    indices.sort_unstable();
+    indices.dedup();
+    let newly_aired = indices.iter().any(|i| !current.contains(i));
+    (indices, newly_aired)
 }
 
 pub async fn speaker(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoResponse {
-    let body: Value = match serde_json::from_slice(&raw) { Ok(v) => v, Err(_) => return error("Corpo da solicitação inválido.").into_response() };
+    let body: Value = match serde_json::from_slice(&raw) {
+        Ok(v) => v,
+        Err(_) => return error("Corpo da solicitação inválido.").into_response(),
+    };
     let is_set = body["action"] == "set";
     // Editing a slot (mobile 1:1 with the panel editors) and the LT
     // layout preferences never touch the air: no stop_video, no
@@ -268,79 +407,100 @@ pub async fn speaker(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoR
         if body["action"] == "update" && !matches!(index, Some(0..=3)) {
             return error("O slot do lower third é inválido.").into_response();
         }
-        let state = app.store.update(|state| {
-            if body["action"] == "layout" {
-                let settings = &mut state["settings"];
-                if matches!(body["speakerSlotCount"].as_i64(), Some(2 | 4)) {
-                    settings["speakerSlotCount"] = body["speakerSlotCount"].clone();
+        let state = app
+            .store
+            .update(|state| {
+                if body["action"] == "layout" {
+                    let settings = &mut state["settings"];
+                    if matches!(body["speakerSlotCount"].as_i64(), Some(2 | 4)) {
+                        settings["speakerSlotCount"] = body["speakerSlotCount"].clone();
+                    }
+                    if matches!(body["lowerThirdLayout"].as_str(), Some("split" | "manual")) {
+                        settings["lowerThirdLayout"] = body["lowerThirdLayout"].clone();
+                    }
+                    if matches!(body["lowerThirdLongName"].as_str(), Some("shrink" | "grow")) {
+                        settings["lowerThirdLongName"] = body["lowerThirdLongName"].clone();
+                    }
+                    if let Some(positions) = body["speakerPositions"].as_array() {
+                        let normalized: Vec<Value> = (0..4)
+                            .map(|i| match positions.get(i).and_then(Value::as_str) {
+                                Some(p @ ("left" | "center" | "right")) => json!(p),
+                                _ => json!("center"),
+                            })
+                            .collect();
+                        settings["speakerPositions"] = json!(normalized);
+                    }
+                    return;
                 }
-                if matches!(body["lowerThirdLayout"].as_str(), Some("split" | "manual")) {
-                    settings["lowerThirdLayout"] = body["lowerThirdLayout"].clone();
+                let idx = index.unwrap_or(0) as usize;
+                if !state["overlay"]["speakers"].is_array() {
+                    state["overlay"]["speakers"] = json!([{}, {}, {}, {}]);
                 }
-                if matches!(body["lowerThirdLongName"].as_str(), Some("shrink" | "grow")) {
-                    settings["lowerThirdLongName"] = body["lowerThirdLongName"].clone();
+                while state["overlay"]["speakers"]
+                    .as_array()
+                    .is_some_and(|a| a.len() < 4)
+                {
+                    state["overlay"]["speakers"]
+                        .as_array_mut()
+                        .expect("array")
+                        .push(json!({}));
                 }
-                if let Some(positions) = body["speakerPositions"].as_array() {
-                    let normalized: Vec<Value> = (0..4).map(|i| {
-                        match positions.get(i).and_then(Value::as_str) {
-                            Some(p @ ("left" | "center" | "right")) => json!(p),
-                            _ => json!("center"),
-                        }
-                    }).collect();
-                    settings["speakerPositions"] = json!(normalized);
+                let slot = &mut state["overlay"]["speakers"][idx];
+                if body.get("name").is_some() {
+                    slot["name"] = json!(trunc_text(&body["name"], 90));
                 }
-                return;
-            }
-            let idx = index.unwrap_or(0) as usize;
-            if !state["overlay"]["speakers"].is_array() {
-                state["overlay"]["speakers"] = json!([{}, {}, {}, {}]);
-            }
-            while state["overlay"]["speakers"].as_array().is_some_and(|a| a.len() < 4) {
-                state["overlay"]["speakers"].as_array_mut().expect("array").push(json!({}));
-            }
-            let slot = &mut state["overlay"]["speakers"][idx];
-            if body.get("name").is_some() { slot["name"] = json!(trunc_text(&body["name"], 90)); }
-            if body.get("description").is_some() {
-                slot["description"] = json!(trunc_text(&body["description"], 160));
-            }
-            if let Some(show) = body["showDescription"].as_bool() {
-                slot["showDescription"] = json!(show);
-            }
-            // Keep the legacy single-speaker mirror in step when the
-            // edited slot is the active one (update.rs does the same).
-            if state["overlay"]["activeSpeakerIndex"].as_i64() == Some(idx as i64) {
-                for field in ["name", "description", "showDescription"] {
-                    state["overlay"]["speaker"][field] =
-                        state["overlay"]["speakers"][idx][field].clone();
+                if body.get("description").is_some() {
+                    slot["description"] = json!(trunc_text(&body["description"], 160));
                 }
-            }
-        }).await;
+                if let Some(show) = body["showDescription"].as_bool() {
+                    slot["showDescription"] = json!(show);
+                }
+                // Keep the legacy single-speaker mirror in step when the
+                // edited slot is the active one (update.rs does the same).
+                if state["overlay"]["activeSpeakerIndex"].as_i64() == Some(idx as i64) {
+                    for field in ["name", "description", "showDescription"] {
+                        state["overlay"]["speaker"][field] =
+                            state["overlay"]["speakers"][idx][field].clone();
+                    }
+                }
+            })
+            .await;
         return Json(json!({"ok": true, "state": state})).into_response();
     }
     let index = body["index"].as_i64();
     if !is_set && !matches!(index, Some(0..=3)) {
         return error("O slot do lower third é inválido.").into_response();
     }
-    let state = app.store.update(|state| {
-        stop_video(state);
-        let overlay = &mut state["overlay"];
-        let mut indices: Vec<i64> = if is_set {
-            let mut v: Vec<i64> = body["indices"].as_array().map(|a| a.iter()
-                .filter_map(Value::as_i64).filter(|i| (0..=3).contains(i)).collect()).unwrap_or_default();
-            v.sort_unstable(); v.dedup(); v
-        } else {
-            let idx = index.unwrap_or(0);
-            let mut v: Vec<i64> = overlay["activeSpeakerIndices"].as_array()
-                .map(|a| a.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
-            if v.contains(&idx) { v.retain(|i| *i != idx); } else { v.push(idx); }
-            v.sort_unstable(); v
-        };
-        let active = if is_set { *indices.last().unwrap_or(&0) } else { index.unwrap_or(0) };
-        overlay["activeSpeakerIndices"] = json!(indices);
-        overlay["activeSpeakerIndex"] = json!(active);
-        if !indices.is_empty() { overlay["visible"] = json!(false); }
-        indices.clear();
-    }).await;
+    let requested: Vec<i64> = body["indices"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_i64).collect())
+        .unwrap_or_default();
+    let state = app
+        .store
+        .update(|state| {
+            let (indices, newly_aired) = if is_set {
+                speaker_air_indices(state, Some(&requested), None)
+            } else {
+                speaker_air_indices(state, None, Some(index.unwrap_or(0)))
+            };
+            // Only a card entering the air takes the scene (and stops
+            // the video); hiding lower thirds never kills the media.
+            if newly_aired {
+                stop_video(state);
+            }
+            let active = if is_set {
+                *indices.last().unwrap_or(&0)
+            } else {
+                index.unwrap_or(0)
+            };
+            let overlay = &mut state["overlay"];
+            overlay["activeSpeakerIndices"] = json!(indices);
+            overlay["activeSpeakerIndex"] = json!(active);
+            if !indices.is_empty() {
+                overlay["visible"] = json!(false);
+            }
+        })
+        .await;
     Json(json!({"ok": true, "state": state})).into_response()
 }
 
@@ -381,17 +541,28 @@ pub async fn video_state(
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     payload.to_string().hash(&mut hasher);
     let etag = format!("\"video-{:x}\"", hasher.finish());
-    let if_none_match = headers.get("if-none-match")
-        .and_then(|value| value.to_str().ok()).unwrap_or("");
+    let if_none_match = headers
+        .get("if-none-match")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
     if if_none_match == etag || if_none_match == "*" {
-        return (StatusCode::NOT_MODIFIED,
-            [(axum::http::header::ETAG, etag),
-             (axum::http::header::CONTENT_TYPE, "application/json; charset=utf-8".to_string())],
-            "").into_response();
+        return (
+            StatusCode::NOT_MODIFIED,
+            [
+                (axum::http::header::ETAG, etag),
+                (
+                    axum::http::header::CONTENT_TYPE,
+                    "application/json; charset=utf-8".to_string(),
+                ),
+            ],
+            "",
+        )
+            .into_response();
     }
     let server_now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64).unwrap_or(0);
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
     let mut payload = payload;
     payload["serverNow"] = json!(server_now);
     ([(axum::http::header::ETAG, etag)], Json(payload)).into_response()
@@ -400,28 +571,49 @@ pub async fn video_state(
 /// One tick against `state`, mirroring Update-Timer (Timer.ps1) order:
 /// timer count / zero (completing the timeline segment) / auto-cover,
 /// then preparation-if-due, song sync and song preparation on every tick,
-/// whatever the timer status. Returns true when anything changed.
+/// whatever the timer status. Returns what changed: only the displayed
+/// second (`Quiet`, no revision/SSE/persist — NET-02) or anything a
+/// client must see now (`Full`).
 /// Status and timestamps are read from the state passed in, so calling
 /// this inside `store.update` revalidates against operator actions
 /// (pause/reset) that landed after the snapshot was taken.
-fn tick_once(state: &mut Value, now: jiff::ZonedDateTime, session_id: &str) -> bool {
+fn tick_once(
+    state: &mut Value,
+    now: jiff::ZonedDateTime,
+    session_id: &str,
+) -> crate::store::TickOutcome {
+    use crate::store::TickOutcome;
     let mut changed = false;
+    let mut quiet = false;
     let status = state["timer"]["status"].as_str().unwrap_or("").to_string();
     if status == "running" {
-        let started = state["timer"]["startedAt"].as_str().unwrap_or("").to_string();
+        let started = state["timer"]["startedAt"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
         match crate::clock::parse_iso(&started) {
             Some(started_at) => {
-                let mode = state["timer"]["displayMode"].as_str().unwrap_or("timer").to_string();
+                let mode = state["timer"]["displayMode"]
+                    .as_str()
+                    .unwrap_or("timer")
+                    .to_string();
                 let duration = state["timer"]["durationSeconds"].as_i64().unwrap_or(300);
                 // Countdown elapsed can be negative after a +adjust
                 // early on; remaining then exceeds the duration.
-                let elapsed_ms = now.timestamp().duration_since(started_at.timestamp()).as_millis() as i64;
+                let elapsed_ms = now
+                    .timestamp()
+                    .duration_since(started_at.timestamp())
+                    .as_millis() as i64;
                 let elapsed = if mode == "stopwatch" {
                     (elapsed_ms / 1000).max(0)
                 } else {
                     elapsed_ms.div_euclid(1000)
                 };
-                let remaining = if mode == "stopwatch" { elapsed } else { (duration - elapsed).max(0) };
+                let remaining = if mode == "stopwatch" {
+                    elapsed
+                } else {
+                    (duration - elapsed).max(0)
+                };
                 if state["timer"]["remainingSeconds"].as_i64() != Some(remaining)
                     || state["timer"]["elapsedSeconds"].as_i64() != Some(elapsed)
                 {
@@ -430,7 +622,7 @@ fn tick_once(state: &mut Value, now: jiff::ZonedDateTime, session_id: &str) -> b
                     // Ms-precise base for overlay/remote anchors; only
                     // written on the per-second change, no extra bumps.
                     state["timer"]["elapsedMillis"] = json!(elapsed_ms);
-                    changed = true;
+                    quiet = true;
                 }
                 if remaining <= 0 && mode == "timer" {
                     state["timer"]["status"] = json!("waiting");
@@ -451,7 +643,10 @@ fn tick_once(state: &mut Value, now: jiff::ZonedDateTime, session_id: &str) -> b
             }
         }
     } else if status == "waiting" {
-        let delay = state["settings"]["autoCoverDelaySeconds"].as_i64().unwrap_or(5).clamp(0, 120);
+        let delay = state["settings"]["autoCoverDelaySeconds"]
+            .as_i64()
+            .unwrap_or(5)
+            .clamp(0, 120);
         let zero_at = state["timer"]["zeroAt"].as_str().unwrap_or("").to_string();
         // Missing/unparseable zeroAt (legacy state) restarts the wait
         // instead of showing the cover immediately.
@@ -485,26 +680,30 @@ fn tick_once(state: &mut Value, now: jiff::ZonedDateTime, session_id: &str) -> b
     changed |= crate::timeline::apply_preparation_if_due(state, now_fixed.clone(), session_id);
     changed |= crate::timeline::sync_song_with_video(state, now_fixed.clone());
     changed |= crate::timeline::apply_song_preparation(state, now_fixed);
-    changed
+    if changed {
+        TickOutcome::Full
+    } else if quiet {
+        TickOutcome::Quiet
+    } else {
+        TickOutcome::None
+    }
 }
 
-/// Timer tick (250 ms): startedAt is the source of truth; revision bumps
-/// only when a displayed second or the timeline changes. The snapshot is
-/// preflighted on a clone so idle ticks never write; the real mutation
-/// re-runs `tick_once` inside the update lock, revalidating status there.
+/// Timer tick (250 ms): startedAt is the source of truth. Runs inside
+/// the store lock (ENG-03: no whole-state clone per tick, idle or not);
+/// a displayed-second change is quiet (NET-02: no revision bump, no
+/// full-state SSE per second, no persist — clients extrapolate from
+/// the anchor), anything else publishes and persists as before.
 pub async fn timer_tick(app: Arc<AppState>) {
     let mut interval = tokio::time::interval(std::time::Duration::from_millis(250));
     loop {
         interval.tick().await;
-        let now = crate::clock::steady_now();
         let session_id = guid();
-        let mut probe = app.store.snapshot().await;
-        if !tick_once(&mut probe, now, &session_id) {
-            continue;
-        }
-        app.store.update(|state| {
-            tick_once(state, crate::clock::steady_now(), &session_id);
-        }).await;
+        app.store
+            .update_tick(|state| {
+                tick_once(state, crate::clock::steady_now(), &session_id)
+            })
+            .await;
     }
 }
 
@@ -513,8 +712,8 @@ mod tests {
     use super::*;
 
     fn waiting_state(auto_cover: Value) -> Value {
-        let zero = crate::clock::iso_frac(
-            &(crate::clock::now() - jiff::SignedDuration::from_secs(6)));
+        let zero =
+            crate::clock::iso_frac(&(crate::clock::now() - jiff::SignedDuration::from_secs(6)));
         json!({
             "timer": {"status": "waiting", "zeroAt": zero, "durationSeconds": 60,
                       "remainingSeconds": 0, "elapsedSeconds": 60, "autoCover": auto_cover},
@@ -531,7 +730,7 @@ mod tests {
             if state["timer"]["autoCover"].is_null() {
                 state["timer"].as_object_mut().unwrap().remove("autoCover");
             }
-            assert!(tick_once(&mut state, crate::clock::now(), "s"));
+            assert_ne!(tick_once(&mut state, crate::clock::now(), "s"), crate::store::TickOutcome::None);
             assert_eq!(state["overlay"]["visible"], true);
             assert_eq!(state["overlay"]["mode"], "cover");
             assert_eq!(state["timer"]["status"], "idle");
@@ -539,21 +738,84 @@ mod tests {
         // Image on air during the wait: auto-cover must not steal it.
         let mut state = waiting_state(json!(true));
         state["overlay"] = json!({"visible": true, "mode": "image", "activeSpeakerIndices": []});
-        assert!(tick_once(&mut state, crate::clock::now(), "s"));
+        assert_ne!(tick_once(&mut state, crate::clock::now(), "s"), crate::store::TickOutcome::None);
         assert_eq!(state["overlay"]["mode"], "image");
         assert_eq!(state["overlay"]["visible"], true);
         assert_eq!(state["timer"]["status"], "idle");
         let mut state = waiting_state(json!(false));
-        assert!(tick_once(&mut state, crate::clock::now(), "s"));
+        assert_ne!(tick_once(&mut state, crate::clock::now(), "s"), crate::store::TickOutcome::None);
         assert_eq!(state["overlay"]["visible"], false);
         // Legacy waiting without zeroAt waits the delay, never jumps.
         let mut state = waiting_state(json!(true));
         state["timer"]["zeroAt"] = json!("");
-        assert!(tick_once(&mut state, crate::clock::now(), "s"));
+        assert_ne!(tick_once(&mut state, crate::clock::now(), "s"), crate::store::TickOutcome::None);
         assert_eq!(state["overlay"]["visible"], false);
         assert_eq!(state["timer"]["status"], "waiting");
         assert!(!state["timer"]["zeroAt"].as_str().unwrap_or("").is_empty());
     }
+    #[test]
+    fn explicit_card_only_counts_before_the_meeting() {
+        let mk = |phase: &str, active: &str| json!({"operation": {"timeline":
+            {"phase": phase, "activeItemId": active}}});
+        assert!(pre_meeting_explicit_applies(&mk("idle", "")));
+        assert!(pre_meeting_explicit_applies(&mk("complete", "")));
+        assert!(pre_meeting_explicit_applies(&mk("running", "pre-meeting-timer")));
+        assert!(!pre_meeting_explicit_applies(&mk("running", "p1")));
+        assert!(!pre_meeting_explicit_applies(&mk("ready", "closing-comments")));
+        assert!(!pre_meeting_explicit_applies(&mk("media", "official-song:0:49")));
+    }
+
+    #[test]
+    fn blank_lower_third_never_airs_and_hiding_never_stops_video() {
+        let state = json!({"overlay": {
+            "speakers": [{"name": "Irmao A"}, {"name": "", "description": ""},
+                         {"name": " ", "description": "Leitura"}, {}],
+            "activeSpeakerIndices": []}});
+        // Blank slot toggle: nothing airs, video untouched.
+        assert_eq!(speaker_air_indices(&state, None, Some(1)), (vec![], false));
+        assert_eq!(speaker_air_indices(&state, None, Some(3)), (vec![], false));
+        // Description-only airs; set filters blanks.
+        assert_eq!(speaker_air_indices(&state, None, Some(2)), (vec![2], true));
+        assert_eq!(
+            speaker_air_indices(&state, Some(&[0, 1, 2]), None),
+            (vec![0, 2], true)
+        );
+        // Hiding (set [] / toggle off) airs nothing new: no stop_video.
+        let mut on = state.clone();
+        on["overlay"]["activeSpeakerIndices"] = json!([0, 2]);
+        assert_eq!(speaker_air_indices(&on, Some(&[]), None), (vec![], false));
+        assert_eq!(speaker_air_indices(&on, None, Some(0)), (vec![2], false));
+        // Re-setting the same cards is not a new airing either.
+        assert_eq!(
+            speaker_air_indices(&on, Some(&[0, 2]), None),
+            (vec![0, 2], false)
+        );
+    }
+
+    #[test]
+    fn tick_second_flip_is_quiet_idle_is_none() {
+        use crate::store::TickOutcome;
+        // NET-02: a running timer whose displayed second flips is
+        // Quiet (no revision/SSE/persist); reaching zero is Full.
+        let now = crate::clock::now();
+        let started = crate::clock::iso_frac(&(now.clone() - jiff::SignedDuration::from_secs(10)));
+        let mut state = json!({
+            "timer": {"status": "running", "displayMode": "timer",
+                      "durationSeconds": 300, "remainingSeconds": 291,
+                      "elapsedSeconds": 9, "elapsedMillis": 9000,
+                      "startedAt": started, "zeroAt": ""},
+            "settings": {},
+            "overlay": {"visible": true, "mode": "timer", "activeSpeakerIndices": []}
+        });
+        assert_eq!(tick_once(&mut state, now.clone(), "s"), TickOutcome::Quiet);
+        assert_eq!(state["timer"]["elapsedSeconds"], 10);
+        // Same second again: nothing moves.
+        assert_eq!(tick_once(&mut state, now.clone(), "s"), TickOutcome::None);
+        // Idle timer, nothing due: None (no clone, no write).
+        state["timer"]["status"] = json!("idle");
+        assert_eq!(tick_once(&mut state, now, "s"), TickOutcome::None);
+    }
+
     /// Long-meeting simulation on a fake clock: ~2 h of timeline +
     /// card timer with PC clock steps (+1 h, -30 min), pauses and
     /// ±1 min adjustments. Counting must follow monotonic time only.
@@ -590,7 +852,10 @@ mod tests {
         let base_ms = base.timestamp().as_millisecond();
         let mut sim = Sim {
             steady: SteadyClock::new(base_ms, 0),
-            base, base_ms, wall_ms: base_ms, mono_ms: 0,
+            base,
+            base_ms,
+            wall_ms: base_ms,
+            mono_ms: 0,
         };
         let mut st = json!({
             "settings": {"timelineEnabled": true, "timelineAutomatic": true,
@@ -628,14 +893,22 @@ mod tests {
             "sessionId": "vid1", "duration": 200, "currentTime": 0,
             "playing": true, "status": "loading", "sourceId": "song-open"});
         let media = json!({"role": "song", "number": 49, "occurrence": 0, "sourceId": "song-open"});
-        assert!(timeline::set_automatic_media(&mut st, &media, sim.now(), "sess"));
+        assert!(timeline::set_automatic_media(
+            &mut st,
+            &media,
+            sim.now(),
+            "sess"
+        ));
         sim.advance(200);
         assert_eq!(timeline::elapsed_seconds(&st, &sim.now()), 200);
         st["overlay"]["video"]["currentTime"] = json!(200);
         st["overlay"]["video"]["status"] = json!("playing");
         assert!(timeline::sync_song_with_video(&mut st, sim.now()));
         // Song ended: 1 min opening comments auto-start; PC clock +1 h.
-        assert_eq!(st["operation"]["timeline"]["activeItemId"], "opening-comments");
+        assert_eq!(
+            st["operation"]["timeline"]["activeItemId"],
+            "opening-comments"
+        );
         assert_eq!(st["operation"]["timeline"]["phase"], "running");
         sim.advance(30);
         sim.step_pc_clock(3600);
@@ -648,7 +921,11 @@ mod tests {
         // Part counts only off-overlay; clock steps -30 min mid-part.
         st["overlay"]["mode"] = json!("part");
         st["overlay"]["selectedPartId"] = json!("p1");
-        assert!(timeline::start_part_timer_after_hide(&mut st, sim.now(), "sess"));
+        assert!(timeline::start_part_timer_after_hide(
+            &mut st,
+            sim.now(),
+            "sess"
+        ));
         sim.advance(300);
         sim.step_pc_clock(-1800);
         sim.advance(300);
@@ -660,26 +937,54 @@ mod tests {
 
         // Part back on the overlay freezes; off again resumes, and
         // switching to the next part completes it with real elapsed.
-        assert!(timeline::set_active_event(&mut st, "p1", Some("ready"), true, sim.now(), "sess"));
+        assert!(timeline::set_active_event(
+            &mut st,
+            "p1",
+            Some("ready"),
+            true,
+            sim.now(),
+            "sess"
+        ));
         sim.advance(180);
         assert_eq!(timeline::elapsed_seconds(&st, &sim.now()), 600);
-        assert!(timeline::set_active_event(&mut st, "p1", Some("running"), true, sim.now(), "sess"));
+        assert!(timeline::set_active_event(
+            &mut st,
+            "p1",
+            Some("running"),
+            true,
+            sim.now(),
+            "sess"
+        ));
         sim.advance(60);
         assert_eq!(timeline::elapsed_seconds(&st, &sim.now()), 660);
-        assert!(timeline::set_active_event(&mut st, "p2", Some("running"), true, sim.now(), "sess"));
-        assert_eq!(st["operation"]["timeline"]["actualCompletedSeconds"], 60 + 200 + 660);
+        assert!(timeline::set_active_event(
+            &mut st,
+            "p2",
+            Some("running"),
+            true,
+            sim.now(),
+            "sess"
+        ));
+        assert_eq!(
+            st["operation"]["timeline"]["actualCompletedSeconds"],
+            60 + 200 + 660
+        );
 
         // Pause/resume at a fractional second, 20 cycles: no drift.
         let mut t = json!({"status": "idle", "displayMode": "stopwatch",
             "durationSeconds": 300, "remainingSeconds": 0, "elapsedSeconds": 0, "startedAt": ""});
         timer_start(&mut t, "stopwatch", &sim.now());
         for _ in 0..20 {
-            sim.wall_ms += 600; sim.mono_ms += 600; sim.now();
+            sim.wall_ms += 600;
+            sim.mono_ms += 600;
+            sim.now();
             timer_pause(&mut t, "stopwatch", &sim.now());
             sim.advance(5); // paused: must not count
             timer_start(&mut t, "stopwatch", &sim.now());
         }
-        sim.wall_ms += 400; sim.mono_ms += 400; sim.now();
+        sim.wall_ms += 400;
+        sim.mono_ms += 400;
+        sim.now();
         timer_pause(&mut t, "stopwatch", &sim.now());
         assert_eq!(t["elapsedMillis"], 20 * 600 + 400);
         assert_eq!(t["elapsedSeconds"], 12);
@@ -688,11 +993,16 @@ mod tests {
         let mut t = json!({"status": "idle", "displayMode": "timer",
             "durationSeconds": 3600, "remainingSeconds": 3600, "elapsedSeconds": 0, "startedAt": ""});
         timer_start(&mut t, "timer", &sim.now());
-        sim.wall_ms += 30_400; sim.mono_ms += 30_400; sim.now();
+        sim.wall_ms += 30_400;
+        sim.mono_ms += 30_400;
+        sim.now();
         timer_adjust(&mut t, "timer", 60, &sim.now());
         assert_eq!(t["remainingSeconds"], 3630); // 3569.6 + 60, ceil
-        sim.wall_ms += 600; sim.mono_ms += 600; sim.now();
-        let mut wrap = json!({"timer": t, "settings": {}, "overlay": {"visible": false, "mode": "timer"}});
+        sim.wall_ms += 600;
+        sim.mono_ms += 600;
+        sim.now();
+        let mut wrap =
+            json!({"timer": t, "settings": {}, "overlay": {"visible": false, "mode": "timer"}});
         tick_once(&mut wrap, sim.now(), "s");
         assert_eq!(wrap["timer"]["remainingSeconds"], 3629);
         assert_eq!(wrap["timer"]["elapsedSeconds"], -29); // 30.4 - 60 + 0.6 = -29 exactly: fraction kept
@@ -714,8 +1024,10 @@ mod tests {
             tick_once(&mut wrap, sim.now(), "s");
             assert_eq!(wrap["timer"]["remainingSeconds"], 299, "{status}");
             assert_eq!(wrap["timer"]["status"], "running", "{status}");
-            assert!(wrap["timer"]["elapsedMillis"].as_i64().unwrap() >= 1000,
-                "{status}: tick keeps elapsedMillis fresh");
+            assert!(
+                wrap["timer"]["elapsedMillis"].as_i64().unwrap() >= 1000,
+                "{status}: tick keeps elapsedMillis fresh"
+            );
         }
         // Paused mid-countdown still resumes from the precise count.
         let mut t = json!({"status": "paused", "displayMode": "timer",

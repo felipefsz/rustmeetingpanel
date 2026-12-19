@@ -23,7 +23,13 @@
 //! Disk access uses MEETINGPANEL_ROOT (AppState has no root yet).
 
 use crate::AppState;
-use axum::{body::Bytes, extract::State, http::StatusCode, response::{IntoResponse, Response}, Json};
+use axum::{
+    body::Bytes,
+    extract::State,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    Json,
+};
 use serde_json::{json, Value};
 use std::{
     net::{IpAddr, SocketAddr},
@@ -33,20 +39,15 @@ use std::{
 use tokio::io::AsyncWriteExt;
 
 fn error(message: &str) -> Response {
-    (StatusCode::BAD_REQUEST, Json(json!({"ok": false, "error": message, "errorCode": crate::error_code(message)}))).into_response()
+    (
+        StatusCode::BAD_REQUEST,
+        Json(json!({"ok": false, "error": message, "errorCode": crate::error_code(message)})),
+    )
+        .into_response()
 }
 
 fn guid() -> String {
-    // CSPRNG (getrandom): unpredictable names, no time/pid leakage.
-    let mut bytes = [0u8; 16];
-    if getrandom::fill(&mut bytes).is_err() {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        bytes = (nanos ^ (std::process::id() as u128) << 64).to_be_bytes();
-    }
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    crate::ids::guid()
 }
 
 fn s(value: &Value) -> String {
@@ -54,15 +55,22 @@ fn s(value: &Value) -> String {
 }
 
 fn i(value: &Value) -> i64 {
-    value.as_i64().or_else(|| value.as_f64().map(|v| v as i64)).unwrap_or(0)
+    value
+        .as_i64()
+        .or_else(|| value.as_f64().map(|v| v as i64))
+        .unwrap_or(0)
 }
 
 /// Local path for a /cache/... URL, rejecting traversal outside cache/.
 fn local_cache_path(root: &Path, url: &str) -> Option<PathBuf> {
     let rest = url.strip_prefix("/cache/")?;
     if rest.is_empty()
-        || !rest.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | '-'))
-        || rest.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+        || !rest
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | '-'))
+        || rest
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
     {
         return None;
     }
@@ -76,9 +84,13 @@ fn local_cache_path(root: &Path, url: &str) -> Option<PathBuf> {
 
 fn test_media_url(root: &Path, url: &str) -> bool {
     if url.starts_with("/cache/") {
-        return local_cache_path(root, url).map(|p| p.is_file()).unwrap_or(false);
+        return local_cache_path(root, url)
+            .map(|p| p.is_file())
+            .unwrap_or(false);
     }
-    url.starts_with("https://") && url.len() > "https://".len() && !url.contains(char::is_whitespace)
+    url.starts_with("https://")
+        && url.len() > "https://".len()
+        && !url.contains(char::is_whitespace)
 }
 
 fn item_available(root: &Path, item: &Value) -> bool {
@@ -99,7 +111,14 @@ fn remove_item_file(root: &Path, item: &Value) {
 pub(crate) fn meeting_type(state: &Value) -> &'static str {
     let program = state["meeting"]["program"].as_array();
     let midweek = program
-        .map(|parts| parts.iter().any(|p| matches!(s(&p["sectionKey"]).as_str(), "treasures" | "ministry" | "life")))
+        .map(|parts| {
+            parts.iter().any(|p| {
+                matches!(
+                    s(&p["sectionKey"]).as_str(),
+                    "treasures" | "ministry" | "life"
+                )
+            })
+        })
         .unwrap_or(false);
     if midweek {
         "midweek"
@@ -129,8 +148,8 @@ pub(crate) fn image_signature_ext(head: &[u8]) -> Option<&'static str> {
         let text = String::from_utf8_lossy(head);
         let text = text.trim_start_matches(['\u{feff}', '\0', ' ', '\t', '\r', '\n']);
         let lower = text.to_lowercase();
-        let svg = lower.starts_with("<svg")
-            || (lower.starts_with("<?xml") && lower.contains("<svg"));
+        let svg =
+            lower.starts_with("<svg") || (lower.starts_with("<?xml") && lower.contains("<svg"));
         (svg && !lower.contains("<script")).then_some(".svg")
     }
 }
@@ -174,7 +193,10 @@ pub(crate) fn public_ip(ip: IpAddr) -> bool {
 }
 
 fn host_ip(host: &str) -> Option<IpAddr> {
-    host.trim_start_matches('[').trim_end_matches(']').parse().ok()
+    host.trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse()
+        .ok()
 }
 
 /// Intranet-style names never resolve to a public image host.
@@ -219,7 +241,9 @@ pub(crate) fn https_url_ok(url: &str) -> bool {
 /// answer is DNS rebinding); the caller pins these addresses so the
 /// connection cannot be rebound between validation and connect.
 /// `Ok(None)` = IP-literal host, already validated by `https_url_ok`.
-async fn resolve_public_host(url: &reqwest::Url) -> Result<Option<(String, Vec<SocketAddr>)>, String> {
+async fn resolve_public_host(
+    url: &reqwest::Url,
+) -> Result<Option<(String, Vec<SocketAddr>)>, String> {
     let host = url.host_str().unwrap_or_default();
     if host_ip(host).is_some() {
         return Ok(None);
@@ -256,7 +280,11 @@ pub(crate) fn source_language(state: &Value) -> String {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
         .collect();
-    if language.is_empty() { "pt".to_string() } else { language }
+    if language.is_empty() {
+        "pt".to_string()
+    } else {
+        language
+    }
 }
 
 /// Effective type for cache folders (Get-EffectiveMeetingType, as upload.rs).
@@ -265,7 +293,11 @@ pub(crate) fn effective_kind(state: &Value) -> &'static str {
         "weekend" => "weekend",
         "midweek" => "midweek",
         _ => {
-            if crate::clock::is_weekend_now() { "weekend" } else { "midweek" }
+            if crate::clock::is_weekend_now() {
+                "weekend"
+            } else {
+                "midweek"
+            }
         }
     }
 }
@@ -303,7 +335,9 @@ pub(crate) async fn download_image(
     if !https_url_ok(url) {
         return Err("A URL da imagem deve usar HTTPS.".into());
     }
-    tokio::fs::create_dir_all(dir).await.map_err(|e| e.to_string())?;
+    tokio::fs::create_dir_all(dir)
+        .await
+        .map_err(|e| e.to_string())?;
     if let Some(name) = fixed_name {
         let target = dir.join(name);
         if let Ok(meta) = tokio::fs::metadata(&target).await {
@@ -316,8 +350,8 @@ pub(crate) async fn download_image(
             }
         }
     }
-    let mut current = reqwest::Url::parse(url)
-        .map_err(|_| "A URL da imagem deve usar HTTPS.".to_string())?;
+    let mut current =
+        reqwest::Url::parse(url).map_err(|_| "A URL da imagem deve usar HTTPS.".to_string())?;
     let mut response = None;
     for hop in 0..=5 {
         let mut builder = reqwest::Client::builder()
@@ -333,7 +367,9 @@ pub(crate) async fn download_image(
             .header(reqwest::header::ACCEPT, "image/*")
             .send()
             .await
-            .map_err(|_| "Não foi possível baixar uma imagem válida da URL informada.".to_string())?;
+            .map_err(|_| {
+                "Não foi possível baixar uma imagem válida da URL informada.".to_string()
+            })?;
         if resp.status().is_redirection() {
             if hop == 5 {
                 return Err("Não foi possível baixar uma imagem válida da URL informada.".into());
@@ -342,7 +378,9 @@ pub(crate) async fn download_image(
                 .headers()
                 .get(reqwest::header::LOCATION)
                 .and_then(|value| value.to_str().ok())
-                .ok_or_else(|| "Não foi possível baixar uma imagem válida da URL informada.".to_string())?;
+                .ok_or_else(|| {
+                    "Não foi possível baixar uma imagem válida da URL informada.".to_string()
+                })?;
             current = redirect_target(&current, location)?;
             continue;
         }
@@ -354,12 +392,18 @@ pub(crate) async fn download_image(
     }
     let mut response = response
         .ok_or_else(|| "Não foi possível baixar uma imagem válida da URL informada.".to_string())?;
-    if response.content_length().map(|len| len > MAX_IMAGE_BYTES).unwrap_or(false) {
+    if response
+        .content_length()
+        .map(|len| len > MAX_IMAGE_BYTES)
+        .unwrap_or(false)
+    {
         return Err("A imagem excede o limite de tamanho.".into());
     }
     let temporary = dir.join(format!(".download-{}", guid()));
     let result = async {
-        let mut file = tokio::fs::File::create(&temporary).await.map_err(|e| e.to_string())?;
+        let mut file = tokio::fs::File::create(&temporary)
+            .await
+            .map_err(|e| e.to_string())?;
         let (mut written, mut head) = (0u64, Vec::new());
         while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
             written += chunk.len() as u64;
@@ -379,7 +423,9 @@ pub(crate) async fn download_image(
             Some(name) => name.to_string(),
             None => format!("{prefix}{}{extension}", guid()),
         };
-        tokio::fs::rename(&temporary, dir.join(&name)).await.map_err(|e| e.to_string())?;
+        tokio::fs::rename(&temporary, dir.join(&name))
+            .await
+            .map_err(|e| e.to_string())?;
         Ok(name)
     }
     .await;
@@ -398,9 +444,13 @@ fn dir_bytes_capped(dir: &Path, cap: u64) -> u64 {
     let mut total = 0u64;
     let mut stack = vec![dir.to_path_buf()];
     while let Some(path) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&path) else { continue };
+        let Ok(entries) = std::fs::read_dir(&path) else {
+            continue;
+        };
         for entry in entries.flatten() {
-            let Ok(kind) = entry.file_type() else { continue };
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
             if kind.is_dir() {
                 stack.push(entry.path());
             } else if kind.is_file() {
@@ -417,8 +467,13 @@ fn dir_bytes_capped(dir: &Path, cap: u64) -> u64 {
 /// A URL import must fit the cache quota (`settings.cacheMaxGb`, the same
 /// budget the prune enforces) with room for one max-size image.
 pub(crate) fn remote_import_quota_ok(root: &Path, state: &Value) -> bool {
-    let quota = state["settings"]["cacheMaxGb"].as_i64().unwrap_or(8).clamp(2, 64) as u64
-        * 1024 * 1024 * 1024;
+    let quota = state["settings"]["cacheMaxGb"]
+        .as_i64()
+        .unwrap_or(8)
+        .clamp(2, 64) as u64
+        * 1024
+        * 1024
+        * 1024;
     dir_bytes_capped(&root.join("cache"), quota) + MAX_IMAGE_BYTES <= quota
 }
 
@@ -439,8 +494,7 @@ pub(crate) async fn save_remote_image(
     let _guard = REMOTE_IMPORT_LOCK.lock().await;
     if !remote_import_quota_ok(root, state) {
         return Err(
-            "A imagem excede o limite de tamanho do cache. Libere espaço e tente novamente."
-                .into(),
+            "A imagem excede o limite de tamanho do cache. Libere espaço e tente novamente.".into(),
         );
     }
     let (folder, scope) = manual_location(root, state);
@@ -530,7 +584,12 @@ pub(crate) fn official_image_name(url: &str, source_id: &str) -> String {
                 .extension()
                 .map(|ext| format!(".{}", ext.to_string_lossy().to_lowercase()))
         })
-        .filter(|ext| matches!(ext.as_str(), ".jpg" | ".jpeg" | ".png" | ".webp" | ".gif" | ".svg"))
+        .filter(|ext| {
+            matches!(
+                ext.as_str(),
+                ".jpg" | ".jpeg" | ".png" | ".webp" | ".gif" | ".svg"
+            )
+        })
         .unwrap_or_else(|| ".jpg".to_string());
     let mut safe = String::new();
     for ch in source_id.to_lowercase().chars() {
@@ -543,7 +602,10 @@ pub(crate) fn official_image_name(url: &str, source_id: &str) -> String {
     if safe.is_empty() {
         safe = guid();
     }
-    format!("official-{}{extension}", safe.chars().take(100).collect::<String>())
+    format!(
+        "official-{}{extension}",
+        safe.chars().take(100).collect::<String>()
+    )
 }
 
 /// Reconcile custom items (and official availability unless external_only).
@@ -564,7 +626,9 @@ fn reconcile(root: &Path, state: &mut Value, external_only: bool) -> (bool, Vec<
         }
         let poster = s(&item["poster"]);
         if poster.starts_with("/cache/")
-            && !local_cache_path(root, &poster).map(|p| p.is_file()).unwrap_or(false)
+            && !local_cache_path(root, &poster)
+                .map(|p| p.is_file())
+                .unwrap_or(false)
         {
             item["poster"] = json!("");
             changed = true;
@@ -598,18 +662,22 @@ fn reconcile(root: &Path, state: &mut Value, external_only: bool) -> (bool, Vec<
     (changed, removed)
 }
 
-
 /// Automatic removal (file vanished from disk) is never silent: record
 /// it in the notification history the panel shows.
 fn notify_missing_removed(state: &mut Value, count: usize) {
-    if count == 0 { return; }
-    crate::weekcache::push_notification(state, json!({
-        "id": format!("media-missing-{}", crate::clock::now_iso_secs()),
-        "message": format!("{count} mídia(s) removida(s) da lista porque o arquivo não existe mais no computador."),
-        "tone": "info", "code": "mediaMissingRemoved",
-        "params": {"count": count},
-        "timestamp": crate::clock::now_iso_secs(),
-    }));
+    if count == 0 {
+        return;
+    }
+    crate::weekcache::push_notification(
+        state,
+        json!({
+            "id": format!("media-missing-{}", crate::clock::now_iso_secs()),
+            "message": format!("{count} mídia(s) removida(s) da lista porque o arquivo não existe mais no computador."),
+            "tone": "info", "code": "mediaMissingRemoved",
+            "params": {"count": count},
+            "timestamp": crate::clock::now_iso_secs(),
+        }),
+    );
 }
 
 /// Save may only create, or edit an item owned by the active congregation
@@ -642,7 +710,10 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
     if action == "save" {
         // Another congregation's item is refused before downloading
         // anything for it (same profile guard as delete).
-        let items = snapshot["mediaItems"].as_array().cloned().unwrap_or_default();
+        let items = snapshot["mediaItems"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
         if !save_target_allowed(&items, &s(&body["id"]), &s(&snapshot["activeProfileId"])) {
             return error("A mídia selecionada pertence a outra congregação.");
         }
@@ -669,12 +740,19 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
             return error("O link da miniatura é inválido.");
         }
         let id = s(&body["id"]);
-        if !id.is_empty() && !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        if !id.is_empty()
+            && !id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        {
             return error("Identificador de mídia inválido.");
         }
         body["url"] = json!(url);
         body["poster"] = json!(poster);
-    } else if !matches!(action.as_str(), "delete" | "deleteMany" | "reconcile" | "restoreOfficial") {
+    } else if !matches!(
+        action.as_str(),
+        "delete" | "deleteMany" | "reconcile" | "restoreOfficial"
+    ) {
         return error("Ação de mídia inválida.");
     }
     if action == "restoreOfficial" {
@@ -684,7 +762,11 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         let source_id = s(&body["sourceId"]);
         let item = snapshot["meeting"]["mediaLibrary"]
             .as_array()
-            .and_then(|lib| lib.iter().find(|item| s(&item["sourceId"]) == source_id).cloned());
+            .and_then(|lib| {
+                lib.iter()
+                    .find(|item| s(&item["sourceId"]) == source_id)
+                    .cloned()
+            });
         let Some(item) = item else {
             return error("A mídia oficial selecionada não existe mais na reunião atual.");
         };
@@ -729,19 +811,28 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         let ids: Vec<String> = if action == "delete" {
             vec![s(&body["id"])]
         } else {
-            body["ids"].as_array().map(|a| a.iter().map(s).filter(|v| !v.is_empty()).collect()).unwrap_or_default()
+            body["ids"]
+                .as_array()
+                .map(|a| a.iter().map(s).filter(|v| !v.is_empty()).collect())
+                .unwrap_or_default()
         };
         if let Some(items) = snapshot["mediaItems"].as_array() {
             // Reference count: only unlink a file no surviving item (media
             // list or official library) still points at.
-            let library = snapshot["meeting"]["mediaLibrary"].as_array().cloned().unwrap_or_default();
-            for item in items.iter().filter(|item| ids.contains(&s(&item["id"]))
-                && (s(&item["profileId"]).is_empty()
-                    || s(&item["profileId"]) == s(&snapshot["activeProfileId"]))) {
+            let library = snapshot["meeting"]["mediaLibrary"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            for item in items.iter().filter(|item| {
+                ids.contains(&s(&item["id"]))
+                    && (s(&item["profileId"]).is_empty()
+                        || s(&item["profileId"]) == s(&snapshot["activeProfileId"]))
+            }) {
                 let url = s(&item["url"]);
-                let still_used = items.iter().any(|other| {
-                    !ids.contains(&s(&other["id"])) && s(&other["url"]) == url
-                }) || library.iter().any(|other| s(&other["url"]) == url);
+                let still_used = items
+                    .iter()
+                    .any(|other| !ids.contains(&s(&other["id"])) && s(&other["url"]) == url)
+                    || library.iter().any(|other| s(&other["url"]) == url);
                 if !still_used {
                     remove_item_file(&root, item);
                 }
@@ -762,18 +853,28 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                 let ids: Vec<String> = if action_clone == "delete" {
                     vec![s(&body_clone["id"])]
                 } else {
-                    body_clone["ids"].as_array().map(|a| a.iter().map(s).filter(|v| !v.is_empty()).collect()).unwrap_or_default()
+                    body_clone["ids"]
+                        .as_array()
+                        .map(|a| a.iter().map(s).filter(|v| !v.is_empty()).collect())
+                        .unwrap_or_default()
                 };
                 let active_profile = s(&state["activeProfileId"]);
-                for item in items.iter().filter(|item| ids.contains(&s(&item["id"]))
-                    && (s(&item["profileId"]).is_empty()
-                        || s(&item["profileId"]) == active_profile)) {
+                for item in items.iter().filter(|item| {
+                    ids.contains(&s(&item["id"]))
+                        && (s(&item["profileId"]).is_empty()
+                            || s(&item["profileId"]) == active_profile)
+                }) {
                     removed_ids.push(s(&item["id"]));
                 }
                 state["mediaItems"] = Value::Array(
-                    items.into_iter().filter(|item| !ids.contains(&s(&item["id"]))
-                        || (!s(&item["profileId"]).is_empty()
-                            && s(&item["profileId"]) != active_profile)).collect(),
+                    items
+                        .into_iter()
+                        .filter(|item| {
+                            !ids.contains(&s(&item["id"]))
+                                || (!s(&item["profileId"]).is_empty()
+                                    && s(&item["profileId"]) != active_profile)
+                        })
+                        .collect(),
                 );
             }
             "reconcile" => {
@@ -786,7 +887,10 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
             "restoreOfficial" => {
                 let source_id = s(&body_clone["sourceId"]);
                 if let Some(library) = state["meeting"]["mediaLibrary"].as_array_mut() {
-                    for item in library.iter_mut().filter(|item| s(&item["sourceId"]) == source_id) {
+                    for item in library
+                        .iter_mut()
+                        .filter(|item| s(&item["sourceId"]) == source_id)
+                    {
                         let canonical = s(&item["canonicalUrl"]);
                         if s(&item["type"]) == "image" && !restored_clone.is_empty() {
                             item["url"] = json!(restored_clone);
@@ -804,7 +908,11 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
             "save" => {
                 // Re-check under the lock: the active congregation may
                 // have changed since the snapshot pre-check.
-                if !save_target_allowed(&items, &s(&body_clone["id"]), &s(&state["activeProfileId"])) {
+                if !save_target_allowed(
+                    &items,
+                    &s(&body_clone["id"]),
+                    &s(&state["activeProfileId"]),
+                ) {
                     return;
                 }
                 let mut id = s(&body_clone["id"]);
@@ -816,12 +924,19 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                 } else {
                     "video".to_string()
                 };
-                let source = if matches!(s(&body_clone["source"]).as_str(), "official" | "playlist" | "manual") {
+                let source = if matches!(
+                    s(&body_clone["source"]).as_str(),
+                    "official" | "playlist" | "manual"
+                ) {
                     s(&body_clone["source"])
                 } else {
                     "manual".to_string()
                 };
-                let sort_order = if body_clone.get("sortOrder").map(|v| !v.is_null()).unwrap_or(false) {
+                let sort_order = if body_clone
+                    .get("sortOrder")
+                    .map(|v| !v.is_null())
+                    .unwrap_or(false)
+                {
                     i(&body_clone["sortOrder"]).max(0)
                 } else {
                     items.len() as i64
@@ -829,7 +944,11 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                 let scope = if state["meeting"].is_null() {
                     String::new()
                 } else {
-                    format!("{:04}-{:02}", i(&state["meeting"]["year"]), i(&state["meeting"]["week"]))
+                    format!(
+                        "{:04}-{:02}",
+                        i(&state["meeting"]["year"]),
+                        i(&state["meeting"]["week"])
+                    )
                 };
                 let mut meeting_type_value = s(&body_clone["meetingType"]);
                 if meeting_type_value.is_empty() && !state["meeting"].is_null() {
@@ -942,7 +1061,11 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
 }
 
 /// GETPUBMEDIALINKS sjjm track resolution (url, poster, duration, title).
-async fn resolve_sjjm(number: i64, language: &str, quality: &str) -> Option<(String, String, f64, String)> {
+async fn resolve_sjjm(
+    number: i64,
+    language: &str,
+    quality: &str,
+) -> Option<(String, String, f64, String)> {
     let written = if language == "en" { "E" } else { "T" };
     let url = format!(
         "https://b.jw-cdn.org/apis/pub-media/GETPUBMEDIALINKS?langwritten={written}&txtCMSLang={written}&alllangs=0&output=json&fileformat=MP4&pub=sjjm&track={number}"
@@ -950,10 +1073,21 @@ async fn resolve_sjjm(number: i64, language: &str, quality: &str) -> Option<(Str
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
         .user_agent(concat!("MeetingPanel/", env!("CARGO_PKG_VERSION")))
-        .build().ok()?;
-    let text = client.get(&url).send().await.ok()?.error_for_status().ok()?.text().await.ok()?;
+        .build()
+        .ok()?;
+    let text = client
+        .get(&url)
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .text()
+        .await
+        .ok()?;
     let response: Value = serde_json::from_str(&text).ok()?;
-    let variants = response["files"][written]["MP4"].as_array()
+    let variants = response["files"][written]["MP4"]
+        .as_array()
         .or_else(|| response["files"]["T"]["MP4"].as_array())?;
     let pick = crate::refresh::pick_variant(variants, quality)?;
     Some((
@@ -975,8 +1109,12 @@ fn sync_opening_song_library(state: &mut Value, selection: Option<&Value>) {
     if !meeting.is_object() {
         return;
     }
-    let mut library = meeting["mediaLibrary"].as_array().cloned().unwrap_or_default();
-    let template = library.iter()
+    let mut library = meeting["mediaLibrary"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let template = library
+        .iter()
         .find(|item| s(&item["role"]) == "song" && i(&item["occurrence"]) == 0)
         .or_else(|| library.iter().find(|item| s(&item["role"]) == "song"))
         .cloned();
@@ -985,27 +1123,36 @@ fn sync_opening_song_library(state: &mut Value, selection: Option<&Value>) {
         let number = i(&sel["number"]);
         let url = {
             let video = s(&sel["videoUrl"]);
-            if video.is_empty() { s(&sel["url"]) } else { video }
+            if video.is_empty() {
+                s(&sel["url"])
+            } else {
+                video
+            }
         };
         if number > 0 && !url.is_empty() {
-            let title = crate::timeline::song_display_title(
-                "Cântico", number, &s(&sel["title"]));
+            let title = crate::timeline::song_display_title("Cântico", number, &s(&sel["title"]));
             let poster = {
                 let poster = s(&sel["videoPoster"]);
-                if poster.is_empty() { s(&sel["poster"]) } else { poster }
+                if poster.is_empty() {
+                    s(&sel["poster"])
+                } else {
+                    poster
+                }
             };
-            let mut item = template.unwrap_or_else(|| json!({
-                "type": "video", "source": "official", "partId": "songs",
-                "materialId": "", "documentId": "", "paragraph": "",
-                "description": "", "groupTitle": "Cânticos", "referenceText": "",
-                "collectionTitle": "", "meetingType": "weekend",
-                "sectionKey": "", "sectionTitle": "", "partNumber": 0,
-                "partTitle": "", "publicationTitle": "", "bookTitle": "",
-                "materialTitle": "", "materialKind": "", "materialIndex": 0,
-                "groupId": "songs", "groupOrder": 0, "caption": "",
-                "paragraphId": "", "warning": "", "resolvedAt": "",
-                "resolverVersion": "",
-            }));
+            let mut item = template.unwrap_or_else(|| {
+                json!({
+                    "type": "video", "source": "official", "partId": "songs",
+                    "materialId": "", "documentId": "", "paragraph": "",
+                    "description": "", "groupTitle": "Cânticos", "referenceText": "",
+                    "collectionTitle": "", "meetingType": "weekend",
+                    "sectionKey": "", "sectionTitle": "", "partNumber": 0,
+                    "partTitle": "", "publicationTitle": "", "bookTitle": "",
+                    "materialTitle": "", "materialKind": "", "materialIndex": 0,
+                    "groupId": "songs", "groupOrder": 0, "caption": "",
+                    "paragraphId": "", "warning": "", "resolvedAt": "",
+                    "resolverVersion": "",
+                })
+            });
             item["id"] = json!(format!("official-song:0:{number}"));
             item["sourceId"] = json!(format!("song:0:{number}"));
             item["type"] = json!("video");
@@ -1046,7 +1193,9 @@ pub async fn weekend_opening_song(State(app): State<Arc<AppState>>, raw: Bytes) 
     };
     let snapshot = app.store.snapshot().await;
     if snapshot["meeting"].is_null() || meeting_type(&snapshot) != "weekend" {
-        return error("Escolha uma reunião de fim de semana antes de definir o cântico de abertura.");
+        return error(
+            "Escolha uma reunião de fim de semana antes de definir o cântico de abertura.",
+        );
     }
     let number = if body.get("number").map(|v| !v.is_null()).unwrap_or(false) {
         i(&body["number"])
@@ -1055,7 +1204,11 @@ pub async fn weekend_opening_song(State(app): State<Arc<AppState>>, raw: Bytes) 
     };
     let language = {
         let lang = s(&snapshot["settings"]["sourceLanguage"]);
-        if lang.is_empty() { "pt".to_string() } else { lang.to_lowercase() }
+        if lang.is_empty() {
+            "pt".to_string()
+        } else {
+            lang.to_lowercase()
+        }
     };
     let key = format!(
         "{}-{:02}-{}",
@@ -1067,12 +1220,20 @@ pub async fn weekend_opening_song(State(app): State<Arc<AppState>>, raw: Bytes) 
     // PS1 Set-WeekendOpeningSong: catalog entry + resolved sjjm media;
     // previous selection/library are only fallbacks.
     let mut selection = if number > 0 {
-        let catalog_path = app.root.join(format!("cache/shared/runtime/song-catalog-{language}.json"));
-        let catalog_entry = std::fs::read_to_string(&catalog_path).ok()
-            .and_then(|text| serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok())
+        let catalog_path = app
+            .root
+            .join(format!("cache/shared/runtime/song-catalog-{language}.json"));
+        let catalog_entry = std::fs::read_to_string(&catalog_path)
+            .ok()
+            .and_then(|text| {
+                serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok()
+            })
             .and_then(|v| v.as_array().cloned())
             .and_then(|songs| songs.into_iter().find(|song| i(&song["number"]) == number));
-        let quality = snapshot["settings"]["videoQuality"].as_str().unwrap_or("720p").to_string();
+        let quality = snapshot["settings"]["videoQuality"]
+            .as_str()
+            .unwrap_or("720p")
+            .to_string();
         let resolved = resolve_sjjm(number, &language, &quality).await;
         if let (Some(entry), Some((url, poster, duration, title))) = (&catalog_entry, &resolved) {
             Some(json!({
@@ -1086,14 +1247,19 @@ pub async fn weekend_opening_song(State(app): State<Arc<AppState>>, raw: Bytes) 
         } else if catalog_entry.is_some() && resolved.is_none() {
             return error("Não foi possível preparar o cântico escolhido. Tente novamente.");
         } else {
-        let known = snapshot["settings"]["weekendOpeningSongs"]
-            .as_object()
-            .and_then(|selections| {
-                selections.values().find(|sel| i(&sel["number"]) == number).cloned()
-            })
-            .or_else(|| {
-                snapshot["meeting"]["mediaLibrary"].as_array().and_then(|lib| {
-                    lib.iter()
+            let known = snapshot["settings"]["weekendOpeningSongs"]
+                .as_object()
+                .and_then(|selections| {
+                    selections
+                        .values()
+                        .find(|sel| i(&sel["number"]) == number)
+                        .cloned()
+                })
+                .or_else(|| {
+                    snapshot["meeting"]["mediaLibrary"]
+                        .as_array()
+                        .and_then(|lib| {
+                            lib.iter()
                         .find(|item| i(&item["number"]) == number && !s(&item["url"]).is_empty())
                         .map(|item| {
                             json!({
@@ -1104,12 +1270,16 @@ pub async fn weekend_opening_song(State(app): State<Arc<AppState>>, raw: Bytes) 
                                 "sourceOrder": -100, "occurrence": 0,
                             })
                         })
-                })
-            });
-        match known {
-            Some(sel) => Some(sel),
-            None => return error("O cântico escolhido não está disponível no catálogo oficial atual."),
-        }
+                        })
+                });
+            match known {
+                Some(sel) => Some(sel),
+                None => {
+                    return error(
+                        "O cântico escolhido não está disponível no catálogo oficial atual.",
+                    )
+                }
+            }
         }
     } else {
         None
@@ -1117,7 +1287,10 @@ pub async fn weekend_opening_song(State(app): State<Arc<AppState>>, raw: Bytes) 
     if let Some(sel) = selection.as_mut() {
         let label = if language == "en" { "Song" } else { "Cântico" };
         sel["title"] = json!(crate::timeline::song_display_title(
-            label, number, &s(&sel["title"])));
+            label,
+            number,
+            &s(&sel["title"])
+        ));
     }
 
     let state = app
@@ -1132,7 +1305,9 @@ pub async fn weekend_opening_song(State(app): State<Arc<AppState>>, raw: Bytes) 
                     state["meeting"]["openingSong"] = sel.clone();
                 }
                 None => {
-                    if let Some(selections) = state["settings"]["weekendOpeningSongs"].as_object_mut() {
+                    if let Some(selections) =
+                        state["settings"]["weekendOpeningSongs"].as_object_mut()
+                    {
                         selections.remove(&key);
                     }
                     state["meeting"]["openingSong"] = Value::Null;
@@ -1256,7 +1431,10 @@ mod tests {
             official_image_name("https://cdn.example.com/x/photo.PNG?v=1", "part:1/image"),
             "official-part-1-image.png"
         );
-        assert_eq!(official_image_name("https://cdn.example.com/x/photo", "abc"), "official-abc.jpg");
+        assert_eq!(
+            official_image_name("https://cdn.example.com/x/photo", "abc"),
+            "official-abc.jpg"
+        );
     }
 
     #[test]
@@ -1294,7 +1472,10 @@ mod tests {
         // No library yet (fresh state): item is created from scratch.
         let mut state = json!({"meeting": {"type": "weekend"}});
         sync_opening_song_library(&mut state, Some(&sel));
-        assert_eq!(state["meeting"]["mediaLibrary"][0]["id"], "official-song:0:49");
+        assert_eq!(
+            state["meeting"]["mediaLibrary"][0]["id"],
+            "official-song:0:49"
+        );
     }
 
     #[test]
@@ -1347,7 +1528,10 @@ mod tests {
         assert_eq!(removed, vec!["gone".to_string()]);
         assert_eq!(state["mediaItems"].as_array().unwrap().len(), 1);
         assert_eq!(state["mediaItems"][0]["poster"], ""); // dead poster cleared
-        assert_eq!(state["meeting"]["mediaLibrary"][0]["available"], json!(false));
+        assert_eq!(
+            state["meeting"]["mediaLibrary"][0]["available"],
+            json!(false)
+        );
         assert!(!s(&state["meeting"]["mediaLibrary"][0]["warning"]).is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }

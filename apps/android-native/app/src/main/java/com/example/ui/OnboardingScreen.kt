@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -110,7 +111,7 @@ fun OnboardingScreen(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        ThreeBarLogoMark(heightDp = 24)
+        PanelLogoMark(heightDp = 24)
         Text(
           text = stringResource(R.string.app_name),
           style = MaterialTheme.typography.titleMedium,
@@ -712,37 +713,24 @@ private fun SlideCopyBlock(
 }
 
 @Composable
-fun ThreeBarLogoMark(heightDp: Int = 34) {
+fun PanelLogoMark(heightDp: Int = 34) {
+  // Logo B (brand/logo-cor.svg): painel com as faixas das secoes, grade
+  // 64; tela/base acompanham o tema (ink no claro, paper no escuro).
   val ext = LocalMeetingPanelColors.current
-  val scale = heightDp / 34f
-  Row(
-    horizontalArrangement = Arrangement.spacedBy((4f * scale).dp),
-    verticalAlignment = Alignment.Bottom,
-    modifier = Modifier.height(heightDp.dp),
-  ) {
-    Box(
-      modifier =
-        Modifier
-          .width((9f * scale).dp)
-          .height((22f * scale).dp)
-          .clip(RoundedCornerShape((3f * scale).dp))
-          .background(ext.treasures)
-    )
-    Box(
-      modifier =
-        Modifier
-          .width((9f * scale).dp)
-          .height(heightDp.dp)
-          .clip(RoundedCornerShape((3f * scale).dp))
-          .background(ext.ministry)
-    )
-    Box(
-      modifier =
-        Modifier
-          .width((9f * scale).dp)
-          .height((27f * scale).dp)
-          .clip(RoundedCornerShape((3f * scale).dp))
-          .background(ext.wine)
-    )
+  val screen = MaterialTheme.colorScheme.onBackground
+  Canvas(modifier = Modifier.size(heightDp.dp)) {
+    val u = size.minDimension / 64f
+    fun rr(x: Float, y: Float, w: Float, h: Float, r: Float, color: Color) =
+      drawRoundRect(
+        color = color,
+        topLeft = Offset(x * u, y * u),
+        size = Size(w * u, h * u),
+        cornerRadius = CornerRadius(r * u, r * u),
+      )
+    rr(7f, 10f, 50f, 36f, 7f, screen)
+    rr(15f, 17f, 34f, 6f, 3f, ext.treasures)
+    rr(15f, 27f, 24f, 6f, 3f, ext.ministry)
+    rr(15f, 37f, 29f, 6f, 3f, ext.wine)
+    rr(25f, 50f, 14f, 4f, 2f, screen)
   }
 }

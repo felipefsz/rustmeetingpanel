@@ -200,20 +200,48 @@ pub fn run(port: u16, autostart_launch: bool) {
     let quit = MenuItem::with_id("quit", "Sair", true, None);
     let _ = menu.append(&quit);
 
-    // 32x32 teal rounded square with a white inner square, drawn in code
-    // so the exe needs no icon asset.
+    // 32x32 logo B (brand/app-icon.svg) drawn in code so the exe needs
+    // no icon asset: dark ground, paper screen, section stripes.
     let mut rgba = vec![0u8; 32 * 32 * 4];
-    for y in 0..32i32 {
-        for x in 0..32i32 {
-            let corner = !(6..=25).contains(&x) && !(6..=25).contains(&y)
-                && (x - 16).abs() + (y - 16).abs() > 26;
-            if corner {
-                continue;
+    for y in 0..32u32 {
+        for x in 0..32u32 {
+            let mut acc = [0u32; 4];
+            for dy in 0..2 {
+                for dx in 0..2 {
+                    let u = (2 * x + dx) as f32 / 64.0;
+                    let v = (2 * y + dy) as f32 / 64.0;
+                    let cx = u.clamp(0.20, 0.80);
+                    let cy = v.clamp(0.20, 0.80);
+                    let mut px = if (u - cx).hypot(v - cy) <= 0.20 {
+                        [0x17, 0x15, 0x12, 255]
+                    } else {
+                        [0, 0, 0, 0]
+                    };
+                    let (gx, gy) = ((u - 0.08) / (0.84 / 64.0), (v - 0.08) / (0.84 / 64.0));
+                    let rr = |rx: f32, ry: f32, w: f32, h: f32, rad: f32| {
+                        let cx = gx.clamp(rx + rad, rx + w - rad);
+                        let cy = gy.clamp(ry + rad, ry + h - rad);
+                        (gx - cx).hypot(gy - cy) <= rad
+                    };
+                    if rr(7.0, 10.0, 50.0, 36.0, 7.0) || rr(25.0, 50.0, 14.0, 4.0, 2.0) {
+                        px = [0xf6, 0xf5, 0xf2, 255];
+                    }
+                    for (i, (sy, w)) in [(17.0, 34.0), (27.0, 24.0), (37.0, 29.0)]
+                        .iter()
+                        .enumerate()
+                    {
+                        if rr(15.0, *sy, *w, 6.0, 3.0) {
+                            px = [[0x2a, 0x6b, 0x77, 255], [0xab, 0x78, 0x00, 255],
+                                  [0x94, 0x29, 0x24, 255]][i];
+                        }
+                    }
+                    for (a, c) in acc.iter_mut().zip(px) {
+                        *a += c as u32;
+                    }
+                }
             }
-            let inner = (10..22).contains(&x) && (10..22).contains(&y);
-            let px = if inner { [255, 255, 255, 255] } else { [0, 105, 110, 255] };
             let at = ((y * 32 + x) * 4) as usize;
-            rgba[at..at + 4].copy_from_slice(&px);
+            rgba[at..at + 4].copy_from_slice(&acc.map(|c| (c / 4) as u8));
         }
     }
     let icon = Icon::from_rgba(rgba, 32, 32).ok();

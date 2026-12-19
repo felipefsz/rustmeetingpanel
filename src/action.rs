@@ -41,11 +41,7 @@ fn ok(state: Value) -> Response {
 }
 
 fn guid() -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    format!("{:032x}", nanos ^ (std::process::id() as u128) << 64)
+    crate::ids::guid()
 }
 
 fn parts(state: &Value) -> Vec<Value> {
@@ -167,28 +163,35 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
     match name {
         "speaker-toggle" | "toggle-speaker" => {
             let index = speaker_index(body)?;
-            stop_video(state);
-            let mut active: Vec<i64> = state["overlay"]["activeSpeakerIndices"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(Value::as_i64)
-                        .filter(|i| (0..=3).contains(i))
-                        .collect()
-                })
-                .unwrap_or_default();
-            active.sort_unstable();
-            active.dedup();
-            if active.contains(&index) {
-                active.retain(|i| *i != index);
-            } else {
-                active.push(index);
-                active.sort_unstable();
+            // Blank slot never airs; hiding never stops the video —
+            // only a card entering the air takes the scene.
+            let (active, newly_aired) =
+                crate::ops::speaker_air_indices(state, None, Some(index));
+            if newly_aired {
+                stop_video(state);
             }
             state["overlay"]["activeSpeakerIndices"] = json!(active);
             state["overlay"]["activeSpeakerIndex"] = json!(index);
             if !active.is_empty() {
                 state["overlay"]["visible"] = json!(false);
+            }
+            Ok(())
+        }
+
+        // Cancel an armed automation (pending cover / pending prepare)
+        // without touching the running segment or what is on air.
+        "cancelPendingAutomation" => {
+            match body.get("kind").and_then(Value::as_str) {
+                Some("cover") => timeline::cancel_pending_cover(state),
+                Some("prepare") => {
+                    let tl = timeline(state);
+                    tl["pendingPartId"] = json!("");
+                    tl["pendingPrepareAt"] = json!("");
+                    if tl["phase"] == "waiting" {
+                        tl["phase"] = json!("ready");
+                    }
+                }
+                _ => return Err("Automação inválida."),
             }
             Ok(())
         }
@@ -284,11 +287,8 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
             if state["meeting"].is_null() {
                 return Err("Não há uma reunião carregada.");
             }
-            if !timeline::start_opening_comments_manual(
-                state,
-                crate::clock::steady_now(),
-                &guid(),
-            ) {
+            if !timeline::start_opening_comments_manual(state, crate::clock::steady_now(), &guid())
+            {
                 return Err("Comentários iniciais indisponíveis agora.");
             }
             Ok(())
@@ -301,11 +301,7 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
             if state["meeting"].is_null() {
                 return Err("Não há uma reunião carregada.");
             }
-            if !timeline::start_closing_comments(
-                state,
-                crate::clock::steady_now(),
-                &guid(),
-            ) {
+            if !timeline::start_closing_comments(state, crate::clock::steady_now(), &guid()) {
                 return Err("Comentários finais só depois do estudo bíblico.");
             }
             Ok(())
@@ -373,9 +369,7 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
                     match body.get("partId") {
                         None | Some(Value::Null) => {}
                         Some(value) => {
-                            let Some(part_id) =
-                                value.as_str().filter(|id| !id.is_empty())
-                            else {
+                            let Some(part_id) = value.as_str().filter(|id| !id.is_empty()) else {
                                 return Err(PART_NOT_FOUND);
                             };
                             valid = Some(find_part(state, part_id).ok_or(PART_NOT_FOUND)?);
@@ -450,9 +444,7 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
                         let resource = program_resource(part);
                         let _ = set_resource(state, &resource);
                     }
-                    if let Some(index) =
-                        body.get("studyMaterialIndex").and_then(Value::as_i64)
-                    {
+                    if let Some(index) = body.get("studyMaterialIndex").and_then(Value::as_i64) {
                         state["overlay"]["studyMaterialIndex"] = json!(index.max(0));
                     }
                     state["overlay"]["visible"] = json!(true);
@@ -462,19 +454,14 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
                 "speaker" => {
                     // A hidden song's frozen time is booked before the
                     // lower third takes over; it must not vanish.
-                    timeline::book_frozen_segment(
-                        state,
-                        crate::clock::steady_now(),
-                        true,
-                    );
+                    timeline::book_frozen_segment(state, crate::clock::steady_now(), true);
                     let index = speaker.unwrap_or(0);
                     state["overlay"]["activeSpeakerIndex"] = json!(index);
                     state["overlay"]["activeSpeakerIndices"] = json!([index]);
                     state["overlay"]["visible"] = json!(false);
                 }
                 "hide" => {
-                    let previous_mode =
-                        state["overlay"]["mode"].as_str().unwrap_or("").to_string();
+                    let previous_mode = state["overlay"]["mode"].as_str().unwrap_or("").to_string();
                     state["overlay"]["visible"] = json!(false);
                     state["overlay"]["activeSpeakerIndices"] = json!([]);
                     if let Some(overlay) = state["overlay"].as_object_mut() {
@@ -484,11 +471,7 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
                     if previous_mode == "cover" {
                         // Cover removed: opening comments start counting.
                         timeline::start_opening_comments(state, now, &guid());
-                    } else if !timeline::start_part_timer_after_hide(
-                        state,
-                        now.clone(),
-                        &guid(),
-                    ) {
+                    } else if !timeline::start_part_timer_after_hide(state, now.clone(), &guid()) {
                         timeline::schedule_preparation_after_hide(state, now);
                     }
                 }
@@ -619,6 +602,47 @@ mod tests {
     }
 
     #[test]
+    fn cancel_pending_automation_never_touches_segment() {
+        let mut state = fixture();
+        let tl = &mut state["operation"]["timeline"];
+        tl["phase"] = json!("running");
+        tl["activeItemId"] = json!("p1");
+        tl["segmentElapsedSeconds"] = json!(120);
+        tl["pendingCoverAt"] = json!("2026-12-19T19:00:05-03:00");
+        tl["pendingPartId"] = json!("p2");
+        tl["pendingPrepareAt"] = json!("2026-12-19T19:01:00-03:00");
+        let overlay = state["overlay"].clone();
+        apply_action(
+            &mut state,
+            &json!({"action": "cancelPendingAutomation", "kind": "cover"}),
+        )
+        .unwrap();
+        assert_eq!(state["operation"]["timeline"]["pendingCoverAt"], "");
+        assert_eq!(state["operation"]["timeline"]["pendingPartId"], "p2");
+        apply_action(
+            &mut state,
+            &json!({"action": "cancelPendingAutomation", "kind": "prepare"}),
+        )
+        .unwrap();
+        let tl = &state["operation"]["timeline"];
+        assert_eq!(tl["pendingPartId"], "");
+        assert_eq!(tl["pendingPrepareAt"], "");
+        // Running segment and air are exactly as before.
+        assert_eq!(tl["phase"], "running");
+        assert_eq!(tl["activeItemId"], "p1");
+        assert_eq!(tl["segmentElapsedSeconds"], 120);
+        assert_eq!(state["overlay"], overlay);
+        // Invalid kind: error, no mutation.
+        let before = state.clone();
+        assert!(apply_action(
+            &mut state,
+            &json!({"action": "cancelPendingAutomation", "kind": "bogus"})
+        )
+        .is_err());
+        assert_eq!(state, before);
+    }
+
+    #[test]
     fn part_without_part_id_airs_selected_and_success_stops_video() {
         let mut state = fixture();
         apply_action(&mut state, &json!({"action": "part"})).unwrap();
@@ -648,19 +672,31 @@ mod tests {
         state["operation"]["timeline"]["segmentElapsedSeconds"] = json!(120);
         let operation = state["operation"].clone();
         // Arrow to p2, then p3: display swaps, accounting untouched.
-        apply_action(&mut state, &json!({"action": "part", "partId": "p2",
-            "displayOnly": true})).unwrap();
+        apply_action(
+            &mut state,
+            &json!({"action": "part", "partId": "p2",
+            "displayOnly": true}),
+        )
+        .unwrap();
         assert_eq!(state["overlay"]["activePartId"], "p2");
         assert_eq!(state["overlay"]["mode"], "part");
         assert_eq!(state["operation"], operation);
-        apply_action(&mut state, &json!({"action": "part", "partId": "p3",
-            "displayOnly": true})).unwrap();
+        apply_action(
+            &mut state,
+            &json!({"action": "part", "partId": "p3",
+            "displayOnly": true}),
+        )
+        .unwrap();
         assert_eq!(state["overlay"]["activePartId"], "p3");
         assert_eq!(state["operation"], operation);
         // Without a part on air, displayOnly is a normal air action.
         state["overlay"]["visible"] = json!(false);
-        apply_action(&mut state, &json!({"action": "part", "partId": "p2",
-            "displayOnly": true})).unwrap();
+        apply_action(
+            &mut state,
+            &json!({"action": "part", "partId": "p2",
+            "displayOnly": true}),
+        )
+        .unwrap();
         assert_eq!(state["operation"]["timeline"]["activeItemId"], "p2");
         assert_eq!(state["operation"]["timeline"]["phase"], "ready");
     }

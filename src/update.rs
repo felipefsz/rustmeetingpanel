@@ -5,48 +5,83 @@
 //! (Start-ManualMeetingPreparation) and Set-SourceLanguageProfile.
 
 use crate::AppState;
-use axum::{body::Bytes, extract::State, http::StatusCode, response::{IntoResponse, Response}, Json};
+use axum::{
+    body::Bytes,
+    extract::State,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    Json,
+};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
 fn error(message: &str) -> Response {
-    (StatusCode::BAD_REQUEST, Json(json!({"ok": false, "error": message, "errorCode": crate::error_code(message)}))).into_response()
+    (
+        StatusCode::BAD_REQUEST,
+        Json(json!({"ok": false, "error": message, "errorCode": crate::error_code(message)})),
+    )
+        .into_response()
 }
 
 fn parse(raw: &Bytes) -> Result<Value, Response> {
     serde_json::from_slice(raw).map_err(|_| error("Corpo da solicitação inválido."))
 }
 
-fn has(v: &Value, key: &str) -> bool { v.get(key).is_some() }
+fn has(v: &Value, key: &str) -> bool {
+    v.get(key).is_some()
+}
 fn s(v: &Value) -> String {
-    match v { Value::String(x) => x.clone(), Value::Null => String::new(), other => other.to_string() }
+    match v {
+        Value::String(x) => x.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
 }
 fn b(v: &Value) -> bool {
-    match v { Value::Bool(x) => *x, Value::Null => false, Value::Number(n) => n.as_f64() != Some(0.0),
-              Value::String(x) => !x.is_empty(), _ => true }
+    match v {
+        Value::Bool(x) => *x,
+        Value::Null => false,
+        Value::Number(n) => n.as_f64() != Some(0.0),
+        Value::String(x) => !x.is_empty(),
+        _ => true,
+    }
 }
 fn i(v: &Value) -> i64 {
-    match v { Value::Number(n) => n.as_f64().map(|f| f.round() as i64).unwrap_or(0),
-              Value::String(x) => x.trim().parse::<f64>().map(|f| f.round() as i64).unwrap_or(0),
-              Value::Bool(x) => i64::from(*x), _ => 0 }
+    match v {
+        Value::Number(n) => n.as_f64().map(|f| f.round() as i64).unwrap_or(0),
+        Value::String(x) => x
+            .trim()
+            .parse::<f64>()
+            .map(|f| f.round() as i64)
+            .unwrap_or(0),
+        Value::Bool(x) => i64::from(*x),
+        _ => 0,
+    }
 }
-fn clamp(v: i64, lo: i64, hi: i64) -> i64 { v.max(lo).min(hi) }
-fn trunc(text: &str, limit: usize) -> String { text.chars().take(limit).collect() }
+fn clamp(v: i64, lo: i64, hi: i64) -> i64 {
+    v.max(lo).min(hi)
+}
+fn trunc(text: &str, limit: usize) -> String {
+    text.chars().take(limit).collect()
+}
 fn guid10() -> String {
-    let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos()).unwrap_or(0);
-    format!("{:010x}", (n ^ (std::process::id() as u128) << 64) & 0xffffffffff)
+    crate::ids::guid()[..10].to_string()
 }
 fn enum_field(settings: &Value, state: &mut Value, key: &str, allowed: &[&str]) {
     if let Some(v) = settings.get(key).and_then(Value::as_str) {
-        if allowed.contains(&v) { state["settings"][key] = json!(v); }
+        if allowed.contains(&v) {
+            state["settings"][key] = json!(v);
+        }
     }
 }
 fn int_field(settings: &Value, state: &mut Value, key: &str, lo: i64, hi: i64) {
-    if has(settings, key) { state["settings"][key] = json!(clamp(i(&settings[key]), lo, hi)); }
+    if has(settings, key) {
+        state["settings"][key] = json!(clamp(i(&settings[key]), lo, hi));
+    }
 }
 fn part_ids(state: &Value) -> Option<Vec<String>> {
-    state["meeting"]["program"].as_array()
+    state["meeting"]["program"]
+        .as_array()
         .map(|p| p.iter().map(|x| s(&x["id"])).collect())
 }
 fn filter_part_ids(settings: &Value, state: &mut Value, key: &str) {
@@ -56,7 +91,9 @@ fn filter_part_ids(settings: &Value, state: &mut Value, key: &str) {
             if let Some(items) = settings[key].as_array() {
                 for item in items {
                     let id = s(item);
-                    if valid.contains(&id) && !seen.contains(&id) { seen.push(id); }
+                    if valid.contains(&id) && !seen.contains(&id) {
+                        seen.push(id);
+                    }
                 }
             }
             state["settings"][key] = json!(seen);
@@ -85,7 +122,7 @@ fn default_settings() -> Value {
         "timelinePrepareLeadSeconds": 15, "timelineSongCompletePercent": 90,
         "timelinePrepareAfterHideSeconds": 300, "timelineUnknownPolicy": "exclude",
         "timelinePacingToleranceSeconds": 30, "timelinePacingWarningSeconds": 120,
-        "multiviewEnabled": true, "preflightEnabled": true, "touchGestures": false,
+        "multiviewEnabled": true, "preflightEnabled": true, "keepAwakeEnabled": true, "touchGestures": false,
         "touchLongPressMs": 1000, "touchSwipeThreshold": 72, "waveformMarkers": "auto",
         "autoCoverDelaySeconds": 5, "gridColumns": 3, "liveIndicatorStyle": "dot",
         "liveIndicatorPosition": "top-right",
@@ -125,37 +162,69 @@ fn default_settings() -> Value {
 }
 
 pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
-    let body = match parse(&raw) { Ok(v) => v, Err(r) => return r };
-    if !has(&body, "settings") { return error("O corpo da solicitação precisa conter settings."); }
+    let body = match parse(&raw) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if !has(&body, "settings") {
+        return error("O corpo da solicitação precisa conter settings.");
+    }
     let settings = body["settings"].clone();
-    if has(&settings, "reset") && !matches!(s(&settings["reset"]).as_str(), "shortcuts" | "layout" | "all") {
+    if has(&settings, "reset")
+        && !matches!(
+            s(&settings["reset"]).as_str(),
+            "shortcuts" | "layout" | "all"
+        )
+    {
         return error("Tipo de redefinição inválido.");
     }
     if has(&settings, "sourceLanguage") {
         let lang = s(&settings["sourceLanguage"]).to_lowercase();
-        if !["pt", "en"].contains(&lang.as_str()) { return error("Idioma de fonte inválido."); }
+        if !["pt", "en"].contains(&lang.as_str()) {
+            return error("Idioma de fonte inválido.");
+        }
     }
     // PS1: language change keeps week/type and rebuilds source data.
     let before = app.store.snapshot().await;
-    let previous_language = before["settings"]["sourceLanguage"].as_str()
-        .unwrap_or("pt").to_lowercase();
+    let previous_language = before["settings"]["sourceLanguage"]
+        .as_str()
+        .unwrap_or("pt")
+        .to_lowercase();
     let requested_language = if has(&settings, "sourceLanguage") && !has(&settings, "reset") {
         s(&settings["sourceLanguage"]).to_lowercase()
-    } else { previous_language.clone() };
+    } else {
+        previous_language.clone()
+    };
     let rebuild = if requested_language != previous_language && !before["meeting"].is_null() {
         let meeting = &before["meeting"];
-        let midweek_sections = meeting["program"].as_array().map(|parts| parts.iter().any(|part| {
-            matches!(part["sectionKey"].as_str(), Some("treasures" | "ministry" | "life"))
-        })).unwrap_or(false);
+        let midweek_sections = meeting["program"]
+            .as_array()
+            .map(|parts| {
+                parts.iter().any(|part| {
+                    matches!(
+                        part["sectionKey"].as_str(),
+                        Some("treasures" | "ministry" | "life")
+                    )
+                })
+            })
+            .unwrap_or(false);
         let weekend = !midweek_sections && meeting["type"].as_str() == Some("weekend");
         match (meeting["year"].as_i64(), meeting["week"].as_i64()) {
-            (Some(year), Some(week)) if (2000..=2100).contains(&year) && (1..=53).contains(&week) =>
-                Some((year, week, weekend)),
+            (Some(year), Some(week))
+                if (2000..=2100).contains(&year) && (1..=53).contains(&week) =>
+            {
+                Some((year, week, weekend))
+            }
             _ => None,
         }
-    } else { None };
-    let performance = body.get("performanceMode").and_then(Value::as_str)
-        .filter(|v| ["low", "normal", "full", "custom"].contains(v)).map(str::to_string);
+    } else {
+        None
+    };
+    let performance = body
+        .get("performanceMode")
+        .and_then(Value::as_str)
+        .filter(|v| ["low", "normal", "full", "custom"].contains(v))
+        .map(str::to_string);
     let state = app.store.update(|state| {
         if let Some(mode) = &performance { state["overlay"]["performanceMode"] = json!(mode); }
         if has(&settings, "reset") {
@@ -182,7 +251,7 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
                         // fold while other profiles keep theirs.
                         "coverSourceMidweek", "coverSourceWeekend",
                         "weekendOpeningSongs",
-                        "mdnsEnabled", "obsEnabled", "obsHost", "obsPort",
+                        "mdnsEnabled", "obsEnabled", "obsHost", "obsPort", "keepAwakeEnabled",
                         "obsSceneCover", "obsScenePart", "obsSceneHidden",
                         "sourceLanguage",
                     ].iter()
@@ -258,7 +327,7 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
         // backup restore): it never touches the OS entry. The effect
         // lives in POST /api/autostart, which persists only on success.
         for key in ["timelineEnabled","timelineAutomatic","timelineTimerStepEnabled","timelineAutoPrepare","timelineAutoStartOnHide",
-                    "mediaDownloadEnabled","multiviewEnabled","preflightEnabled","touchGestures","lanEnabled","mdnsEnabled","autostartEnabled","obsEnabled"] {
+                    "mediaDownloadEnabled","multiviewEnabled","preflightEnabled","keepAwakeEnabled","touchGestures","lanEnabled","mdnsEnabled","autostartEnabled","obsEnabled"] {
             if has(&settings, key) { state["settings"][key] = json!(b(&settings[key])); }
         }
         for key in ["obsHost", "obsSceneCover", "obsScenePart", "obsSceneHidden"] {
@@ -443,28 +512,48 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
     // retention) — disk walk off the async worker.
     let prune_root = app.root.clone();
     let prune_state = state.clone();
-    let expired = tokio::task::spawn_blocking(move || {
-        crate::weekcache::prune_for_state(&prune_root, &prune_state)
-    }).await.unwrap_or_default();
-    let state = if expired.is_empty() {
+    let report = tokio::task::spawn_blocking(move || {
+        crate::weekcache::prune_for_state_report(&prune_root, &prune_state)
+    })
+    .await
+    .unwrap_or_default();
+    let state = if report.is_empty() {
         state
     } else {
-        app.store.update(|state| crate::weekcache::drop_media_items(state, &expired)).await
+        // Automatic retention/quota deletion is never silent, on any
+        // path: record it in the notification history the panel shows.
+        app.store
+            .update(|state| {
+                crate::weekcache::drop_media_items(state, &report.expired_ids);
+                crate::weekcache::push_notification(state, report.notification());
+            })
+            .await
     };
     let state = match rebuild {
-        Some((year, week, weekend)) =>
-            crate::refresh::start(app.clone(), year, week, weekend).await,
+        Some((year, week, weekend)) => {
+            crate::refresh::start(app.clone(), year, week, weekend).await
+        }
         None => state,
     };
     Json(json!({"ok": true, "state": state})).into_response()
 }
 
 fn set_resource(state: &mut Value, resource: &Value) -> Result<(), Response> {
-    for (field, limit) in [("label", 100), ("title", 180), ("subtitle", 180), ("url", 900), ("caption", 100)] {
+    for (field, limit) in [
+        ("label", 100),
+        ("title", 180),
+        ("subtitle", 180),
+        ("url", 900),
+        ("caption", 100),
+    ] {
         let value = s(&resource[field]).trim().to_string();
-        if field == "url" && !value.is_empty()
-            && !(value.starts_with("http://") || value.starts_with("https://")) {
-            return Err(error("O link do código QR deve começar com http:// ou https://."));
+        if field == "url"
+            && !value.is_empty()
+            && !(value.starts_with("http://") || value.starts_with("https://"))
+        {
+            return Err(error(
+                "O link do código QR deve começar com http:// ou https://.",
+            ));
         }
         state["overlay"]["resource"][field] = json!(trunc(&value, limit));
     }
@@ -485,9 +574,12 @@ fn program_resource(part: &Value, written: &str) -> Value {
     let doc = s(&study["documentId"]);
     if !doc.is_empty() && doc.chars().all(|c| c.is_ascii_digit()) {
         let book = s(&study["book"]);
-        let subtitle = ["chapter", "subject", "title"].iter()
-            .map(|k| s(&study[*k])).filter(|v| !v.trim().is_empty())
-            .collect::<Vec<_>>().join(" · ");
+        let subtitle = ["chapter", "subject", "title"]
+            .iter()
+            .map(|k| s(&study[*k]))
+            .filter(|v| !v.trim().is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
         return json!({"label": "Material para leitura",
             "title": if book.trim().is_empty() { part["title"].clone() } else { json!(book) },
             "subtitle": subtitle,
@@ -501,11 +593,17 @@ fn program_resource(part: &Value, written: &str) -> Value {
 /// `overlay.speakers: null` (or a short array), and numeric IndexMut on
 /// null panics in serde_json. Normalize before any `[idx]` write.
 fn ensure_speakers(state: &mut Value) {
-    if !state["overlay"].is_object() { state["overlay"] = json!({}); }
-    if !state["overlay"]["speaker"].is_object() {
-        state["overlay"]["speaker"] = json!({"name": "", "description": "", "showDescription": true});
+    if !state["overlay"].is_object() {
+        state["overlay"] = json!({});
     }
-    let mut speakers = state["overlay"]["speakers"].as_array().cloned().unwrap_or_default();
+    if !state["overlay"]["speaker"].is_object() {
+        state["overlay"]["speaker"] =
+            json!({"name": "", "description": "", "showDescription": true});
+    }
+    let mut speakers = state["overlay"]["speakers"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     speakers.truncate(4);
     while speakers.len() < 4 {
         speakers.push(json!({"name": "", "description": "", "showDescription": true}));
@@ -524,12 +622,19 @@ fn rotation_applies(current: i64, expected: Option<i64>) -> bool {
 }
 
 pub async fn state_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
-    let body = match parse(&raw) { Ok(v) => v, Err(r) => return r };
-    if !has(&body, "overlay") { return error("O corpo da solicitação precisa conter overlay."); }
+    let body = match parse(&raw) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if !has(&body, "overlay") {
+        return error("O corpo da solicitação precisa conter overlay.");
+    }
     let overlay = body["overlay"].clone();
     // Study-material rotation guard: a tab advancing from a stale
     // index (another tab already advanced) must not advance again.
-    let expected_index = body.get("expectedStudyMaterialIndex").and_then(Value::as_i64);
+    let expected_index = body
+        .get("expectedStudyMaterialIndex")
+        .and_then(Value::as_i64);
     // Validate QR url before mutating (PowerShell throws mid-apply).
     if has(&overlay, "resource") {
         let url = s(&overlay["resource"]["url"]).trim().to_string();
@@ -537,106 +642,154 @@ pub async fn state_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Respons
             return error("O link do código QR deve começar com http:// ou https://.");
         }
     }
-    let state = app.store.update(|state| {
-        ensure_speakers(state);
-        let rotation_stale = !rotation_applies(
-            i(&state["overlay"]["studyMaterialIndex"]), expected_index);
-        let ov = &mut state["overlay"];
-        if has(&overlay, "visible") { ov["visible"] = json!(b(&overlay["visible"])); }
-        if let Some(v) = overlay.get("mode").and_then(Value::as_str) {
-            if ["cover","part","timer","qr","speaker"].contains(&v) { ov["mode"] = json!(v); }
-        }
-        if let Some(v) = overlay.get("performanceMode").and_then(Value::as_str) {
-            if ["low","normal","full","custom"].contains(&v) { ov["performanceMode"] = json!(v); }
-        }
-        let program = state["meeting"]["program"].as_array().cloned();
-        if has(&overlay, "activePartId") {
-            if let Some(part) = program.as_ref().and_then(|p| p.iter().find(|x| s(&x["id"]) == s(&overlay["activePartId"]))) {
-                state["overlay"]["activePartId"] = part["id"].clone();
+    let state = app
+        .store
+        .update(|state| {
+            ensure_speakers(state);
+            let rotation_stale =
+                !rotation_applies(i(&state["overlay"]["studyMaterialIndex"]), expected_index);
+            let ov = &mut state["overlay"];
+            if has(&overlay, "visible") {
+                ov["visible"] = json!(b(&overlay["visible"]));
             }
-        }
-        if has(&overlay, "selectedPartId") {
-            if let Some(part) = program.as_ref().and_then(|p| p.iter().find(|x| s(&x["id"]) == s(&overlay["selectedPartId"]))).cloned() {
-                state["overlay"]["selectedPartId"] = part["id"].clone();
-                let timeline = &mut state["operation"]["timeline"];
-                timeline["pendingPartId"] = json!("");
-                timeline["pendingPrepareAt"] = json!("");
-                if timeline["phase"] == "waiting" { timeline["phase"] = json!("ready"); }
-                if !has(&overlay, "resource") {
-                    let show_qr = state["settings"]["qrInPartEnabled"] != json!(false)
-                        && state["settings"]["partQrIds"].as_array()
-                            .is_some_and(|ids| ids.iter().any(|x| s(x) == s(&part["id"])));
-                    let written = if state["settings"]["sourceLanguage"].as_str() == Some("en") { "E" } else { "T" };
-                    let resource = if show_qr { program_resource(&part, written) } else { Value::Null };
-                    let _ = set_resource(state, &resource);
+            if let Some(v) = overlay.get("mode").and_then(Value::as_str) {
+                if ["cover", "part", "timer", "qr", "speaker"].contains(&v) {
+                    ov["mode"] = json!(v);
                 }
             }
-        }
-        if has(&overlay, "studyMaterialIndex") && !rotation_stale {
-            state["overlay"]["studyMaterialIndex"] = json!(i(&overlay["studyMaterialIndex"]).max(0));
-        }
-        if has(&overlay, "activeSpeakerIndex") {
-            let idx = i(&overlay["activeSpeakerIndex"]);
-            if (0..=3).contains(&idx) { state["overlay"]["activeSpeakerIndex"] = json!(idx); }
-        }
-        if has(&overlay, "activeSpeakerIndices") {
-            let mut indices: Vec<i64> = Vec::new();
-            if let Some(list) = overlay["activeSpeakerIndices"].as_array() {
-                for item in list {
-                    let idx = i(item);
-                    if (0..=3).contains(&idx) && !indices.contains(&idx) { indices.push(idx); }
+            if let Some(v) = overlay.get("performanceMode").and_then(Value::as_str) {
+                if ["low", "normal", "full", "custom"].contains(&v) {
+                    ov["performanceMode"] = json!(v);
                 }
             }
-            if let Some(first) = indices.first() {
-                state["overlay"]["activeSpeakerIndex"] = json!(first);
+            let program = state["meeting"]["program"].as_array().cloned();
+            if has(&overlay, "activePartId") {
+                if let Some(part) = program.as_ref().and_then(|p| {
+                    p.iter()
+                        .find(|x| s(&x["id"]) == s(&overlay["activePartId"]))
+                }) {
+                    state["overlay"]["activePartId"] = part["id"].clone();
+                }
             }
-            state["overlay"]["activeSpeakerIndices"] = json!(indices);
-        }
-        if has(&overlay, "speakers") {
-            if let Some(list) = overlay["speakers"].as_array() {
-                for (idx, speaker) in list.iter().take(4).enumerate() {
-                    if speaker.is_null() { continue; }
-                    if has(speaker, "name") {
-                        state["overlay"]["speakers"][idx]["name"] = json!(trunc(s(&speaker["name"]).trim(), 90));
+            if has(&overlay, "selectedPartId") {
+                if let Some(part) = program
+                    .as_ref()
+                    .and_then(|p| {
+                        p.iter()
+                            .find(|x| s(&x["id"]) == s(&overlay["selectedPartId"]))
+                    })
+                    .cloned()
+                {
+                    state["overlay"]["selectedPartId"] = part["id"].clone();
+                    let timeline = &mut state["operation"]["timeline"];
+                    timeline["pendingPartId"] = json!("");
+                    timeline["pendingPrepareAt"] = json!("");
+                    if timeline["phase"] == "waiting" {
+                        timeline["phase"] = json!("ready");
                     }
-                    if has(speaker, "description") {
-                        state["overlay"]["speakers"][idx]["description"] =
-                            json!(trunc(s(&speaker["description"]).trim(), 160));
-                    }
-                    if has(speaker, "showDescription") {
-                        state["overlay"]["speakers"][idx]["showDescription"] = json!(b(&speaker["showDescription"]));
+                    if !has(&overlay, "resource") {
+                        let show_qr = state["settings"]["qrInPartEnabled"] != json!(false)
+                            && state["settings"]["partQrIds"]
+                                .as_array()
+                                .is_some_and(|ids| ids.iter().any(|x| s(x) == s(&part["id"])));
+                        let written = if state["settings"]["sourceLanguage"].as_str() == Some("en")
+                        {
+                            "E"
+                        } else {
+                            "T"
+                        };
+                        let resource = if show_qr {
+                            program_resource(&part, written)
+                        } else {
+                            Value::Null
+                        };
+                        let _ = set_resource(state, &resource);
                     }
                 }
             }
-        }
-        if has(&overlay, "resource") && !rotation_stale {
-            let _ = set_resource(state, &overlay["resource"]);
-        }
-        if has(&overlay, "speaker") && !has(&overlay, "speakers") {
-            let speaker = &overlay["speaker"];
-            if has(speaker, "name") {
-                state["overlay"]["speaker"]["name"] = json!(trunc(s(&speaker["name"]).trim(), 90));
+            if has(&overlay, "studyMaterialIndex") && !rotation_stale {
+                state["overlay"]["studyMaterialIndex"] =
+                    json!(i(&overlay["studyMaterialIndex"]).max(0));
             }
-            if has(speaker, "description") {
-                state["overlay"]["speaker"]["description"] = json!(trunc(s(&speaker["description"]).trim(), 160));
+            if has(&overlay, "activeSpeakerIndex") {
+                let idx = i(&overlay["activeSpeakerIndex"]);
+                if (0..=3).contains(&idx) {
+                    state["overlay"]["activeSpeakerIndex"] = json!(idx);
+                }
             }
-            if has(speaker, "showDescription") {
-                state["overlay"]["speaker"]["showDescription"] = json!(b(&speaker["showDescription"]));
+            if has(&overlay, "activeSpeakerIndices") {
+                let mut indices: Vec<i64> = Vec::new();
+                if let Some(list) = overlay["activeSpeakerIndices"].as_array() {
+                    for item in list {
+                        let idx = i(item);
+                        if (0..=3).contains(&idx) && !indices.contains(&idx) {
+                            indices.push(idx);
+                        }
+                    }
+                }
+                if let Some(first) = indices.first() {
+                    state["overlay"]["activeSpeakerIndex"] = json!(first);
+                }
+                state["overlay"]["activeSpeakerIndices"] = json!(indices);
             }
+            if has(&overlay, "speakers") {
+                if let Some(list) = overlay["speakers"].as_array() {
+                    for (idx, speaker) in list.iter().take(4).enumerate() {
+                        if speaker.is_null() {
+                            continue;
+                        }
+                        if has(speaker, "name") {
+                            state["overlay"]["speakers"][idx]["name"] =
+                                json!(trunc(s(&speaker["name"]).trim(), 90));
+                        }
+                        if has(speaker, "description") {
+                            state["overlay"]["speakers"][idx]["description"] =
+                                json!(trunc(s(&speaker["description"]).trim(), 160));
+                        }
+                        if has(speaker, "showDescription") {
+                            state["overlay"]["speakers"][idx]["showDescription"] =
+                                json!(b(&speaker["showDescription"]));
+                        }
+                    }
+                }
+            }
+            if has(&overlay, "resource") && !rotation_stale {
+                let _ = set_resource(state, &overlay["resource"]);
+            }
+            if has(&overlay, "speaker") && !has(&overlay, "speakers") {
+                let speaker = &overlay["speaker"];
+                if has(speaker, "name") {
+                    state["overlay"]["speaker"]["name"] =
+                        json!(trunc(s(&speaker["name"]).trim(), 90));
+                }
+                if has(speaker, "description") {
+                    state["overlay"]["speaker"]["description"] =
+                        json!(trunc(s(&speaker["description"]).trim(), 160));
+                }
+                if has(speaker, "showDescription") {
+                    state["overlay"]["speaker"]["showDescription"] =
+                        json!(b(&speaker["showDescription"]));
+                }
+                for field in ["name", "description", "showDescription"] {
+                    state["overlay"]["speakers"][0][field] =
+                        state["overlay"]["speaker"][field].clone();
+                }
+            }
+            let active = i(&state["overlay"]["activeSpeakerIndex"]).clamp(0, 3) as usize;
             for field in ["name", "description", "showDescription"] {
-                state["overlay"]["speakers"][0][field] = state["overlay"]["speaker"][field].clone();
+                state["overlay"]["speaker"][field] =
+                    state["overlay"]["speakers"][active][field].clone();
             }
-        }
-        let active = i(&state["overlay"]["activeSpeakerIndex"]).clamp(0, 3) as usize;
-        for field in ["name", "description", "showDescription"] {
-            state["overlay"]["speaker"][field] = state["overlay"]["speakers"][active][field].clone();
-        }
-        if b(&state["overlay"]["visible"]) {
-            state["overlay"]["activeSpeakerIndices"] = json!([]);
-        } else if state["overlay"]["activeSpeakerIndices"].as_array().is_some_and(|a| !a.is_empty()) {
-            state["overlay"]["visible"] = json!(false);
-        }
-    }).await;
+            if b(&state["overlay"]["visible"]) {
+                state["overlay"]["activeSpeakerIndices"] = json!([]);
+            } else if state["overlay"]["activeSpeakerIndices"]
+                .as_array()
+                .is_some_and(|a| !a.is_empty())
+            {
+                state["overlay"]["visible"] = json!(false);
+            }
+        })
+        .await;
     Json(state).into_response()
 }
 
@@ -647,20 +800,32 @@ mod tests {
     #[test]
     fn rotation_advance_is_idempotent_across_tabs() {
         assert!(rotation_applies(0, Some(0)));
-        assert!(!rotation_applies(1, Some(0)), "second tab must not advance again");
-        assert!(rotation_applies(3, None), "manual changes carry no expectation");
+        assert!(
+            !rotation_applies(1, Some(0)),
+            "second tab must not advance again"
+        );
+        assert!(
+            rotation_applies(3, None),
+            "manual changes carry no expectation"
+        );
     }
 
     #[test]
     fn ensure_speakers_null_state() {
         // Fresh state {} / legacy null: numeric writes must not panic.
-        for mut state in [json!({}), json!({"overlay": null}),
-                          json!({"overlay": {"speakers": null, "speaker": null}}),
-                          json!({"overlay": {"speakers": [{"name": "A"}]}})] {
+        for mut state in [
+            json!({}),
+            json!({"overlay": null}),
+            json!({"overlay": {"speakers": null, "speaker": null}}),
+            json!({"overlay": {"speakers": [{"name": "A"}]}}),
+        ] {
             ensure_speakers(&mut state);
             state["overlay"]["speakers"][0]["name"] = json!("X");
             state["overlay"]["speakers"][3]["name"] = json!("Y");
-            assert_eq!(state["overlay"]["speakers"].as_array().map(Vec::len), Some(4));
+            assert_eq!(
+                state["overlay"]["speakers"].as_array().map(Vec::len),
+                Some(4)
+            );
             assert!(state["overlay"]["speaker"].is_object());
         }
         let mut state = json!({"overlay": {"speakers": [{"name": "A"}]}});

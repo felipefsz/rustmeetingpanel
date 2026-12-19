@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate packaging/meetingpanel.ico (multi-size, 32bpp DIB entries).
 
-Same bars/palette as packaging/meetingpanel.svg, build.rs and
+Same logo B/palette as packaging/meetingpanel.svg, build.rs and
 src/icons.rs. Pure stdlib: the binary .ico is generated on demand
 (NSIS installer) instead of travelling in the snapshot push.
 Usage: python scripts/make-icon.py [output.ico]
@@ -11,24 +11,30 @@ import sys
 from pathlib import Path
 
 BG = (0x17, 0x15, 0x12, 255)
+PAPER = (0xF6, 0xF5, 0xF2, 255)
 BARS = [(0x2A, 0x6B, 0x77, 255), (0xAB, 0x78, 0x00, 255), (0x94, 0x29, 0x24, 255)]
 SIZES = [16, 24, 32, 48, 64, 128, 256]
 
 
 def pixel(u, v):
-    inset, radius, bar_w = 0.22, 0.20, 0.13
-    gap = (1.0 - 2 * inset - 3 * bar_w) / 2
-    top, bottom = inset, 1.0 - inset
+    inset, radius = 0.08, 0.20
     cx = min(max(u, radius), 1.0 - radius)
     cy = min(max(v, radius), 1.0 - radius)
     px = BG if (u - cx) ** 2 + (v - cy) ** 2 <= radius**2 else (0, 0, 0, 0)
-    if top <= v < bottom:
-        for i, color in enumerate(BARS):
-            left = inset + i * (bar_w + gap)
-            cx = left + bar_w / 2
-            cy = min(max(v, top + bar_w / 2), bottom - bar_w / 2)
-            if left <= u < left + bar_w and (u - cx) ** 2 + (v - cy) ** 2 <= (bar_w / 2) ** 2:
-                px = color
+    # Logo B on the brand 64-grid (brand/app-icon.svg), as in src/icons.rs.
+    scale = (1.0 - 2 * inset) / 64
+    gx, gy = (u - inset) / scale, (v - inset) / scale
+
+    def rr(x, y, w, h, rad):
+        cx = min(max(gx, x + rad), x + w - rad)
+        cy = min(max(gy, y + rad), y + h - rad)
+        return (gx - cx) ** 2 + (gy - cy) ** 2 <= rad**2
+
+    if rr(7, 10, 50, 36, 7) or rr(25, 50, 14, 4, 2):
+        px = PAPER
+    for i, (y, w) in enumerate([(17, 34), (27, 24), (37, 29)]):
+        if rr(15, y, w, 6, 3):
+            px = BARS[i]
     return px
 
 

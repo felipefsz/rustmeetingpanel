@@ -91,7 +91,7 @@ config quando o app sair do scaffold):
   raio 8/12, alvo ≥48px, hairline, dark/light, reduced-motion), splash,
   passos 1-2-3, PCs salvos com sonda de alcance e esquecer, erro de
   offline/reconexão com causa + ação.
-- **Ícone**: fonte `app-icon.svg` (barras das seções na paleta). Nenhum
+- **Ícone**: fonte `app-icon.svg` (logo B: painel com as faixas das seções). Nenhum
   PNG/ICO/ICNS existe no repo, por isso `tauri.conf.json` **não** aponta
   `bundle.icon` para arquivos inexistentes: gerar com
   `cargo tauri icon app-icon.svg` após o `init` (precisa PNG 1024 —

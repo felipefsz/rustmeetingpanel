@@ -1,6 +1,6 @@
 //! Windows VERSIONINFO + icon (SignPath prerequisite, free path).
 //! Binary .ico cannot travel in the snapshot push, so the icon is drawn
-//! here (same bars/palette as packaging/meetingpanel.svg and src/icons.rs)
+//! here (same logo B/palette as packaging/meetingpanel.svg and src/icons.rs)
 //! and handed to winresource, which fills FileVersion/ProductVersion from
 //! the Cargo package version. Native Windows CI (host == target) embeds
 //! it; Linux builds never see the build-dependency.
@@ -13,9 +13,8 @@ fn pixel(u: f32, v: f32) -> [u8; 4] {
         [0xab, 0x78, 0x00, 255],
         [0x94, 0x29, 0x24, 255],
     ];
-    let (inset, radius, bar_w) = (0.22f32, 0.20f32, 0.13f32);
-    let gap = (1.0 - 2.0 * inset - 3.0 * bar_w) / 2.0;
-    let (top, bottom) = (inset, 1.0 - inset);
+    const PAPER: [u8; 4] = [0xf6, 0xf5, 0xf2, 255];
+    let (inset, radius) = (0.08f32, 0.20f32);
     let cx = u.clamp(radius, 1.0 - radius);
     let cy = v.clamp(radius, 1.0 - radius);
     let mut px = if (u - cx).hypot(v - cy) <= radius {
@@ -23,14 +22,20 @@ fn pixel(u: f32, v: f32) -> [u8; 4] {
     } else {
         [0, 0, 0, 0]
     };
-    if (top..bottom).contains(&v) {
-        for (i, color) in BARS.iter().enumerate() {
-            let left = inset + i as f32 * (bar_w + gap);
-            let cx = left + bar_w / 2.0;
-            let cy = v.clamp(top + bar_w / 2.0, bottom - bar_w / 2.0);
-            if (left..left + bar_w).contains(&u) && (u - cx).hypot(v - cy) <= bar_w / 2.0 {
-                px = *color;
-            }
+    // Logo B on the brand 64-grid (brand/app-icon.svg), as in src/icons.rs.
+    let scale = (1.0 - 2.0 * inset) / 64.0;
+    let (gx, gy) = ((u - inset) / scale, (v - inset) / scale);
+    let rr = |x: f32, y: f32, w: f32, h: f32, rad: f32| {
+        let cx = gx.clamp(x + rad, x + w - rad);
+        let cy = gy.clamp(y + rad, y + h - rad);
+        (gx - cx).hypot(gy - cy) <= rad
+    };
+    if rr(7.0, 10.0, 50.0, 36.0, 7.0) || rr(25.0, 50.0, 14.0, 4.0, 2.0) {
+        px = PAPER;
+    }
+    for (i, (y, w)) in [(17.0, 34.0), (27.0, 24.0), (37.0, 29.0)].iter().enumerate() {
+        if rr(15.0, *y, *w, 6.0, 3.0) {
+            px = BARS[i];
         }
     }
     px

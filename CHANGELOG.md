@@ -2,6 +2,133 @@
 
 Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, major só quebrando contrato; sem pular número nas releases).
 
+## Não lançado (mirando v2.8.0, sem bump ainda)
+
+- Overlay duplicado deixa de passar como pronto: com 2+ overlays
+  conectados (OBS + aba do navegador, por exemplo) o checklist marca
+  atenção — o som sai só pelo primeiro, feche o do navegador — e o
+  chip do painel nomeia "Som: overlay (N conectados)". A eleição do
+  dono do áudio não muda. PT/EN.
+- Remote avisa 15 min antes de a permissão de operar expirar (uma
+  vez, toast educado PT/EN, com o caminho: parear de novo pelo QR) —
+  antes expirava em silêncio no meio da reunião; o horário "até" da
+  permissão também estava errado (segundos lidos como ms) e foi
+  corrigido. Sem renovação deslizante de propósito: no HTTP da LAN
+  ela viraria sessão eterna via SSE (limite registrado em
+  docs/PENDING-FIXES.md). Tela do celular fica acesa com Wake Lock
+  opcional/silencioso (primeiro toque + voltar à aba; indisponível no
+  HTTP de alguns navegadores, sem quebrar nada) e o mini-stage não
+  anuncia mais o temporizador a cada segundo no leitor de tela.
+
+- Checklist pré-reunião completo em inglês: todos os checks (dados
+  da reunião, mídias oficiais, fonte/cache, oradores, servidor,
+  rede/celular com alternativas do Plano B) e os itens por mídia
+  agora carregam `labelKey`/`detailKey`/`detailParams` do servidor,
+  como OBS/overlay já faziam — o PT segue só como fallback. Diálogo,
+  folha de impressão e export .txt usam os mesmos helpers, então
+  nenhum caminho vaza português na interface EN; o "Fechar
+  checklist" do diálogo também ganhou tradução. Teste Rust garante
+  que toda chave emitida existe nos catálogos PT e EN.
+
+- Remote ganha transporte da mídia no ar (1:1 com o mini-player do
+  painel): retroceder 10 s, avançar 15 s, slider de posição com
+  tempo e slider de volume, com o dono do áudio nomeado ("Som pelo
+  overlay (OBS)"/"Som pelo painel"). Só aparece com vídeo no ar
+  para quem pode operar — imagem não mostra, e somente-leitura não
+  controla nem vê posição/volume inventados (a projeção só-ver nem
+  traz esses dados). Seek/volume levam o `sessionId` do toque: se a
+  mídia trocar na fila, o servidor ignora em vez de mexer na nova.
+  Alvos de 44 px, teclado (setas = 5 s) e `aria-valuetext` sem
+  tagarelar a cada telemetria; PT/EN. Teste em
+  `remote-presentation`.
+
+- Acessibilidade do toast/foco: toast do painel não pula mais de
+  canto com diálogo aberto (mesmo canto, acima da barra de mídia);
+  o `blur()` pós-clique foi adiado pra não quebrar o retorno de foco
+  dos modais; detalhe de progresso (%/ETA) não tagarela no leitor de
+  tela; no remote, sucesso/info usa `role=status` (só erro
+  interrompe) e modal abre focando o primeiro campo/título (nunca o
+  X), devolvendo o foco a quem abriu. Teste `media-show-sync`
+  alinhado à geometria real do toast, ao heartbeat de telemetria de
+  5 s (NET-01) e ao seek do dono do áudio.
+
+- Checklist pré-reunião diz a verdade: item do OBS usa o estado real
+  do obs-websocket (desligado = opcional, ligado sem conectar =
+  atenção com o erro, conectado = pronto com a cena) e novo item do
+  overlay (conectado = pronto, som pelo overlay; ausente = atenção,
+  som pelo painel), com labels PT/EN. Chip discreto "Som:
+  overlay/painel" na barra de mídia do painel. Automação armada
+  (capa pendente / preparar próxima parte) agora aparece em faixa
+  discreta no painel e no remote — "A seguir automático: … ·
+  Cancelar" — e cancelar não toca o segmento em andamento nem o
+  que está no ar. Testes defasados alinhados ao modal de Detalhes,
+  às cenas do remote em 3 linhas e ao passo guiado (design-ui,
+  editor-ux, remote-presentation), com tradução EN das cenas de
+  capa/texto do ano no remote.
+
+- Varredura do painel (foco principal; app nativo só manutenção):
+  exclusão automática ao salvar configurações agora avisa no
+  histórico de notificações como nos outros caminhos; áudio com dono
+  único também entre dois painéis (eleição por página, igual ao
+  overlay); rotação automática de material age na parte no ar, nunca
+  na só selecionada; repetir segmento já concluído não infla
+  planejado/real do relatório; histórico pede confirmação pra
+  excluir e não arquiva temporizador/placeholder; semana atípica
+  avisa ao selecionar por ano/semana e no remote; temporizador do
+  remote sempre parte do valor configurado; lower thirds adaptam
+  tamanho com escala suave e pisos de leitura pra TV; contraste
+  dourado/timeline AA, toast legível sempre no mesmo canto,
+  forced-colors, alvos de toque 44px, inputs do remote sem zoom no
+  iOS; tick de ritmo adaptativo (ocioso/oculto quase zero), aviso de
+  assembleia A/B ambígua e copiar diagnóstico com fallback.
+  Temporizador: card só vira plano pré-reunião antes da reunião
+  (uso no meio não contamina a próxima; remote marca explicit como
+  o painel e o segmento sincroniza na hora); lower third vazia
+  nunca vai ao ar e ocultar LT não para a mídia; comentários
+  finais no remote destravam do estudo como no painel; carregar
+  outra semana no meio da reunião pede confirmação (painel/remote).
+
+- Falha induzida + desempenho local (`tests/fault-injection.cjs`,
+  `tests/perf-local.cjs`, `docs/FAULT-INJECTION.md`): kill -9 no meio
+  do timer e dentro do debounce, upstream 500 (proxy local), escrita
+  falhando e disco cheio em tmpfs, salto de relógio por unit test.
+  A primeira rodada pegou bug real: com o disco cheio, o `state.json`
+  era truncado silenciosamente (escrita buffered do tokio sem
+  `flush` antes do rename) — corrigido com flush, conferência de
+  tamanho do tmp e remoção do parcial em erro.
+
+- Bloco pré-2.8 da revisão externa (docs/CLAUDE-REVIEW-ANALYSIS.md):
+  CSRF nas rotas de operação, persistência write-behind com `.bak`,
+  tick/telemetria sem tráfego por segundo ocioso, limite de corpo por
+  rota, `/cache` só mídia, contraste do erro do pareamento no escuro
+  (2,0:1 → 7,8:1) com pacote de acessibilidade do pair (alerta,
+  idioma sem recarregar, foco visível, alvos ≥44 px, erro de rede
+  traduzido, token fora da URL), overlay sem `aria-live` e `alt`
+  PT/EN, `PRIVACY.md`, checklist de release, README honesto sobre
+  PWA na LAN HTTP e miudezas de segurança (sha2, poda/teto de
+  aparelhos, guid único CSPRNG, rota DELETE na tabela, Origin
+  estrito, 429 JSON, frame-ancestors fora de painel/overlay).
+
+- Supervisor headless atrás de `--supervisor` e janela mínima nativa
+  Slint atrás de `--native` (feature `native`, renderer software):
+  status, abrir painel/overlay, reiniciar servidor, bandeja, Sobre com
+  atribuição Slint. Visual no padrão do ui-kit web `/app` (mesma
+  paleta, cards, raios, ícones e estados), tema claro/escuro por
+  aparelho (sistema/claro/escuro, persistido). Paridade total do
+  `/app` (Início/Parear/Servidor/Mais) e rodada de UX: responsivo de
+  verdade (rail lateral no largo/maximizado, largura máxima legível,
+  tab bar no estreito), cache/clientes no Início, card Espaço e
+  Backup (liberar espaço, backup rápido, copiar diagnósticos, abrir
+  pastas), testar OBS, confirmações bonitas pra reiniciar/encerrar/
+  revogar/liberar, toast de feedback e atalhos Ctrl+1-4/Ctrl+R/F5/Esc.
+  Sem flag, comportamento atual idêntico; web e
+  WebView intactos. Detalhe e limites em `docs/APP-RUST-PLAN.md`.
+- Janela nativa ganha a aba **Reunião** (Fase 2 parcial): status ao
+  vivo da timeline/parte atual e da próxima, exibir parte
+  selecionada, preparar/pôr próxima parte, capa/ocultar e
+  temporizador, pela mesma API local, com confirmações; lower
+  thirds/mídias/configurações seguem no painel web.
+
 ## v2.7.0
 
 - Rodada 7: capa↔texto suave sem bounce, lower da barra até a direita

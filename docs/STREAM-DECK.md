@@ -15,7 +15,13 @@ Base: `http://127.0.0.1:9387`
 - `GET /api/health` para confirmar que o servidor local esta pronto.
 
 As chamadas devem usar somente `127.0.0.1`, nao devem enviar segredos e devem
-tratar respostas de erro antes de atualizar o feedback do botao. O estado do
+tratar respostas de erro antes de atualizar o feedback do botao. Nao envie
+`Origin`/`Referer` de outro host nem `Sec-Fetch-Site: cross-site`: mutacoes
+locais com esses cabecalhos sao recusadas como CSRF (403 `csrfRejected`) —
+e assim que o servidor separa uma automacao local de um site aberto no
+navegador do operador. Sem esses cabecalhos (o normal do Stream Deck e de
+clientes HTTP locais), nenhum header extra e necessario nas rotas acima.
+O estado do
 servidor continua sendo a fonte de verdade; uma automacao nao deve simular
 cliques, controlar o `<video>` diretamente ou enviar comandos em loop.
 

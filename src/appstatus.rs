@@ -4,14 +4,20 @@
 
 use axum::{extract::State, Json};
 use serde_json::{json, Value};
-use std::{io::{Read, Seek, SeekFrom}, path::Path, sync::Arc};
+use std::{
+    io::{Read, Seek, SeekFrom},
+    path::Path,
+    sync::Arc,
+};
 
 /// Only the tail is ever read: the log rotates at 1 MiB, but even an
 /// unrotated legacy log must not be loaded whole on every status poll.
 const LOG_TAIL_BYTES: u64 = 64 * 1024;
 
 fn read_log_tail(path: &Path) -> String {
-    let Ok(mut file) = std::fs::File::open(path) else { return String::new() };
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return String::new();
+    };
     let len = file.metadata().map(|m| m.len()).unwrap_or(0);
     let start = len.saturating_sub(LOG_TAIL_BYTES);
     if start > 0 && file.seek(SeekFrom::Start(start)).is_err() {
@@ -56,12 +62,18 @@ fn log_tail(raw: &str, count: usize) -> Vec<String> {
 /// localhost-only, but it never needs profile settings or secrets.
 fn profiles_summary(snapshot: &Value) -> Value {
     let list = snapshot["profiles"].as_array().cloned().unwrap_or_default();
-    Value::Array(list.iter().map(|profile| json!({
-        "id": text(profile, "id"),
-        "name": text(profile, "name"),
-        "color": text(profile, "color"),
-        "congregation": {"name": text(&profile["congregation"], "name")},
-    })).collect())
+    Value::Array(
+        list.iter()
+            .map(|profile| {
+                json!({
+                    "id": text(profile, "id"),
+                    "name": text(profile, "name"),
+                    "color": text(profile, "color"),
+                    "congregation": {"name": text(&profile["congregation"], "name")},
+                })
+            })
+            .collect(),
+    )
 }
 
 fn meeting_summary(snapshot: &Value) -> Value {
@@ -83,9 +95,10 @@ pub async fn status(State(state): State<Arc<crate::AppState>>) -> Json<Value> {
     // Full cache walk off the async worker (big libraries made the
     // app page poll stall every other request).
     let cache_root = state.root.clone();
-    let cache_bytes = tokio::task::spawn_blocking(move || {
-        crate::weekcache::cache_bytes(&cache_root)
-    }).await.unwrap_or(0);
+    let cache_bytes =
+        tokio::task::spawn_blocking(move || crate::weekcache::cache_bytes(&cache_root))
+            .await
+            .unwrap_or(0);
     Json(json!({
         "ok": true,
         "appName": "Meeting Panel",
@@ -97,6 +110,9 @@ pub async fn status(State(state): State<Arc<crate::AppState>>) -> Json<Value> {
         "tray": cfg!(windows),
         "sourceLanguage": text(&snapshot["settings"], "sourceLanguage"),
         "lanEnabled": snapshot["settings"]["lanEnabled"].as_bool().unwrap_or(false),
+        // Só o enum do canal (validado, sem segredo): a janela nativa
+        // mostra/troca o canal sem ler o snapshot inteiro.
+        "updateChannel": crate::selfupdate::channel_of(&snapshot),
         "mdnsEnabled": snapshot["settings"]["mdnsEnabled"].as_bool().unwrap_or(false),
         "autostart": crate::autostart::status_json(
             snapshot["settings"]["autostartEnabled"].as_bool().unwrap_or(false)),
@@ -138,7 +154,10 @@ mod tests {
 
     #[test]
     fn log_tail_keeps_last_lines_capped() {
-        let raw = (0..80).map(|i| format!("linha {i}")).collect::<Vec<_>>().join("\n");
+        let raw = (0..80)
+            .map(|i| format!("linha {i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
         let tail = log_tail(&raw, 50);
         assert_eq!(tail.len(), 50);
         assert_eq!(tail[0], "linha 30");

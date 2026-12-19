@@ -8,7 +8,7 @@ const inspect = process.argv.includes('--inspect');
 
 (async () => {
   const artifacts = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-editor-ux-'));
-  const browser = await chromium.launch({ headless: true, executablePath: require("./browser-path.cjs").chromeExecutable() });
+  const browser = await chromium.launch({ headless: true, executablePath: require("./browser-path.cjs").chromeExecutable(), args: ['--disable-dev-shm-usage', '--disable-gpu', '--disable-accelerated-2d-canvas'] });
   const errors = [];
   try {
     const context = await browser.newContext();
@@ -17,15 +17,15 @@ const inspect = process.argv.includes('--inspect');
     current.settings.performanceOptions = { ...current.settings.performanceOptions, animations: 'full' };
     current.overlay.visible = false;
     current.overlay.video = { ...current.overlay.video, url: '', status: 'stopped' };
-    await context.route('**/api/state', route => route.fulfill({ json: current }));
-    await context.route('**/api/events', route => route.abort());
+    await context.route('**/api/state*', route => route.fulfill({ json: current }));
+    await context.route('**/api/events*', route => route.abort());
     const page = await context.newPage();
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(`${base}/panel.html`);
     await page.waitForFunction(() => state?.meeting && document.querySelector('#loadingLayer').hidden);
     for (const theme of ['light', 'dark']) {
-      current.settings.panelTheme = theme;
-      await page.evaluate(theme => { state.settings.panelTheme = theme; applySettings(); }, theme);
+      current.settings.panelTheme = theme; 
+      await page.evaluate(theme => { state.settings.panelTheme = theme; applySettings(state.settings); }, theme);
       for (const [width, height] of [[390, 844], [1280, 720], [1920, 1080], [3840, 2160]]) {
         await page.setViewportSize({ width, height });
         if (process.env.PANEL_TEST_KEEP_ARTIFACTS === '1' && width <= 1280) {
@@ -106,8 +106,8 @@ async function checkFullscreenUx(page, current, artifacts) {
   };
   // Replace the context fixture with the fullscreen-specific snapshot before
   // installing page routes, so two handlers cannot fulfill the same request.
-  await page.context().unroute('**/api/state');
-  await page.route('**/api/state', route => route.fulfill({ json: fullscreenState }));
+  await page.context().unroute('**/api/state*');
+  await page.route('**/api/state*', route => route.fulfill({ json: fullscreenState }));
   await page.route('**/api/video/state', route => route.fulfill({ json: {
     revision: Number(current.revision || 0),
     visible: true,
@@ -179,7 +179,7 @@ async function checkFullscreenUx(page, current, artifacts) {
   await page.waitForFunction(() => document.querySelector('#videoFullscreenModal').hidden);
   assert.equal(await page.locator('.app-shell').getAttribute('inert'), null, 'minimize restores panel interaction');
   await page.unroute('**/api/video/state');
-  await page.unroute('**/api/state');
+  await page.unroute('**/api/state*');
 }
 
 async function checkWeekPickerMobile(page, artifacts) {
@@ -209,31 +209,37 @@ async function checkOverviewExpansion(page, artifacts) {
   await page.waitForFunction(() => document.querySelector('#mediaOverviewDialog').open);
   const trigger = page.locator('#mediaOverviewList [data-media-card-trigger]').first();
   if (await trigger.count()) {
+    // Detalhes é modal por cima da visão geral, não expansão inline.
     await trigger.click();
-    const card = trigger.locator('xpath=ancestor::article[1]');
-    assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
-    assert(await card.locator('.media-overview-details').isVisible());
+    await page.waitForFunction(() => document.querySelector('#mediaDetailsDialog').open
+      && document.querySelector('#mediaOverviewDialog').open);
+    assert(await page.locator('#mediaDetailsDialog').isVisible());
     await page.waitForTimeout(700);
-    const geometry = await card.evaluate(element => ({
-      width: element.getBoundingClientRect().width,
-      scrollWidth: element.scrollWidth,
-      rows: element.querySelectorAll('.media-overview-detail-row').length
-    }));
-    assert(geometry.rows >= 2, 'expanded media presents structured metadata');
-    assert(geometry.scrollWidth <= geometry.width + 2, 'expanded media does not overflow horizontally');
+    const geometry = await page.evaluate(() => {
+      const dialog = document.querySelector('#mediaDetailsDialog');
+      return {
+        width: dialog.getBoundingClientRect().width,
+        scrollWidth: dialog.scrollWidth,
+        rows: dialog.querySelectorAll('.media-overview-detail-row').length
+      };
+    });
+    assert(geometry.rows >= 2, 'details modal presents structured metadata');
+    assert(geometry.scrollWidth <= geometry.width + 2, 'details modal does not overflow horizontally');
     if (process.env.PANEL_TEST_KEEP_ARTIFACTS === '1') {
       await page.screenshot({ path: path.join(artifacts, 'overview-expanded-list.png') });
+    }
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('#mediaDetailsDialog').open
+      && document.querySelector('#mediaOverviewDialog').open);
+    if (process.env.PANEL_TEST_KEEP_ARTIFACTS === '1') {
       await page.locator('#mediaOverviewGridView').click();
       await page.waitForTimeout(700);
       await page.screenshot({ path: path.join(artifacts, 'overview-expanded-grid.png') });
     }
-    await trigger.press('Escape');
-    await page.waitForFunction(() => !document.querySelector('.media-overview-item.is-expanded'));
   }
   await page.evaluate(() => closeDialog(document.querySelector('#mediaOverviewDialog')));
   await page.waitForFunction(() => !document.querySelector('#mediaOverviewDialog').open);
 }
-
 async function checkEditorRecovery(page, current) {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.evaluate(() => {

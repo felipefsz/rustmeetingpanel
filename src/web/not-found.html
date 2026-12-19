@@ -4,10 +4,12 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Meeting Panel</title>
+    <link rel="icon" href="/icons/icon-192.png">
     <style>
         :root { color-scheme: light dark; font-family: system-ui, sans-serif; color: #2b2927; background: #f3efe8; }
         body { display: grid; min-height: 100vh; margin: 0; place-items: center; }
         main { width: min(520px, calc(100vw - 40px)); padding: 32px; border: 1px solid #d7cec3; border-radius: 8px; background: #fffaf4; box-shadow: 0 18px 50px rgba(43, 41, 39, .14); }
+        .mark { width: 48px; height: 48px; display: block; margin-bottom: 14px; }
         h1 { margin: 0 0 10px; font-size: clamp(1.5rem, 5vw, 2.4rem); }
         p { line-height: 1.5; }
         nav { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
@@ -22,6 +24,7 @@
 </head>
 <body>
     <main>
+        <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><rect x="7" y="10" width="50" height="36" rx="7" style="fill:currentColor"/><rect x="15" y="17" width="34" height="6" rx="3" fill="#2a6b77"/><rect x="15" y="27" width="24" height="6" rx="3" fill="#ab7800"/><rect x="15" y="37" width="29" height="6" rx="3" fill="#942924"/><rect x="25" y="50" width="14" height="4" rx="2" style="fill:currentColor"/></svg>
         <p>MEETING PANEL</p>
         <h1 id="title">Recurso não encontrado</h1>
         <p id="body">Essa rota não pertence ao painel. Use uma das telas oficiais abaixo.</p>

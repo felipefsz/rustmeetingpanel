@@ -906,7 +906,7 @@ select {
     font-size: 0.64rem;
 }
 
-.part-preview[data-section="ministry"] .section-chip { color: var(--gold); }
+.part-preview[data-section="ministry"] .section-chip { color: var(--gold-text, #7a5600); }
 .part-preview[data-section="life"] .section-chip { color: var(--wine); }
 
 .part-preview h3 {
@@ -1417,6 +1417,33 @@ body[data-lower-third-layout="split"] .speaker-position-field {
 .scene-part.is-active { background: var(--gold-strong); }
 .scene-hide.is-active { background: #6f6b66; }
 
+.pending-automation {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 8px;
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--ui-radius-inner, 8px);
+    color: var(--ink-soft);
+    font-size: 0.78rem;
+    font-weight: 650;
+}
+.pending-automation[hidden] { display: none; }
+.pending-automation span { flex: 1; min-width: 0; }
+
+.audio-owner-chip {
+    display: inline-flex;
+    margin: 8px 0 0;
+    padding: 2px 9px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--ink-soft);
+    font-size: 0.7rem;
+    font-weight: 700;
+}
+.audio-owner-chip[data-owner="overlay"] { color: var(--teal); }
+
 .control-help {
     margin: 10px 0 0;
     color: var(--ink-soft);
@@ -1741,7 +1768,8 @@ button:disabled {
     inset: auto; margin: 0; border: 0; padding: 0; background: transparent; overflow: visible;
     z-index: 10;
     right: 17px;
-    bottom: 17px;
+    /* Same corner always, above the media bar (never behind it). */
+    bottom: calc(var(--media-hud-height, 0px) + 17px);
     display: grid;
     width: min(330px, calc(100vw - 34px));
     gap: 7px;
@@ -3310,6 +3338,8 @@ body[data-live-indicator-position^="bottom"] #priorityHud .priority-live-indicat
 .media-overview-group,
 .media-overview-context {
     --media-section-color: var(--month-line);
+    --media-section-text: var(--media-section-color);
+    --on-media-section: #fff;
 }
 .media-preview[data-section="treasures"],
 .media-overview-item[data-section="treasures"],
@@ -3318,7 +3348,7 @@ body[data-live-indicator-position^="bottom"] #priorityHud .priority-live-indicat
 .media-preview[data-section="ministry"],
 .media-overview-item[data-section="ministry"],
 .media-overview-group[data-section="ministry"],
-.media-overview-context[data-section="ministry"] { --media-section-color: var(--ministry); }
+.media-overview-context[data-section="ministry"] { --media-section-color: var(--ministry); --media-section-text: var(--gold-text, #7a5600); --on-media-section: var(--on-gold); }
 .media-preview[data-section="life"],
 .media-overview-item[data-section="life"],
 .media-overview-group[data-section="life"],
@@ -3341,7 +3371,7 @@ body[data-live-indicator-position^="bottom"] #priorityHud .priority-live-indicat
     border: 1px solid var(--line);
     border-left: 3px solid var(--media-section-color);
     border-radius: var(--ui-radius-element, 8px);
-    color: var(--media-section-color);
+    color: var(--media-section-text, var(--media-section-color));
     background: var(--surface-soft);
     font: inherit;
     font-size: .72rem;
@@ -3388,10 +3418,10 @@ button.media-overview-group[aria-expanded="true"] .ui-collapsible-chevron,
     display: flex;
     flex-wrap: wrap;
     gap: 3px 10px;
-    color: var(--media-section-color) !important;
+    color: var(--media-section-text, var(--media-section-color)) !important;
 }
 .media-overview-context span {
-    color: var(--media-section-color);
+    color: var(--media-section-text, var(--media-section-color));
 }
 .media-overview-context span + span::before {
     margin-right: 10px;
@@ -3404,6 +3434,7 @@ button.media-overview-group[aria-expanded="true"] .ui-collapsible-chevron,
     max-width: 150px;
     border-color: var(--media-section-color);
     background: var(--media-section-color);
+    color: var(--on-media-section, #fff);
 }
 .media-overview-show.is-active {
     border-color: var(--media-section-color);
@@ -4954,7 +4985,7 @@ html:has(dialog[open]) {
 .timeline-segment[data-expected="true"].is-closing-flow { outline: 2px solid color-mix(in srgb, var(--life, var(--month-line)) 75%, var(--line)); outline-offset: -2px; }
 .timeline-footer-copy { display: grid; gap: 2px; min-width: 0; }
 .timeline-dblclick-hint { display: block; color: var(--ink-soft); font-size: .68rem; font-weight: 650; }
-.timeline-segment small { font-size: .65rem; opacity: .72; }
+.timeline-segment small { font-size: .72rem; color: var(--ink-soft); }
 .timeline-status { min-width: 0; color: var(--ink-soft); font-size: .72rem; line-height: 1.4; }
 .timeline-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .timeline-actions .button { min-height: 36px; }
@@ -5030,7 +5061,7 @@ dialog.modal.preflight-dialog > form { display: grid; max-height: min(720px, cal
 .preflight-item.is-ok .preflight-status-dot { background: var(--teal-strong); }
 .preflight-item.is-ok .preflight-status-label { color: var(--teal); }
 .preflight-item.is-warning .preflight-status-dot { background: var(--gold-strong); }
-.preflight-item.is-warning .preflight-status-label { color: var(--gold); }
+.preflight-item.is-warning .preflight-status-label { color: var(--gold-text, #7a5600); }
 .preflight-item.is-error .preflight-status-dot { background: var(--wine-strong); }
 .preflight-item.is-error .preflight-status-label { color: var(--wine); }
 .preflight-item.is-unknown .preflight-status-label { color: var(--ink-soft); }
@@ -5719,6 +5750,7 @@ body[data-media-fullscreen="true"] #priorityHud .priority-live-indicator { displ
     gap: var(--ui-space-1-5);
     min-width: 0;
 }
+.app-brand svg { width: 28px; height: 28px; display: block; }
 .app-brand {
     display: grid;
     place-items: center;
@@ -5726,11 +5758,7 @@ body[data-media-fullscreen="true"] #priorityHud .priority-live-indicator { displ
     width: 28px;
     height: 28px;
     border-radius: var(--ui-radius-element);
-    color: #fff;
-    background: var(--teal-strong);
-    font-size: 0.9375rem;
-    font-weight: 800;
-    line-height: 1;
+    background: transparent;
 }
 /* The title never disappears and never truncates first: profile and
    connection shrink (ellipsis) before it does. */
@@ -6485,14 +6513,14 @@ body:has(.week-picker[open]) .toast-region { max-height: min(34dvh, 260px); }
 .timeline-segment.is-placeholder-flow .timeline-segment-hint { color: var(--month-title); }
 
 /* ---- UI/UX altos: toast fora do modal, checklist, skeleton, alvos ---- */
-/* Toast nunca acima do modal nem sobre o X: com diálogo ou seletor de
-   semana aberto, estaciona no canto inferior esquerdo, menor. */
+/* Toast no mesmo canto com diálogo aberto (popover = top layer),
+   só menor; nunca pula de lugar nem fica atrás da barra de mídia. */
 body:has(dialog[open]) .toast-region,
 body:has(.week-picker[open]) .toast-region,
 body:has(dialog[open]) #priorityHud .toast-region,
 body:has(.week-picker[open]) #priorityHud .toast-region {
-    top: auto; right: auto;
-    left: 12px; bottom: calc(12px + env(safe-area-inset-bottom));
+    top: auto;
+    bottom: calc(var(--media-hud-height, 0px) + 12px + env(safe-area-inset-bottom));
     width: min(300px, calc(100vw - 24px));
     max-height: min(30dvh, 220px);
 }
@@ -6500,7 +6528,7 @@ body:has(.week-picker[open]) #priorityHud .toast-region {
 @media (max-width: 1100px) {
     body:has(dialog[open]) .toast-region,
     body:has(.week-picker[open]) .toast-region {
-        top: auto; bottom: calc(12px + env(safe-area-inset-bottom));
+        top: auto; bottom: calc(var(--media-hud-height, 0px) + 12px + env(safe-area-inset-bottom));
     }
 }
 /* Alvos de operação que ainda eram pequenos. */

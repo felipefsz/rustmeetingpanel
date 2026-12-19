@@ -77,15 +77,26 @@ fn config_from(state: &Value, root: &Path) -> Config {
     let s = &state["settings"];
     let text = |key: &str, fallback: &str| {
         let v = s[key].as_str().unwrap_or("").trim().to_string();
-        if v.is_empty() { fallback.to_string() } else { v }
+        if v.is_empty() {
+            fallback.to_string()
+        } else {
+            v
+        }
     };
     Config {
         enabled: s["obsEnabled"].as_bool().unwrap_or(false),
         host: text("obsHost", "127.0.0.1"),
-        port: s["obsPort"].as_u64().filter(|p| (1..=65535).contains(p)).unwrap_or(4455) as u16,
+        port: s["obsPort"]
+            .as_u64()
+            .filter(|p| (1..=65535).contains(p))
+            .unwrap_or(4455) as u16,
         scene_cover: s["obsSceneCover"].as_str().unwrap_or("").trim().to_string(),
         scene_part: s["obsScenePart"].as_str().unwrap_or("").trim().to_string(),
-        scene_hidden: s["obsSceneHidden"].as_str().unwrap_or("").trim().to_string(),
+        scene_hidden: s["obsSceneHidden"]
+            .as_str()
+            .unwrap_or("")
+            .trim()
+            .to_string(),
         password: read_password(root),
     }
 }
@@ -113,9 +124,7 @@ fn valid_obs_host(host: &str) -> bool {
         return true;
     }
     match host.parse::<std::net::IpAddr>() {
-        Ok(std::net::IpAddr::V4(ip)) => {
-            ip.is_loopback() || ip.is_private() || ip.is_link_local()
-        }
+        Ok(std::net::IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
         Ok(std::net::IpAddr::V6(ip)) => {
             let seg = ip.segments();
             ip.is_loopback()
@@ -185,7 +194,9 @@ pub async fn set_password(
             Err(e) => Err(e),
         }
     } else {
-        path.parent().map(std::fs::create_dir_all).transpose()
+        path.parent()
+            .map(std::fs::create_dir_all)
+            .transpose()
             .and_then(|_| std::fs::write(&path, password))
             .and_then(|_| restrict_permissions(&path))
             .inspect_err(|_| {
@@ -214,9 +225,8 @@ fn restrict_permissions(path: &Path) -> std::io::Result<()> {
 fn restrict_permissions(path: &Path) -> std::io::Result<()> {
     // Drop inherited ACLs, grant only the current user. No new
     // dependency and no unsafe FFI (DPAPI would need both).
-    let user = std::env::var("USERNAME").map_err(|_| {
-        std::io::Error::new(std::io::ErrorKind::NotFound, "USERNAME não definido")
-    })?;
+    let user = std::env::var("USERNAME")
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::NotFound, "USERNAME não definido"))?;
     let principal = match std::env::var("USERDOMAIN") {
         Ok(domain) if !domain.is_empty() => format!("{domain}\\{user}"),
         _ => user,
@@ -253,7 +263,9 @@ pub fn spawn(root: PathBuf, store: &crate::store::Store) -> Arc<ObsHandle> {
     if existing.exists() {
         let _ = restrict_permissions(&existing);
     }
-    let handle = Arc::new(ObsHandle { status: Arc::new(Mutex::new(ObsStatus::default())) });
+    let handle = Arc::new(ObsHandle {
+        status: Arc::new(Mutex::new(ObsStatus::default())),
+    });
     let status = handle.status.clone();
     let mut rx = store.subscribe();
     tokio::spawn(async move {
@@ -272,7 +284,8 @@ pub fn spawn(root: PathBuf, store: &crate::store::Store) -> Arc<ObsHandle> {
         let mut cached: Option<(Config, Option<String>)> = None;
         loop {
             let wait = if client.is_some() {
-                next_ping.saturating_duration_since(tokio::time::Instant::now())
+                next_ping
+                    .saturating_duration_since(tokio::time::Instant::now())
                     .min(Duration::from_secs(5))
             } else {
                 Duration::from_secs(5)
@@ -283,8 +296,8 @@ pub fn spawn(root: PathBuf, store: &crate::store::Store) -> Arc<ObsHandle> {
             if last_key.as_deref() != Some(&key) || stamp != last_stamp || cached.is_none() {
                 last_key = Some(key);
                 last_stamp = stamp;
-                let state: Value = serde_json::from_str(&rx.borrow().state_json)
-                    .unwrap_or_else(|_| json!({}));
+                let state: Value =
+                    serde_json::from_str(&rx.borrow().state_json).unwrap_or_else(|_| json!({}));
                 let config = config_from(&state, &root);
                 let scene = desired_scene(&state, &config);
                 cached = Some((config, scene));
@@ -385,8 +398,8 @@ pub fn spawn(root: PathBuf, store: &crate::store::Store) -> Arc<ObsHandle> {
                             // connected, surface the error, and do not
                             // resend the same scene every loop.
                             sent_scene = scene.clone();
-                            refused_retry_at = Some(
-                                tokio::time::Instant::now() + Duration::from_secs(30));
+                            refused_retry_at =
+                                Some(tokio::time::Instant::now() + Duration::from_secs(30));
                             let mut s = status.lock().unwrap();
                             s.connected = true;
                             s.scene.clear();
@@ -399,7 +412,8 @@ pub fn spawn(root: PathBuf, store: &crate::store::Store) -> Arc<ObsHandle> {
                             s.connected = false;
                             s.scene.clear();
                             s.error = e;
-                            retry_at = tokio::time::Instant::now() + Duration::from_secs(backoff_secs);
+                            retry_at =
+                                tokio::time::Instant::now() + Duration::from_secs(backoff_secs);
                             backoff_secs = (backoff_secs * 2).min(60);
                         }
                     }
@@ -427,12 +441,24 @@ fn base64(data: &[u8]) -> String {
     const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for chunk in data.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
         let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
         out.push(TABLE[(n >> 18) as usize & 63] as char);
         out.push(TABLE[(n >> 12) as usize & 63] as char);
-        out.push(if chunk.len() > 1 { TABLE[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if chunk.len() > 2 { TABLE[n as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 1 {
+            TABLE[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -446,7 +472,9 @@ fn sha256_b64(text: &str) -> String {
 fn close_error(payload: &[u8]) -> String {
     let code = if payload.len() >= 2 {
         u16::from_be_bytes([payload[0], payload[1]])
-    } else { 0 };
+    } else {
+        0
+    };
     match code {
         4009 => "senha do OBS recusada (confira a senha do obs-websocket)".into(),
         4006 | 4007 => "OBS recusou a identificação (senha errada?)".into(),
@@ -456,7 +484,11 @@ fn close_error(payload: &[u8]) -> String {
 
 /// obs-websocket v5 auth: base64(sha256(base64(sha256(pw+salt))+challenge))
 fn auth_string(password: &str, salt: &str, challenge: &str) -> String {
-    sha256_b64(&format!("{}{}", sha256_b64(&format!("{password}{salt}")), challenge))
+    sha256_b64(&format!(
+        "{}{}",
+        sha256_b64(&format!("{password}{salt}")),
+        challenge
+    ))
 }
 
 impl WsClient {
@@ -475,7 +507,10 @@ impl WsClient {
         let mut stream = tokio::time::timeout(Duration::from_secs(3), TcpStream::connect(&addr))
             .await
             .map_err(|_| format!("OBS não respondeu em {addr} (obs-websocket ligado?)"))?
-            .map_err(|e| { eprintln!("OBS inacessível em {addr}: {e}"); format!("OBS inacessível em {addr}") })?;
+            .map_err(|e| {
+                eprintln!("OBS inacessível em {addr}: {e}");
+                format!("OBS inacessível em {addr}")
+            })?;
         let mut key = [0u8; 16];
         getrandom::fill(&mut key).map_err(|_| "aleatoriedade indisponível".to_string())?;
         let request = format!(
@@ -484,7 +519,10 @@ impl WsClient {
              Sec-WebSocket-Protocol: obswebsocket.json\r\n\r\n",
             base64(&key)
         );
-        stream.write_all(request.as_bytes()).await.map_err(|e| e.to_string())?;
+        stream
+            .write_all(request.as_bytes())
+            .await
+            .map_err(|e| e.to_string())?;
         // Read headers; keep any bytes past them (first frame may follow).
         let mut buffer = Vec::new();
         let mut chunk = [0u8; 2048];
@@ -493,7 +531,8 @@ impl WsClient {
                 break at + 4;
             }
             let n = tokio::time::timeout(Duration::from_secs(3), stream.read(&mut chunk))
-                .await.map_err(|_| "OBS não completou o handshake".to_string())?
+                .await
+                .map_err(|_| "OBS não completou o handshake".to_string())?
                 .map_err(|e| e.to_string())?;
             if n == 0 || buffer.len() > 16 * 1024 {
                 return Err("OBS recusou a conexão WebSocket".into());
@@ -504,7 +543,11 @@ impl WsClient {
             return Err("OBS recusou a conexão WebSocket".into());
         }
         let rest = buffer.split_off(header_end);
-        let mut ws = Self { stream, buffer: rest, next_id: 1 };
+        let mut ws = Self {
+            stream,
+            buffer: rest,
+            next_id: 1,
+        };
         // Hello (op 0) -> Identify (op 1) -> Identified (op 2).
         let hello = ws.read_message().await?;
         let auth = hello["d"]["authentication"].as_object().map(|a| {
@@ -536,10 +579,9 @@ impl WsClient {
             if remaining.is_zero() {
                 break;
             }
-            let (fin, opcode, payload) =
-                tokio::time::timeout(remaining, self.read_frame())
-                    .await
-                    .map_err(|_| "OBS não respondeu ao ping".to_string())??;
+            let (fin, opcode, payload) = tokio::time::timeout(remaining, self.read_frame())
+                .await
+                .map_err(|_| "OBS não respondeu ao ping".to_string())??;
             match opcode {
                 0xA => return Ok(()), // pong
                 0x9 => self.send_frame(0xA, &payload).await?,
@@ -560,7 +602,9 @@ impl WsClient {
             "requestId": id.to_string(),
             "requestData": {"sceneName": scene},
         }});
-        self.send_text(&request.to_string()).await.map_err(SceneError::Transport)?;
+        self.send_text(&request.to_string())
+            .await
+            .map_err(SceneError::Transport)?;
         // Drain until our response (events may interleave); bounded.
         for _ in 0..16 {
             let message = self.read_message().await.map_err(SceneError::Transport)?;
@@ -580,7 +624,9 @@ impl WsClient {
                 )));
             }
         }
-        Err(SceneError::Transport("OBS não confirmou a troca de cena".into()))
+        Err(SceneError::Transport(
+            "OBS não confirmou a troca de cena".into(),
+        ))
     }
 
     async fn scene_list(&mut self) -> Result<Vec<String>, String> {
@@ -600,7 +646,8 @@ impl WsClient {
                     return Err(format!(
                         "OBS recusou a lista de cenas: {}",
                         message["d"]["requestStatus"]["comment"]
-                            .as_str().unwrap_or("erro desconhecido")
+                            .as_str()
+                            .unwrap_or("erro desconhecido")
                     ));
                 }
                 let scenes = message["d"]["responseData"]["scenes"]
@@ -638,7 +685,10 @@ impl WsClient {
         }
         frame.extend_from_slice(&mask);
         frame.extend(payload.iter().enumerate().map(|(i, b)| b ^ mask[i % 4]));
-        self.stream.write_all(&frame).await.map_err(|e| e.to_string())
+        self.stream
+            .write_all(&frame)
+            .await
+            .map_err(|e| e.to_string())
     }
 
     /// Next complete text message as JSON; answers pings, skips binary.
@@ -677,7 +727,11 @@ impl WsClient {
         if len > 1024 * 1024 {
             return Err("quadro grande demais vindo do OBS".into());
         }
-        let mask = if masked { Some(self.read_exact(4).await?) } else { None };
+        let mask = if masked {
+            Some(self.read_exact(4).await?)
+        } else {
+            None
+        };
         let mut payload = self.read_exact(len as usize).await?;
         if let Some(mask) = mask {
             for (i, byte) in payload.iter_mut().enumerate() {
@@ -723,9 +777,13 @@ mod tests {
     #[test]
     fn scene_mapping_cover_part_hidden_and_empty() {
         let config = Config {
-            enabled: true, host: "127.0.0.1".into(), port: 4455,
-            scene_cover: "Capa".into(), scene_part: "Reunião".into(),
-            scene_hidden: String::new(), password: String::new(),
+            enabled: true,
+            host: "127.0.0.1".into(),
+            port: 4455,
+            scene_cover: "Capa".into(),
+            scene_part: "Reunião".into(),
+            scene_hidden: String::new(),
+            password: String::new(),
         };
         let cover = json!({"overlay": {"visible": true, "mode": "cover"}});
         let part = json!({"overlay": {"visible": true, "mode": "part"}});
@@ -735,7 +793,11 @@ mod tests {
         assert_eq!(desired_scene(&hidden, &config), None);
         let rehearsal = json!({"overlay": {"visible": true, "mode": "cover"},
             "operation": {"rehearsal": true}});
-        assert_eq!(desired_scene(&rehearsal, &config), None, "ensaio nao troca cena");
+        assert_eq!(
+            desired_scene(&rehearsal, &config),
+            None,
+            "ensaio nao troca cena"
+        );
     }
 
     #[test]
@@ -747,12 +809,30 @@ mod tests {
 
     #[test]
     fn obs_host_only_loopback_or_private() {
-        for ok in ["127.0.0.1", "localhost", "LOCALHOST", "::1", "192.168.1.10",
-                   "10.0.0.5", "172.16.0.2", "169.254.1.1", "fd00::1", "fe80::1"] {
+        for ok in [
+            "127.0.0.1",
+            "localhost",
+            "LOCALHOST",
+            "::1",
+            "192.168.1.10",
+            "10.0.0.5",
+            "172.16.0.2",
+            "169.254.1.1",
+            "fd00::1",
+            "fe80::1",
+        ] {
             assert!(valid_obs_host(ok), "{ok}");
         }
-        for bad in ["8.8.8.8", "203.0.113.1", "example.com", "obs.local",
-                    "172.32.0.1", "2001:db8::1", "", "127.0.0.1.evil.com"] {
+        for bad in [
+            "8.8.8.8",
+            "203.0.113.1",
+            "example.com",
+            "obs.local",
+            "172.32.0.1",
+            "2001:db8::1",
+            "",
+            "127.0.0.1.evil.com",
+        ] {
             assert!(!valid_obs_host(bad), "{bad}");
         }
     }
@@ -766,7 +846,10 @@ mod tests {
         assert_eq!(config.port, 4455);
         assert_eq!(config.password, "");
         std::fs::write(password_path(&dir), "segredo\n").unwrap();
-        assert_eq!(config_from(&json!({"settings": {}}), &dir).password, "segredo");
+        assert_eq!(
+            config_from(&json!({"settings": {}}), &dir).password,
+            "segredo"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -825,12 +908,18 @@ mod tests {
             let _ = stream.read(&mut buf).await.unwrap();
             stream.write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n").await.unwrap();
             let hello = json!({"op": 0, "d": {"obsWebSocketVersion": "5.x", "rpcVersion": 1}});
-            stream.write_all(&server_frame(0x1, hello.to_string().as_bytes())).await.unwrap();
+            stream
+                .write_all(&server_frame(0x1, hello.to_string().as_bytes()))
+                .await
+                .unwrap();
             let (_, identify) = read_client_frame(&mut stream).await;
             let identify: Value = serde_json::from_slice(&identify).unwrap();
             assert_eq!(identify["d"]["eventSubscriptions"], json!(0));
             let identified = json!({"op": 2, "d": {"negotiatedRpcVersion": 1}});
-            stream.write_all(&server_frame(0x1, identified.to_string().as_bytes())).await.unwrap();
+            stream
+                .write_all(&server_frame(0x1, identified.to_string().as_bytes()))
+                .await
+                .unwrap();
             let (_, request) = read_client_frame(&mut stream).await;
             let request: Value = serde_json::from_slice(&request).unwrap();
             assert_eq!(request["d"]["requestType"], json!("SetCurrentProgramScene"));
@@ -838,24 +927,40 @@ mod tests {
                 "requestType": "SetCurrentProgramScene",
                 "requestId": request["d"]["requestId"].clone(),
                 "requestStatus": {"result": false, "code": 600, "comment": "No scene found"}}});
-            stream.write_all(&server_frame(0x1, refused.to_string().as_bytes())).await.unwrap();
+            stream
+                .write_all(&server_frame(0x1, refused.to_string().as_bytes()))
+                .await
+                .unwrap();
             let (opcode, payload) = read_client_frame(&mut stream).await;
             assert_eq!(opcode, 0x9, "client ping after refusal");
-            stream.write_all(&server_frame(0xA, &payload)).await.unwrap();
+            stream
+                .write_all(&server_frame(0xA, &payload))
+                .await
+                .unwrap();
             // Connection 2: auth close 4009 right after Identify.
             let (mut stream, _) = listener.accept().await.unwrap();
             let _ = stream.read(&mut buf).await.unwrap();
             stream.write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n").await.unwrap();
             let hello = json!({"op": 0, "d": {"rpcVersion": 1,
                 "authentication": {"challenge": "c", "salt": "s"}}});
-            stream.write_all(&server_frame(0x1, hello.to_string().as_bytes())).await.unwrap();
+            stream
+                .write_all(&server_frame(0x1, hello.to_string().as_bytes()))
+                .await
+                .unwrap();
             let _ = read_client_frame(&mut stream).await;
-            stream.write_all(&server_frame(0x8, &4009u16.to_be_bytes())).await.unwrap();
+            stream
+                .write_all(&server_frame(0x8, &4009u16.to_be_bytes()))
+                .await
+                .unwrap();
         });
         let config = Config {
-            enabled: true, host: "127.0.0.1".into(), port,
-            scene_cover: "Capa".into(), scene_part: String::new(),
-            scene_hidden: String::new(), password: String::new(),
+            enabled: true,
+            host: "127.0.0.1".into(),
+            port,
+            scene_cover: "Capa".into(),
+            scene_part: String::new(),
+            scene_hidden: String::new(),
+            password: String::new(),
         };
         let mut ws = WsClient::connect(&config).await.unwrap();
         match ws.set_scene("Capa").await {

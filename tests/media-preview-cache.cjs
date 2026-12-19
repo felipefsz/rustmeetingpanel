@@ -58,6 +58,8 @@ assert.match(read("src/refresh.rs"), /body\["force"\]/);
 
 // (a) Preview sync: telemetry age is compensated even without
 // serverNow (SSE path), and position extrapolates while playing.
+const isLoopbackHost = eval(`(${lift(panelJs, "isLoopbackHost")})`);
+global.window = { location: { hostname: "127.0.0.1" } };
 const adoptVideoState = eval(`(${lift(panelJs, "adoptVideoState")})`);
 const videoState = { currentTime: 10, duration: 100, playing: true, status: "playing" };
 const videoPositionNow = eval(`(${lift(panelJs, "videoPositionNow")})`);
@@ -67,7 +69,7 @@ assert(adopted.ageSeconds > 0.5 && adopted.ageSeconds < 1, `age ${adopted.ageSec
 const position = videoPositionNow(adopted);
 assert(position > 10.5 && position < 11.2, `position ${position}`);
 assert.equal(videoPositionNow({ ...adopted, playing: false }), 10);
-assert.match(panelJs, /Math\.abs\(\(panelVideo\.currentTime \|\| 0\) - target\) > 0\.35/);
+assert.match(panelJs, /Math\.abs\(drift\) > seekThreshold/);
 
 // (e) Deletion warnings: confirm before freeing space, automatic
 // prune/reconcile recorded in notification history, toast on open.

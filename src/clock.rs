@@ -4,8 +4,12 @@
 //! trailing zero), `%:z` offsets, and `Z` only for the millis format
 //! at a zero offset (chrono `to_rfc3339_opts(Millis, true)`).
 
-use jiff::{civil::Weekday, tz::{Offset, TimeZone}, Timestamp};
 pub use jiff::ZonedDateTime as Zoned;
+use jiff::{
+    civil::Weekday,
+    tz::{Offset, TimeZone},
+    Timestamp,
+};
 
 pub fn now() -> Zoned {
     Zoned::now()
@@ -36,7 +40,11 @@ const STEADY_MAX_ABSORB_MS: i64 = 2 * 3600 * 1000;
 
 impl SteadyClock {
     pub fn new(wall_ms: i64, mono_ms: i64) -> Self {
-        Self { last_corrected_ms: wall_ms, last_mono_ms: mono_ms, offset_ms: 0 }
+        Self {
+            last_corrected_ms: wall_ms,
+            last_mono_ms: mono_ms,
+            offset_ms: 0,
+        }
     }
 
     /// Observe one (wall, monotonic) sample; returns corrected wall ms.
@@ -69,7 +77,8 @@ pub fn steady_now() -> Zoned {
     let wall = Zoned::now();
     let wall_ms = wall.timestamp().as_millisecond();
     let mut guard = STEADY.lock().unwrap_or_else(|e| e.into_inner());
-    let (clock, origin) = guard.get_or_insert_with(|| (SteadyClock::new(wall_ms, 0), Instant::now()));
+    let (clock, origin) =
+        guard.get_or_insert_with(|| (SteadyClock::new(wall_ms, 0), Instant::now()));
     let mono_ms = origin.elapsed().as_millis() as i64;
     let corrected_ms = clock.observe(wall_ms, mono_ms);
     if corrected_ms == wall_ms {
@@ -87,7 +96,11 @@ pub fn steady_now_iso_frac() -> String {
 /// Steady-frame UTC with fractional seconds and a literal `+00:00`.
 pub fn steady_utc_iso_frac() -> String {
     let z = steady_now().timestamp().to_zoned_datetime(TimeZone::UTC);
-    format!("{}{}+00:00", z.strftime("%Y-%m-%dT%H:%M:%S"), frac(z.subsec_nanosecond()))
+    format!(
+        "{}{}+00:00",
+        z.strftime("%Y-%m-%dT%H:%M:%S"),
+        frac(z.subsec_nanosecond())
+    )
 }
 
 /// Chrono `%.f`: empty at zero, else `.` + 3, 6 or 9 digits.
@@ -106,7 +119,12 @@ fn frac(subsec_nano: i32) -> String {
 
 /// `%Y-%m-%dT%H:%M:%S%.f%:z`
 pub fn iso_frac(z: &Zoned) -> String {
-    format!("{}{}{}", z.strftime("%Y-%m-%dT%H:%M:%S"), frac(z.subsec_nanosecond()), z.strftime("%:z"))
+    format!(
+        "{}{}{}",
+        z.strftime("%Y-%m-%dT%H:%M:%S"),
+        frac(z.subsec_nanosecond()),
+        z.strftime("%:z")
+    )
 }
 
 /// `%Y-%m-%dT%H:%M:%S%:z`
@@ -134,7 +152,10 @@ pub fn now_iso_secs() -> String {
 
 /// UTC with fixed micros and a `Z` suffix (`%.6fZ`).
 pub fn utc_iso_micros_z() -> String {
-    Timestamp::now().to_zoned_datetime(TimeZone::UTC).strftime("%Y-%m-%dT%H:%M:%S%.6fZ").to_string()
+    Timestamp::now()
+        .to_zoned_datetime(TimeZone::UTC)
+        .strftime("%Y-%m-%dT%H:%M:%S%.6fZ")
+        .to_string()
 }
 
 /// Parse an offset date-time (RFC 3339, incl. legacy 7-digit fractions
@@ -186,15 +207,39 @@ mod tests {
     #[test]
     fn formats_preserve_chrono_shapes() {
         // %.f grouping: 3/6/9 digits, omitted at zero.
-        assert_eq!(iso_frac(&z("2026-12-14T19:00:00-03:00")), "2026-12-14T19:00:00-03:00");
-        assert_eq!(iso_frac(&z("2026-12-14T19:00:00.120-03:00")), "2026-12-14T19:00:00.120-03:00");
-        assert_eq!(iso_frac(&z("2026-12-14T19:00:00.123400-03:00")), "2026-12-14T19:00:00.123400-03:00");
-        assert_eq!(iso_frac(&z("2026-12-14T19:00:00.123456789+05:30")), "2026-12-14T19:00:00.123456789+05:30");
-        assert_eq!(iso_secs(&z("2026-12-14T19:00:00.999-03:00")), "2026-12-14T19:00:00-03:00");
+        assert_eq!(
+            iso_frac(&z("2026-12-14T19:00:00-03:00")),
+            "2026-12-14T19:00:00-03:00"
+        );
+        assert_eq!(
+            iso_frac(&z("2026-12-14T19:00:00.120-03:00")),
+            "2026-12-14T19:00:00.120-03:00"
+        );
+        assert_eq!(
+            iso_frac(&z("2026-12-14T19:00:00.123400-03:00")),
+            "2026-12-14T19:00:00.123400-03:00"
+        );
+        assert_eq!(
+            iso_frac(&z("2026-12-14T19:00:00.123456789+05:30")),
+            "2026-12-14T19:00:00.123456789+05:30"
+        );
+        assert_eq!(
+            iso_secs(&z("2026-12-14T19:00:00.999-03:00")),
+            "2026-12-14T19:00:00-03:00"
+        );
         // Millis: fixed 3 digits, Z only at zero offset.
-        assert_eq!(iso_millis(&z("2026-12-14T19:00:00-03:00")), "2026-12-14T19:00:00.000-03:00");
-        assert_eq!(iso_millis(&z("2026-12-14T19:00:00.123456Z")), "2026-12-14T19:00:00.123Z");
-        assert_eq!(iso_frac(&z("2026-12-14T19:00:00Z")), "2026-12-14T19:00:00+00:00");
+        assert_eq!(
+            iso_millis(&z("2026-12-14T19:00:00-03:00")),
+            "2026-12-14T19:00:00.000-03:00"
+        );
+        assert_eq!(
+            iso_millis(&z("2026-12-14T19:00:00.123456Z")),
+            "2026-12-14T19:00:00.123Z"
+        );
+        assert_eq!(
+            iso_frac(&z("2026-12-14T19:00:00Z")),
+            "2026-12-14T19:00:00+00:00"
+        );
     }
 
     #[test]
@@ -215,7 +260,10 @@ mod tests {
             mono += 250;
             c.observe(wall, mono);
         }
-        assert_eq!(c.observe(wall + 250, mono + 250), t0 + 1000 + 40 * 260 + 250);
+        assert_eq!(
+            c.observe(wall + 250, mono + 250),
+            t0 + 1000 + 40 * 260 + 250
+        );
         // Short sleep (45 min wall, ~0 monotonic): absorbed like a clock
         // step — counting resumes frozen, slept time is not counted.
         let mut c2 = SteadyClock::new(t0, 0);
@@ -237,5 +285,34 @@ mod tests {
         assert!(parse_iso("").is_none());
         assert!(parse_iso("not-a-date").is_none());
         assert!(parse_iso("2026-12-14").is_none());
+    }
+
+    #[test]
+    fn steady_clock_boundaries_and_repeated_steps() {
+        // Fault-injection boundaries (docs/FAULT-INJECTION.md): the
+        // absorb/wall-wins edge is exactly 2 h, inclusive.
+        let t0 = 1_700_000_000_000i64;
+        let two_hours = 2 * 3600 * 1000;
+        let mut c = SteadyClock::new(t0, 0);
+        assert_eq!(c.observe(t0 + 250, 250), t0 + 250);
+        // Step of exactly +2 h: still absorbed, counting untouched.
+        assert_eq!(c.observe(t0 + 500 + two_hours, 500), t0 + 500);
+        assert_eq!(c.observe(t0 + 750 + two_hours, 750), t0 + 750);
+        // One more millisecond of step: wall time wins from here.
+        let wall = t0 + 1000 + two_hours + two_hours + 1;
+        assert_eq!(c.observe(wall, 1000), wall);
+        assert_eq!(c.observe(wall + 250, 1250), wall + 250);
+        // Repeated steps accumulate in the offset (NTP stepping twice,
+        // manual change forth and back): corrected time never jumps.
+        let mut c = SteadyClock::new(t0, 0);
+        assert_eq!(c.observe(t0 + 250 + 600_000, 250), t0 + 250);
+        assert_eq!(c.observe(t0 + 500 + 1_200_000, 500), t0 + 500);
+        assert_eq!(c.observe(t0 + 750, 750), t0 + 750);
+        assert_eq!(c.observe(t0 + 1000 + 3_600_000, 1000), t0 + 1000);
+        assert_eq!(c.observe(t0 + 1250, 1250), t0 + 1250);
+        // Sub-threshold jitter (<=100 ms) passes through unabsorbed.
+        let mut c = SteadyClock::new(t0, 0);
+        assert_eq!(c.observe(t0 + 350, 250), t0 + 350);
+        assert_eq!(c.observe(t0 + 600, 500), t0 + 600);
     }
 }

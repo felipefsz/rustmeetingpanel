@@ -6,13 +6,14 @@
     <meta name="description" data-i18n-attr="content:overlayDescription" content="Saída visual da reunião para o OBS">
     <meta name="application-name" content="Meeting Panel">
     <title data-i18n="overlayTitle">Saída OBS - Reunião</title>
+    <link rel="icon" href="/icons/icon-192.png">
     <link rel="stylesheet" href="/overlay.css">
     <link rel="stylesheet" href="/cover.css">
     <link rel="stylesheet" href="/vendor/plyr/plyr.css">
     <link rel="stylesheet" href="/ui-kit.css">
 </head>
 <body data-surface="overlay" data-performance="low" data-overlay-scale="normal">
-    <main class="overlay is-hidden" id="overlay" aria-live="polite">
+    <main class="overlay is-hidden" id="overlay">
         <section class="cover-scene scene" id="coverScene" aria-label="Capa da semana">
             <div class="cover-output-frame" data-cover-frame>
                 <div class="cover-layout">
@@ -27,7 +28,7 @@
                     <p class="cover-publication" id="coverPublication" data-cover-publication>Apostila da Reunião</p>
                 </div>
                 <figure class="cover-art-wrap">
-                    <img decoding="async" id="coverImage" data-cover-image alt="Capa da apostila da reunião">
+                    <img decoding="async" id="coverImage" data-cover-image data-i18n-attr="alt:overlayCoverAlt" alt="Capa da apostila da reunião">
                 </figure>
                 </div>
             </div>
@@ -56,7 +57,7 @@
                     </div>
                 </div>
                 <figure class="part-image-wrap" id="partImageWrap">
-                    <img decoding="async" id="partImage" alt="Ilustração oficial relacionada à parte">
+                    <img decoding="async" id="partImage" data-i18n-attr="alt:overlayPartAlt" alt="Ilustração oficial relacionada à parte">
                     <div class="part-inline-qr" id="partInlineQr" hidden><div id="partInlineQrCode" aria-label="Código QR da parte"></div><p id="partInlineQrCaption">Leia no site</p></div>
                 </figure>
             </div>
@@ -90,7 +91,7 @@
             <div id="plyrOverlay"></div>
         </section>
         <section class="image-scene scene" id="imageScene" aria-label="Imagem em exibição" hidden>
-            <img decoding="async" id="mediaImage" alt="Imagem em exibição">
+            <img decoding="async" id="mediaImage" data-i18n-attr="alt:overlayMediaAlt" alt="Imagem em exibição">
             <div class="media-title-lower-third" id="mediaTitleLowerThird" data-section="neutral" hidden aria-hidden="true">
                 <div class="media-title-accent" aria-hidden="true"></div>
                 <div class="media-title-copy">

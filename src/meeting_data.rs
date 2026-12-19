@@ -59,8 +59,14 @@ impl SourceProfile {
     pub fn portuguese() -> Self {
         Self {
             sections: vec![
-                ("treasures".into(), vec!["TESOUROS DA PALAVRA DE DEUS".into()]),
-                ("ministry".into(), vec!["FAÇA SEU MELHOR NO MINISTÉRIO".into()]),
+                (
+                    "treasures".into(),
+                    vec!["TESOUROS DA PALAVRA DE DEUS".into()],
+                ),
+                (
+                    "ministry".into(),
+                    vec!["FAÇA SEU MELHOR NO MINISTÉRIO".into()],
+                ),
                 ("life".into(), vec!["NOSSA VIDA CRISTÃ".into()]),
             ],
             study_part_patterns: vec![r"Estudo\s+b[ií]blico".into()],
@@ -80,19 +86,62 @@ impl SourceProfile {
             public_talk_title: "Discurso Público".into(),
             watchtower_study_label: "ESTUDO DE A SENTINELA".into(),
             watchtower_name: "A Sentinela".into(),
-            code: "pt".into(), written_language: "T".into(), video_quality: "720p".into(), jw_path: "pt".into(),
-            wol_path: "pt/wol".into(), wol_library: "r5/lp-t".into(),
+            code: "pt".into(),
+            written_language: "T".into(),
+            video_quality: "720p".into(),
+            jw_path: "pt".into(),
+            wol_path: "pt/wol".into(),
+            wol_library: "r5/lp-t".into(),
             workbook_title: "APOSTILA DA REUNIÃO VIDA E MINISTÉRIO".into(),
             opening_comments_label: "Comentários iniciais".into(),
-            song_group_label: "Cânticos".into(), study_edition_label: "Edição de estudo".into(),
-            month_names: ["janeiro","fevereiro","março","abril","maio","junho","julho",
-                "agosto","setembro","outubro","novembro","dezembro"]
-                .iter().map(|m| m.to_string()).collect(),
-            month_lookup: [("janeiro",1),("fevereiro",2),("março",3),("marco",3),("abril",4),
-                ("maio",5),("junho",6),("julho",7),("agosto",8),("setembro",9),("outubro",10),
-                ("novembro",11),("dezembro",12)].iter().map(|(m,n)| (m.to_string(),*n)).collect(),
-            period_pairs: ["Janeiro–fevereiro","Março–abril","Maio–junho","Julho–agosto",
-                "Setembro–outubro","Novembro–dezembro"].iter().map(|m| m.to_string()).collect(),
+            song_group_label: "Cânticos".into(),
+            study_edition_label: "Edição de estudo".into(),
+            month_names: [
+                "janeiro",
+                "fevereiro",
+                "março",
+                "abril",
+                "maio",
+                "junho",
+                "julho",
+                "agosto",
+                "setembro",
+                "outubro",
+                "novembro",
+                "dezembro",
+            ]
+            .iter()
+            .map(|m| m.to_string())
+            .collect(),
+            month_lookup: [
+                ("janeiro", 1),
+                ("fevereiro", 2),
+                ("março", 3),
+                ("marco", 3),
+                ("abril", 4),
+                ("maio", 5),
+                ("junho", 6),
+                ("julho", 7),
+                ("agosto", 8),
+                ("setembro", 9),
+                ("outubro", 10),
+                ("novembro", 11),
+                ("dezembro", 12),
+            ]
+            .iter()
+            .map(|(m, n)| (m.to_string(), *n))
+            .collect(),
+            period_pairs: [
+                "Janeiro–fevereiro",
+                "Março–abril",
+                "Maio–junho",
+                "Julho–agosto",
+                "Setembro–outubro",
+                "Novembro–dezembro",
+            ]
+            .iter()
+            .map(|m| m.to_string())
+            .collect(),
             catalog_index_path: "pt/wol/library/r5/lp-t/todas-as-publicações/índice".into(),
             catalog_current_ids: vec!["1200270068".into(), "1200270070".into()],
             catalog_historical_ids: vec!["1200106368".into(), "1200106367".into()],
@@ -103,7 +152,10 @@ impl SourceProfile {
     pub fn english() -> Self {
         Self {
             sections: vec![
-                ("treasures".into(), vec!["TREASURES FROM GOD['’]S WORD".into()]),
+                (
+                    "treasures".into(),
+                    vec!["TREASURES FROM GOD['’]S WORD".into()],
+                ),
                 (
                     "ministry".into(),
                     vec!["APPLY YOURSELF TO THE FIELD MINISTRY".into()],
@@ -127,19 +179,62 @@ impl SourceProfile {
             public_talk_title: "Public talk".into(),
             watchtower_study_label: "WATCHTOWER STUDY".into(),
             watchtower_name: "The Watchtower".into(),
-            code: "en".into(), written_language: "E".into(), video_quality: "720p".into(), jw_path: "en".into(),
-            wol_path: "en/wol".into(), wol_library: "r1/lp-e".into(),
+            code: "en".into(),
+            written_language: "E".into(),
+            video_quality: "720p".into(),
+            jw_path: "en".into(),
+            wol_path: "en/wol".into(),
+            wol_library: "r1/lp-e".into(),
             workbook_title: "LIFE AND MINISTRY MEETING WORKBOOK".into(),
             opening_comments_label: "Opening Comments".into(),
-            song_group_label: "Songs".into(), study_edition_label: "Study Edition".into(),
-            month_names: ["January","February","March","April","May","June","July",
-                "August","September","October","November","December"]
-                .iter().map(|m| m.to_string()).collect(),
-            month_lookup: ["january","february","march","april","may","june","july",
-                "august","september","october","november","december"].iter().enumerate()
-                .map(|(i,m)| (m.to_string(), i as u32 + 1)).collect(),
-            period_pairs: ["January–February","March–April","May–June","July–August",
-                "September–October","November–December"].iter().map(|m| m.to_string()).collect(),
+            song_group_label: "Songs".into(),
+            study_edition_label: "Study Edition".into(),
+            month_names: [
+                "January",
+                "February",
+                "March",
+                "April",
+                "May",
+                "June",
+                "July",
+                "August",
+                "September",
+                "October",
+                "November",
+                "December",
+            ]
+            .iter()
+            .map(|m| m.to_string())
+            .collect(),
+            month_lookup: [
+                "january",
+                "february",
+                "march",
+                "april",
+                "may",
+                "june",
+                "july",
+                "august",
+                "september",
+                "october",
+                "november",
+                "december",
+            ]
+            .iter()
+            .enumerate()
+            .map(|(i, m)| (m.to_string(), i as u32 + 1))
+            .collect(),
+            period_pairs: [
+                "January–February",
+                "March–April",
+                "May–June",
+                "July–August",
+                "September–October",
+                "November–December",
+            ]
+            .iter()
+            .map(|m| m.to_string())
+            .collect(),
             catalog_index_path: "en/wol/library/r1/lp-e/all-publications/index".into(),
             catalog_current_ids: vec!["1200270068".into(), "1200270070".into()],
             catalog_historical_ids: vec!["1200106368".into(), "1200106367".into()],
@@ -148,37 +243,59 @@ impl SourceProfile {
     }
 
     pub fn for_language(code: &str) -> Self {
-        if code.eq_ignore_ascii_case("en") { Self::english() } else { Self::portuguese() }
+        if code.eq_ignore_ascii_case("en") {
+            Self::english()
+        } else {
+            Self::portuguese()
+        }
     }
 
     /// Profile from config/source-languages.json when present (disk copy
     /// wins, embedded copy is the packaged-exe fallback), else builtin.
     pub fn from_config(code: &str, config: Option<&Value>) -> Self {
-        let embedded: Value = serde_json::from_str(
-            include_str!("../config/source-languages.json")).unwrap_or(json!({}));
-        let config = config.filter(|c| c["profiles"].is_object()).unwrap_or(&embedded);
+        let embedded: Value = serde_json::from_str(include_str!("../config/source-languages.json"))
+            .unwrap_or(json!({}));
+        let config = config
+            .filter(|c| c["profiles"].is_object())
+            .unwrap_or(&embedded);
         let code = code.to_lowercase();
         let Some(raw) = config["profiles"].get(&code) else {
             return Self::for_language(&code);
         };
         let mut profile = Self::for_language(&code);
         let text = |key: &str| raw[key].as_str().unwrap_or("").to_string();
-        let list = |value: &Value| value.as_array().map(|items| items.iter()
-            .filter_map(|item| item.as_str().map(str::to_string)).collect::<Vec<_>>())
-            .unwrap_or_default();
+        let list = |value: &Value| {
+            value
+                .as_array()
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(str::to_string))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        };
         profile.code = code;
-        for (field, key) in [(&mut profile.written_language, "writtenLanguage"),
-            (&mut profile.jw_path, "jwPath"), (&mut profile.wol_path, "wolPath"),
-            (&mut profile.wol_library, "wolLibrary")] {
+        for (field, key) in [
+            (&mut profile.written_language, "writtenLanguage"),
+            (&mut profile.jw_path, "jwPath"),
+            (&mut profile.wol_path, "wolPath"),
+            (&mut profile.wol_library, "wolLibrary"),
+        ] {
             let value = text(key);
-            if !value.is_empty() { *field = value; }
+            if !value.is_empty() {
+                *field = value;
+            }
         }
         let labels = &raw["labels"];
-        for (field, key) in [(&mut profile.workbook_title, "workbookTitle"),
+        for (field, key) in [
+            (&mut profile.workbook_title, "workbookTitle"),
             (&mut profile.public_talk_label, "publicTalk"),
             (&mut profile.watchtower_study_label, "watchtowerStudy"),
             (&mut profile.watchtower_name, "watchtowerName"),
-            (&mut profile.song_label, "song"), (&mut profile.objective_label, "objective")] {
+            (&mut profile.song_label, "song"),
+            (&mut profile.objective_label, "objective"),
+        ] {
             if let Some(value) = labels[key].as_str().filter(|v| !v.is_empty()) {
                 *field = value.to_string();
             }
@@ -186,26 +303,43 @@ impl SourceProfile {
         profile.public_talk_title = title_case_label(&profile.public_talk_label);
         let semantic = &raw["semantic"];
         if let Some(sections) = semantic["sections"].as_object() {
-            let parsed: Vec<(String, Vec<String>)> = ["treasures", "ministry", "life"].iter()
+            let parsed: Vec<(String, Vec<String>)> = ["treasures", "ministry", "life"]
+                .iter()
                 .filter_map(|key| {
                     let patterns = list(&semantic["sections"][key]);
                     (!patterns.is_empty()).then(|| (key.to_string(), patterns))
-                }).collect();
-            if parsed.len() == 3 { profile.sections = parsed; }
+                })
+                .collect();
+            if parsed.len() == 3 {
+                profile.sections = parsed;
+            }
             let _ = sections;
         }
-        for (field, key) in [(&mut profile.study_part_patterns, "studyPartPatterns"),
-            (&mut profile.watchtower_study_patterns, "watchtowerStudyPatterns"),
+        for (field, key) in [
+            (&mut profile.study_part_patterns, "studyPartPatterns"),
+            (
+                &mut profile.watchtower_study_patterns,
+                "watchtowerStudyPatterns",
+            ),
             (&mut profile.song_patterns, "songPatterns"),
-            (&mut profile.opening_comments_patterns, "openingCommentsPatterns"),
-            (&mut profile.non_program_patterns, "nonProgramPatterns")] {
+            (
+                &mut profile.opening_comments_patterns,
+                "openingCommentsPatterns",
+            ),
+            (&mut profile.non_program_patterns, "nonProgramPatterns"),
+        ] {
             let patterns = list(&semantic[key]);
-            if !patterns.is_empty() { *field = patterns; }
+            if !patterns.is_empty() {
+                *field = patterns;
+            }
         }
         if let Some(months) = raw["monthNames"].as_object() {
-            let mut lookup: Vec<(String, u32)> = months.iter()
-                .filter_map(|(name, number)| number.as_u64()
-                    .map(|n| (name.to_lowercase(), n as u32))).collect();
+            let mut lookup: Vec<(String, u32)> = months
+                .iter()
+                .filter_map(|(name, number)| {
+                    number.as_u64().map(|n| (name.to_lowercase(), n as u32))
+                })
+                .collect();
             lookup.sort();
             if lookup.len() >= 12 {
                 profile.month_lookup = lookup;
@@ -223,19 +357,33 @@ impl SourceProfile {
                 }
             }
         }
-        let pairs: Vec<String> = ["1", "3", "5", "7", "9", "11"].iter()
-            .filter_map(|key| raw["periodPairs"][key].as_str().map(str::to_string)).collect();
-        if pairs.len() == 6 { profile.period_pairs = pairs; }
+        let pairs: Vec<String> = ["1", "3", "5", "7", "9", "11"]
+            .iter()
+            .filter_map(|key| raw["periodPairs"][key].as_str().map(str::to_string))
+            .collect();
+        if pairs.len() == 6 {
+            profile.period_pairs = pairs;
+        }
         let catalog = &raw["wolCatalog"];
         if let Some(value) = catalog["indexPath"].as_str().filter(|v| !v.is_empty()) {
             profile.catalog_index_path = value.to_string();
         }
-        let ids = |keys: &[&str]| keys.iter()
-            .filter_map(|key| catalog[*key].as_str().map(str::to_string)).collect::<Vec<_>>();
+        let ids = |keys: &[&str]| {
+            keys.iter()
+                .filter_map(|key| catalog[*key].as_str().map(str::to_string))
+                .collect::<Vec<_>>()
+        };
         let current = ids(&["currentAbbreviationsDocumentId", "currentGuideDocumentId"]);
-        if !current.is_empty() { profile.catalog_current_ids = current; }
-        let historical = ids(&["historicalAbbreviationsDocumentId", "historicalGuideDocumentId"]);
-        if !historical.is_empty() { profile.catalog_historical_ids = historical; }
+        if !current.is_empty() {
+            profile.catalog_current_ids = current;
+        }
+        let historical = ids(&[
+            "historicalAbbreviationsDocumentId",
+            "historicalGuideDocumentId",
+        ]);
+        if !historical.is_empty() {
+            profile.catalog_historical_ids = historical;
+        }
         let mut fallback = list(&catalog["historicalFallbackAbbreviationsDocumentIds"]);
         fallback.extend(list(&catalog["historicalFallbackGuideDocumentIds"]));
         profile.catalog_historical_fallback_ids = fallback;
@@ -246,14 +394,23 @@ impl SourceProfile {
         format!("/{}/d/{}/", self.wol_path, self.wol_library)
     }
     pub fn listing_url(&self, year: i64, week: i64) -> String {
-        format!("https://wol.jw.org/{}/meetings/{}/{year}/{week}", self.wol_path, self.wol_library)
+        format!(
+            "https://wol.jw.org/{}/meetings/{}/{year}/{week}",
+            self.wol_path, self.wol_library
+        )
     }
     pub fn document_url(&self, document_id: &str) -> String {
-        format!("https://wol.jw.org/{}/d/{}/{document_id}", self.wol_path, self.wol_library)
+        format!(
+            "https://wol.jw.org/{}/d/{}/{document_id}",
+            self.wol_path, self.wol_library
+        )
     }
     pub fn month_number(&self, name: &str) -> Option<u32> {
         let name = name.trim().to_lowercase();
-        self.month_lookup.iter().find(|(known, _)| *known == name).map(|(_, n)| *n)
+        self.month_lookup
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, n)| *n)
     }
 
     fn section_key(&self, section: &str) -> &str {
@@ -304,8 +461,12 @@ pub fn plain_text(html: &str) -> String {
     let text = SCRIPT
         .get_or_init(|| re(r"(?is)<(script|style)\b[^>]*>.*?</(script|style)>"))
         .replace_all(html, " ");
-    let text = BR.get_or_init(|| re(r"(?is)<br\s*/?>")).replace_all(&text, " ");
-    let text = TAG.get_or_init(|| re(r"(?is)<[^>]+>")).replace_all(&text, " ");
+    let text = BR
+        .get_or_init(|| re(r"(?is)<br\s*/?>"))
+        .replace_all(&text, " ");
+    let text = TAG
+        .get_or_init(|| re(r"(?is)<[^>]+>"))
+        .replace_all(&text, " ");
     let text = decode_entities(&text);
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -323,7 +484,9 @@ fn decode_entities(text: &str) -> String {
             } else {
                 named_entity(body)
             };
-            decoded.map(|c| c.to_string()).unwrap_or_else(|| caps[0].to_string())
+            decoded
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| caps[0].to_string())
         })
         .into_owned()
 }
@@ -404,25 +567,47 @@ pub fn midweek_article_candidates(listing_html: &str, profile: &SourceProfile) -
     let prefix = profile.article_prefix();
     let href_re = re(&format!(r#"href="({}\d+)""#, regex::escape(&prefix)));
     let heading_re = re(r"(?is)<h2\b[^>]*>(.*?)</h2>");
-    let headings: Vec<(usize, String)> = heading_re.captures_iter(listing_html)
-        .map(|caps| (caps.get(0).unwrap().start(), plain_text(&caps[1]).to_lowercase()))
+    let headings: Vec<(usize, String)> = heading_re
+        .captures_iter(listing_html)
+        .map(|caps| {
+            (
+                caps.get(0).unwrap().start(),
+                plain_text(&caps[1]).to_lowercase(),
+            )
+        })
         .collect();
     let watchtower = watchtower_study_link(listing_html, profile).map(|(href, _)| href);
     let mut ranked: Vec<(u8, usize, String)> = Vec::new();
     for (order, caps) in href_re.captures_iter(listing_html).enumerate() {
         let href = caps[1].to_string();
-        if ranked.iter().any(|(_, _, known)| *known == href) { continue; }
-        if watchtower.as_deref() == Some(href.as_str()) { continue; }
+        if ranked.iter().any(|(_, _, known)| *known == href) {
+            continue;
+        }
+        if watchtower.as_deref() == Some(href.as_str()) {
+            continue;
+        }
         let start = caps.get(0).unwrap().start();
         // The container <li> right before the anchor carries pub-mwb.
         let mut from = start.saturating_sub(600);
-        while from < start && !listing_html.is_char_boundary(from) { from += 1; }
+        while from < start && !listing_html.is_char_boundary(from) {
+            from += 1;
+        }
         let before = &listing_html[from..start];
         let workbook = before.contains("pub-mwb") || before.contains("docClass-106");
-        let section = headings.iter().rev().find(|(at, _)| *at < start)
-            .map(|(_, text)| text.as_str()).unwrap_or("");
+        let section = headings
+            .iter()
+            .rev()
+            .find(|(at, _)| *at < start)
+            .map(|(_, text)| text.as_str())
+            .unwrap_or("");
         let ministry = section.contains("minist");
-        let rank = if workbook { 0 } else if ministry { 1 } else { 2 };
+        let rank = if workbook {
+            0
+        } else if ministry {
+            1
+        } else {
+            2
+        };
         ranked.push((rank, order, href));
     }
     ranked.sort_by_key(|(rank, order, _)| (*rank, *order));
@@ -461,9 +646,9 @@ pub fn watchtower_study_link(
 pub fn opening_comments_seconds(html: &str, profile: &SourceProfile) -> i64 {
     let block_re = re(r"(?is)<(?:p|h[1-4])\b[^>]*>(.*?)</(?:p|h[1-4])>");
     for pattern in &profile.opening_comments_patterns {
-        let Ok(minutes_re) =
-            Regex::new(&format!(r"(?i){pattern}[^()]*\(\s*(\d+)\s*(?:min|minutos|minutes)"))
-        else {
+        let Ok(minutes_re) = Regex::new(&format!(
+            r"(?i){pattern}[^()]*\(\s*(\d+)\s*(?:min|minutos|minutes)"
+        )) else {
             continue;
         };
         for block in block_re.captures_iter(html) {
@@ -514,8 +699,7 @@ fn media_context(html: &str, index: usize, length: usize) -> MediaContext {
     let relative = index - start;
 
     let (mut paragraph, mut reference_text) = (String::new(), String::new());
-    let paragraph_re =
-        PARAGRAPH.get_or_init(|| re(r"(?is)<p\b([^>]*)>(.*?)</p>"));
+    let paragraph_re = PARAGRAPH.get_or_init(|| re(r"(?is)<p\b([^>]*)>(.*?)</p>"));
     for caps in paragraph_re.captures_iter(window) {
         let whole = caps.get(0).unwrap();
         if whole.start() <= relative && whole.end() >= relative {
@@ -541,7 +725,12 @@ fn media_context(html: &str, index: usize, length: usize) -> MediaContext {
         .last()
         .map(|caps| plain_text(&caps[1]))
         .unwrap_or_default();
-    MediaContext { paragraph, reference_text, caption, group_title }
+    MediaContext {
+        paragraph,
+        reference_text,
+        caption,
+        group_title,
+    }
 }
 
 /// Attributes of one tag as (lowercased name, entity-decoded value) pairs.
@@ -552,7 +741,10 @@ fn tag_attributes(attributes: &str) -> Vec<(String, String)> {
         .captures_iter(attributes)
         .map(|caps| {
             let value = caps.get(2).or_else(|| caps.get(3)).unwrap().as_str();
-            (caps[1].to_ascii_lowercase(), decode_entities(value).trim().to_string())
+            (
+                caps[1].to_ascii_lowercase(),
+                decode_entities(value).trim().to_string(),
+            )
         })
         .collect()
 }
@@ -644,8 +836,7 @@ fn srcset_candidates(value: &str) -> Vec<(String, i64)> {
                 Some(descriptor) if descriptor.ends_with('w') => {
                     descriptor[..descriptor.len() - 1].parse().unwrap_or(0)
                 }
-                Some(descriptor) if descriptor.ends_with('x') => descriptor
-                    [..descriptor.len() - 1]
+                Some(descriptor) if descriptor.ends_with('x') => descriptor[..descriptor.len() - 1]
                     .parse::<f64>()
                     .map(|density| (density * 1000.0) as i64)
                     .unwrap_or(0),
@@ -656,8 +847,7 @@ fn srcset_candidates(value: &str) -> Vec<(String, i64)> {
         .collect()
 }
 
-const BLOCKED_MEDIA_WORDS: [&str; 6] =
-    ["spacer", "pixel", "sprite", "logo", "icon", "thumbnail"];
+const BLOCKED_MEDIA_WORDS: [&str; 6] = ["spacer", "pixel", "sprite", "logo", "icon", "thumbnail"];
 
 fn blocked_media_url(raw: &str) -> bool {
     let lower = raw.to_ascii_lowercase();
@@ -694,7 +884,10 @@ fn best_image_source(attributes: &[(String, String)]) -> Option<String> {
             continue;
         }
         let score = priority + width.max(variant_width) * height.max(1);
-        if best.as_ref().is_none_or(|(_, best_score)| score > *best_score) {
+        if best
+            .as_ref()
+            .is_none_or(|(_, best_score)| score > *best_score)
+        {
             best = Some((url, score));
         }
     }
@@ -742,7 +935,10 @@ fn nearby_poster(html: &str, index: usize, source_url: &str) -> String {
             continue;
         }
         let distance = (start + caps.get(0).unwrap().start()).abs_diff(index);
-        if best.as_ref().is_none_or(|(_, best_distance)| distance < *best_distance) {
+        if best
+            .as_ref()
+            .is_none_or(|(_, best_distance)| distance < *best_distance)
+        {
             best = Some((absolute, distance));
         }
     }
@@ -760,7 +956,9 @@ fn parse_webpubvid(value: &str) -> Option<(String, String, i64, String)> {
     let (mut publication, mut issue, mut track, mut language) =
         (String::new(), String::new(), 0_i64, String::new());
     for pair in query.split('&') {
-        let Some((key, raw)) = pair.split_once('=') else { continue };
+        let Some((key, raw)) = pair.split_once('=') else {
+            continue;
+        };
         let value = percent_decode(raw);
         match percent_decode(key).to_ascii_lowercase().as_str() {
             "pub" => publication = value,
@@ -789,47 +987,47 @@ fn media_candidates(html: &str, source_url: &str, base_offset: usize) -> Vec<Val
         let tag = caps[1].to_ascii_lowercase();
         let attributes = tag_attributes(&caps[2]);
         let has_media_attribute = attributes.iter().any(|(name, _)| {
-            matches!(name.as_str(), "data-video" | "data-jsonurl" | "data-media" | "data-media-url")
+            matches!(
+                name.as_str(),
+                "data-video" | "data-jsonurl" | "data-media" | "data-media-url"
+            )
         });
         if !matches!(tag.as_str(), "img" | "video" | "source") && !has_media_attribute {
             continue;
         }
         let whole = caps.get(0).unwrap();
         let mut context: Option<MediaContext> = None;
-        let mut candidate = |kind: &str,
-                             url: &str,
-                             poster: &str,
-                             extra: Value,
-                             candidates: &mut Vec<Value>| {
-            let context = context
-                .get_or_insert_with(|| media_context(html, whole.start(), whole.len()));
-            let alt = attr(&attributes, &["alt", "title", "aria-label"]);
-            let description = if !alt.is_empty() {
-                alt.to_string()
-            } else if !context.caption.is_empty() {
-                context.caption.clone()
-            } else {
-                context.reference_text.clone()
+        let mut candidate =
+            |kind: &str, url: &str, poster: &str, extra: Value, candidates: &mut Vec<Value>| {
+                let context =
+                    context.get_or_insert_with(|| media_context(html, whole.start(), whole.len()));
+                let alt = attr(&attributes, &["alt", "title", "aria-label"]);
+                let description = if !alt.is_empty() {
+                    alt.to_string()
+                } else if !context.caption.is_empty() {
+                    context.caption.clone()
+                } else {
+                    context.reference_text.clone()
+                };
+                let mut value = json!({
+                    "kind": kind,
+                    "url": url,
+                    "poster": poster,
+                    "title": description,
+                    "description": description,
+                    "caption": context.caption,
+                    "alt": alt,
+                    "paragraph": context.paragraph,
+                    "referenceText": context.reference_text,
+                    "groupTitle": context.group_title,
+                    "occurrence": candidates.len() + 1,
+                    "sourceOrder": base_offset + whole.start(),
+                });
+                if let (Some(object), Some(extra)) = (value.as_object_mut(), extra.as_object()) {
+                    object.extend(extra.clone());
+                }
+                candidates.push(value);
             };
-            let mut value = json!({
-                "kind": kind,
-                "url": url,
-                "poster": poster,
-                "title": description,
-                "description": description,
-                "caption": context.caption,
-                "alt": alt,
-                "paragraph": context.paragraph,
-                "referenceText": context.reference_text,
-                "groupTitle": context.group_title,
-                "occurrence": candidates.len() + 1,
-                "sourceOrder": base_offset + whole.start(),
-            });
-            if let (Some(object), Some(extra)) = (value.as_object_mut(), extra.as_object()) {
-                object.extend(extra.clone());
-            }
-            candidates.push(value);
-        };
 
         if tag == "img" {
             if let Some(raw) = best_image_source(&attributes) {
@@ -950,8 +1148,7 @@ fn legacy_parts(
         .captures_iter(article_html)
         .filter_map(|caps| {
             let text = plain_text(&caps[1]);
-            (profile.section_key(&text) != "neutral")
-                .then(|| (caps.get(0).unwrap().start(), text))
+            (profile.section_key(&text) != "neutral").then(|| (caps.get(0).unwrap().start(), text))
         })
         .collect();
     let item_re = re(r#"(?is)<p\b[^>]*class="[^"]*\b(?:so|su)\b[^"]*"[^>]*>(.*?)</p>"#);
@@ -975,11 +1172,19 @@ fn legacy_parts(
         }
         let (mut title, mut duration, mut detail) = (raw.clone(), String::new(), String::new());
         if let Some(caps) = titled_re.captures(&raw) {
-            title = caps[1].trim().trim_end_matches(':').trim_matches([' ', '“', '”', '"']).into();
+            title = caps[1]
+                .trim()
+                .trim_end_matches(':')
+                .trim_matches([' ', '“', '”', '"'])
+                .into();
             duration = caps[2].trim().into();
             detail = caps[3].trim().into();
         } else if let Some(caps) = colon_re.captures(&raw) {
-            title = caps[1].trim().trim_end_matches(':').trim_matches([' ', '“', '”', '"']).into();
+            title = caps[1]
+                .trim()
+                .trim_end_matches(':')
+                .trim_matches([' ', '“', '”', '"'])
+                .into();
             detail = caps[2].trim().into();
         } else if let Some(caps) = trailing_re.captures(&raw) {
             duration = caps[1].trim().into();
@@ -1008,11 +1213,19 @@ fn legacy_parts(
             .get(item_index + 1)
             .map(|next| next.get(0).unwrap().start())
             .into_iter()
-            .chain(sections.iter().map(|(index, _)| *index).filter(|index| *index > start))
+            .chain(
+                sections
+                    .iter()
+                    .map(|(index, _)| *index)
+                    .filter(|index| *index > start),
+            )
             .min()
             .unwrap_or(article_html.len());
-        part["mediaCandidates"] =
-            json!(media_candidates(&article_html[start..content_end], source_url, start));
+        part["mediaCandidates"] = json!(media_candidates(
+            &article_html[start..content_end],
+            source_url,
+            start
+        ));
         if profile.is_study_part(&title) {
             part["studyLinks"] = json!(study_links(&article_html[start..content_end]));
         }
@@ -1022,7 +1235,11 @@ fn legacy_parts(
 
 /// Parse the midweek article into the `state.meeting` fields that come from
 /// HTML alone. Errors mirror PowerShell's format-changed throw.
-pub fn parse_midweek(article_html: &str, profile: &SourceProfile, source_url: &str) -> Result<Value, String> {
+pub fn parse_midweek(
+    article_html: &str,
+    profile: &SourceProfile,
+    source_url: &str,
+) -> Result<Value, String> {
     let date_range = re(r"(?is)<h1\b[^>]*>(.*?)</h1>")
         .captures(article_html)
         .map(|caps| plain_text(&caps[1]))
@@ -1087,7 +1304,10 @@ pub fn parse_midweek(article_html: &str, profile: &SourceProfile, source_url: &s
         );
         let mut candidates = match orphan_start.take() {
             Some(start) if start < heading.get(0).unwrap().start() => media_candidates(
-                &article_html[start..heading.get(0).unwrap().start()], source_url, start),
+                &article_html[start..heading.get(0).unwrap().start()],
+                source_url,
+                start,
+            ),
             _ => Vec::new(),
         };
         candidates.extend(media_candidates(content, source_url, content_start));
@@ -1131,15 +1351,22 @@ const EDITORIAL_COLORS: [(&str, &str); 5] = [
 
 /// "DISCURSO PÚBLICO" -> "Discurso Público"; mixed case is kept as-is.
 fn title_case_label(label: &str) -> String {
-    if label.chars().any(|c| c.is_lowercase()) { return label.to_string(); }
-    label.split_whitespace().map(|word| {
-        let mut chars = word.chars();
-        match chars.next() {
-            Some(first) => first.to_uppercase().collect::<String>()
-                + &chars.as_str().to_lowercase(),
-            None => String::new(),
-        }
-    }).collect::<Vec<_>>().join(" ")
+    if label.chars().any(|c| c.is_lowercase()) {
+        return label.to_string();
+    }
+    label
+        .split_whitespace()
+        .map(|word| {
+            let mut chars = word.chars();
+            match chars.next() {
+                Some(first) => {
+                    first.to_uppercase().collect::<String>() + &chars.as_str().to_lowercase()
+                }
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Parse the Watchtower study article + build the synthetic weekend program
@@ -1259,11 +1486,11 @@ mod tests {
         );
         assert_eq!(
             midweek_article_candidates(LISTING, &SourceProfile::portuguese())
-                .first().map(String::as_str),
+                .first()
+                .map(String::as_str),
             Some("/pt/wol/d/r5/lp-t/202026407")
         );
-        let (href, docid) =
-            watchtower_study_link(LISTING, &SourceProfile::portuguese()).unwrap();
+        let (href, docid) = watchtower_study_link(LISTING, &SourceProfile::portuguese()).unwrap();
         assert_eq!(docid, "2026602");
         assert!(href.ends_with("/2026602"), "{href}");
     }
@@ -1282,9 +1509,14 @@ mod tests {
             <li class="todayItem publicationCitation pub-w docId-2026602"><a href="/pt/wol/d/r5/lp-t/2026602">Estudo</a></li>"#;
         let profile = SourceProfile::portuguese();
         let candidates = midweek_article_candidates(listing, &profile);
-        assert_eq!(candidates.first().map(String::as_str), Some("/pt/wol/d/r5/lp-t/202026407"));
-        assert!(!candidates.iter().any(|h| h.ends_with("/2026602")),
-            "watchtower study is never a midweek candidate: {candidates:?}");
+        assert_eq!(
+            candidates.first().map(String::as_str),
+            Some("/pt/wol/d/r5/lp-t/202026407")
+        );
+        assert!(
+            !candidates.iter().any(|h| h.ends_with("/2026602")),
+            "watchtower study is never a midweek candidate: {candidates:?}"
+        );
         // Workbook not published yet (future hub date): only the
         // Watchtower link exists -> no candidate, honest not-found
         // instead of a bogus format error.
@@ -1306,13 +1538,31 @@ mod tests {
         assert_eq!(meeting["openingCommentsSeconds"], 60);
         let program = meeting["program"].as_array().unwrap();
         assert_eq!(program.len(), 8);
-        let titles: Vec<&str> = program.iter().map(|p| p["title"].as_str().unwrap()).collect();
-        assert_eq!(titles[0], "1. Pessoas que adoram ídolos deixam Jeová muito triste");
+        let titles: Vec<&str> = program
+            .iter()
+            .map(|p| p["title"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            titles[0],
+            "1. Pessoas que adoram ídolos deixam Jeová muito triste"
+        );
         assert_eq!(titles[7], "8. Estudo bíblico de congregação");
-        let keys: Vec<&str> = program.iter().map(|p| p["sectionKey"].as_str().unwrap()).collect();
+        let keys: Vec<&str> = program
+            .iter()
+            .map(|p| p["sectionKey"].as_str().unwrap())
+            .collect();
         assert_eq!(
             keys,
-            ["treasures", "treasures", "treasures", "ministry", "ministry", "ministry", "life", "life"]
+            [
+                "treasures",
+                "treasures",
+                "treasures",
+                "ministry",
+                "ministry",
+                "ministry",
+                "life",
+                "life"
+            ]
         );
         for part in program {
             assert!(!part["duration"].as_str().unwrap().is_empty(), "{part}");
@@ -1342,9 +1592,18 @@ mod tests {
         )
         .unwrap();
         let watchtower = &meeting["watchtower"];
-        assert_eq!(watchtower["title"], "É um privilégio poder participar em milagres modernos!");
-        assert!(watchtower["objective"].as_str().unwrap().starts_with("Aumentar nosso apreço"));
-        assert!(watchtower["scripture"].as_str().unwrap().contains("1 COR. 3:9"));
+        assert_eq!(
+            watchtower["title"],
+            "É um privilégio poder participar em milagres modernos!"
+        );
+        assert!(watchtower["objective"]
+            .as_str()
+            .unwrap()
+            .starts_with("Aumentar nosso apreço"));
+        assert!(watchtower["scripture"]
+            .as_str()
+            .unwrap()
+            .contains("1 COR. 3:9"));
         // Corpus theme is cyan-600, outside the PowerShell color map.
         assert_eq!(watchtower["editorialColor"], "");
         let songs: Vec<i64> = watchtower["songs"]
@@ -1413,7 +1672,10 @@ mod tests {
             <div data-jsonurl="/pt/wol/media/abc.json"></div>
             <a data-video="webpubvid://?pub=jwb">sem track</a>"#;
         let candidates = media_candidates(html, "https://wol.jw.org/pt/wol/d/r5/lp-t/1", 0);
-        let kinds: Vec<&str> = candidates.iter().map(|c| c["kind"].as_str().unwrap()).collect();
+        let kinds: Vec<&str> = candidates
+            .iter()
+            .map(|c| c["kind"].as_str().unwrap())
+            .collect();
         assert_eq!(kinds, ["video", "image", "video"], "{candidates:?}");
         let video = &candidates[0];
         assert_eq!(video["pub"], "jwb");
@@ -1426,7 +1688,10 @@ mod tests {
         assert_eq!(video["referenceText"], "Assista ao vídeo");
         assert_eq!(video["groupTitle"], "Vídeo");
         let json_video = &candidates[2];
-        assert_eq!(json_video["jsonUrl"], "https://wol.jw.org/pt/wol/media/abc.json");
+        assert_eq!(
+            json_video["jsonUrl"],
+            "https://wol.jw.org/pt/wol/media/abc.json"
+        );
         assert_eq!(json_video["poster"], "https://wol.jw.org/img/poster.jpg");
         assert_eq!(json_video["occurrence"], 3);
     }
@@ -1442,11 +1707,17 @@ mod tests {
             <a href="/pt/wol/pc/r5/lp-t/9/0/0">a</a>
             <a href="/pt/wol/pc/r5/lp-t/9/0/0">dup</a>
             <a href="/pt/wol/pc/r5/lp-t/9/1/0">b</a>"#;
-        let meeting =
-            parse_midweek(html, &SourceProfile::portuguese(), "https://wol.jw.org/pt/wol/d/r5/lp-t/9")
-                .unwrap();
+        let meeting = parse_midweek(
+            html,
+            &SourceProfile::portuguese(),
+            "https://wol.jw.org/pt/wol/d/r5/lp-t/9",
+        )
+        .unwrap();
         let program = meeting["program"].as_array().unwrap();
-        assert_eq!(program[0]["mediaCandidates"][0]["url"], "https://wol.jw.org/img/um.jpg");
+        assert_eq!(
+            program[0]["mediaCandidates"][0]["url"],
+            "https://wol.jw.org/img/um.jpg"
+        );
         assert_eq!(program[0]["studyLinks"], json!([]));
         assert_eq!(
             program[1]["studyLinks"],
@@ -1472,7 +1743,10 @@ mod tests {
         let part1 = program[0]["mediaCandidates"].as_array().unwrap();
         assert_eq!(part1.len(), 1, "{part1:?}");
         assert_eq!(part1[0]["kind"], "image");
-        assert_eq!(part1[0]["url"], "https://wol.jw.org/pt/wol/mp/r5/lp-t/mwb26/2026/459");
+        assert_eq!(
+            part1[0]["url"],
+            "https://wol.jw.org/pt/wol/mp/r5/lp-t/mwb26/2026/459"
+        );
         assert_eq!(program[5]["mediaCandidates"].as_array().unwrap().len(), 1);
         let part7 = program[6]["mediaCandidates"].as_array().unwrap();
         let kinds: Vec<&str> = part7.iter().map(|c| c["kind"].as_str().unwrap()).collect();
@@ -1480,7 +1754,10 @@ mod tests {
         assert_eq!(part7[1]["pub"], "jwb");
         assert_eq!(part7[1]["track"], 3);
         assert_eq!(part7[1]["lang"], "T");
-        assert!(part7[1]["poster"].as_str().unwrap().starts_with("https://wol.jw.org/"));
+        assert!(part7[1]["poster"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://wol.jw.org/"));
         // The second /wol/pc/ link sits after the closing-comments heading,
         // outside the study part's slice.
         assert_eq!(
@@ -1500,7 +1777,10 @@ mod tests {
         let candidates = weekend["watchtower"]["mediaCandidates"].as_array().unwrap();
         assert_eq!(candidates.len(), 2, "{candidates:?}");
         assert!(candidates.iter().all(|c| c["kind"] == "image"));
-        assert_eq!(candidates[0]["url"], "https://wol.jw.org/pt/wol/mp/r5/lp-t/w26/2026/598");
+        assert_eq!(
+            candidates[0]["url"],
+            "https://wol.jw.org/pt/wol/mp/r5/lp-t/w26/2026/598"
+        );
         assert_eq!(weekend["program"][0]["imagePath"], "");
         assert!(weekend["program"][0].get("mediaCandidates").is_none());
     }
@@ -1509,6 +1789,8 @@ mod tests {
     fn plain_text_and_errors() {
         assert_eq!(plain_text("<p>A&nbsp;<b>b</b> &amp; &#231;</p>"), "A b & ç");
         assert!(parse_midweek("<h1>x</h1>", &SourceProfile::portuguese(), "").is_err());
-        assert!(parse_weekend("<p>x</p>", 2026, 51, "1", "", &SourceProfile::portuguese()).is_err());
+        assert!(
+            parse_weekend("<p>x</p>", 2026, 51, "1", "", &SourceProfile::portuguese()).is_err()
+        );
     }
 }

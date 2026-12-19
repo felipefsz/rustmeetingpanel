@@ -1,5 +1,9 @@
 //! Single-writer state store: in-memory JSON, monotonic revision,
-//! atomic persistence (temp file + rename) outside the lock.
+//! write-behind persistence (ENG-02): mutations only queue the latest
+//! snapshot; one background writer coalesces bursts, writes atomically
+//! (temp file + fsync + rename, previous file kept as `state.json.bak`)
+//! and logs failures instead of swallowing them. `flush()` waits for
+//! the queued revision to land (shutdown/tray/supervisor paths).
 //!
 //! SSE clients never clone the state: every mutation publishes one
 //! shared, pre-serialized snapshot on a `watch` channel (full state for
@@ -8,8 +12,8 @@
 //! latest revision instead of queueing stale snapshots.
 
 use serde_json::{json, Value};
-use std::{path::PathBuf, sync::Arc};
-use tokio::sync::{watch, Mutex, RwLock};
+use std::{path::PathBuf, sync::Arc, time::Duration};
+use tokio::sync::{watch, Mutex, Notify, RwLock};
 
 /// One published snapshot, serialized once and shared by every client.
 pub struct Published {
@@ -36,10 +40,12 @@ fn video_fingerprint(state: &Value) -> String {
     if video.is_null() || video["url"].as_str().unwrap_or("").is_empty() {
         // Presence still matters with nothing on air: the panel must
         // learn the overlay closed before the next play starts.
-        return format!("idle|{}|{}|{}",
+        return format!(
+            "idle|{}|{}|{}",
             video["audioOwner"].as_str().unwrap_or(""),
             video["audioOwnerClientId"].as_str().unwrap_or(""),
-            video["overlayClients"].as_u64().unwrap_or(0));
+            video["overlayClients"].as_u64().unwrap_or(0)
+        );
     }
     format!(
         "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
@@ -73,7 +79,8 @@ fn pick(value: &Value, fields: &[&str]) -> Value {
 
 fn pick_list(value: &Value, fields: &[&str]) -> Value {
     Value::Array(
-        value.as_array()
+        value
+            .as_array()
             .map(|items| items.iter().map(|item| pick(item, fields)).collect())
             .unwrap_or_default(),
     )
@@ -98,15 +105,41 @@ fn pick_list(value: &Value, fields: &[&str]) -> Value {
 /// the allowlist keeps it that way for view devices even if one lands
 /// in the state later. Operate and loopback keep the full snapshot.
 pub fn view_projection(state: &Value) -> Value {
-    const SONG: &[&str] = &["id", "sourceId", "number", "occurrence", "title",
-        "url", "videoUrl", "poster", "videoPoster", "duration"];
-    const MEDIA: &[&str] = &["id", "sourceId", "role", "number", "occurrence",
-        "title", "name", "partTitle", "url", "videoUrl", "poster",
-        "videoPoster", "duration", "type", "available", "official"];
+    const SONG: &[&str] = &[
+        "id",
+        "sourceId",
+        "number",
+        "occurrence",
+        "title",
+        "url",
+        "videoUrl",
+        "poster",
+        "videoPoster",
+        "duration",
+    ];
+    const MEDIA: &[&str] = &[
+        "id",
+        "sourceId",
+        "role",
+        "number",
+        "occurrence",
+        "title",
+        "name",
+        "partTitle",
+        "url",
+        "videoUrl",
+        "poster",
+        "videoPoster",
+        "duration",
+        "type",
+        "available",
+        "official",
+    ];
     let active_id = state["activeProfileId"].as_str().unwrap_or("");
     // Only the active profile, and only its display identity: the other
     // congregations on this PC are none of a view device's business.
-    let profiles: Vec<Value> = state["profiles"].as_array()
+    let profiles: Vec<Value> = state["profiles"]
+        .as_array()
         .and_then(|list| list.iter().find(|p| p["id"].as_str() == Some(active_id)))
         .map(|profile| {
             let mut reduced = pick(profile, &["id", "name", "color"]);
@@ -170,8 +203,18 @@ pub fn view_projection(state: &Value) -> Value {
 /// The overlay video as a view device may see it (title/playing for the
 /// on-air seal and song list; no poster/description/volume telemetry).
 fn view_video(state: &Value) -> Value {
-    pick(&state["overlay"]["video"],
-        &["url", "title", "playing", "sourceId", "sessionId", "showTitle", "mediaType"])
+    pick(
+        &state["overlay"]["video"],
+        &[
+            "url",
+            "title",
+            "playing",
+            "sourceId",
+            "sessionId",
+            "showTitle",
+            "mediaType",
+        ],
+    )
 }
 
 /// Snapshot without the meeting history: past reports are local-only
@@ -185,19 +228,59 @@ pub fn without_history(state: &Value) -> Value {
     snapshot
 }
 
+/// Recompute the running timer's elapsed/remaining from its
+/// `startedAt` anchor (NET-02): the quiet per-second tick keeps the
+/// in-memory fields current, but a snapshot built between flips — or
+/// the first one a client anchors on — must carry the exact sample,
+/// not one up to a second stale.
+pub fn refresh_timer_fields(state: &mut Value) {
+    let timer = &state["timer"];
+    if timer["status"] != "running" {
+        return;
+    }
+    let Some(started) = crate::clock::parse_iso(timer["startedAt"].as_str().unwrap_or(""))
+    else {
+        return;
+    };
+    let elapsed_ms = crate::clock::steady_now()
+        .timestamp()
+        .duration_since(started.timestamp())
+        .as_millis() as i64;
+    let mode = timer["displayMode"].as_str().unwrap_or("timer").to_string();
+    let duration = timer["durationSeconds"].as_i64().unwrap_or(300);
+    let elapsed = if mode == "stopwatch" {
+        (elapsed_ms / 1000).max(0)
+    } else {
+        elapsed_ms.div_euclid(1000)
+    };
+    let timer = &mut state["timer"];
+    timer["elapsedMillis"] = json!(elapsed_ms);
+    timer["elapsedSeconds"] = json!(elapsed);
+    timer["remainingSeconds"] = json!(if mode == "stopwatch" {
+        elapsed
+    } else {
+        (duration - elapsed).max(0)
+    });
+}
+
 fn publish_snapshot(state: &Value) -> Published {
     let revision = state["revision"].as_i64().unwrap_or(0);
+    let mut full = without_history(state);
+    refresh_timer_fields(&mut full);
+    let mut view = view_projection(state);
+    refresh_timer_fields(&mut view);
     Published {
         revision,
-        state_json: serde_json::to_string(&without_history(state))
-            .unwrap_or_else(|_| "{}".into()).into(),
+        state_json: serde_json::to_string(&full)
+            .unwrap_or_else(|_| "{}".into())
+            .into(),
         video_json: serde_json::to_string(&json!({
             "revision": revision,
             "video": state["overlay"]["video"],
         }))
         .unwrap_or_else(|_| "{}".into())
         .into(),
-        view_state_json: serde_json::to_string(&view_projection(state))
+        view_state_json: serde_json::to_string(&view)
             .unwrap_or_else(|_| "{}".into())
             .into(),
         view_video_json: serde_json::to_string(&json!({
@@ -305,7 +388,7 @@ pub fn default_state() -> Value {
             "timelineUnknownPolicy": "exclude",
             "timelinePacingToleranceSeconds": 30,
             "timelinePacingWarningSeconds": 120, "multiviewEnabled": true,
-            "preflightEnabled": true, "touchGestures": false,
+            "preflightEnabled": true, "keepAwakeEnabled": true, "touchGestures": false,
             "touchLongPressMs": 1000, "touchSwipeThreshold": 72,
             "waveformMarkers": "auto", "autoCoverDelaySeconds": 5,
             "gridColumns": 3, "liveIndicatorStyle": "dot",
@@ -414,7 +497,8 @@ fn seed_missing(state: &mut Value, defaults: &Value) {
 }
 
 fn as_i64(value: &Value) -> i64 {
-    value.as_i64()
+    value
+        .as_i64()
         .or_else(|| value.as_f64().map(|v| v as i64))
         .or_else(|| value.as_str().and_then(|v| v.parse().ok()))
         .unwrap_or(0)
@@ -425,7 +509,8 @@ fn valid_clock_time(text: &str) -> bool {
     let (Some(h), Some(m), None) = (parts.next(), parts.next(), parts.next()) else {
         return text.trim().is_empty();
     };
-    h.len() == 2 && m.len() == 2
+    h.len() == 2
+        && m.len() == 2
         && h.parse::<i64>().is_ok_and(|v| (0..24).contains(&v))
         && m.parse::<i64>().is_ok_and(|v| (0..60).contains(&v))
 }
@@ -455,19 +540,32 @@ fn bool_field(object: &mut Value, field: &str) {
 /// applied to every string in the state.
 fn repair_mojibake(value: &mut Value) {
     const REPLACEMENTS: &[(&str, &str)] = &[
-        ("\u{c3}\u{a3}", "\u{e3}"), ("\u{c3}\u{a1}", "\u{e1}"),
-        ("\u{c3}\u{a9}", "\u{e9}"), ("\u{c3}\u{ad}", "\u{ed}"),
-        ("\u{c3}\u{b3}", "\u{f3}"), ("\u{c3}\u{ba}", "\u{fa}"),
-        ("\u{c3}\u{a7}", "\u{e7}"), ("\u{c3}\u{aa}", "\u{ea}"),
-        ("\u{c3}\u{b4}", "\u{f4}"), ("\u{c3}\u{b5}", "\u{f5}"),
-        ("\u{c3}\u{a2}", "\u{e2}"), ("\u{c3}\u{80}", "\u{c0}"),
-        ("\u{c3}\u{89}", "\u{c9}"), ("\u{c3}\u{93}", "\u{d3}"),
-        ("\u{c3}\u{9a}", "\u{da}"), ("\u{c3}\u{87}", "\u{c7}"),
-        ("\u{c3}\u{82}", "\u{c2}"), ("\u{c2}\u{ba}", "\u{ba}"),
-        ("\u{c2}\u{aa}", "\u{aa}"), ("\u{c2}\u{a0}", " "),
-        ("\u{e2}\u{20ac}\u{93}", "\u{201c}"), ("\u{e2}\u{20ac}\u{94}", "\u{201d}"),
-        ("\u{e2}\u{20ac}\u{99}", "\u{2019}"), ("\u{e2}\u{20ac}\u{a6}", "\u{2026}"),
-        ("\u{e2}\u{80}\u{93}", "\u{2013}"), ("\u{e2}\u{80}\u{94}", "\u{2014}"),
+        ("\u{c3}\u{a3}", "\u{e3}"),
+        ("\u{c3}\u{a1}", "\u{e1}"),
+        ("\u{c3}\u{a9}", "\u{e9}"),
+        ("\u{c3}\u{ad}", "\u{ed}"),
+        ("\u{c3}\u{b3}", "\u{f3}"),
+        ("\u{c3}\u{ba}", "\u{fa}"),
+        ("\u{c3}\u{a7}", "\u{e7}"),
+        ("\u{c3}\u{aa}", "\u{ea}"),
+        ("\u{c3}\u{b4}", "\u{f4}"),
+        ("\u{c3}\u{b5}", "\u{f5}"),
+        ("\u{c3}\u{a2}", "\u{e2}"),
+        ("\u{c3}\u{80}", "\u{c0}"),
+        ("\u{c3}\u{89}", "\u{c9}"),
+        ("\u{c3}\u{93}", "\u{d3}"),
+        ("\u{c3}\u{9a}", "\u{da}"),
+        ("\u{c3}\u{87}", "\u{c7}"),
+        ("\u{c3}\u{82}", "\u{c2}"),
+        ("\u{c2}\u{ba}", "\u{ba}"),
+        ("\u{c2}\u{aa}", "\u{aa}"),
+        ("\u{c2}\u{a0}", " "),
+        ("\u{e2}\u{20ac}\u{93}", "\u{201c}"),
+        ("\u{e2}\u{20ac}\u{94}", "\u{201d}"),
+        ("\u{e2}\u{20ac}\u{99}", "\u{2019}"),
+        ("\u{e2}\u{20ac}\u{a6}", "\u{2026}"),
+        ("\u{e2}\u{80}\u{93}", "\u{2013}"),
+        ("\u{e2}\u{80}\u{94}", "\u{2014}"),
     ];
     match value {
         Value::String(text) => {
@@ -517,18 +615,34 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
         state["version"] = json!(9);
     }
 
-    let program_ids: Vec<String> = state["meeting"]["program"].as_array()
-        .map(|parts| parts.iter()
-            .filter_map(|part| part["id"].as_str().map(str::to_string)).collect())
+    let program_ids: Vec<String> = state["meeting"]["program"]
+        .as_array()
+        .map(|parts| {
+            parts
+                .iter()
+                .filter_map(|part| part["id"].as_str().map(str::to_string))
+                .collect()
+        })
         .unwrap_or_default();
 
     // Timeline fields, phase enum and non-negative counters.
     {
         let timeline = crate::timeline::ensure_timeline(state);
-        enum_field(timeline, "phase",
-            &["idle", "running", "paused", "waiting", "ready", "media", "complete"], "idle");
-        for field in ["elapsedSeconds", "completedSeconds", "actualCompletedSeconds",
-                      "unknownSegmentCount", "segmentElapsedSeconds"] {
+        enum_field(
+            timeline,
+            "phase",
+            &[
+                "idle", "running", "paused", "waiting", "ready", "media", "complete",
+            ],
+            "idle",
+        );
+        for field in [
+            "elapsedSeconds",
+            "completedSeconds",
+            "actualCompletedSeconds",
+            "unknownSegmentCount",
+            "segmentElapsedSeconds",
+        ] {
             clamp_field(timeline, field, 0, i64::MAX);
         }
         if !timeline["schedule"].is_array() {
@@ -542,12 +656,18 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
 
     // Overlay: selection must exist in the program; speakers padded to 4.
     if !program_ids.is_empty() {
-        let selected = state["overlay"]["selectedPartId"].as_str().unwrap_or("").to_string();
+        let selected = state["overlay"]["selectedPartId"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
         if !program_ids.contains(&selected) {
             state["overlay"]["selectedPartId"] = json!(program_ids[0]);
         }
         let selected = state["overlay"]["selectedPartId"].clone();
-        let active = state["overlay"]["activePartId"].as_str().unwrap_or("").to_string();
+        let active = state["overlay"]["activePartId"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
         if !program_ids.contains(&active) {
             state["overlay"]["activePartId"] = selected;
         }
@@ -607,7 +727,12 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
         if overlay["performanceMode"] == "balanced" {
             overlay["performanceMode"] = json!("full");
         }
-        enum_field(overlay, "performanceMode", &["low", "normal", "full", "custom"], "full");
+        enum_field(
+            overlay,
+            "performanceMode",
+            &["low", "normal", "full", "custom"],
+            "full",
+        );
         if overlay["resource"]["label"].is_null() {
             overlay["resource"]["label"] = json!("Material para leitura");
         }
@@ -619,8 +744,18 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
     // Timer enums (session status itself is kept, like the PS1).
     {
         let timer = &mut state["timer"];
-        enum_field(timer, "displayMode", &["timer", "stopwatch", "clock"], "timer");
-        enum_field(timer, "status", &["idle", "running", "waiting", "paused"], "idle");
+        enum_field(
+            timer,
+            "displayMode",
+            &["timer", "stopwatch", "clock"],
+            "timer",
+        );
+        enum_field(
+            timer,
+            "status",
+            &["idle", "running", "waiting", "paused"],
+            "idle",
+        );
     }
 
     // Settings: migrations, enums and clamps.
@@ -631,19 +766,32 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
             settings["weekendOpeningSongs"] = json!({});
         }
         // Legacy single coverSource seeds both per-type choices.
-        let legacy_cover = loaded.legacy_cover_source.clone()
+        let legacy_cover = loaded
+            .legacy_cover_source
+            .clone()
             .unwrap_or_else(|| "publication".to_string());
-        for (field, missing) in [("coverSourceMidweek", loaded.cover_midweek_missing),
-                                 ("coverSourceWeekend", loaded.cover_weekend_missing)] {
+        for (field, missing) in [
+            ("coverSourceMidweek", loaded.cover_midweek_missing),
+            ("coverSourceWeekend", loaded.cover_weekend_missing),
+        ] {
             if missing {
                 settings[field] = json!(legacy_cover);
             }
             enum_field(settings, field, &["publication", "banner"], "publication");
         }
         enum_field(settings, "nextCueBehavior", &["preview", "air"], "preview");
-        for field in ["timelineEnabled", "timelineAutomatic", "timelineTimerStepEnabled", "timelineAutoPrepare",
-                      "timelineAutoStartOnHide", "mediaDownloadEnabled", "multiviewEnabled",
-                      "preflightEnabled", "touchGestures"] {
+        for field in [
+            "timelineEnabled",
+            "timelineAutomatic",
+            "timelineTimerStepEnabled",
+            "timelineAutoPrepare",
+            "timelineAutoStartOnHide",
+            "mediaDownloadEnabled",
+            "multiviewEnabled",
+            "preflightEnabled",
+            "keepAwakeEnabled",
+            "touchGestures",
+        ] {
             bool_field(settings, field);
         }
         clamp_field(settings, "timelineOpeningSeconds", 30, 3600);
@@ -660,7 +808,12 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
         clamp_field(settings, "timelinePrepareLeadSeconds", 0, 300);
         clamp_field(settings, "timelineSongCompletePercent", 50, 100);
         clamp_field(settings, "timelinePrepareAfterHideSeconds", 0, 3600);
-        enum_field(settings, "timelineUnknownPolicy", &["exclude", "indeterminate"], "exclude");
+        enum_field(
+            settings,
+            "timelineUnknownPolicy",
+            &["exclude", "indeterminate"],
+            "exclude",
+        );
         clamp_field(settings, "timelinePacingToleranceSeconds", 5, 300);
         let tolerance = as_i64(&settings["timelinePacingToleranceSeconds"]);
         clamp_field(settings, "timelinePacingWarningSeconds", tolerance, 1800);
@@ -670,18 +823,35 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
         if settings["sourceLanguage"].as_str().unwrap_or("").is_empty() {
             settings["sourceLanguage"] = json!("pt");
         }
-        enum_field(settings, "panelScale", &["small", "normal", "large"], "normal");
-        enum_field(settings, "overlayScale", &["small", "normal", "large"], "normal");
+        enum_field(
+            settings,
+            "panelScale",
+            &["small", "normal", "large"],
+            "normal",
+        );
+        enum_field(
+            settings,
+            "overlayScale",
+            &["small", "normal", "large"],
+            "normal",
+        );
         if let Some(order) = settings["sectionOrder"].as_array_mut() {
             if !order.iter().any(|id| id == "resource") {
                 order.push(json!("resource"));
             }
         }
         enum_field(settings, "lowerThirdLayout", &["split", "manual"], "split");
-        enum_field(settings, "lowerThirdTwoLayout", &["content", "grid"], "content");
+        enum_field(
+            settings,
+            "lowerThirdTwoLayout",
+            &["content", "grid"],
+            "content",
+        );
         {
-            let mut positions: Vec<Value> = settings["speakerPositions"].as_array()
-                .cloned().unwrap_or_default();
+            let mut positions: Vec<Value> = settings["speakerPositions"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
             while positions.len() < 4 {
                 positions.push(json!("center"));
             }
@@ -696,10 +866,16 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
         // PS1: missing migrates to 4; a fresh default state keeps its 2
         // because the field exists there.
         if loaded.speaker_slot_count_missing
-            || !matches!(as_i64(&settings["speakerSlotCount"]), 2 | 4) {
+            || !matches!(as_i64(&settings["speakerSlotCount"]), 2 | 4)
+        {
             settings["speakerSlotCount"] = json!(4);
         }
-        enum_field(settings, "lowerThirdLongName", &["shrink", "grow"], "shrink");
+        enum_field(
+            settings,
+            "lowerThirdLongName",
+            &["shrink", "grow"],
+            "shrink",
+        );
         enum_field(settings, "panelTheme", &["light", "dark"], "dark");
         clamp_field(settings, "cacheWeeks", 1, 52);
         if settings["cacheMaxGb"].is_null() {
@@ -707,65 +883,123 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
         }
         clamp_field(settings, "cacheMaxGb", 2, 64);
         clamp_field(settings, "autoCoverDelaySeconds", 0, 120);
-        enum_field(settings, "coverDisplayMode",
-            &["cover-yeartext", "cover", "yeartext"], "cover-yeartext");
+        enum_field(
+            settings,
+            "coverDisplayMode",
+            &["cover-yeartext", "cover", "yeartext"],
+            "cover-yeartext",
+        );
         bool_field(settings, "coverYearTextEnabled");
         clamp_field(settings, "coverYearTextDelaySeconds", 3, 120);
         for key in ["coverYearTextManual", "coverYearTextLogoUrl"] {
-            if !settings[key].is_string() { settings[key] = json!(""); }
+            if !settings[key].is_string() {
+                settings[key] = json!("");
+            }
         }
         clamp_field(settings, "gridColumns", 2, 6);
-        enum_field(settings, "liveIndicatorStyle", &["dot", "vivo", "live"], "dot");
-        enum_field(settings, "liveIndicatorPosition",
-            &["top-right", "top-left", "bottom-right", "bottom-left"], "top-right");
-        for section in ["presentation", "timer", "program", "media", "resource",
-                        "speakers", "settings"] {
-            let height = settings["sectionHeight"][section].as_str().unwrap_or("").to_string();
+        enum_field(
+            settings,
+            "liveIndicatorStyle",
+            &["dot", "vivo", "live"],
+            "dot",
+        );
+        enum_field(
+            settings,
+            "liveIndicatorPosition",
+            &["top-right", "top-left", "bottom-right", "bottom-left"],
+            "top-right",
+        );
+        for section in [
+            "presentation",
+            "timer",
+            "program",
+            "media",
+            "resource",
+            "speakers",
+            "settings",
+        ] {
+            let height = settings["sectionHeight"][section]
+                .as_str()
+                .unwrap_or("")
+                .to_string();
             if height != "auto" && !matches!(height.as_str(), "1" | "2" | "3" | "4") {
                 settings["sectionHeight"][section] = json!("auto");
             }
             bool_field(&mut settings["sectionVisibility"], section);
             // Pre-grid layouts (< v7) restart balanced; invalid sizes reset.
             let default_size = defaults["settings"]["sectionLayout"][section].clone();
-            let size = settings["sectionLayout"][section].as_str().unwrap_or("").to_string();
+            let size = settings["sectionLayout"][section]
+                .as_str()
+                .unwrap_or("")
+                .to_string();
             if loaded_version < 7
                 || !(matches!(size.as_str(), "1" | "2" | "3" | "4" | "5" | "6" | "full"))
             {
                 settings["sectionLayout"][section] = default_size;
             }
         }
-        enum_field(&mut settings["performanceOptions"], "animations",
-            &["off", "reduced", "full"], "full");
+        enum_field(
+            &mut settings["performanceOptions"],
+            "animations",
+            &["off", "reduced", "full"],
+            "full",
+        );
         enum_field(settings, "qrSelectionMode", &["all", "selected"], "all");
-        enum_field(settings, "qrDisplayMode", &["simple", "detailed"], "detailed");
-        enum_field(settings, "studyMaterialRotationMode", &["manual", "auto"], "manual");
+        enum_field(
+            settings,
+            "qrDisplayMode",
+            &["simple", "detailed"],
+            "detailed",
+        );
+        enum_field(
+            settings,
+            "studyMaterialRotationMode",
+            &["manual", "auto"],
+            "manual",
+        );
         clamp_field(settings, "studyMaterialRotationSeconds", 2, 120);
         // Shortcuts: a saved list is the operator's list — a deleted
         // shortcut stays deleted on boot (re-adding missing defaults
         // resurrected it). Defaults only seed a missing/non-list value
         // (seed_missing normally already did).
         {
-            let items: Vec<Value> = settings["shortcuts"].as_array()
-                .map(|list| list.iter()
-                    .filter(|item| item["action"].is_string()).cloned().collect())
-                .unwrap_or_else(|| defaults["settings"]["shortcuts"].as_array()
-                    .cloned().unwrap_or_default());
+            let items: Vec<Value> = settings["shortcuts"]
+                .as_array()
+                .map(|list| {
+                    list.iter()
+                        .filter(|item| item["action"].is_string())
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_else(|| {
+                    defaults["settings"]["shortcuts"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default()
+                });
             settings["shortcuts"] = Value::Array(items);
         }
-        enum_field(settings, "videoQuality",
-            &["1080p", "720p", "480p", "360p", "240p"], "720p");
+        enum_field(
+            settings,
+            "videoQuality",
+            &["1080p", "720p", "480p", "360p", "240p"],
+            "720p",
+        );
         // One-shot migration: the PS1 seeded 1080p for everyone, but
         // downloads were always 720p — honoring the seed now would
         // silently double download size. An unchosen 1080p becomes
         // the 720p that was really downloaded; choosing 1080p in
         // settings sets videoQualityChosen and sticks.
-        if settings["videoQuality"] == "1080p"
-            && settings["videoQualityChosen"] != json!(true)
-        {
+        if settings["videoQuality"] == "1080p" && settings["videoQualityChosen"] != json!(true) {
             settings["videoQuality"] = json!("720p");
             settings["videoQualityChosen"] = json!(true);
         }
-        enum_field(settings, "outputResolution", &["auto", "720p", "1080p", "4k"], "auto");
+        enum_field(
+            settings,
+            "outputResolution",
+            &["auto", "720p", "1080p", "4k"],
+            "auto",
+        );
         enum_field(settings, "panelVideoEngine", &["native", "plyr"], "plyr");
         enum_field(settings, "overlayVideoEngine", &["native", "plyr"], "plyr");
         {
@@ -787,9 +1021,13 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
     // Publication theme re-sampled from the cover on every load (PS1).
     if state["meeting"]["publication"].is_object() {
         let cover = state["meeting"]["publication"]["coverPath"]
-            .as_str().unwrap_or("").to_string();
+            .as_str()
+            .unwrap_or("")
+            .to_string();
         let editorial = state["meeting"]["publication"]["editorialColor"]
-            .as_str().unwrap_or("").to_string();
+            .as_str()
+            .unwrap_or("")
+            .to_string();
         state["meeting"]["publication"]["theme"] =
             crate::theme::publication_theme(root, &cover, &editorial);
     }
@@ -803,11 +1041,16 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
     // Diagnostics older than 24h only confuse the sources screen.
     if let Some(diagnostics) = state["sourceDiagnostics"].as_array() {
         let cutoff = crate::clock::now() - jiff::SignedDuration::from_hours(24);
-        let kept: Vec<Value> = diagnostics.iter().filter(|entry| {
-            entry["at"].as_str()
-                .and_then(crate::clock::parse_iso)
-                .is_some_and(|at| at.timestamp() >= cutoff.timestamp())
-        }).cloned().collect();
+        let kept: Vec<Value> = diagnostics
+            .iter()
+            .filter(|entry| {
+                entry["at"]
+                    .as_str()
+                    .and_then(crate::clock::parse_iso)
+                    .is_some_and(|at| at.timestamp() >= cutoff.timestamp())
+            })
+            .cloned()
+            .collect();
         state["sourceDiagnostics"] = Value::Array(kept);
     }
     // A timeline session from an earlier day would report absurd delays.
@@ -820,8 +1063,10 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
                 .filter_map(|field| timeline[field].as_str())
                 .filter_map(crate::clock::parse_iso)
                 .max();
-            let stale = last_activity
-                .is_none_or(|at| crate::clock::steady_now().timestamp().as_second() - at.timestamp().as_second() >= 8 * 3600);
+            let stale = last_activity.is_none_or(|at| {
+                crate::clock::steady_now().timestamp().as_second() - at.timestamp().as_second()
+                    >= 8 * 3600
+            });
             if stale {
                 crate::timeline::reset(state);
             }
@@ -832,26 +1077,67 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
     }
 }
 
+/// What one timer tick changed (see `Store::update_tick`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TickOutcome {
+    None,
+    /// Only elapsed/remaining second fields moved.
+    Quiet,
+    /// Anything a client must see now (zero, cover, timeline, song).
+    Full,
+}
+
+/// Write-behind queue shared with the background writer task.
+struct PersistQueue {
+    /// Newest snapshot not yet on disk (older queued ones coalesce away).
+    pending: Option<Arc<Value>>,
+    /// Newest revision known to be on disk.
+    persisted_revision: i64,
+    /// A flush is waiting: skip the coalescing debounce.
+    flush_requested: bool,
+}
+
 pub struct Store {
     path: PathBuf,
     state: RwLock<Value>,
-    persist_lock: Mutex<i64>,
+    persist: Arc<Mutex<PersistQueue>>,
+    persist_notify: Arc<Notify>,
     loaded_ok: bool,
     published: watch::Sender<Arc<Published>>,
 }
+
+/// Coalescing window: a burst of mutations (drag, tick + action) lands
+/// as one write. Short enough that a crash loses <1 s of state, and
+/// the timer/timeline anchors in the last write still recover the rest.
+const PERSIST_DEBOUNCE: Duration = Duration::from_millis(250);
+/// Disk-full / locked-file retry cadence (RES-06): state stays in
+/// memory, the failure is logged, and the write retries until it lands.
+const PERSIST_RETRY: Duration = Duration::from_secs(5);
 
 impl Store {
     pub async fn load(root: &std::path::Path) -> Self {
         let path = root.join("storage/state.json");
         let raw = tokio::fs::read_to_string(&path).await.ok();
-        let parsed = raw.as_deref()
-            .and_then(|text| serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok());
-        let loaded_ok = parsed.is_some() || raw.is_none();
+        let parsed = raw.as_deref().and_then(|text| {
+            serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok()
+        });
+        let mut parsed = parsed;
+        let mut loaded_ok = parsed.is_some() || raw.is_none();
         if !loaded_ok {
-            // Quarantine corrupt state instead of overwriting it.
+            // Quarantine corrupt state instead of overwriting it, then
+            // fall back to the last good write (`state.json.bak`, kept
+            // by every persist) instead of starting from defaults.
             let backup = path.with_extension("json.corrupt");
             let _ = tokio::fs::rename(&path, &backup).await;
             eprintln!("estado ilegível movido para {}", backup.display());
+            let bak = path.with_extension("json.bak");
+            parsed = tokio::fs::read_to_string(&bak).await.ok().and_then(|text| {
+                serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok()
+            });
+            if parsed.is_some() {
+                loaded_ok = true;
+                eprintln!("estado recuperado de {}", bak.display());
+            }
         }
         let mut state = parsed.unwrap_or_else(|| json!({}));
         if !state.is_object() {
@@ -874,10 +1160,22 @@ impl Store {
         let store = Self {
             path,
             state: RwLock::new(state),
-            persist_lock: Mutex::new(0),
+            persist: Arc::new(Mutex::new(PersistQueue {
+                pending: None,
+                persisted_revision: -1,
+                flush_requested: false,
+            })),
+            persist_notify: Arc::new(Notify::new()),
             loaded_ok,
             published,
         };
+        if loaded_ok {
+            tokio::spawn(persist_writer(
+                store.path.clone(),
+                store.persist.clone(),
+                store.persist_notify.clone(),
+            ));
+        }
         if loaded_ok {
             // PS1 Initialize-State ends in Save-State: the normalized,
             // session-cleared state is what lands back on disk.
@@ -896,30 +1194,59 @@ impl Store {
     }
 
     fn publish(&self, state: &Value, force: bool) {
-        let next = publish_snapshot(state);
-        let current = self.published.borrow();
-        if !force
-            && current.revision == next.revision
-            && current.video_fingerprint == next.video_fingerprint
-        {
-            return;
+        // ENG-03: fingerprint first — quiet telemetry that did not move
+        // the rendered video must not pay four serializations of the
+        // whole state just to be discarded.
+        if !force {
+            let revision = state["revision"].as_i64().unwrap_or(0);
+            let current = self.published.borrow();
+            if current.revision == revision
+                && current.video_fingerprint == video_fingerprint(state)
+            {
+                return;
+            }
+            drop(current);
         }
-        drop(current);
-        let _ = self.published.send(Arc::new(next));
+        let _ = self.published.send(Arc::new(publish_snapshot(state)));
+    }
+
+    /// Current revision without cloning the state (ETag checks).
+    pub async fn revision(&self) -> i64 {
+        self.state.read().await["revision"].as_i64().unwrap_or(0)
+    }
+
+    /// Fresh serialized snapshot for a new SSE client: unlike the
+    /// published one, its timer fields are current even when the
+    /// timer has been running quietly without revision bumps
+    /// (NET-02) — the client's monotonic anchor starts from it.
+    pub async fn snapshot_json(&self, reduced: bool) -> (i64, Arc<str>) {
+        let snapshot = self.snapshot().await;
+        let published = publish_snapshot(&snapshot);
+        (
+            published.revision,
+            if reduced {
+                published.view_state_json
+            } else {
+                published.state_json
+            },
+        )
     }
 
     /// Apply a mutation, bump revision, persist atomically. Returns snapshot.
     pub async fn update<F: FnOnce(&mut Value)>(&self, mutate: F) -> Value {
-        self.update_if(|state| { mutate(state); true }).await.0
+        self.update_if(|state| {
+            mutate(state);
+            true
+        })
+        .await
+        .0
     }
 
     /// Like `update`, but the closure may decline (return false) after
     /// inspecting the locked state: no revision bump, no publish, no
     /// persist. For idempotent reports (repeated playback error) where
     /// a pre-check outside the lock would race a concurrent duplicate.
-    pub async fn update_if<F: FnOnce(&mut Value) -> bool>(
-        &self, mutate: F,
-    ) -> (Value, bool) {
+    pub async fn update_if<F: FnOnce(&mut Value) -> bool>(&self, mutate: F) -> (Value, bool) {
         let (snapshot, changed) = {
             let mut guard = self.state.write().await;
             if !mutate(&mut guard) {
@@ -936,7 +1263,7 @@ impl Store {
             (guard.clone(), true)
         };
         self.publish(&snapshot, true);
-        self.persist(&snapshot).await;
+        self.queue_persist(&snapshot).await;
         (snapshot, changed)
     }
 
@@ -958,28 +1285,239 @@ impl Store {
         snapshot
     }
 
-    /// Persist the current in-memory state (clean shutdown from the tray).
-    pub async fn flush(&self) {
-        let snapshot = self.snapshot().await;
-        self.persist(&snapshot).await;
+    /// Timer tick under the write lock (ENG-03/NET-02): no probe clone
+    /// of the whole state four times a second. `Quiet` means only the
+    /// displayed timer second moved — clients extrapolate from the
+    /// `startedAt` anchor, so no revision bump, no SSE state event and
+    /// no persist; the fields still update in memory for snapshots.
+    pub async fn update_tick<F: FnOnce(&mut Value) -> TickOutcome>(&self, tick: F) {
+        let snapshot = {
+            let mut guard = self.state.write().await;
+            match tick(&mut guard) {
+                TickOutcome::None | TickOutcome::Quiet => return,
+                TickOutcome::Full => {}
+            }
+            if guard["operation"]["rehearsal"] == true {
+                guard["overlay"]["visible"] = json!(false);
+                guard["overlay"]["activeSpeakerIndices"] = json!([]);
+            }
+            let revision = guard.get("revision").and_then(Value::as_i64).unwrap_or(0) + 1;
+            guard["revision"] = Value::from(revision);
+            guard.clone()
+        };
+        self.publish(&snapshot, true);
+        self.queue_persist(&snapshot).await;
     }
 
-    async fn persist(&self, snapshot: &Value) {
-        if !self.loaded_ok { return; }
-        let revision = snapshot["revision"].as_i64().unwrap_or(0);
-        let mut last = self.persist_lock.lock().await;
-        if revision < *last { return; }
-        *last = revision;
-        if let Some(dir) = self.path.parent() {
-            let _ = tokio::fs::create_dir_all(dir).await;
+    /// Queue the newest snapshot for the background writer (ENG-02).
+    /// Never blocks the request on disk; bursts coalesce to one write.
+    async fn queue_persist(&self, snapshot: &Value) {
+        if !self.loaded_ok {
+            return;
         }
-        let tmp = self.path.with_extension(format!("json.{}.tmp", std::process::id()));
-        if let Ok(text) = serde_json::to_string_pretty(snapshot) {
-            if tokio::fs::write(&tmp, text).await.is_ok() {
-                let _ = tokio::fs::rename(&tmp, &self.path).await;
+        let revision = snapshot["revision"].as_i64().unwrap_or(0);
+        {
+            let mut queue = self.persist.lock().await;
+            let queued = queue
+                .pending
+                .as_ref()
+                .map(|pending| pending["revision"].as_i64().unwrap_or(0));
+            if revision < queue.persisted_revision
+                || queued.is_some_and(|queued| revision < queued)
+            {
+                return;
+            }
+            queue.pending = Some(Arc::new(snapshot.clone()));
+        }
+        self.persist_notify.notify_waiters();
+    }
+
+    /// Persist the current in-memory state and wait until it is on
+    /// disk (clean shutdown from the tray/supervisor, boot normalize).
+    /// Bounded: a permanently failing disk must not hang shutdown —
+    /// the failure is logged by the writer and state stays in memory.
+    pub async fn flush(&self) {
+        if !self.loaded_ok {
+            return;
+        }
+        let snapshot = self.snapshot().await;
+        let revision = snapshot["revision"].as_i64().unwrap_or(0);
+        {
+            let mut queue = self.persist.lock().await;
+            if queue.persisted_revision >= revision && queue.pending.is_none() {
+                return;
+            }
+            // Never overwrite a newer queued snapshot with this
+            // (possibly older) one; the newer write also satisfies
+            // this flush (persisted_revision ends >= revision).
+            let queued = queue
+                .pending
+                .as_ref()
+                .map(|pending| pending["revision"].as_i64().unwrap_or(0));
+            if queued.is_none_or(|queued| queued <= revision) {
+                queue.pending = Some(Arc::new(snapshot));
+            }
+            queue.flush_requested = true;
+        }
+        self.persist_notify.notify_waiters();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            // Register the waiter BEFORE checking (notify_waiters
+            // stores no permit; checking first can miss the wakeup).
+            let notified = self.persist_notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            {
+                let queue = self.persist.lock().await;
+                if queue.persisted_revision >= revision {
+                    return;
+                }
+            }
+            if tokio::time::Instant::now() >= deadline {
+                eprintln!(
+                    "flush do estado não confirmou em 10 s (revisão {revision}); \
+                     seguindo mesmo assim"
+                );
+                return;
+            }
+            let _ = tokio::time::timeout(Duration::from_millis(100), notified).await;
+        }
+    }
+}
+
+/// Background writer: debounce, write the newest queued snapshot,
+/// retry failures with backoff. The previous `state.json` becomes
+/// `state.json.bak` before each rename, so a corrupt/torn main file
+/// always has the last good write beside it (load falls back to it).
+async fn persist_writer(
+    path: PathBuf,
+    queue: Arc<Mutex<PersistQueue>>,
+    notify: Arc<Notify>,
+) {
+    loop {
+        // Wait for work. Register the waiter BEFORE checking the
+        // queue: notify_waiters() stores no permit, so a producer
+        // notifying between the check and notified() would be lost
+        // and the snapshot would sit unwritten until the next one.
+        // (notify_one is not an option: flush() waiters share this
+        // Notify and could steal the writer's wakeup.)
+        loop {
+            let notified = notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if queue.lock().await.pending.is_some() {
+                break;
+            }
+            notified.await;
+        }
+        // Coalesce bursts, unless a flush is waiting.
+        if !queue.lock().await.flush_requested {
+            tokio::time::sleep(PERSIST_DEBOUNCE).await;
+        }
+        let snapshot = {
+            let mut queue = queue.lock().await;
+            queue.flush_requested = false;
+            queue.pending.take()
+        };
+        let Some(snapshot) = snapshot else { continue };
+        let revision = snapshot["revision"].as_i64().unwrap_or(0);
+        match write_state_file(&path, &snapshot).await {
+            Ok(()) => {
+                let mut queue = queue.lock().await;
+                if revision > queue.persisted_revision {
+                    queue.persisted_revision = revision;
+                }
+                drop(queue);
+                notify.notify_waiters();
+            }
+            Err(error) => {
+                // RES-06: never swallow — log where the operator (and
+                // diagnostics) can see it, keep the snapshot queued
+                // (unless a newer one already replaced it) and retry.
+                if let Some(root) = path.parent().and_then(|dir| dir.parent()) {
+                    crate::log_line(
+                        root,
+                        &format!(
+                            "falha ao gravar o estado (revisão {revision}): {error}; \
+                             estado mantido em memória, nova tentativa em {} s",
+                            PERSIST_RETRY.as_secs()
+                        ),
+                    );
+                } else {
+                    eprintln!("falha ao gravar o estado (revisão {revision}): {error}");
+                }
+                {
+                    let mut queue = queue.lock().await;
+                    if queue.pending.is_none() {
+                        queue.pending = Some(snapshot);
+                    }
+                }
+                notify.notify_waiters();
+                tokio::time::sleep(PERSIST_RETRY).await;
             }
         }
     }
+}
+
+async fn write_state_file(path: &std::path::Path, snapshot: &Value) -> std::io::Result<()> {
+    use tokio::io::AsyncWriteExt;
+    let text = serde_json::to_string_pretty(snapshot)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+    if let Some(dir) = path.parent() {
+        tokio::fs::create_dir_all(dir).await?;
+    }
+    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    let written = async {
+        let mut file = tokio::fs::File::create(&tmp).await?;
+        file.write_all(text.as_bytes()).await?;
+        // tokio::fs::File writes are buffered fire-and-forget: write_all
+        // returns once the bytes are queued, and a failure (ENOSPC on a
+        // full disk) only surfaces on the next poll_write/flush.
+        // sync_all does NOT surface it — without this flush a short
+        // write was renamed over state.json, truncating it silently
+        // with no log and no retry (fault-injection, disco-cheio).
+        file.flush().await?;
+        // fsync before rename: a power cut must not leave a renamed
+        // but empty/torn state.json behind.
+        file.sync_all().await
+    }
+    .await;
+    if let Err(error) = written {
+        // Free the partial tmp: on a full disk it is exactly the space
+        // the retry (and the log line) needs.
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(error);
+    }
+    // Belt and braces: never rename a short tmp over the good state.
+    match tokio::fs::metadata(&tmp).await {
+        Ok(meta) if meta.len() == text.len() as u64 => {}
+        Ok(meta) => {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WriteZero,
+                format!(
+                    "gravação curta do estado: {} de {} bytes",
+                    meta.len(),
+                    text.len()
+                ),
+            ));
+        }
+        Err(error) => return Err(error),
+    }
+    // Keep the last good write as .bak (best effort: if the copy fails
+    // the rename below is still the safer outcome).
+    if tokio::fs::metadata(path).await.is_ok() {
+        let _ = tokio::fs::copy(path, path.with_extension("json.bak")).await;
+    }
+    tokio::fs::rename(&tmp, path).await?;
+    // fsync the directory so the rename itself survives a power cut.
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        if let Ok(dir_file) = std::fs::File::open(dir) {
+            let _ = dir_file.sync_all();
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -994,7 +1532,10 @@ mod tests {
         assert_eq!(state["overlay"]["speakers"].as_array().unwrap().len(), 4);
         assert_eq!(state["timer"]["autoCover"], true);
         assert_eq!(state["settings"]["qrPanelEnabled"], true);
-        assert_eq!(state["settings"]["autostartEnabled"], false, "autostart é opt-in");
+        assert_eq!(
+            state["settings"]["autostartEnabled"], false,
+            "autostart é opt-in"
+        );
         assert_eq!(state["startup"]["status"], "idle");
     }
 
@@ -1013,8 +1554,10 @@ mod tests {
     #[test]
     fn seeded_1080p_migrates_once_chosen_1080p_sticks() {
         let facts = LoadedFacts {
-            version: 9, legacy_cover_source: None,
-            cover_midweek_missing: false, cover_weekend_missing: false,
+            version: 9,
+            legacy_cover_source: None,
+            cover_midweek_missing: false,
+            cover_weekend_missing: false,
             speaker_slot_count_missing: false,
         };
         // PS1-seeded 1080p, never chosen: becomes the 720p that was
@@ -1057,11 +1600,17 @@ mod tests {
                          "shortcuts": ["bogus"]},
         });
         seed_missing(&mut state, &default_state());
-        normalize_state(&mut state, std::path::Path::new("/nonexistent"), &LoadedFacts {
-            version: 8, legacy_cover_source: None,
-            cover_midweek_missing: false, cover_weekend_missing: false,
-            speaker_slot_count_missing: false,
-        });
+        normalize_state(
+            &mut state,
+            std::path::Path::new("/nonexistent"),
+            &LoadedFacts {
+                version: 8,
+                legacy_cover_source: None,
+                cover_midweek_missing: false,
+                cover_weekend_missing: false,
+                speaker_slot_count_missing: false,
+            },
+        );
         assert!(state["overlay"]["resource"].is_object());
         assert_eq!(state["overlay"]["video"]["url"], "");
         let speakers = state["overlay"]["speakers"].as_array().unwrap();
@@ -1072,11 +1621,17 @@ mod tests {
         assert!(state["settings"]["sourceOptions"].is_object());
         // Non-object root never panics normalize.
         let mut state = json!("bogus");
-        normalize_state(&mut state, std::path::Path::new("/nonexistent"), &LoadedFacts {
-            version: 0, legacy_cover_source: None,
-            cover_midweek_missing: true, cover_weekend_missing: true,
-            speaker_slot_count_missing: false,
-        });
+        normalize_state(
+            &mut state,
+            std::path::Path::new("/nonexistent"),
+            &LoadedFacts {
+                version: 0,
+                legacy_cover_source: None,
+                cover_midweek_missing: true,
+                cover_weekend_missing: true,
+                speaker_slot_count_missing: false,
+            },
+        );
         assert_eq!(state["overlay"]["mode"], "cover");
     }
 
@@ -1109,11 +1664,17 @@ mod tests {
                 "lastTransitionAt": "2020-01-01T00:00:00+00:00"}}
         });
         seed_missing(&mut state, &default_state());
-        normalize_state(&mut state, std::path::Path::new("/nonexistent"), &LoadedFacts {
-            version: 6, legacy_cover_source: Some("banner".into()),
-            cover_midweek_missing: true, cover_weekend_missing: true,
-            speaker_slot_count_missing: false,
-        });
+        normalize_state(
+            &mut state,
+            std::path::Path::new("/nonexistent"),
+            &LoadedFacts {
+                version: 6,
+                legacy_cover_source: Some("banner".into()),
+                cover_midweek_missing: true,
+                cover_weekend_missing: true,
+                speaker_slot_count_missing: false,
+            },
+        );
         assert_eq!(state["version"], 9);
         assert_eq!(state["notifications"].as_array().unwrap().len(), 0);
         assert_eq!(state["overlay"]["visible"], false);
@@ -1122,7 +1683,13 @@ mod tests {
         assert_eq!(state["overlay"]["activePartId"], "part-1");
         assert_eq!(state["overlay"]["speakers"].as_array().unwrap().len(), 4);
         assert_eq!(state["overlay"]["activeSpeakerIndex"], 0);
-        assert_eq!(state["overlay"]["activeSpeakerIndices"].as_array().unwrap().len(), 0);
+        assert_eq!(
+            state["overlay"]["activeSpeakerIndices"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
         assert_eq!(state["overlay"]["studyMaterialIndex"], 0);
         assert_eq!(state["overlay"]["performanceMode"], "full");
         assert_eq!(state["overlay"]["video"]["url"], "");
@@ -1136,8 +1703,11 @@ mod tests {
         assert_eq!(state["settings"]["panelTheme"], "dark");
         // Loaded v6: layout restarts balanced, order gains resource.
         assert_eq!(state["settings"]["sectionLayout"]["media"], "1");
-        assert!(state["settings"]["sectionOrder"].as_array().unwrap()
-            .iter().any(|id| id == "resource"));
+        assert!(state["settings"]["sectionOrder"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|id| id == "resource"));
         assert_eq!(state["settings"]["speakerPositions"][0], "center");
         assert_eq!(state["settings"]["speakerSlotCount"], 4);
         assert_eq!(state["settings"]["timelinePacingToleranceSeconds"], 300);
@@ -1191,8 +1761,7 @@ mod tests {
         state["overlay"]["speakers"][0] =
             json!({"name": "Ana", "description": "Parte 1", "showDescription": true});
         state["overlay"]["activeSpeakerIndices"] = json!([0]);
-        state["overlay"]["resource"] =
-            json!({"label": "QR", "url": "https://example.invalid/qr"});
+        state["overlay"]["resource"] = json!({"label": "QR", "url": "https://example.invalid/qr"});
         state["overlay"]["video"] = json!({"url": "/cache/song.mp4",
             "poster": "/cache/poster.jpg", "title": "Cântico 49",
             "description": "descricao", "playing": true, "volume": 80,
@@ -1232,17 +1801,49 @@ mod tests {
 
         let view = view_projection(&state);
         let text = serde_json::to_string(&view).unwrap();
-        for leaked in ["settings", "obsHost", "192.168.0.99", "Cena Capa",
-            "guid-secreto", "guid-outra", "Outra Congregação", "CE-021",
-            "circuitVisitWeek", "conventionDate", "meetingTimes",
-            "weekendOpeningSongs", "qrCustomItems", "mediaItems",
-            "upload-secreto", "sourceDiagnostics", "falha interna",
-            "activity", "notifications", "lastError", "erro interno",
-            "mediaDownload", "timeline", "schedule",
-            "example.invalid", "coverPath", "imagePath", "study",
-            "mediaCandidates", "canonicalUrl", "warning", "futureSecret",
-            "nao-vaza", "poster.jpg", "descricao", "volume", "currentTime",
-            "startup", "sourceUrl", "bibleReading", "docId"] {
+        for leaked in [
+            "settings",
+            "obsHost",
+            "192.168.0.99",
+            "Cena Capa",
+            "guid-secreto",
+            "guid-outra",
+            "Outra Congregação",
+            "CE-021",
+            "circuitVisitWeek",
+            "conventionDate",
+            "meetingTimes",
+            "weekendOpeningSongs",
+            "qrCustomItems",
+            "mediaItems",
+            "upload-secreto",
+            "sourceDiagnostics",
+            "falha interna",
+            "activity",
+            "notifications",
+            "lastError",
+            "erro interno",
+            "mediaDownload",
+            "timeline",
+            "schedule",
+            "example.invalid",
+            "coverPath",
+            "imagePath",
+            "study",
+            "mediaCandidates",
+            "canonicalUrl",
+            "warning",
+            "futureSecret",
+            "nao-vaza",
+            "poster.jpg",
+            "descricao",
+            "volume",
+            "currentTime",
+            "startup",
+            "sourceUrl",
+            "bibleReading",
+            "docId",
+        ] {
             assert!(!text.contains(leaked), "view vazou {leaked}: {text}");
         }
         // Everything remote.html renders is still there.
@@ -1303,16 +1904,92 @@ mod tests {
         assert!(dir.join("storage/state.json").exists(), "seed persisted");
         let mut rx = store.subscribe();
         rx.mark_unchanged();
-        store.update_quiet(|s| s["overlay"]["video"]["currentTime"] = json!(0.4)).await;
-        assert!(!rx.has_changed().unwrap(), "sub-second telemetry not published");
-        store.update_quiet(|s| {
-            s["overlay"]["video"]["url"] = json!("v.mp4");
-            s["overlay"]["video"]["currentTime"] = json!(3.2);
-        }).await;
+        store
+            .update_quiet(|s| s["overlay"]["video"]["currentTime"] = json!(0.4))
+            .await;
+        assert!(
+            !rx.has_changed().unwrap(),
+            "sub-second telemetry not published"
+        );
+        store
+            .update_quiet(|s| {
+                s["overlay"]["video"]["url"] = json!("v.mp4");
+                s["overlay"]["video"]["currentTime"] = json!(3.2);
+            })
+            .await;
         assert!(rx.has_changed().unwrap());
         assert!(rx.borrow_and_update().video_json.contains("v.mp4"));
-        store.update(|s| s["overlay"]["mode"] = json!("timer")).await;
+        store
+            .update(|s| s["overlay"]["mode"] = json!("timer"))
+            .await;
         assert_eq!(rx.borrow_and_update().revision, 1);
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+    }
+
+    #[tokio::test]
+    async fn write_behind_flush_lands_and_keeps_bak() {
+        let dir = std::env::temp_dir().join(format!("mp-store-persist-{}", std::process::id()));
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+        let store = Store::load(&dir).await;
+        // Burst of mutations coalesces; flush waits for the newest.
+        for index in 0..5 {
+            store
+                .update(|s| s["overlay"]["mode"] = json!(format!("mode-{index}")))
+                .await;
+        }
+        store.flush().await;
+        let on_disk: Value = serde_json::from_str(
+            &tokio::fs::read_to_string(dir.join("storage/state.json"))
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(on_disk["overlay"]["mode"], "mode-4");
+        assert_eq!(on_disk["revision"], 5);
+        // The previous good write is beside it as .bak.
+        let bak: Value = serde_json::from_str(
+            &tokio::fs::read_to_string(dir.join("storage/state.json.bak"))
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(bak["revision"].as_i64().unwrap() < 5);
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+    }
+
+    #[tokio::test]
+    async fn corrupt_state_falls_back_to_bak() {
+        let dir = std::env::temp_dir().join(format!("mp-store-corrupt-{}", std::process::id()));
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+        tokio::fs::create_dir_all(dir.join("storage")).await.unwrap();
+        tokio::fs::write(dir.join("storage/state.json"), "{quebrado")
+            .await
+            .unwrap();
+        let mut bak_state = default_state();
+        bak_state["overlay"]["mode"] = json!("timer");
+        bak_state["revision"] = json!(42);
+        tokio::fs::write(
+            dir.join("storage/state.json.bak"),
+            serde_json::to_string(&bak_state).unwrap(),
+        )
+        .await
+        .unwrap();
+        let store = Store::load(&dir).await;
+        let snapshot = store.snapshot().await;
+        assert_eq!(snapshot["overlay"]["mode"], "timer", "veio do .bak");
+        assert!(
+            dir.join("storage/state.json.corrupt").exists(),
+            "corrompido em quarentena"
+        );
+        // Recovered state persists again (loaded_ok via .bak).
+        store.flush().await;
+        let on_disk: Value = serde_json::from_str(
+            &tokio::fs::read_to_string(dir.join("storage/state.json"))
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(on_disk["overlay"]["mode"], "timer");
         let _ = tokio::fs::remove_dir_all(&dir).await;
     }
 }

@@ -13,7 +13,12 @@
 //! No update ever runs without the operator pressing the button in
 //! Settings, and apply/shutdown reject cross-site requests (CSRF guard).
 
-use axum::{extract::State, http::{HeaderMap, StatusCode}, response::IntoResponse, Json};
+use axum::{
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    response::IntoResponse,
+    Json,
+};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -56,17 +61,24 @@ pub(crate) fn build_run_id() -> Option<u64> {
 /// a cross-site form/fetch cannot set a custom header, and browsers send
 /// the real Origin/Referer. Accept either proof of same-site intent.
 pub(crate) fn csrf_ok(headers: &HeaderMap) -> bool {
-    if headers.get("x-meetingpanel-action").is_some_and(|v| !v.is_empty()) {
+    if headers
+        .get("x-meetingpanel-action")
+        .is_some_and(|v| !v.is_empty())
+    {
         return true;
     }
     ["origin", "referer"].iter().any(|name| {
-        headers.get(*name).and_then(|v| v.to_str().ok())
+        headers
+            .get(*name)
+            .and_then(|v| v.to_str().ok())
             .is_some_and(loopback_url)
     })
 }
 
 fn loopback_url(raw: &str) -> bool {
-    let Some((scheme, rest)) = raw.split_once("://") else { return false };
+    let Some((scheme, rest)) = raw.split_once("://") else {
+        return false;
+    };
     if scheme != "http" && scheme != "https" {
         return false;
     }
@@ -82,11 +94,15 @@ fn loopback_url(raw: &str) -> bool {
 }
 
 pub(crate) fn csrf_rejected() -> axum::response::Response {
-    (StatusCode::FORBIDDEN, Json(json!({
-        "ok": false,
-        "error": "Pedido recusado: origem não local.",
-        "errorCode": "csrfRejected",
-    }))).into_response()
+    (
+        StatusCode::FORBIDDEN,
+        Json(json!({
+            "ok": false,
+            "error": "Pedido recusado: origem não local.",
+            "errorCode": "csrfRejected",
+        })),
+    )
+        .into_response()
 }
 
 /// Download client: no total timeout (a slow link needs >30 s for the
@@ -154,13 +170,15 @@ fn parse_semver(raw: &str) -> Option<SemVer> {
 
 impl Ord for SemVer {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.core.cmp(&other.core).then(match (self.dev, other.dev) {
-            (None, None) => std::cmp::Ordering::Equal,
-            // A dev build precedes its own stable release.
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (Some(a), Some(b)) => a.cmp(&b),
-        })
+        self.core
+            .cmp(&other.core)
+            .then(match (self.dev, other.dev) {
+                (None, None) => std::cmp::Ordering::Equal,
+                // A dev build precedes its own stable release.
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (Some(a), Some(b)) => a.cmp(&b),
+            })
     }
 }
 impl PartialOrd for SemVer {
@@ -190,12 +208,17 @@ fn allowed_download_host(url: &reqwest::Url) -> bool {
     if url.scheme() != "https" {
         return false;
     }
-    let Some(host) = url.host_str() else { return false };
-    matches!(host,
-        "github.com" | "api.github.com" | "nightly.link"
-        | "objects.githubusercontent.com"
-        | "release-assets.githubusercontent.com")
-        || host.ends_with(".githubusercontent.com")
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    matches!(
+        host,
+        "github.com"
+            | "api.github.com"
+            | "nightly.link"
+            | "objects.githubusercontent.com"
+            | "release-assets.githubusercontent.com"
+    ) || host.ends_with(".githubusercontent.com")
         || host.ends_with(".blob.core.windows.net")
 }
 
@@ -228,14 +251,19 @@ fn release_from_value(value: &Value) -> Option<Offer> {
         return None;
     }
     let asset = value["assets"].as_array().and_then(|assets| {
-        assets.iter().find(|a| a["name"].as_str() == Some(ASSET_NAME))
+        assets
+            .iter()
+            .find(|a| a["name"].as_str() == Some(ASSET_NAME))
     })?;
     let dev = parse_semver(&version).is_some_and(|v| v.dev.is_some());
     Some(Offer {
         source: if dev { "dev" } else { "stable" },
         version,
         prerelease: value["prerelease"] == json!(true) || dev,
-        asset_url: asset["browser_download_url"].as_str().unwrap_or("").to_string(),
+        asset_url: asset["browser_download_url"]
+            .as_str()
+            .unwrap_or("")
+            .to_string(),
         asset_size: asset["size"].as_u64().unwrap_or(0),
         asset_digest: parse_digest(asset["digest"].as_str()),
         published_at: value["published_at"].as_str().map(str::to_string),
@@ -260,10 +288,20 @@ struct FetchError {
 
 impl FetchError {
     fn failed(message: String) -> Self {
-        Self { message, empty: false, stable_version: None, retry_after_secs: None }
+        Self {
+            message,
+            empty: false,
+            stable_version: None,
+            retry_after_secs: None,
+        }
     }
     fn empty(message: String, stable_version: Option<String>) -> Self {
-        Self { message, empty: true, stable_version, retry_after_secs: None }
+        Self {
+            message,
+            empty: true,
+            stable_version,
+            retry_after_secs: None,
+        }
     }
     fn rate_limited(retry_after_secs: u64) -> Self {
         Self {
@@ -332,11 +370,17 @@ fn update_cache_lock() -> &'static tokio::sync::Mutex<()> {
 /// (clock moved) counts as now, never as eternal freshness.
 fn prune_update_cache(cache: &mut Value, now: u64) {
     const KEEP_ARTIFACT_ENTRIES: usize = 8;
-    let Some(entries) = cache["entries"].as_object_mut() else { return };
-    let mut artifacts: Vec<(u64, String)> = entries.iter()
+    let Some(entries) = cache["entries"].as_object_mut() else {
+        return;
+    };
+    let mut artifacts: Vec<(u64, String)> = entries
+        .iter()
         .filter(|(url, _)| url.contains("/actions/runs/") && url.ends_with("/artifacts"))
         .map(|(url, entry)| {
-            (entry["fetchedAt"].as_u64().unwrap_or(0).min(now), url.clone())
+            (
+                entry["fetchedAt"].as_u64().unwrap_or(0).min(now),
+                url.clone(),
+            )
         })
         .collect();
     artifacts.sort();
@@ -359,12 +403,10 @@ fn save_update_cache(root: &Path, cache: &Value) {
     let unique = TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos()).unwrap_or(0);
-    let tmp = path.with_extension(format!(
-        "json.tmp-{}-{nanos}-{unique}", std::process::id()));
-    if std::fs::write(&tmp, cache.to_string()).is_ok()
-        && std::fs::rename(&tmp, &path).is_err()
-    {
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = path.with_extension(format!("json.tmp-{}-{nanos}-{unique}", std::process::id()));
+    if std::fs::write(&tmp, cache.to_string()).is_ok() && std::fs::rename(&tmp, &path).is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
 }
@@ -373,7 +415,11 @@ fn save_update_cache(root: &Path, cache: &Value) {
 /// with GitHub's rate-limit signals (remaining=0, Retry-After, or the
 /// "rate limit" body). A plain 403 (abuse/permission) is a normal
 /// error and must not mute checks for an hour.
-fn is_rate_limit(status: reqwest::StatusCode, headers: &reqwest::header::HeaderMap, body: &str) -> bool {
+fn is_rate_limit(
+    status: reqwest::StatusCode,
+    headers: &reqwest::header::HeaderMap,
+    body: &str,
+) -> bool {
     if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
         return true;
     }
@@ -419,14 +465,18 @@ async fn fetch_json(root: &Path, url: &str) -> Result<Value, FetchError> {
         return Ok(cached_body);
     }
     // Same clamp for the backoff: never longer than the 1h cap.
-    let limited_until = cache["rateLimitedUntil"].as_u64().unwrap_or(0).min(now + 3600);
+    let limited_until = cache["rateLimitedUntil"]
+        .as_u64()
+        .unwrap_or(0)
+        .min(now + 3600);
     if limited_until > now {
         if has_cache {
             return Ok(cached_body);
         }
         return Err(FetchError::rate_limited(limited_until - now));
     }
-    let mut request = client().get(url)
+    let mut request = client()
+        .get(url)
         .header("Accept", "application/vnd.github+json");
     if let Some(etag) = entry["etag"].as_str().filter(|etag| !etag.is_empty()) {
         request = request.header("If-None-Match", etag);
@@ -446,8 +496,7 @@ async fn fetch_json(root: &Path, url: &str) -> Result<Value, FetchError> {
         save_update_cache(root, &cache);
         return Ok(cached_body);
     }
-    if status == reqwest::StatusCode::FORBIDDEN
-        || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+    if status == reqwest::StatusCode::FORBIDDEN || status == reqwest::StatusCode::TOO_MANY_REQUESTS
     {
         let headers = response.headers().clone();
         let body_text = response.text().await.unwrap_or_default();
@@ -469,7 +518,8 @@ async fn fetch_json(root: &Path, url: &str) -> Result<Value, FetchError> {
             return Ok(cached_body);
         }
         return Err(FetchError::failed(
-            "GitHub respondeu erro (HTTP 403). Tente de novo em alguns minutos.".into()));
+            "GitHub respondeu erro (HTTP 403). Tente de novo em alguns minutos.".into(),
+        ));
     }
     if !status.is_success() {
         if has_cache && status.is_server_error() {
@@ -477,10 +527,13 @@ async fn fetch_json(root: &Path, url: &str) -> Result<Value, FetchError> {
         }
         return Err(FetchError::failed(format!(
             "GitHub respondeu erro (HTTP {}). Tente de novo em alguns minutos.",
-            status.as_u16())));
+            status.as_u16()
+        )));
     }
     let etag = header_str(response.headers(), "etag").map(str::to_string);
-    let text = response.text().await
+    let text = response
+        .text()
+        .await
         .map_err(|e| FetchError::failed(format!("Resposta inválida do GitHub: {e}")))?;
     let body: Value = serde_json::from_str(&text)
         .map_err(|e| FetchError::failed(format!("Resposta inválida do GitHub: {e}")))?;
@@ -499,9 +552,9 @@ async fn fetch_json(root: &Path, url: &str) -> Result<Value, FetchError> {
 /// build can never be picked here, even if published as "latest" by
 /// mistake.
 fn select_stable_release(list: &Value) -> Option<Offer> {
-    list.as_array()?.iter()
-        .filter(|value| value["draft"] != json!(true)
-            && value["prerelease"] != json!(true))
+    list.as_array()?
+        .iter()
+        .filter(|value| value["draft"] != json!(true) && value["prerelease"] != json!(true))
         .filter(|value| valid_release_tag(value["tag_name"].as_str().unwrap_or("")))
         .filter_map(release_from_value)
         .filter(|offer| offer.source == "stable")
@@ -510,8 +563,12 @@ fn select_stable_release(list: &Value) -> Option<Offer> {
 
 async fn fetch_latest(root: &Path) -> Result<Offer, FetchError> {
     let list = fetch_json(root, RELEASES_LIST_URL).await?;
-    select_stable_release(&list).ok_or_else(|| FetchError::empty(
-        "Nenhuma versão estável publicada no GitHub ainda.".into(), None))
+    select_stable_release(&list).ok_or_else(|| {
+        FetchError::empty(
+            "Nenhuma versão estável publicada no GitHub ainda.".into(),
+            None,
+        )
+    })
 }
 
 /// Dev channel selection, pure for tests: ignore drafts and tags outside
@@ -520,17 +577,26 @@ async fn fetch_latest(root: &Path) -> Result<Offer, FetchError> {
 /// is offered the stable release as soon as it passes the dev build.
 /// Returns (best offer, newest stable version, any dev pre-release?).
 fn select_dev_release(list: &Value) -> (Option<Offer>, Option<String>, bool) {
-    let offers: Vec<Offer> = list.as_array().map(|items| items.iter()
-        .filter(|value| value["draft"] != json!(true))
-        .filter(|value| valid_release_tag(value["tag_name"].as_str().unwrap_or("")))
-        .filter_map(release_from_value)
-        .collect()).unwrap_or_default();
+    let offers: Vec<Offer> = list
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter(|value| value["draft"] != json!(true))
+                .filter(|value| valid_release_tag(value["tag_name"].as_str().unwrap_or("")))
+                .filter_map(release_from_value)
+                .collect()
+        })
+        .unwrap_or_default();
     let any_dev = offers.iter().any(|offer| offer.source == "dev");
-    let stable_version = offers.iter()
+    let stable_version = offers
+        .iter()
         .filter(|offer| offer.source == "stable")
         .max_by_key(|offer| parse_semver(&offer.version))
         .map(|offer| offer.version.trim_start_matches('v').to_string());
-    let best = offers.into_iter().max_by_key(|offer| parse_semver(&offer.version));
+    let best = offers
+        .into_iter()
+        .max_by_key(|offer| parse_semver(&offer.version));
     (best, stable_version, any_dev)
 }
 
@@ -550,8 +616,12 @@ async fn fetch_dev(root: &Path, current: &str) -> Result<Offer, FetchError> {
             "Nenhuma versão de teste (pre-release) publicada ainda. A estável mais recente é v{stable}; builds mais novos do código estão no canal Alpha (Actions/main)."),
             stable_version));
     }
-    best.ok_or_else(|| FetchError::empty(
-        "Nenhuma versão de teste publicada no GitHub ainda.".into(), stable_version))
+    best.ok_or_else(|| {
+        FetchError::empty(
+            "Nenhuma versão de teste publicada no GitHub ainda.".into(),
+            stable_version,
+        )
+    })
 }
 
 struct AlphaRun {
@@ -565,27 +635,35 @@ struct AlphaRun {
 /// The API query already filters; re-checking here means a changed or
 /// spoofed response shape cannot smuggle a PR/fork/manual run in.
 fn select_alpha_runs(list: &Value) -> Vec<AlphaRun> {
-    let mut runs: Vec<AlphaRun> = list["workflow_runs"].as_array()
-        .map(|items| items.iter().filter_map(|run| {
-            let id = run["id"].as_u64()?;
-            let sha = run["head_sha"].as_str().unwrap_or("").trim().to_string();
-            if sha.len() < 7 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return None;
-            }
-            if run["head_branch"].as_str() != Some("main")
-                || run["event"].as_str() != Some("push")
-                || run["conclusion"].as_str() != Some("success")
-                || run["status"].as_str().is_some_and(|s| s != "completed")
-                || run["path"].as_str().is_some_and(|p| !p.ends_with("rust.yml"))
-            {
-                return None;
-            }
-            Some(AlphaRun {
-                id,
-                sha,
-                created_at: run["created_at"].as_str().map(str::to_string),
-            })
-        }).collect())
+    let mut runs: Vec<AlphaRun> = list["workflow_runs"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|run| {
+                    let id = run["id"].as_u64()?;
+                    let sha = run["head_sha"].as_str().unwrap_or("").trim().to_string();
+                    if sha.len() < 7 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return None;
+                    }
+                    if run["head_branch"].as_str() != Some("main")
+                        || run["event"].as_str() != Some("push")
+                        || run["conclusion"].as_str() != Some("success")
+                        || run["status"].as_str().is_some_and(|s| s != "completed")
+                        || run["path"]
+                            .as_str()
+                            .is_some_and(|p| !p.ends_with("rust.yml"))
+                    {
+                        return None;
+                    }
+                    Some(AlphaRun {
+                        id,
+                        sha,
+                        created_at: run["created_at"].as_str().map(str::to_string),
+                    })
+                })
+                .collect()
+        })
         .unwrap_or_default();
     runs.sort_by_key(|run| std::cmp::Reverse(run.id));
     runs.dedup_by_key(|run| run.id);
@@ -596,7 +674,9 @@ fn select_alpha_runs(list: &Value) -> Vec<AlphaRun> {
 /// expired, non-empty. Digest may be absent (older API shape) — the
 /// offer is still shown, but apply refuses it fail-closed.
 fn alpha_artifact(list: &Value) -> Option<(u64, Option<String>)> {
-    let artifact = list["artifacts"].as_array()?.iter()
+    let artifact = list["artifacts"]
+        .as_array()?
+        .iter()
         .find(|a| a["name"].as_str() == Some(ALPHA_ARTIFACT))?;
     if artifact["expired"] == json!(true) {
         return None;
@@ -638,7 +718,8 @@ async fn fetch_alpha(root: &Path) -> Result<Offer, FetchError> {
     for run in runs.iter().take(5) {
         let url = format!(
             "https://api.github.com/repos/felipefsz/rustmeetingpanel/actions/runs/{}/artifacts",
-            run.id);
+            run.id
+        );
         let artifacts = match fetch_json(root, &url).await {
             Ok(artifacts) => artifacts,
             // Rate limited with nothing cached for this run: stop
@@ -650,7 +731,9 @@ async fn fetch_alpha(root: &Path) -> Result<Offer, FetchError> {
             }
             Err(_) => continue,
         };
-        let Some((size, digest)) = alpha_artifact(&artifacts) else { continue };
+        let Some((size, digest)) = alpha_artifact(&artifacts) else {
+            continue;
+        };
         let offer = Offer {
             source: "alpha",
             version: String::new(),
@@ -684,8 +767,12 @@ async fn fetch_alpha(root: &Path) -> Result<Offer, FetchError> {
 async fn with_alpha_version(mut offer: Offer) -> Offer {
     if let Some(sha) = &offer.sha {
         let url = format!(
-            "https://raw.githubusercontent.com/felipefsz/rustmeetingpanel/{sha}/Cargo.toml");
-        if let Ok(text) = client().get(&url).send().await
+            "https://raw.githubusercontent.com/felipefsz/rustmeetingpanel/{sha}/Cargo.toml"
+        );
+        if let Ok(text) = client()
+            .get(&url)
+            .send()
+            .await
             .and_then(|r| r.error_for_status())
             .map(|r| r.text())
         {
@@ -701,9 +788,7 @@ async fn with_alpha_version(mut offer: Offer) -> Offer {
 
 /// The server decides the channel from the saved preference; the client
 /// never picks a tag or channel in the check/apply request.
-async fn fetch_for_channel(
-    root: &Path, channel: &str, current: &str,
-) -> Result<Offer, FetchError> {
+async fn fetch_for_channel(root: &Path, channel: &str, current: &str) -> Result<Offer, FetchError> {
     match channel {
         "dev" => fetch_dev(root, current).await,
         "alpha" => fetch_alpha(root).await,
@@ -731,22 +816,21 @@ fn marker_matches_binary(marker: &Value, current: &str) -> bool {
     if !marker.is_object() {
         return false;
     }
-    let version = marker["version"].as_str().unwrap_or("").trim_start_matches('v');
+    let version = marker["version"]
+        .as_str()
+        .unwrap_or("")
+        .trim_start_matches('v');
     if !version.is_empty() && version != current {
         return false;
     }
-    if let (Some(marker_sha), Some(binary_sha)) =
-        (marker["sha"].as_str(), build_sha())
-    {
+    if let (Some(marker_sha), Some(binary_sha)) = (marker["sha"].as_str(), build_sha()) {
         let matches = marker_sha.len() >= 7
             && (binary_sha.starts_with(marker_sha) || marker_sha.starts_with(binary_sha));
         if !matches {
             return false;
         }
     }
-    if let (Some(marker_run), Some(binary_run)) =
-        (marker["runId"].as_u64(), build_run_id())
-    {
+    if let (Some(marker_run), Some(binary_run)) = (marker["runId"].as_u64(), build_run_id()) {
         if marker_run != binary_run {
             return false;
         }
@@ -758,8 +842,7 @@ fn marker_matches_binary(marker: &Value, current: &str) -> bool {
 }
 
 fn installed_identity(root: &Path, current: &str) -> Installed {
-    let marker: Value = std::fs::read_to_string(
-        root.join("storage/runtime/installed-build.json"))
+    let marker: Value = std::fs::read_to_string(root.join("storage/runtime/installed-build.json"))
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .filter(|marker| marker_matches_binary(marker, current))
@@ -776,7 +859,9 @@ fn installed_identity(root: &Path, current: &str) -> Installed {
     Installed {
         source,
         run_id: marker["runId"].as_u64().or_else(build_run_id),
-        sha: marker["sha"].as_str().map(str::to_string)
+        sha: marker["sha"]
+            .as_str()
+            .map(str::to_string)
             .or_else(|| build_sha().map(str::to_string)),
     }
 }
@@ -794,7 +879,8 @@ fn write_installed_marker(root: &Path, offer: &Offer) -> std::io::Result<()> {
         "sha": offer.sha,
         "version": offer.version.trim_start_matches('v'),
         "installedAt": crate::clock::now_iso_frac(),
-    }).to_string();
+    })
+    .to_string();
     let tmp = runtime.join("installed-build.json.tmp");
     std::fs::write(&tmp, body)?;
     std::fs::rename(&tmp, runtime.join("installed-build.json"))
@@ -820,9 +906,11 @@ fn update_offered(offer: &Offer, current: &str, channel: &str, installed: &Insta
     match channel {
         "alpha" => alpha_offered(offer.run_id, installed.run_id),
         "dev" => is_newer(&offer.version, current),
-        _ => is_newer(&offer.version, current)
-            || (installed.source != "stable"
-                && parse_semver(&offer.version).is_some_and(|v| v.dev.is_none())),
+        _ => {
+            is_newer(&offer.version, current)
+                || (installed.source != "stable"
+                    && parse_semver(&offer.version).is_some_and(|v| v.dev.is_none()))
+        }
     }
 }
 
@@ -835,7 +923,7 @@ fn needs_pre_dev_backup(channel: &str, installed_source: &str) -> bool {
 
 /// Saved preference migration: "dev" stays Teste, "alpha" is Alpha,
 /// "stable" and anything unknown fall back to Estável.
-fn channel_of(state: &Value) -> &'static str {
+pub(crate) fn channel_of(state: &Value) -> &'static str {
     match state["settings"]["updateChannel"].as_str() {
         Some("dev") => "dev",
         Some("alpha") => "alpha",
@@ -844,7 +932,11 @@ fn channel_of(state: &Value) -> &'static str {
 }
 
 fn error(status: StatusCode, message: String) -> axum::response::Response {
-    (status, Json(json!({ "ok": false, "error": message, "errorCode": crate::error_code(&message) }))).into_response()
+    (
+        status,
+        Json(json!({ "ok": false, "error": message, "errorCode": crate::error_code(&message) })),
+    )
+        .into_response()
 }
 
 /// Check failure as JSON: rate limits carry a stable code + wait so
@@ -892,8 +984,12 @@ pub async fn check(State(app): State<Arc<crate::AppState>>) -> axum::response::R
                 json!(offer.version.trim_start_matches('v'))
             };
             body["updateAvailable"] = json!(available);
-            body["returnToStable"] = json!(available && channel == "stable"
-                && installed.source != "stable" && !is_newer(&offer.version, current));
+            body["returnToStable"] = json!(
+                available
+                    && channel == "stable"
+                    && installed.source != "stable"
+                    && !is_newer(&offer.version, current)
+            );
             body["assetSize"] = json!(offer.asset_size);
             body["publishedAt"] = json!(offer.published_at);
             body["sha"] = json!(offer.sha);
@@ -933,13 +1029,16 @@ pub async fn apply(
         return csrf_rejected();
     }
     if APPLYING.swap(true, Ordering::SeqCst) {
-        return error(StatusCode::CONFLICT,
-            "Uma atualização já está em andamento.".into());
+        return error(
+            StatusCode::CONFLICT,
+            "Uma atualização já está em andamento.".into(),
+        );
     }
     let _lock = ApplyLock;
     match apply_inner(&state).await {
-        Ok(version) => Json(json!({ "ok": true, "version": version, "restarting": true }))
-            .into_response(),
+        Ok(version) => {
+            Json(json!({ "ok": true, "version": version, "restarting": true })).into_response()
+        }
         Err(message) => error(StatusCode::BAD_GATEWAY, message),
     }
 }
@@ -956,7 +1055,10 @@ fn create_update_check_dir() -> std::io::Result<PathBuf> {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        format!("meetingpanel-update-check-{}-{nanos}-{attempt}", std::process::id())
+        format!(
+            "meetingpanel-update-check-{}-{nanos}-{attempt}",
+            std::process::id()
+        )
     })
 }
 
@@ -1018,6 +1120,9 @@ async fn health_check_staged(staged: &Path, offer: &Offer) -> Result<(), String>
     let mut last_error = None;
     for attempt in 0..4 {
         match std::process::Command::new(staged)
+            .env_remove(crate::supervisor::ENV_SUPERVISED)
+            .env_remove(crate::supervisor::ENV_SECRET)
+            .stdin(std::process::Stdio::null())
             .env("MEETINGPANEL_NO_BROWSER", "1")
             .env("MEETINGPANEL_NO_TRAY", "1")
             .env("MEETINGPANEL_PORT", port.to_string())
@@ -1062,12 +1167,19 @@ async fn health_check_staged(staged: &Path, offer: &Offer) -> Result<(), String>
         if let Ok(Some(_)) = child.try_wait() {
             break; // exited on its own: broken binary
         }
-        if let Ok(value) = probe.get(&url).send().await
+        if let Ok(value) = probe
+            .get(&url)
+            .send()
+            .await
             .and_then(|r| r.error_for_status())
         {
-            if let Ok(body) = value.text().await
-                .ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
-                .ok_or(()) {
+            if let Ok(body) = value
+                .text()
+                .await
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                .ok_or(())
+            {
                 healthy = health_accepted(&body, offer);
                 if healthy {
                     break;
@@ -1095,7 +1207,8 @@ fn stale_update_files(exe: &Path) -> Vec<PathBuf> {
     if stem.ends_with(".old") || stem.ends_with(".new") {
         return Vec::new();
     }
-    ["old.exe", "new.exe", "new.zip"].iter()
+    ["old.exe", "new.exe", "new.zip"]
+        .iter()
         .map(|ext| exe.with_extension(ext))
         .filter(|path| path != exe)
         .collect()
@@ -1106,9 +1219,9 @@ fn stale_update_files(exe: &Path) -> Vec<PathBuf> {
 /// old process is still alive for a moment after the restart) reports
 /// false so the caller retries instead of giving up.
 fn remove_stale_update_files(exe: &Path) -> bool {
-    stale_update_files(exe).iter().all(|path| {
-        !path.exists() || std::fs::remove_file(path).is_ok()
-    })
+    stale_update_files(exe)
+        .iter()
+        .all(|path| !path.exists() || std::fs::remove_file(path).is_ok())
 }
 
 /// Called once the (possibly just-updated) server is bound and serving:
@@ -1122,7 +1235,9 @@ pub(crate) fn cleanup_after_update() {
     if !cfg!(windows) {
         return;
     }
-    let Ok(exe) = std::env::current_exe() else { return };
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
     // Only a recent update's rollback: a months-old .old.exe the operator
     // kept on purpose stays. The restart marker also counts as recent.
     let recent = std::env::var_os("MEETINGPANEL_RESTART").is_some()
@@ -1169,7 +1284,14 @@ fn rollback(exe: &Path, backup: &Path) -> bool {
 }
 
 fn spawn_panel(exe: &Path, state: &crate::AppState) -> std::io::Result<std::process::Child> {
+    // Sem herdar marcador/pipe/bandeja-off do supervisor: o processo
+    // novo é o servidor normal (com bandeja no Windows), não um filho
+    // vigiando o stdin do supervisor antigo.
     std::process::Command::new(exe)
+        .env_remove(crate::supervisor::ENV_SUPERVISED)
+        .env_remove(crate::supervisor::ENV_SECRET)
+        .env_remove("MEETINGPANEL_NO_TRAY")
+        .stdin(std::process::Stdio::null())
         .env("MEETINGPANEL_NO_BROWSER", "1")
         .env("MEETINGPANEL_RESTART", "1")
         .env("MEETINGPANEL_PORT", state.port.to_string())
@@ -1181,11 +1303,11 @@ fn spawn_panel(exe: &Path, state: &crate::AppState) -> std::io::Result<std::proc
 /// digest the GitHub API published. No digest or a mismatch refuses.
 fn verify_digest(bytes_sha256_hex: &str, expected: Option<&str>) -> Result<(), String> {
     match expected {
-        None => Err(
-            "O GitHub não publicou o resumo SHA-256 desta versão; atualização recusada.".into()),
+        None => {
+            Err("O GitHub não publicou o resumo SHA-256 desta versão; atualização recusada.".into())
+        }
         Some(expected) if expected == bytes_sha256_hex => Ok(()),
-        Some(_) => Err(
-            "O arquivo baixado não confere com o SHA-256 publicado; recusado.".into()),
+        Some(_) => Err("O arquivo baixado não confere com o SHA-256 publicado; recusado.".into()),
     }
 }
 
@@ -1201,9 +1323,11 @@ fn extract_alpha_exe(zip_path: &Path, staged: &Path) -> Result<u64, String> {
         .map_err(|_| "O pacote Alpha baixado não é um ZIP válido; recusado.".to_string())?;
     let mut found: Option<usize> = None;
     for index in 0..archive.len() {
-        let entry = archive.by_index(index)
+        let entry = archive
+            .by_index(index)
             .map_err(|_| "O pacote Alpha baixado está corrompido; recusado.".to_string())?;
-        let raw_name = entry.name()
+        let raw_name = entry
+            .name()
             .map_err(|_| "O pacote Alpha baixado está corrompido; recusado.".to_string())?;
         if raw_name.trim_start_matches("./") == ASSET_NAME {
             if found.is_some() {
@@ -1212,10 +1336,10 @@ fn extract_alpha_exe(zip_path: &Path, staged: &Path) -> Result<u64, String> {
             found = Some(index);
         }
     }
-    let index = found.ok_or_else(|| {
-        format!("O pacote Alpha não contém {ASSET_NAME}; recusado.")
-    })?;
-    let mut entry = archive.by_index(index)
+    let index =
+        found.ok_or_else(|| format!("O pacote Alpha não contém {ASSET_NAME}; recusado."))?;
+    let mut entry = archive
+        .by_index(index)
         .map_err(|_| "O pacote Alpha baixado está corrompido; recusado.".to_string())?;
     if entry.size() > MAX_EXE_BYTES {
         return Err("Arquivo de atualização grande demais; recusado.".into());
@@ -1253,7 +1377,8 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
     let snapshot = state.store.snapshot().await;
     let channel = channel_of(&snapshot);
     let installed = installed_identity(&state.root, current);
-    let offer = fetch_for_channel(&state.root, channel, current).await
+    let offer = fetch_for_channel(&state.root, channel, current)
+        .await
         .map_err(|failure| failure.message)?;
     if !update_offered(&offer, current, channel, &installed) {
         return Err(if channel == "alpha" {
@@ -1273,9 +1398,17 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
     // changes, never overwriting an earlier one, and fail closed if it
     // cannot be written. Non-stable -> non-stable and the way back to
     // stable keep the original backup untouched.
+    // Every channel: rotating snapshot before anything changes,
+    // fail closed (the pre-dev backup below is the stable-return
+    // anchor; this one also covers stable -> stable).
+    crate::backup::write_auto_backup(&state.root, &snapshot, "pre-update").map_err(|e| {
+        format!("Não consegui guardar o backup antes da atualização; atualização recusada: {e}")
+    })?;
     if needs_pre_dev_backup(channel, installed.source) {
         crate::backup::write_pre_dev_backup(&state.root, &snapshot).map_err(|e| {
-            format!("Não consegui guardar o backup antes da versão de teste; atualização recusada: {e}")
+            format!(
+                "Não consegui guardar o backup antes da versão de teste; atualização recusada: {e}"
+            )
         })?;
     }
     let url = reqwest::Url::parse(&offer.asset_url)
@@ -1296,9 +1429,13 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
 
     // Download streamed to disk, capped, host re-checked after
     // redirects, SHA-256 computed while streaming.
-    let mut response = download_client().get(url).send().await
+    let mut response = download_client()
+        .get(url)
+        .send()
+        .await
         .map_err(|e| format!("Falha ao baixar a atualização: {e}"))?
-        .error_for_status().map_err(|e| format!("Download recusado: {e}"))?;
+        .error_for_status()
+        .map_err(|e| format!("Download recusado: {e}"))?;
     if !allowed_download_host(response.url()) {
         return Err("Download redirecionado para fora do GitHub; recusado.".into());
     }
@@ -1315,10 +1452,15 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
         }
         hasher.update(&chunk);
         use std::io::Write;
-        file.write_all(&chunk).map_err(|e| format!("Falha ao gravar atualização: {e}"))?;
+        file.write_all(&chunk)
+            .map_err(|e| format!("Falha ao gravar atualização: {e}"))?;
     }
     drop(file);
-    let digest: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let digest: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     if let Err(message) = verify_digest(&digest, offer.asset_digest.as_deref()) {
         let _ = std::fs::remove_file(&download_path);
         return Err(message);
@@ -1366,6 +1508,11 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
         let _ = std::fs::rename(&backup, &exe);
         return Err(format!("Não consegui instalar a atualização: {e}"));
     }
+    // Flush state BEFORE spawning the new binary: it reads
+    // state.json on boot, and this process exits right after, so a
+    // debounced persist still queued here would be lost (or, if
+    // flushed after the spawn, could overwrite the new process).
+    state.store.flush().await;
     // Restart the new binary without reopening a browser tab; this process
     // exits right after so the port frees for the new one. If the new
     // process dies immediately, roll back to `.old.exe` and relaunch it.
@@ -1459,7 +1606,11 @@ mod tests {
     }
 
     fn installed(source: &'static str, run_id: Option<u64>) -> Installed {
-        Installed { source, run_id, sha: None }
+        Installed {
+            source,
+            run_id,
+            sha: None,
+        }
     }
 
     #[test]
@@ -1501,16 +1652,33 @@ mod tests {
         assert_eq!(picked.unwrap().version, "v2.6.0");
         // Channel migration: dev stays Teste, alpha is Alpha, stable and
         // anything unknown fall back to Estável.
-        assert_eq!(channel_of(&json!({"settings": {"updateChannel": "dev"}})), "dev");
-        assert_eq!(channel_of(&json!({"settings": {"updateChannel": "alpha"}})), "alpha");
-        assert_eq!(channel_of(&json!({"settings": {"updateChannel": "stable"}})), "stable");
+        assert_eq!(
+            channel_of(&json!({"settings": {"updateChannel": "dev"}})),
+            "dev"
+        );
+        assert_eq!(
+            channel_of(&json!({"settings": {"updateChannel": "alpha"}})),
+            "alpha"
+        );
+        assert_eq!(
+            channel_of(&json!({"settings": {"updateChannel": "stable"}})),
+            "stable"
+        );
         assert_eq!(channel_of(&json!({"settings": {}})), "stable");
-        assert_eq!(channel_of(&json!({"settings": {"updateChannel": "beta"}})), "stable");
+        assert_eq!(
+            channel_of(&json!({"settings": {"updateChannel": "beta"}})),
+            "stable"
+        );
         // Returning to stable is always offered to a dev install.
         let stable = offer("stable", "v2.5.0");
         let dev_install = installed("dev", None);
         let stable_install = installed("stable", None);
-        assert!(update_offered(&stable, "2.6.0-dev.3", "stable", &dev_install));
+        assert!(update_offered(
+            &stable,
+            "2.6.0-dev.3",
+            "stable",
+            &dev_install
+        ));
         assert!(!update_offered(&stable, "2.6.0-dev.3", "dev", &dev_install));
         assert!(!update_offered(&stable, "2.5.0", "stable", &stable_install));
         assert!(!update_offered(&stable, "2.6.0", "stable", &stable_install));
@@ -1520,8 +1688,18 @@ mod tests {
         let dev = offer("dev", "v2.7.0-dev.1");
         assert!(update_offered(&dev, "2.6.0", "dev", &stable_install));
         let own_stable = offer("stable", "v2.7.0");
-        assert!(update_offered(&own_stable, "2.7.0-dev.4", "dev", &dev_install));
-        assert!(update_offered(&own_stable, "2.7.0-dev.4", "stable", &dev_install));
+        assert!(update_offered(
+            &own_stable,
+            "2.7.0-dev.4",
+            "dev",
+            &dev_install
+        ));
+        assert!(update_offered(
+            &own_stable,
+            "2.7.0-dev.4",
+            "stable",
+            &dev_install
+        ));
         let own_dev = offer("dev", "v2.7.0-dev.9");
         assert!(!update_offered(&own_dev, "2.7.0", "dev", &stable_install));
     }
@@ -1531,28 +1709,33 @@ mod tests {
         // Version divergence (manual swap / rollback): ignored.
         assert!(!marker_matches_binary(
             &json!({"installedSource": "alpha", "version": "2.6.0", "sha": "abcdef0123"}),
-            "2.7.0"));
+            "2.7.0"
+        ));
         // Positive case must not carry a fake sha: in CI the binary has a
         // real build sha and a made-up one correctly fails the match.
         assert!(marker_matches_binary(
             &json!({"installedSource": "alpha", "version": "v2.7.0"}),
-            "2.7.0"));
+            "2.7.0"
+        ));
         if let Some(sha) = build_sha() {
             assert!(marker_matches_binary(
                 &json!({"installedSource": "alpha", "version": "v2.7.0", "sha": sha}),
-                "2.7.0"));
+                "2.7.0"
+            ));
             assert!(!marker_matches_binary(
                 &json!({"installedSource": "alpha", "version": "v2.7.0", "sha": "0000000dead"}),
-                "2.7.0"));
+                "2.7.0"
+            ));
         }
         // Nothing verifiable: not evidence of a non-stable install.
         assert!(!marker_matches_binary(
-            &json!({"installedSource": "alpha"}), "2.7.0"));
+            &json!({"installedSource": "alpha"}),
+            "2.7.0"
+        ));
         assert!(!marker_matches_binary(&Value::Null, "2.7.0"));
         // Marker write failure is an error, never silent (parent path
         // is a file, so create_dir_all/write must fail).
-        let root = std::env::temp_dir()
-            .join(format!("meetingpanel-marker-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("meetingpanel-marker-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("storage"), "not a dir").unwrap();
@@ -1562,12 +1745,14 @@ mod tests {
 
     #[test]
     fn alpha_selection_offer_and_return_to_stable() {
-        let run = |id: u64, branch: &str, event: &str, conclusion: &str| json!({
+        let run = |id: u64, branch: &str, event: &str, conclusion: &str| {
+            json!({
             "id": id, "head_branch": branch, "event": event,
             "conclusion": conclusion, "status": "completed",
             "path": ".github/workflows/rust.yml",
             "head_sha": "abcdef0123456789abcdef0123456789abcdef01",
-            "created_at": "2026-12-16T20:00:00Z"});
+            "created_at": "2026-12-16T20:00:00Z"})
+        };
         let list = json!({"workflow_runs": [
             run(100, "main", "push", "success"),
             run(103, "main", "push", "failure"),
@@ -1603,15 +1788,45 @@ mod tests {
         assert!(!alpha_offered(None, None));
         let mut alpha = offer("alpha", "2.7.0");
         alpha.run_id = Some(101);
-        assert!(update_offered(&alpha, "2.7.0", "alpha", &installed("alpha", Some(100))));
-        assert!(!update_offered(&alpha, "2.7.0", "alpha", &installed("alpha", Some(101))));
-        assert!(update_offered(&alpha, "2.6.0", "alpha", &installed("stable", None)));
+        assert!(update_offered(
+            &alpha,
+            "2.7.0",
+            "alpha",
+            &installed("alpha", Some(100))
+        ));
+        assert!(!update_offered(
+            &alpha,
+            "2.7.0",
+            "alpha",
+            &installed("alpha", Some(101))
+        ));
+        assert!(update_offered(
+            &alpha,
+            "2.6.0",
+            "alpha",
+            &installed("stable", None)
+        ));
         // Way back: an Alpha install on the stable channel is offered
         // the latest stable even when it is lower or equal.
         let stable = offer("stable", "v2.6.0");
-        assert!(update_offered(&stable, "2.7.0", "stable", &installed("alpha", Some(101))));
-        assert!(update_offered(&stable, "2.6.0", "stable", &installed("alpha", Some(101))));
-        assert!(!update_offered(&stable, "2.6.0", "stable", &installed("stable", None)));
+        assert!(update_offered(
+            &stable,
+            "2.7.0",
+            "stable",
+            &installed("alpha", Some(101))
+        ));
+        assert!(update_offered(
+            &stable,
+            "2.6.0",
+            "stable",
+            &installed("alpha", Some(101))
+        ));
+        assert!(!update_offered(
+            &stable,
+            "2.6.0",
+            "stable",
+            &installed("stable", None)
+        ));
         // Backup gate: first non-stable apply from stable only.
         assert!(needs_pre_dev_backup("dev", "stable"));
         assert!(needs_pre_dev_backup("alpha", "stable"));
@@ -1622,18 +1837,33 @@ mod tests {
         assert_eq!(parse_cargo_version(
             "[package]\nname = \"meetingpanel\"\nversion = \"2.7.0\"\n\n[dependencies]\nversion = \"1.0\"\n"
         ).as_deref(), Some("2.7.0"));
-        assert_eq!(parse_cargo_version("[dependencies]\nversion = \"1.0\"\n"), None);
+        assert_eq!(
+            parse_cargo_version("[dependencies]\nversion = \"1.0\"\n"),
+            None
+        );
         // Health acceptance: sha must match when reported.
         let mut alpha = offer("alpha", "");
         alpha.sha = Some("abcdef0123456789".into());
-        assert!(health_accepted(&json!({"appId": "meetingpanel",
-            "releaseVersion": "2.7.0", "buildSha": "abcdef0123456789"}), &alpha));
-        assert!(!health_accepted(&json!({"appId": "meetingpanel",
-            "releaseVersion": "2.7.0", "buildSha": "9999999999999999"}), &alpha));
-        assert!(health_accepted(&json!({"appId": "meetingpanel",
-            "releaseVersion": "2.7.0"}), &alpha));
-        assert!(!health_accepted(&json!({"appId": "meetingpanel",
-            "releaseVersion": "junk"}), &alpha));
+        assert!(health_accepted(
+            &json!({"appId": "meetingpanel",
+            "releaseVersion": "2.7.0", "buildSha": "abcdef0123456789"}),
+            &alpha
+        ));
+        assert!(!health_accepted(
+            &json!({"appId": "meetingpanel",
+            "releaseVersion": "2.7.0", "buildSha": "9999999999999999"}),
+            &alpha
+        ));
+        assert!(health_accepted(
+            &json!({"appId": "meetingpanel",
+            "releaseVersion": "2.7.0"}),
+            &alpha
+        ));
+        assert!(!health_accepted(
+            &json!({"appId": "meetingpanel",
+            "releaseVersion": "junk"}),
+            &alpha
+        ));
     }
 
     #[test]
@@ -1644,8 +1874,8 @@ mod tests {
         assert!(verify_digest(&"a".repeat(64), None).is_err());
         // ZIP with the exe plus a zip-slip decoy and an extra file:
         // only meetingpanel.exe comes out, at the fixed staged path.
-        let dir = std::env::temp_dir()
-            .join(format!("meetingpanel-alpha-zip-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("meetingpanel-alpha-zip-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let zip_path = dir.join("artifact.zip");
@@ -1705,15 +1935,24 @@ mod tests {
             "https://evilblob.core.windows.net.evil.example/x.zip",
             "http://nightly.link/x.zip",
         ] {
-            assert!(!allowed_download_host(&reqwest::Url::parse(bad).unwrap()), "{bad}");
+            assert!(
+                !allowed_download_host(&reqwest::Url::parse(bad).unwrap()),
+                "{bad}"
+            );
         }
     }
 
     #[test]
     fn digest_parsing() {
         let hex = "a".repeat(64);
-        assert_eq!(parse_digest(Some(&format!("sha256:{hex}"))), Some(hex.clone()));
-        assert_eq!(parse_digest(Some(&format!("sha256:{}", "A".repeat(64)))), Some(hex));
+        assert_eq!(
+            parse_digest(Some(&format!("sha256:{hex}"))),
+            Some(hex.clone())
+        );
+        assert_eq!(
+            parse_digest(Some(&format!("sha256:{}", "A".repeat(64)))),
+            Some(hex)
+        );
         assert_eq!(parse_digest(Some("sha256:xyz")), None);
         assert_eq!(parse_digest(Some(&"a".repeat(64))), None);
         assert_eq!(parse_digest(None), None);
@@ -1721,8 +1960,8 @@ mod tests {
 
     #[test]
     fn stale_update_cleanup() {
-        let dir = std::env::temp_dir()
-            .join(format!("meetingpanel-cleanup-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("meetingpanel-cleanup-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let exe = dir.join("meetingpanel.exe");
@@ -1749,17 +1988,26 @@ mod tests {
     #[test]
     fn update_check_dir_retries_past_collision_without_touching_it() {
         let parent = std::env::temp_dir().join(format!(
-            "meetingpanel-test-{}-{}", std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos()).unwrap_or(0)));
+            "meetingpanel-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
         std::fs::create_dir(&parent).unwrap();
         // Pre-planted entry with the first candidate name (file, like a
         // planted symlink target would be): retry must skip it, not
         // delete or reuse it.
         std::fs::write(parent.join("taken"), b"planted").unwrap();
         let dir = create_unique_dir(&parent, |attempt| {
-            if attempt == 0 { "taken".into() } else { format!("fresh-{attempt}") }
-        }).unwrap();
+            if attempt == 0 {
+                "taken".into()
+            } else {
+                format!("fresh-{attempt}")
+            }
+        })
+        .unwrap();
         assert_eq!(dir, parent.join("fresh-1"));
         assert!(dir.is_dir());
         assert_eq!(std::fs::read(parent.join("taken")).unwrap(), b"planted");
@@ -1804,8 +2052,8 @@ mod tests {
 
     #[test]
     fn update_cache_roundtrip() {
-        let root = std::env::temp_dir().join(format!(
-            "meetingpanel-update-cache-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("meetingpanel-update-cache-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         assert!(load_update_cache(&root)["entries"].is_object());
@@ -1817,7 +2065,10 @@ mod tests {
         save_update_cache(&root, &cache);
         let loaded = load_update_cache(&root);
         assert_eq!(loaded["rateLimitedUntil"], json!(123));
-        assert_eq!(loaded["entries"]["https://example.test/x"]["body"]["ok"], json!(true));
+        assert_eq!(
+            loaded["entries"]["https://example.test/x"]["body"]["ok"],
+            json!(true)
+        );
         // Corrupt cache is a cold cache, never a crash.
         std::fs::write(update_cache_path(&root), "not json").unwrap();
         assert!(load_update_cache(&root)["entries"].is_object());
@@ -1828,19 +2079,25 @@ mod tests {
     fn update_cache_prunes_alpha_entries() {
         let now = 1_000_000u64;
         let mut entries = serde_json::Map::new();
-        entries.insert(RELEASES_LIST_URL.into(), json!({"fetchedAt": 1, "body": {}}));
+        entries.insert(
+            RELEASES_LIST_URL.into(),
+            json!({"fetchedAt": 1, "body": {}}),
+        );
         for run in 0..12u64 {
             entries.insert(
                 format!("https://api.github.com/repos/x/actions/runs/{run}/artifacts"),
-                json!({"fetchedAt": now - 100 + run, "body": {}}));
+                json!({"fetchedAt": now - 100 + run, "body": {}}),
+            );
         }
-        entries.insert("https://example.test/old".into(),
-            json!({"fetchedAt": 1, "body": {}}));
+        entries.insert(
+            "https://example.test/old".into(),
+            json!({"fetchedAt": 1, "body": {}}),
+        );
         let mut cache = json!({ "entries": entries });
         prune_update_cache(&mut cache, now);
         let kept = cache["entries"].as_object().unwrap();
         assert!(kept.contains_key(RELEASES_LIST_URL));
-assert!(kept.contains_key("https://example.test/old"));
+        assert!(kept.contains_key("https://example.test/old"));
         let artifacts = kept.keys().filter(|u| u.ends_with("/artifacts")).count();
         assert_eq!(artifacts, 8);
         // Newest runs survive, oldest are pruned.
@@ -1852,15 +2109,28 @@ assert!(kept.contains_key("https://example.test/old"));
     fn only_real_rate_limit_backs_off() {
         use reqwest::header::{HeaderMap, HeaderValue};
         let mut headers = HeaderMap::new();
-        assert!(!is_rate_limit(reqwest::StatusCode::FORBIDDEN, &headers, "Forbidden"));
-        assert!(is_rate_limit(reqwest::StatusCode::FORBIDDEN, &headers,
-            "API rate limit exceeded"));
+        assert!(!is_rate_limit(
+            reqwest::StatusCode::FORBIDDEN,
+            &headers,
+            "Forbidden"
+        ));
+        assert!(is_rate_limit(
+            reqwest::StatusCode::FORBIDDEN,
+            &headers,
+            "API rate limit exceeded"
+        ));
         headers.insert("x-ratelimit-remaining", HeaderValue::from_static("0"));
         assert!(is_rate_limit(reqwest::StatusCode::FORBIDDEN, &headers, ""));
-        assert!(is_rate_limit(reqwest::StatusCode::TOO_MANY_REQUESTS,
-            &HeaderMap::new(), ""));
-        assert!(!is_rate_limit(reqwest::StatusCode::NOT_FOUND,
-            &HeaderMap::new(), "rate limit"));
+        assert!(is_rate_limit(
+            reqwest::StatusCode::TOO_MANY_REQUESTS,
+            &HeaderMap::new(),
+            ""
+        ));
+        assert!(!is_rate_limit(
+            reqwest::StatusCode::NOT_FOUND,
+            &HeaderMap::new(),
+            "rate limit"
+        ));
     }
 
     #[test]
@@ -1872,7 +2142,10 @@ assert!(kept.contains_key("https://example.test/old"));
         headers.insert("origin", "http://127.0.0.1:9387".parse().unwrap());
         assert!(csrf_ok(&headers));
         headers.remove("origin");
-        headers.insert("referer", "http://localhost:9387/panel.html".parse().unwrap());
+        headers.insert(
+            "referer",
+            "http://localhost:9387/panel.html".parse().unwrap(),
+        );
         assert!(csrf_ok(&headers));
         headers.remove("referer");
         headers.insert("x-meetingpanel-action", "1".parse().unwrap());

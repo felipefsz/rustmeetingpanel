@@ -4,12 +4,32 @@ Este catálogo separa o código original dos componentes e conteúdos de
 terceiros. A licença MIT em `LICENSE` cobre somente código, testes,
 configurações e documentação originais deste projeto.
 
+## Slint
+
+Usado só na janela nativa opcional (feature `native`, flag `--native`),
+sob a licença royalty-free do Slint 2.0, que pede atribuição: a tela
+Sobre da janela mostra o widget `AboutSlint` e este aviso fica no
+repositório. As outras vias (GPLv3/comercial) não são usadas.
+Upstream: https://github.com/slint-ui/slint
+
 ## Plyr
 
 Path: `src/web/vendor/plyr/`. Player de vídeo selecionável no painel e no
 overlay, distribuído sob MIT. A licença acompanha
 `src/web/vendor/plyr/LICENSE.txt`.
 Upstream: https://github.com/sampotts/plyr
+
+## keepawake (crate Rust)
+
+Mantém o PC acordado durante a reunião (Windows/Linux), só a
+biblioteca, sem a CLI. MIT.
+Upstream: https://github.com/segevfiner/keepawake-rs
+
+## qrcode (crate Rust)
+
+Usado só na janela nativa opcional (feature `native`) para desenhar o
+QR de pareamento, sem as features de imagem/svg. MIT OR Apache-2.0.
+Upstream: https://github.com/kennytm/qrcode-rust
 
 ## qrcode-generator
 

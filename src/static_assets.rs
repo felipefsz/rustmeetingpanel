@@ -61,7 +61,9 @@ fn compressible(mime: &str) -> bool {
 /// honoring q-values: an explicit `gzip;q=0` wins over `*`, and
 /// `identity;q=0` / `*;q=0` (without an explicit identity) refuse plain.
 fn accept_encoding(value: Option<&str>) -> (bool, bool) {
-    let Some(value) = value else { return (false, true) };
+    let Some(value) = value else {
+        return (false, true);
+    };
     let mut gzip: Option<f32> = None;
     let mut identity: Option<f32> = None;
     let mut star: Option<f32> = None;
@@ -97,8 +99,7 @@ fn if_none_match_matches(value: Option<&str>, etag: &str) -> bool {
     let Some(value) = value else { return false };
     value.split(',').any(|candidate| {
         let candidate = candidate.trim();
-        candidate == "*"
-            || candidate.strip_prefix("W/").unwrap_or(candidate) == etag
+        candidate == "*" || candidate.strip_prefix("W/").unwrap_or(candidate) == etag
     })
 }
 
@@ -117,8 +118,7 @@ fn gzip_cached(hash: &str, bytes: &[u8]) -> Arc<Vec<u8>> {
     // Static assets: compress once, serve many times. Level 6 is ~2.5x
     // cheaper than best for ~1% more bytes (measured on panel.js), which
     // matters on the weak PC that hosts the meeting.
-    let mut encoder =
-        flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(6));
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(6));
     let compressed = encoder
         .write_all(bytes)
         .and_then(|()| encoder.finish())
@@ -191,10 +191,7 @@ pub fn rel_path(url_path: &str) -> Option<std::path::PathBuf> {
 /// Dev-checkout copy of an asset, when it really is a file inside
 /// `web_root` (canonical check keeps symlinks from escaping, the same
 /// guarantee ServeDir gave before this module took over the fallback).
-pub fn disk_file(
-    web_root: &std::path::Path,
-    rel: &std::path::Path,
-) -> Option<std::path::PathBuf> {
+pub fn disk_file(web_root: &std::path::Path, rel: &std::path::Path) -> Option<std::path::PathBuf> {
     let root = web_root.canonicalize().ok()?;
     let file = root.join(rel).canonicalize().ok()?;
     (file.starts_with(&root) && file.is_file()).then_some(file)
@@ -218,8 +215,7 @@ pub fn respond(
     // Revalidation shortcut: a client echoing the gzip ETag proves the
     // compressed variant existed and was smaller, so answer 304 without
     // paying compression on a cold cache (first load after a restart).
-    let gzip_candidate =
-        gzip_ok && compressible(mime) && bytes.len() >= MIN_GZIP_BYTES;
+    let gzip_candidate = gzip_ok && compressible(mime) && bytes.len() >= MIN_GZIP_BYTES;
     if status == StatusCode::OK && gzip_candidate {
         let etag = format!("\"{hash}-gz\"");
         if if_none_match_matches(header_str("if-none-match"), &etag) {
@@ -229,7 +225,10 @@ pub fn respond(
             out.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
             out.insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
             out.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-            out.insert(header::ETAG, HeaderValue::from_str(&etag).expect("hex etag"));
+            out.insert(
+                header::ETAG,
+                HeaderValue::from_str(&etag).expect("hex etag"),
+            );
             out.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
             return response;
         }
@@ -260,30 +259,19 @@ pub fn respond(
     // serving identity, so caches must key on it.
     out.insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
     if status == StatusCode::OK {
-        out.insert(
-            header::CACHE_CONTROL,
-            HeaderValue::from_static("no-cache"),
-        );
+        out.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
         out.insert(
             header::ETAG,
             HeaderValue::from_str(&etag).expect("hex etag"),
         );
     } else {
-        out.insert(
-            header::CACHE_CONTROL,
-            HeaderValue::from_static("no-store"),
-        );
+        out.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
     if use_gzip {
-        out.insert(
-            header::CONTENT_ENCODING,
-            HeaderValue::from_static("gzip"),
-        );
+        out.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
     }
 
-    if status == StatusCode::OK
-        && if_none_match_matches(header_str("if-none-match"), &etag)
-    {
+    if status == StatusCode::OK && if_none_match_matches(header_str("if-none-match"), &etag) {
         *response.status_mut() = StatusCode::NOT_MODIFIED;
         return response;
     }
@@ -293,10 +281,9 @@ pub fn respond(
         Some(compressed) => compressed.as_ref().clone(),
         None => bytes.into_owned(),
     };
-    response.headers_mut().insert(
-        header::CONTENT_LENGTH,
-        HeaderValue::from(body.len()),
-    );
+    response
+        .headers_mut()
+        .insert(header::CONTENT_LENGTH, HeaderValue::from(body.len()));
     *response.body_mut() = Body::from(body);
     response
 }
@@ -318,16 +305,28 @@ mod tests {
     }
 
     fn big_js() -> Cow<'static, [u8]> {
-        Cow::Owned("function panel(){return 'meeting';}\n".repeat(200).into_bytes())
+        Cow::Owned(
+            "function panel(){return 'meeting';}\n"
+                .repeat(200)
+                .into_bytes(),
+        )
     }
 
     async fn body_of(response: Response) -> Vec<u8> {
-        to_bytes(response.into_body(), usize::MAX).await.unwrap().to_vec()
+        to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .to_vec()
     }
 
     #[tokio::test]
     async fn gzip_only_when_accepted_and_smaller() {
-        let plain = respond(big_js(), mime_for("panel.js"), StatusCode::OK, &headers(&[]));
+        let plain = respond(
+            big_js(),
+            mime_for("panel.js"),
+            StatusCode::OK,
+            &headers(&[]),
+        );
         assert_eq!(plain.status(), StatusCode::OK);
         assert!(plain.headers().get(header::CONTENT_ENCODING).is_none());
         assert_eq!(plain.headers()[header::CACHE_CONTROL], "no-cache");
@@ -342,7 +341,11 @@ mod tests {
         );
         assert_eq!(gz.headers()[header::CONTENT_ENCODING], "gzip");
         let gz_body = body_of(gz).await;
-        assert!(gz_body.len() < plain_len / 4, "{} vs {plain_len}", gz_body.len());
+        assert!(
+            gz_body.len() < plain_len / 4,
+            "{} vs {plain_len}",
+            gz_body.len()
+        );
         // Real gzip stream that round-trips to the asset.
         let mut decoder = flate2::read::GzDecoder::new(&gz_body[..]);
         let mut round_trip = Vec::new();
@@ -352,8 +355,7 @@ mod tests {
 
     #[tokio::test]
     async fn cold_304_skips_compression_and_warm_populates() {
-        let unique: Cow<'static, [u8]> =
-            Cow::Owned("cold-304-probe ".repeat(300).into_bytes());
+        let unique: Cow<'static, [u8]> = Cow::Owned("cold-304-probe ".repeat(300).into_bytes());
         assert!(!cache_contains(&unique));
         let hash: String = Sha256::digest(&unique)
             .iter()
@@ -411,14 +413,16 @@ mod tests {
         assert!(body_of(revalidated).await.is_empty());
 
         // Weak form and `*` also match; a stale (pre-update) ETag does not.
-        for candidate in [format!("W/{etag}"), "*".to_string(),
-                          format!("\"other\", {etag}")] {
+        for candidate in [
+            format!("W/{etag}"),
+            "*".to_string(),
+            format!("\"other\", {etag}"),
+        ] {
             let hit = respond(
                 big_js(),
                 mime_for("panel.js"),
                 StatusCode::OK,
-                &headers(&[("accept-encoding", "gzip"),
-                           ("if-none-match", &candidate)]),
+                &headers(&[("accept-encoding", "gzip"), ("if-none-match", &candidate)]),
             );
             assert_eq!(hit.status(), StatusCode::NOT_MODIFIED, "{candidate}");
         }
@@ -426,16 +430,25 @@ mod tests {
             big_js(),
             mime_for("panel.js"),
             StatusCode::OK,
-            &headers(&[("accept-encoding", "gzip"),
-                       ("if-none-match", "\"0000-gz\"")]),
+            &headers(&[
+                ("accept-encoding", "gzip"),
+                ("if-none-match", "\"0000-gz\""),
+            ]),
         );
         assert_eq!(stale.status(), StatusCode::OK);
 
         // Identity variant has a different ETag and does not 304 on the
         // gzip validator (and vice versa).
-        let identity = respond(big_js(), mime_for("panel.js"), StatusCode::OK, &headers(&[]));
-        let identity_etag =
-            identity.headers()[header::ETAG].to_str().unwrap().to_string();
+        let identity = respond(
+            big_js(),
+            mime_for("panel.js"),
+            StatusCode::OK,
+            &headers(&[]),
+        );
+        let identity_etag = identity.headers()[header::ETAG]
+            .to_str()
+            .unwrap()
+            .to_string();
         assert_ne!(identity_etag, etag);
         let crossed = respond(
             big_js(),
@@ -514,17 +527,22 @@ mod tests {
             rel_path("/panel.js").unwrap(),
             std::path::PathBuf::from("panel.js")
         );
-        for bad in ["/../storage/state.json", "/%2e%2e/storage/state.json",
-                    "/vendor/../../secret", "/..\\secret", "/", "/./panel.js",
-                    "/panel.js%00.png"] {
+        for bad in [
+            "/../storage/state.json",
+            "/%2e%2e/storage/state.json",
+            "/vendor/../../secret",
+            "/..\\secret",
+            "/",
+            "/./panel.js",
+            "/panel.js%00.png",
+        ] {
             assert!(rel_path(bad).is_none(), "{bad}");
         }
     }
 
     #[test]
     fn disk_file_stays_inside_web_root() {
-        let base = std::env::temp_dir()
-            .join(format!("mp-static-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("mp-static-{}", std::process::id()));
         let web = base.join("web");
         std::fs::create_dir_all(&web).unwrap();
         std::fs::write(web.join("a.js"), "x").unwrap();
@@ -534,8 +552,7 @@ mod tests {
         assert!(disk_file(&web, std::path::Path::new("../secret.txt")).is_none());
         #[cfg(unix)]
         {
-            std::os::unix::fs::symlink(base.join("secret.txt"), web.join("link.txt"))
-                .unwrap();
+            std::os::unix::fs::symlink(base.join("secret.txt"), web.join("link.txt")).unwrap();
             assert!(disk_file(&web, std::path::Path::new("link.txt")).is_none());
         }
         let _ = std::fs::remove_dir_all(&base);

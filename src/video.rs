@@ -2,15 +2,25 @@
 //! Success and stale-session guards return the raw state, no wrapper.
 
 use crate::{ops::stop_video, timeline, AppState};
-use axum::{body::Bytes, extract::State, http::StatusCode, response::{IntoResponse, Response}, Json};
+use axum::{
+    body::Bytes,
+    extract::State,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    Json,
+};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
 fn error(message: &str, code: &str, source_id: &str) -> Response {
-    (StatusCode::BAD_REQUEST, Json(json!({
-        "ok": false, "error": message, "errorCode": code,
-        "code": code, "field": "media", "sourceId": source_id,
-    }))).into_response()
+    (
+        StatusCode::BAD_REQUEST,
+        Json(json!({
+            "ok": false, "error": message, "errorCode": code,
+            "code": code, "field": "media", "sourceId": source_id,
+        })),
+    )
+        .into_response()
 }
 
 fn text(value: &Value) -> String {
@@ -22,11 +32,7 @@ fn number(value: &Value) -> f64 {
 }
 
 fn guid() -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    format!("{:032x}", nanos ^ (std::process::id() as u128) << 64)
+    crate::ids::guid()
 }
 
 /// Test-MediaUrl (Media.ps1): `/cache/...` must be a real file under
@@ -35,7 +41,9 @@ fn guid() -> String {
 fn valid_media_url(root: &std::path::Path, url: &str) -> bool {
     if let Some(rest) = url.strip_prefix("/cache/") {
         if rest.is_empty()
-            || !rest.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | '-'))
+            || !rest
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | '-'))
             || rest.split('/').any(|part| part == ".." || part.is_empty())
         {
             return false;
@@ -53,14 +61,22 @@ fn valid_media_url(root: &std::path::Path, url: &str) -> bool {
 }
 
 fn written_language(state: &Value) -> &'static str {
-    if state["settings"]["sourceLanguage"] == "en" { "E" } else { "T" }
+    if state["settings"]["sourceLanguage"] == "en" {
+        "E"
+    } else {
+        "T"
+    }
 }
 
 fn find_reference<'a>(state: &'a Value, body: &Value) -> Option<&'a Value> {
     let id = text(&body["id"]);
     let source_id = text(&body["sourceId"]);
-    let items = state["mediaItems"].as_array().into_iter().flatten()
-        .chain(state["meeting"]["mediaLibrary"].as_array().into_iter().flatten());
+    let items = state["mediaItems"].as_array().into_iter().flatten().chain(
+        state["meeting"]["mediaLibrary"]
+            .as_array()
+            .into_iter()
+            .flatten(),
+    );
     items.filter(|item| item.is_object()).find(|item| {
         (!id.is_empty() && text(&item["id"]) == id)
             || (!source_id.is_empty() && text(&item["sourceId"]) == source_id)
@@ -97,8 +113,10 @@ fn playback_error(media_type: &str) -> (&'static str, &'static str) {
         ("Não foi possível exibir esta imagem. O arquivo pode estar danificado ou ser grande demais. Escolha outra imagem.",
          "imageDisplayFailed")
     } else {
-        ("Não foi possível reproduzir este vídeo. Verifique o arquivo, o formato e a conexão.",
-         "mediaPlaybackFailed")
+        (
+            "Não foi possível reproduzir este vídeo. Verifique o arquivo, o formato e a conexão.",
+            "mediaPlaybackFailed",
+        )
     }
 }
 
@@ -136,16 +154,24 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
     let session = text(&body["sessionId"]);
 
     // Stale-session guard: silent 200 with unchanged state.
-    if matches!(action.as_str(), "stop" | "setTitle" | "pause" | "resume" | "seek" | "volume")
-        && !session.is_empty() && session != text(&video["sessionId"]) {
+    if matches!(
+        action.as_str(),
+        "stop" | "setTitle" | "pause" | "resume" | "seek" | "volume"
+    ) && !session.is_empty()
+        && session != text(&video["sessionId"])
+    {
         return Json(current).into_response();
     }
     if matches!(action.as_str(), "sync" | "ended" | "error") {
         // sync/ended are video-only; error must also accept images, or a
         // corrupt image leaves the overlay blank while the panel still
         // says "image on air" (dead screen, no plain-language warning).
-        let stale = telemetry_stale(video, &action, &session,
-            body["commandRevision"].as_i64().unwrap_or(0));
+        let stale = telemetry_stale(
+            video,
+            &action,
+            &session,
+            body["commandRevision"].as_i64().unwrap_or(0),
+        );
         // Only the elected audio owner reports position/end: a muted
         // follower overlay (or the muted panel) must never fight the
         // owner's clock or close the segment. Overlay reports carry
@@ -162,14 +188,19 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         } else {
             owner_client
         };
-        let is_owner = (source == "panel" && owner_client == "panel")
-            || (source == "overlay" && !source_client.is_empty()
+        let is_owner = (source == "panel"
+            && (owner_client == "panel"
+                || (!source_client.is_empty()
+                    && source_client == owner_client
+                    && crate::events::is_panel_client(&source_client))))
+            || (source == "overlay"
+                && !source_client.is_empty()
                 && source_client == owner_client
                 && crate::events::is_overlay_client(&source_client));
-        let image_error = action == "error" && video["mediaType"] == "image"
+        let image_error = action == "error"
+            && video["mediaType"] == "image"
             && (source.is_empty()
-                || (source == "overlay"
-                    && crate::events::is_overlay_client(&source_client)));
+                || (source == "overlay" && crate::events::is_overlay_client(&source_client)));
         if stale || !(is_owner || image_error) {
             return Json(current).into_response();
         }
@@ -180,7 +211,8 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         if matches!(action.as_str(), "sync" | "ended") {
             let now_ms = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as i64).unwrap_or(0);
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
             if !telemetry_position_plausible(video, number(&body["currentTime"]), now_ms) {
                 return Json(current).into_response();
             }
@@ -197,7 +229,8 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         // (the panel then seeks back and the song repeats). Real
         // positions never regress seconds without a seek command,
         // and a seek command already moved state currentTime.
-        if action == "sync" && video["playing"] == true
+        if action == "sync"
+            && video["playing"] == true
             && number(&body["currentTime"]) + 2.0 < number(&video["currentTime"])
         {
             return Json(current).into_response();
@@ -205,42 +238,58 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         if action == "sync" {
             // Telemetry only (Media.ps1): update position/status in place,
             // no revision bump, no save. Discarding it left the panel
-            // preview (mini + maximized) frozen at 0:00.
+            // preview (mini + maximized) frozen at 0:00. NET-01: the
+            // reply is a small ack, not the whole state — senders ignore
+            // it and state flows over SSE.
             let session_id = session.clone();
             let command_revision = body["commandRevision"].as_i64().unwrap_or(0);
             let duration = number(&body["duration"]).max(0.0);
             let mut current_time = number(&body["currentTime"]).max(0.0);
-            if duration > 0.0 { current_time = current_time.min(duration); }
+            if duration > 0.0 {
+                current_time = current_time.min(duration);
+            }
             let status = text(&body["status"]);
-            let state = app.store.update_quiet(|state| {
-                let video = &mut state["overlay"]["video"];
-                if text(&video["sessionId"]) != session_id
-                    || video["commandRevision"].as_i64().unwrap_or(0) != command_revision {
-                    return;
-                }
-                video["currentTime"] = json!(current_time);
-                if duration > 0.0 { video["duration"] = json!(duration); }
-                video["status"] = json!(status);
-                video["observedStatus"] = json!(status);
-                video["telemetryAt"] = json!(std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_millis() as i64).unwrap_or(0));
-            }).await;
-            return Json(state).into_response();
+            let state = app
+                .store
+                .update_quiet(|state| {
+                    let video = &mut state["overlay"]["video"];
+                    if text(&video["sessionId"]) != session_id
+                        || video["commandRevision"].as_i64().unwrap_or(0) != command_revision
+                    {
+                        return;
+                    }
+                    video["currentTime"] = json!(current_time);
+                    if duration > 0.0 {
+                        video["duration"] = json!(duration);
+                    }
+                    video["status"] = json!(status);
+                    video["observedStatus"] = json!(status);
+                    video["telemetryAt"] = json!(std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis() as i64)
+                        .unwrap_or(0));
+                })
+                .await;
+            return Json(json!({"ok": true, "revision": state["revision"]}))
+                .into_response();
         }
         if action == "error" {
             // Idempotent inside the lock: repeats of the same session's
             // error return the state untouched (no bump, no persist).
             let session_id = session.clone();
             let command_revision = body["commandRevision"].as_i64().unwrap_or(0);
-            let (state, _) = app.store.update_if(|state| {
-                let video = &mut state["overlay"]["video"];
-                if text(&video["sessionId"]) != session_id
-                    || video["commandRevision"].as_i64().unwrap_or(0) != command_revision {
-                    return false;
-                }
-                apply_playback_error(video)
-            }).await;
+            let (state, _) = app
+                .store
+                .update_if(|state| {
+                    let video = &mut state["overlay"]["video"];
+                    if text(&video["sessionId"]) != session_id
+                        || video["commandRevision"].as_i64().unwrap_or(0) != command_revision
+                    {
+                        return false;
+                    }
+                    apply_playback_error(video)
+                })
+                .await;
             return Json(state).into_response();
         }
     }
@@ -255,15 +304,30 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(20))
             .user_agent(concat!("MeetingPanel/", env!("CARGO_PKG_VERSION")))
-            .build().unwrap_or_default();
-        let quality = current["settings"]["videoQuality"].as_str().unwrap_or("720p").to_string();
-        return match crate::refresh::resolve_lank(&client, &url, written_language(&current), &quality).await {
+            .build()
+            .unwrap_or_default();
+        let quality = current["settings"]["videoQuality"]
+            .as_str()
+            .unwrap_or("720p")
+            .to_string();
+        return match crate::refresh::resolve_lank(
+            &client,
+            &url,
+            written_language(&current),
+            &quality,
+        )
+        .await
+        {
             Some(resolved) => Json(json!({"ok": true, "resolved": {
                 "url": resolved.url, "poster": resolved.poster,
                 "duration": resolved.duration, "title": resolved.title
-            }})).into_response(),
-            None => error("Não foi possível resolver esse vídeo JW no idioma selecionado.",
-                "mediaInvalid", &source_id),
+            }}))
+            .into_response(),
+            None => error(
+                "Não foi possível resolver esse vídeo JW no idioma selecionado.",
+                "mediaInvalid",
+                &source_id,
+            ),
         };
     }
 
@@ -273,62 +337,102 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
     if action == "play" {
         let reference = find_reference(&current, &body).cloned();
         let field = |name: &str| -> String {
-            reference.as_ref().map(|r| text(&r[name])).filter(|v| !v.is_empty())
+            reference
+                .as_ref()
+                .map(|r| text(&r[name]))
+                .filter(|v| !v.is_empty())
                 .unwrap_or_else(|| text(&body[name]))
         };
-        let mut url = reference.as_ref().map(|r| text(&r["url"]))
-            .filter(|v| !v.is_empty()).unwrap_or_else(|| text(&body["url"]));
+        let mut url = reference
+            .as_ref()
+            .map(|r| text(&r["url"]))
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| text(&body["url"]));
         if !valid_media_url(&app.root, &url) {
-            return error("Selecione uma mídia válida antes de exibir.", "mediaInvalid", &source_id);
+            return error(
+                "Selecione uma mídia válida antes de exibir.",
+                "mediaInvalid",
+                &source_id,
+            );
         }
         // Prefer the copy saved on this computer: exact URL, canonical
         // URL, same item id in a download sidecar, or the same video
         // downloaded at another quality. Local always beats online.
-        let canonical = reference.as_ref().map(|r| text(&r["canonicalUrl"]))
+        let canonical = reference
+            .as_ref()
+            .map(|r| text(&r["canonicalUrl"]))
             .unwrap_or_default();
-        let local_url = reference.as_ref().map(|r| text(&r["localUrl"]))
+        let local_url = reference
+            .as_ref()
+            .map(|r| text(&r["localUrl"]))
             .filter(|v| valid_media_url(&app.root, v));
-        if let Some(local) = local_url.or_else(|| crate::download::local_media_for(
-            &app.root, &[&url, &canonical], &source_id,
-        )) {
+        if let Some(local) = local_url.or_else(|| {
+            crate::download::local_media_for(&app.root, &[&url, &canonical], &source_id)
+        }) {
             url = local;
         }
         let mut title = field("title");
         let mut poster = field("poster");
-        let mut duration = reference.as_ref()
+        let mut duration = reference
+            .as_ref()
             .map(|r| number(&r["duration"]).max(number(&r["Duration"])))
             .filter(|v| *v > 0.0)
             .unwrap_or_else(|| number(&body["duration"]).max(number(&body["Duration"])));
         // Finder link (jw.org ...?lank=pub-...) resolves to the direct file;
         // a malformed lank is an error, never a playable page.
-        let finder_link = reqwest::Url::parse(&url).map(|parsed| {
-            parsed.host_str().map(|host| host == "jw.org" || host.ends_with(".jw.org"))
-                .unwrap_or(false)
-                && parsed.query_pairs().any(|(key, _)| key == "lank")
-        }).unwrap_or(false);
+        let finder_link = reqwest::Url::parse(&url)
+            .map(|parsed| {
+                parsed
+                    .host_str()
+                    .map(|host| host == "jw.org" || host.ends_with(".jw.org"))
+                    .unwrap_or(false)
+                    && parsed.query_pairs().any(|(key, _)| key == "lank")
+            })
+            .unwrap_or(false);
         if finder_link {
             let client = reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(20))
                 .user_agent(concat!("MeetingPanel/", env!("CARGO_PKG_VERSION")))
-                .build().unwrap_or_default();
-            let quality = current["settings"]["videoQuality"].as_str().unwrap_or("720p").to_string();
-            match crate::refresh::resolve_lank(&client, &url, written_language(&current), &quality).await {
+                .build()
+                .unwrap_or_default();
+            let quality = current["settings"]["videoQuality"]
+                .as_str()
+                .unwrap_or("720p")
+                .to_string();
+            match crate::refresh::resolve_lank(&client, &url, written_language(&current), &quality)
+                .await
+            {
                 Some(resolved) => {
                     url = crate::download::local_media_for(
-                        &app.root, &[&resolved.url, &canonical], &source_id,
-                    ).unwrap_or(resolved.url);
+                        &app.root,
+                        &[&resolved.url, &canonical],
+                        &source_id,
+                    )
+                    .unwrap_or(resolved.url);
                     duration = resolved.duration;
-                    if title.is_empty() { title = resolved.title; }
-                    if poster.is_empty() { poster = resolved.poster; }
+                    if title.is_empty() {
+                        title = resolved.title;
+                    }
+                    if poster.is_empty() {
+                        poster = resolved.poster;
+                    }
                 }
-                None => return error(
-                    "Não foi possível resolver esse vídeo JW no idioma selecionado.",
-                    "mediaInvalid", &source_id),
+                None => {
+                    return error(
+                        "Não foi possível resolver esse vídeo JW no idioma selecionado.",
+                        "mediaInvalid",
+                        &source_id,
+                    )
+                }
             }
         }
         play_media = reference.clone().unwrap_or_else(|| body.clone());
         let section = field("sectionKey");
-        let media_type = if field("type") == "image" { "image" } else { "video" };
+        let media_type = if field("type") == "image" {
+            "image"
+        } else {
+            "video"
+        };
         play = Some(json!({
             "url": url,
             "title": title,
@@ -370,75 +474,100 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
             return error("Nenhuma mídia está em exibição.", "", &source_id);
         }
         "pause" | "resume" | "seek" | "volume" if text(&video["url"]).is_empty() => {
-            return error("Nenhum vídeo foi selecionado.", "noVideoSelected", &source_id);
+            return error(
+                "Nenhum vídeo foi selecionado.",
+                "noVideoSelected",
+                &source_id,
+            );
         }
         "setTitle" | "pause" | "resume" | "seek" | "volume" => {}
-        _ => return error("Comando de vídeo inválido.", "invalidVideoCommand", &source_id),
+        _ => {
+            return error(
+                "Comando de vídeo inválido.",
+                "invalidVideoCommand",
+                &source_id,
+            )
+        }
     }
 
-    let state = app.store.update(|state| {
-        match action.as_str() {
-            "play" => {
-                let new_video = play.clone().unwrap_or(json!({}));
-                let media_type = text(&new_video["mediaType"]);
-                state["overlay"]["video"] = new_video;
-                timeline::set_automatic_media(
-                    state, &play_media, crate::clock::steady_now(), &guid(),
-                );
-                state["overlay"]["visible"] = json!(true);
-                state["overlay"]["mode"] = json!(if media_type == "image" { "image" } else { "video" });
-                state["overlay"]["activeSpeakerIndices"] = json!([]);
-            }
-            "stop" | "ended" => {
-                // Close song segment before video state is wiped.
-                let video_before = state["overlay"]["video"].clone();
-                timeline::close_song_media(
-                    state, &video_before, action == "ended",
-                    crate::clock::steady_now(),
-                );
-                stop_video(state);
-            }
-            "error" => {
-                apply_playback_error(&mut state["overlay"]["video"]);
-            }
-            "setTitle" => {
-                let v = &mut state["overlay"]["video"];
-                let show = v["mediaType"] == "image" && body["visible"].as_bool().unwrap_or(false);
-                v["showTitle"] = json!(show);
-                v["commandRevision"] = json!(v["commandRevision"].as_i64().unwrap_or(0) + 1);
-            }
-            _ => {
-                let v = &mut state["overlay"]["video"];
-                match action.as_str() {
-                    "pause" => {
-                        v["playing"] = json!(false);
-                        v["desiredPlaying"] = json!(false);
-                        v["status"] = json!("paused");
-                    }
-                    "resume" => {
-                        v["playing"] = json!(true);
-                        v["desiredPlaying"] = json!(true);
-                        v["status"] = json!("loading");
-                        v["error"] = json!("");
-                        v["errorCode"] = json!("");
-                    }
-                    "volume" => {
-                        v["volume"] = json!(number(&body["volume"]).clamp(0.0, 100.0));
-                    }
-                    "seek" => {
-                        let mut position = number(&body["position"]).max(0.0);
-                        let duration = number(&v["duration"]);
-                        if duration > 0.0 { position = position.min(duration); }
-                        v["currentTime"] = json!(position);
-                        v["seekPosition"] = json!(position);
-                        v["seekRevision"] = json!(v["seekRevision"].as_i64().unwrap_or(0) + 1);
-                    }
-                    _ => {}
+    let state = app
+        .store
+        .update(|state| {
+            match action.as_str() {
+                "play" => {
+                    let new_video = play.clone().unwrap_or(json!({}));
+                    let media_type = text(&new_video["mediaType"]);
+                    state["overlay"]["video"] = new_video;
+                    timeline::set_automatic_media(
+                        state,
+                        &play_media,
+                        crate::clock::steady_now(),
+                        &guid(),
+                    );
+                    state["overlay"]["visible"] = json!(true);
+                    state["overlay"]["mode"] = json!(if media_type == "image" {
+                        "image"
+                    } else {
+                        "video"
+                    });
+                    state["overlay"]["activeSpeakerIndices"] = json!([]);
                 }
-                v["commandRevision"] = json!(v["commandRevision"].as_i64().unwrap_or(0) + 1);
+                "stop" | "ended" => {
+                    // Close song segment before video state is wiped.
+                    let video_before = state["overlay"]["video"].clone();
+                    timeline::close_song_media(
+                        state,
+                        &video_before,
+                        action == "ended",
+                        crate::clock::steady_now(),
+                    );
+                    stop_video(state);
+                }
+                "error" => {
+                    apply_playback_error(&mut state["overlay"]["video"]);
+                }
+                "setTitle" => {
+                    let v = &mut state["overlay"]["video"];
+                    let show =
+                        v["mediaType"] == "image" && body["visible"].as_bool().unwrap_or(false);
+                    v["showTitle"] = json!(show);
+                    v["commandRevision"] = json!(v["commandRevision"].as_i64().unwrap_or(0) + 1);
+                }
+                _ => {
+                    let v = &mut state["overlay"]["video"];
+                    match action.as_str() {
+                        "pause" => {
+                            v["playing"] = json!(false);
+                            v["desiredPlaying"] = json!(false);
+                            v["status"] = json!("paused");
+                        }
+                        "resume" => {
+                            v["playing"] = json!(true);
+                            v["desiredPlaying"] = json!(true);
+                            v["status"] = json!("loading");
+                            v["error"] = json!("");
+                            v["errorCode"] = json!("");
+                        }
+                        "volume" => {
+                            v["volume"] = json!(number(&body["volume"]).clamp(0.0, 100.0));
+                        }
+                        "seek" => {
+                            let mut position = number(&body["position"]).max(0.0);
+                            let duration = number(&v["duration"]);
+                            if duration > 0.0 {
+                                position = position.min(duration);
+                            }
+                            v["currentTime"] = json!(position);
+                            v["seekPosition"] = json!(position);
+                            v["seekRevision"] = json!(v["seekRevision"].as_i64().unwrap_or(0) + 1);
+                        }
+                        _ => {}
+                    }
+                    v["commandRevision"] = json!(v["commandRevision"].as_i64().unwrap_or(0) + 1);
+                }
             }
-        }
-    }).await;
+        })
+        .await;
     Json(state).into_response()
 }
 

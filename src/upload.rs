@@ -33,7 +33,11 @@ const MAX_BYTES: u64 = 2_147_483_648; // 2 GiB (video)
 const MAX_IMAGE_BYTES: u64 = 134_217_728; // 128 MiB
 
 fn limit_for(is_image: bool) -> u64 {
-    if is_image { MAX_IMAGE_BYTES } else { MAX_BYTES }
+    if is_image {
+        MAX_IMAGE_BYTES
+    } else {
+        MAX_BYTES
+    }
 }
 const VIDEO_EXTS: &[&str] = &[".mp4", ".m4v", ".webm", ".ogv", ".ogg"];
 const IMAGE_EXTS: &[&str] = &[".jpg", ".jpeg", ".png", ".webp", ".gif"];
@@ -41,21 +45,15 @@ const IMAGE_EXTS: &[&str] = &[".jpg", ".jpeg", ".png", ".webp", ".gif"];
 const SIGNATURE_BYTES: usize = 12;
 
 fn error(message: &str) -> Response {
-    (StatusCode::BAD_REQUEST, Json(json!({"ok": false, "error": message, "errorCode": crate::error_code(message)})))
+    (
+        StatusCode::BAD_REQUEST,
+        Json(json!({"ok": false, "error": message, "errorCode": crate::error_code(message)})),
+    )
         .into_response()
 }
 
 fn guid() -> String {
-    // CSPRNG (getrandom): unpredictable names, no time/pid leakage.
-    let mut bytes = [0u8; 16];
-    if getrandom::fill(&mut bytes).is_err() {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        bytes = (nanos ^ (std::process::id() as u128) << 64).to_be_bytes();
-    }
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    crate::ids::guid()
 }
 
 /// Signature kind from the first bytes, mirroring Get-FileSignatureKind.
@@ -99,13 +97,21 @@ async fn target_location(app: &AppState) -> (PathBuf, String) {
             .chars()
             .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
             .collect();
-        let language = if language.is_empty() { "pt".to_string() } else { language };
+        let language = if language.is_empty() {
+            "pt".to_string()
+        } else {
+            language
+        };
         let mode = state["settings"]["meetingMode"].as_str().unwrap_or("auto");
         let kind = match mode {
             "weekend" => "weekend",
             "midweek" => "midweek",
             _ => {
-                if crate::clock::is_weekend_now() { "weekend" } else { "midweek" }
+                if crate::clock::is_weekend_now() {
+                    "weekend"
+                } else {
+                    "midweek"
+                }
             }
         };
         let scope = format!("week-{year}-{week:02}/{language}/{kind}/manual");
@@ -176,7 +182,12 @@ async fn receive(app: Arc<AppState>, request: Request, media: bool) -> Response 
     let (safe_name, part_path, mut output) = loop {
         let safe_name = format!("{}{}", guid(), extension);
         let part_path = folder.join(format!("{safe_name}.part"));
-        match tokio::fs::OpenOptions::new().write(true).create_new(true).open(&part_path).await {
+        match tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&part_path)
+            .await
+        {
             Ok(file) => break (safe_name, part_path, file),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(_) => return error("Não foi possível gravar o arquivo enviado."),
@@ -290,6 +301,9 @@ mod tests {
         assert_eq!(signature_kind(b"\0\0\0\x18ftypmp42"), "video");
         // A video renamed .jpg (or image renamed .mp4) mismatches kind.
         assert_ne!(signature_kind(b"\0\0\0\x18ftypmp42"), "image");
-        assert_ne!(signature_kind(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]), "video");
+        assert_ne!(
+            signature_kind(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]),
+            "video"
+        );
     }
 }

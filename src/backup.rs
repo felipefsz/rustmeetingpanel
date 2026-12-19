@@ -39,6 +39,135 @@ pub(crate) fn backup_of(state: &Value) -> Value {
     })
 }
 
+/// Automatic rotating backups (docs/PLANO-B.md): profiles/settings/
+/// speakers/media metadata snapshot in `storage/backups/`, newest
+/// `AUTO_BACKUP_KEEP` kept. Written at boot, once a day while running
+/// and before every self-update apply (all channels — the pre-dev
+/// backup below only covered stable -> Teste/Alpha). Same shape as
+/// the manual export, so Configurações → Restaurar reads them as-is.
+/// Identical content to the newest one is skipped (boot loops and
+/// daily ticks must not rotate real history away).
+pub(crate) const AUTO_BACKUP_KEEP: usize = 7;
+
+fn auto_backup_dir(root: &std::path::Path) -> std::path::PathBuf {
+    root.join("storage/backups")
+}
+
+fn auto_backups(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(auto_backup_dir(root))
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| {
+                    path.file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| name.starts_with("auto-") && name.ends_with(".json"))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    // Oldest first by mtime: same-second suffixes (-2, -10) do not
+    // sort lexically, and rotation must drop the truly oldest.
+    files.sort_by_key(|path| {
+        std::fs::metadata(path)
+            .and_then(|meta| meta.modified())
+            .unwrap_or(std::time::SystemTime::UNIX_EPOCH)
+    });
+    files
+}
+
+/// Content identity ignoring the creation stamp: two snapshots of the
+/// same profiles/settings are the same backup.
+fn backup_content_key(backup: &Value) -> String {
+    let mut copy = backup.clone();
+    if let Some(object) = copy.as_object_mut() {
+        object.remove("createdAt");
+    }
+    copy.to_string()
+}
+
+/// Write one rotating backup; Ok(false) when identical to the newest.
+/// `reason` is a short tag in the file name (boot/daily/pre-update).
+pub(crate) fn write_auto_backup(
+    root: &std::path::Path,
+    state: &Value,
+    reason: &str,
+) -> std::io::Result<bool> {
+    let backup = backup_of(state);
+    if let Some(newest) = auto_backups(root).last() {
+        let same = std::fs::read_to_string(newest)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .is_some_and(|old| backup_content_key(&old) == backup_content_key(&backup));
+        if same {
+            return Ok(false);
+        }
+    }
+    let dir = auto_backup_dir(root);
+    std::fs::create_dir_all(&dir)?;
+    let stamp = crate::clock::now().strftime("%Y%m%d-%H%M%S").to_string();
+    let reason: String = reason
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .take(24)
+        .collect();
+    // Same-second writes (boot + pre-update) get a suffix, never an
+    // overwrite of the snapshot taken moments before.
+    let mut path = dir.join(format!("auto-{stamp}-{reason}.json"));
+    let mut suffix = 2;
+    while path.exists() {
+        path = dir.join(format!("auto-{stamp}-{reason}-{suffix}.json"));
+        suffix += 1;
+    }
+    let tmp = dir.join(format!(".{}.tmp", path.file_name().unwrap().to_string_lossy()));
+    std::fs::write(
+        &tmp,
+        serde_json::to_string_pretty(&backup).unwrap_or_default(),
+    )?;
+    std::fs::rename(&tmp, &path)?;
+    let files = auto_backups(root);
+    if files.len() > AUTO_BACKUP_KEEP {
+        for old in &files[..files.len() - AUTO_BACKUP_KEEP] {
+            let _ = std::fs::remove_file(old);
+        }
+    }
+    Ok(true)
+}
+
+/// Newest automatic backup file name, for diagnostics/PLANO-B.
+pub(crate) fn newest_auto_backup(root: &std::path::Path) -> Option<String> {
+    auto_backups(root)
+        .last()
+        .and_then(|path| path.file_name().map(|n| n.to_string_lossy().into_owned()))
+}
+
+/// Boot + daily automatic backup. Failures only log: a full disk must
+/// never block the meeting (pre-update is the fail-closed caller).
+pub fn spawn_auto_backup(app: Arc<AppState>) {
+    tokio::spawn(async move {
+        loop {
+            let state = app.store.snapshot().await;
+            let root = app.root.clone();
+            let reason = if newest_auto_backup(&root).is_none() {
+                "boot"
+            } else {
+                "daily"
+            };
+            let result =
+                tokio::task::spawn_blocking(move || write_auto_backup(&root, &state, reason))
+                    .await;
+            if let Ok(Err(error)) = result {
+                crate::log_line(
+                    &app.root,
+                    &format!("backup automático falhou ({error}); seguindo sem ele."),
+                );
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(24 * 60 * 60)).await;
+        }
+    });
+}
+
 /// Backup written before the first non-stable apply (Teste or Alpha)
 /// coming from a stable install, so returning to stable never depends
 /// on the test build behaving. Written once: later non-stable applies
@@ -53,8 +182,7 @@ fn pre_dev_backup_is_valid(path: &std::path::Path) -> bool {
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .is_some_and(|backup| {
-            valid_backup(&backup)
-                && backup["settings"]["updateChannel"].as_str() == Some("stable")
+            valid_backup(&backup) && backup["settings"]["updateChannel"].as_str() == Some("stable")
         })
 }
 
@@ -80,7 +208,10 @@ pub(crate) fn write_pre_dev_backup(root: &std::path::Path, state: &Value) -> std
         settings.insert("updateChannel".into(), json!("stable"));
     }
     let tmp = runtime.join("pre-dev-backup.json.tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(&backup_of(&state)).unwrap_or_default())?;
+    std::fs::write(
+        &tmp,
+        serde_json::to_string_pretty(&backup_of(&state)).unwrap_or_default(),
+    )?;
     std::fs::rename(&tmp, runtime.join("pre-dev-backup.json"))
 }
 
@@ -107,13 +238,17 @@ pub async fn cache_prune(State(app): State<Arc<AppState>>) -> Response {
         let report = crate::weekcache::prune_for_state_report(&root, &state);
         let after = crate::weekcache::cache_bytes(&root);
         (report, after)
-    }).await.unwrap_or_default();
+    })
+    .await
+    .unwrap_or_default();
     if !report.is_empty() {
         let report = report.clone();
-        app.store.update(|state| {
-            crate::weekcache::drop_media_items(state, &report.expired_ids);
-            crate::weekcache::push_notification(state, report.notification());
-        }).await;
+        app.store
+            .update(|state| {
+                crate::weekcache::drop_media_items(state, &report.expired_ids);
+                crate::weekcache::push_notification(state, report.notification());
+            })
+            .await;
     }
     Json(json!({
         "ok": true,
@@ -181,7 +316,11 @@ pub async fn restore(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         Ok(value) => value,
         Err(_) => return error("Este arquivo não é um backup válido do Meeting Panel; nada foi alterado. Confira se é o arquivo exportado em Configurações → Restaurar."),
     };
-    let backup = if body["backup"].is_object() { &body["backup"] } else { &body };
+    let backup = if body["backup"].is_object() {
+        &body["backup"]
+    } else {
+        &body
+    };
     if !valid_backup(backup) || sanitized_settings(backup).is_none() {
         return error("Este arquivo não é um backup válido do Meeting Panel; nada foi alterado. Confira se é o arquivo exportado em Configurações → Restaurar.");
     }
@@ -209,10 +348,13 @@ pub async fn restore(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
     if !reasons.is_empty() && body["confirmLive"] != json!(true) {
         return (
             StatusCode::CONFLICT,
-            Json(json!({"ok": false, "code": "liveMeeting", "errorCode": "liveMeeting",
+            Json(
+                json!({"ok": false, "code": "liveMeeting", "errorCode": "liveMeeting",
                 "reasons": reasons,
-                "error": "Há uma reunião em andamento. Confirme para restaurar mesmo assim."})),
-        ).into_response();
+                "error": "Há uma reunião em andamento. Confirme para restaurar mesmo assim."}),
+            ),
+        )
+            .into_response();
     }
     let is_undo = body["undo"] == json!(true);
     // Undo point: current state as a backup, before touching anything.
@@ -294,13 +436,20 @@ pub async fn undo_restore(State(app): State<Arc<AppState>>) -> Response {
 pub async fn diagnostics(State(app): State<Arc<AppState>>) -> Response {
     let state = app.store.snapshot().await;
     let root = app.root.clone();
-    let cache = tokio::task::spawn_blocking(move || {
-        crate::weekcache::cache_bytes(&root)
-    }).await.unwrap_or(0);
-    let quota = state["settings"]["cacheMaxGb"].as_i64().unwrap_or(8).clamp(2, 64) as u64
-        * 1024 * 1024 * 1024;
+    let cache = tokio::task::spawn_blocking(move || crate::weekcache::cache_bytes(&root))
+        .await
+        .unwrap_or(0);
+    let quota = state["settings"]["cacheMaxGb"]
+        .as_i64()
+        .unwrap_or(8)
+        .clamp(2, 64) as u64
+        * 1024
+        * 1024
+        * 1024;
+    let auto_backup =
+        newest_auto_backup(&app.root).unwrap_or_else(|| "nenhum ainda".to_string());
     let text = format!(
-        "Meeting Panel {}\nSistema: {}\nSemana ativa: {}-{:02}\nCache: {:.1} GB de {:.1} GB\nLAN: {}\nOBS: {}\n",
+        "Meeting Panel {}\nSistema: {}\nSemana ativa: {}-{:02}\nCache: {:.1} GB de {:.1} GB\nLAN: {}\nOBS: {}\nBackup automático: storage/backups/{auto_backup}\n",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         state["meeting"]["year"].as_i64().unwrap_or(0),
@@ -329,45 +478,106 @@ mod tests {
 
     #[test]
     fn pre_dev_backup_is_atomic_and_restores_to_stable_channel() {
-        let root = std::env::temp_dir()
-            .join(format!("meetingpanel-pre-dev-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("meetingpanel-pre-dev-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let state = json!({"settings": {"updateChannel": "dev", "lanEnabled": true},
             "profiles": [], "activeProfileId": "p1", "mediaItems": [],
             "overlay": {"speakers": []}, "meetingHistory": []});
         write_pre_dev_backup(&root, &state).unwrap();
         let runtime = root.join("storage/runtime");
-        assert!(!runtime.join("pre-dev-backup.json.tmp").exists(), "sem tmp residual");
+        assert!(
+            !runtime.join("pre-dev-backup.json.tmp").exists(),
+            "sem tmp residual"
+        );
         let saved: Value = serde_json::from_str(
-            &std::fs::read_to_string(runtime.join("pre-dev-backup.json")).unwrap()).unwrap();
+            &std::fs::read_to_string(runtime.join("pre-dev-backup.json")).unwrap(),
+        )
+        .unwrap();
         assert!(valid_backup(&saved));
         assert_eq!(saved["settings"]["updateChannel"], "stable");
-        assert_eq!(saved["settings"]["lanEnabled"], true, "resto das settings intacto");
+        assert_eq!(
+            saved["settings"]["lanEnabled"], true,
+            "resto das settings intacto"
+        );
         // Later non-stable applies never overwrite the original backup.
         let later = json!({"settings": {"updateChannel": "alpha", "lanEnabled": false},
             "profiles": [], "activeProfileId": "p1", "mediaItems": [],
             "overlay": {"speakers": []}, "meetingHistory": []});
         write_pre_dev_backup(&root, &later).unwrap();
         let saved: Value = serde_json::from_str(
-            &std::fs::read_to_string(runtime.join("pre-dev-backup.json")).unwrap()).unwrap();
-        assert_eq!(saved["settings"]["lanEnabled"], true, "backup original preservado");
+            &std::fs::read_to_string(runtime.join("pre-dev-backup.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            saved["settings"]["lanEnabled"], true,
+            "backup original preservado"
+        );
         // A corrupt existing backup does not block a fresh snapshot:
         // it is rotated aside and replaced with the current state.
         std::fs::write(runtime.join("pre-dev-backup.json"), "{truncated").unwrap();
         write_pre_dev_backup(&root, &later).unwrap();
         let saved: Value = serde_json::from_str(
-            &std::fs::read_to_string(runtime.join("pre-dev-backup.json")).unwrap()).unwrap();
+            &std::fs::read_to_string(runtime.join("pre-dev-backup.json")).unwrap(),
+        )
+        .unwrap();
         assert!(valid_backup(&saved));
-        assert_eq!(saved["settings"]["lanEnabled"], false, "snapshot novo apos corrompido");
+        assert_eq!(
+            saved["settings"]["lanEnabled"], false,
+            "snapshot novo apos corrompido"
+        );
         assert_eq!(saved["settings"]["updateChannel"], "stable");
-        assert!(runtime.join("pre-dev-backup.invalid.json").exists(), "corrompido rotacionado");
+        assert!(
+            runtime.join("pre-dev-backup.invalid.json").exists(),
+            "corrompido rotacionado"
+        );
         // Returning to stable archives it; the next trip starts fresh.
         rotate_pre_dev_backup(&root).unwrap();
         assert!(!runtime.join("pre-dev-backup.json").exists());
         assert!(runtime.join("pre-dev-backup.returned.json").exists());
         rotate_pre_dev_backup(&root).unwrap(); // missing is fine
         write_pre_dev_backup(&root, &state).unwrap();
-        assert!(runtime.join("pre-dev-backup.json").exists(), "nova viagem, backup novo");
+        assert!(
+            runtime.join("pre-dev-backup.json").exists(),
+            "nova viagem, backup novo"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn auto_backup_rotates_dedupes_and_keeps_newest() {
+        let root = std::env::temp_dir().join(format!(
+            "mp-auto-backup-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let state = |name: &str| {
+            json!({"settings": {"lanEnabled": true},
+                "profiles": [{"id": "p1", "name": name}], "activeProfileId": "p1",
+                "mediaItems": [], "overlay": {"speakers": []}, "meetingHistory": []})
+        };
+        assert!(write_auto_backup(&root, &state("A"), "boot").unwrap());
+        // Identical content: skipped, history is not rotated away.
+        assert!(!write_auto_backup(&root, &state("A"), "daily").unwrap());
+        assert_eq!(auto_backups(&root).len(), 1);
+        for i in 0..(AUTO_BACKUP_KEEP + 3) {
+            assert!(write_auto_backup(&root, &state(&format!("P{i}")), "daily").unwrap());
+        }
+        let files = auto_backups(&root);
+        assert_eq!(files.len(), AUTO_BACKUP_KEEP, "rotação mantém os mais novos");
+        let newest: Value = serde_json::from_str(
+            &std::fs::read_to_string(files.last().unwrap()).unwrap(),
+        )
+        .unwrap();
+        assert!(valid_backup(&newest), "restaurável pelo caminho normal");
+        assert_eq!(
+            newest["profiles"][0]["name"],
+            format!("P{}", AUTO_BACKUP_KEEP + 2)
+        );
+        assert!(newest_auto_backup(&root).is_some());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -377,7 +587,10 @@ mod tests {
             "mediaItems": [], "overlay": {"speakers": []}}));
         assert!(valid_backup(&backup));
         let settings = sanitized_settings(&backup).unwrap();
-        assert!(settings.get("reset").is_none(), "reset nunca viaja no backup");
+        assert!(
+            settings.get("reset").is_none(),
+            "reset nunca viaja no backup"
+        );
         backup["settings"] = json!({"sourceLanguage": "xx"});
         assert!(sanitized_settings(&backup).is_none());
         backup["settings"] = json!({"sourceLanguage": "en"});
@@ -386,7 +599,10 @@ mod tests {
         // settings through settings_post, which never touches the OS
         // entry — enabling still needs the toggle in the app page.
         backup["settings"] = json!({"autostartEnabled": true});
-        assert_eq!(sanitized_settings(&backup).unwrap()["autostartEnabled"], json!(true));
+        assert_eq!(
+            sanitized_settings(&backup).unwrap()["autostartEnabled"],
+            json!(true)
+        );
         // Oversized/forged shapes fail closed.
         backup["mediaItems"] = json!(vec![json!({"x": "y".repeat(70_000)})]);
         assert!(!valid_backup(&backup));

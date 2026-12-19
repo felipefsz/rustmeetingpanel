@@ -32,6 +32,9 @@ RustSec, licenças e superfície de código.
 | `rusqlite` 0.44 (bundled, SQLite 3.55) | `userData.db` da playlist | **Manter**: é o binding consolidado; bundled evita depender de DLL do Windows. Custo: SQLite em C compilado no exe (parte do tamanho). Alternativa pura (`sqlite` crate) é menos consolidada — não vale o risco. |
 | `image` 0.25 (jpeg/png) | tema da capa | **Manter enxuto** (já `default-features=false`): decodificar JPEG/PNG na mão é risco de segurança; crate é o padrão. |
 | `reqwest` 0.12 (rustls, stream) | downloads JW/GitHub | **Manter**: ~12k★, async combina com tokio/axum, rustls puro (sem OpenSSL); feature `json` já removida (parse manual). `ureq` é mais leve mas bloqueante — com muitos call sites async e streaming, a troca piora o código. |
+| `slint` 1.19 (opcional, feature `native`) | janela desktop nativa sem WebView (`--native`) | **Adotar atrás de flag** (2026-12-19): features mínimas (std, backend-winit, renderer-software, accessibility, system-tray), fora do build padrão — exe padrão não linka Slint. Licença tripla; via royalty-free 2.0 com atribuição (`AboutSlint` + THIRD-PARTY-NOTICES), exceção revisada no `deny.toml`. Custo: `Cargo.lock` cresce com a árvore opcional mesmo sem compilar. |
+| `qrcode` 0.14 (opcional, feature `native`) | QR de pareamento na janela nativa | **Adotar atrás de flag** (2026-12-19): encoder pequeno e popular, MIT OR Apache-2.0 (já permitidas no `deny.toml`, sem exceção), `default-features=false` (sem image/svg; a matriz vira pixels no Slint). Alternativa era portar o gerador JS do vendor — mais código nosso para manter. |
+| `keepawake` 0.6 (`default-features=false`, sem a CLI) | wake lock enquanto reunião/OBS ativos (`keepawake.rs`, opt-out `keepAwakeEnabled`) | **Adotar** (2026-12-19): wrapper seguro do SO (Windows `SetThreadExecutionState`, Linux inibidor logind via zbus — já na árvore; `windows` 0.62 já estava), MIT, sem `unsafe` nosso. Alternativa era FFI próprio (proibido) ou `systemd-inhibit`/`powercfg` na mão (frágil). |
 | `tray-icon` 0.28/`tao` 0.38/`wry` 0.58 (Windows) | bandeja + janela do app | **Manter** (bump na v2.6.0): são as peças do Tauri (~114k★ o projeto; wry ~5k★, tao ~2,2k★, tray-icon ~0,4k★). Pouca estrela no tray-icon, mas é a implementação oficial do ecossistema Tauri — melhor que crate solta desconhecida. Se um dia for Tauri completo, essas três viram uma dep só. |
 
 ## Remoções feitas (2026-12-14)
@@ -57,12 +60,18 @@ o `futures-util` direto (já transitivo; remoção é cosmética).
 ## Supply chain — estado e lacunas
 
 - ✅ `Cargo.lock` versionado; CI roda `cargo audit` (RustSec) e clippy
-  `-D warnings`; `forbid(unsafe_code)` no crate.
+  `-D warnings`; `deny(unsafe_code)` no crate (allow só no código
+  gerado pela macro Slint, feature `native`). Atenção: o audit varre o
+  lock inteiro, incl. a árvore opcional do Slint (392→728 pacotes)
+  mesmo no build padrão, que não linka Slint.
 - ✅ TLS só rustls (sem OpenSSL); downloads com allowlist de host.
 - ✅ `deny.toml` criado: licenças permissivas, só crates.io
   (nada de git), duplicatas/unmaintained/yanked como warning.
-  O job `cargo deny` **existe no CI** (`.github/workflows/rust.yml`,
-  `EmbarkStudios/cargo-deny-action`).
+  ⚠️ O job `cargo deny` **não existe no CI** (conferido 2026-12-19:
+  `rust.yml` só tem build/test/clippy/audit, sem a feature `native` e
+  sem disparar em `deny.toml`/`tests/**`). Workflow só o Andrey cola:
+  falta job deny + `cargo check/clippy --features native` em
+  Windows+Linux antes de o modo nativo virar padrão.
 - ⚠️ `cargo audit` no CI sem `--deny warnings`: advisory
   "unmaintained" não quebra o build — decidir conscientemente.
 - ⚠️ Duplicatas na árvore (ex.: `base64` 0.22/0.23, `getrandom` 0.2 via

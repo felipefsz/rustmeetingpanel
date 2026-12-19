@@ -19,11 +19,19 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
         args: ["--autoplay-policy=no-user-gesture-required"]
     });
     const errors = [];
+    // Falha de rede do CDN de mídia é ambiente (sem internet no runner),
+    // não erro de página: filtra só esse host, pelo location da mensagem.
+    const collectConsole = message => {
+        if (message.type() !== "error") return;
+        const where = `${message.location()?.url || ""} ${message.text()}`;
+        if (/jw-cdn\.org/i.test(where) && /Failed to load resource|net::ERR_/i.test(message.text())) return;
+        errors.push(message.text());
+    };
     const externalRequests = [];
     try {
         const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
         page.on("pageerror", error => errors.push(error.message));
-        page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+        page.on("console", collectConsole);
         page.on("request", request => {
             if (/ui\.aceternity\.com/i.test(request.url())) externalRequests.push(request.url());
         });
@@ -76,33 +84,43 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
         assert(groupLayout.groups > 0, "Overview must render semantic group containers");
         assert.equal(groupLayout.looseHeadings, 0, "Grid headings must not be loose list children");
         assert.equal(groupLayout.groupedItems, true, "Every overview item must belong to a group container");
-        assert.equal(await page.evaluate(() => [...document.querySelectorAll("#mediaOverviewList [data-media-card-trigger]")].every(trigger => trigger.getAttribute("aria-controls") && document.getElementById(trigger.getAttribute("aria-controls")))), true);
+        assert.equal(await page.evaluate(() => [...document.querySelectorAll("#mediaOverviewList [data-media-card-trigger]")].every(trigger => trigger.getAttribute("aria-haspopup") === "dialog")), true);
 
+        // Detalhes é modal (imagem + descrição), não expansão inline:
+        // clique abre #mediaDetailsDialog por cima da visão geral e o
+        // Esc fecha só o modal, mantendo #mediaOverviewDialog aberto.
         const first = page.locator("#mediaOverviewList [data-media-card]:not([hidden])").first();
         await first.locator("[data-media-card-trigger]").click();
-        await page.waitForFunction(() => document.querySelector("#mediaOverviewList [data-media-card]:not([hidden]) [data-media-card-trigger]")?.getAttribute("aria-expanded") === "true");
-        assert.equal(await first.locator("[data-media-card-trigger]").getAttribute("aria-expanded"), "true");
-        const detailsId = await first.locator("[data-media-card-trigger]").getAttribute("aria-controls");
-        assert.equal(await page.locator(`#${detailsId}`).getAttribute("hidden"), null);
+        await page.waitForFunction(() => document.querySelector("#mediaDetailsDialog")?.open
+            && document.querySelector("#mediaOverviewDialog")?.open);
+        assert(await page.locator("#mediaDetailsDialog .media-overview-detail-row").count() > 0,
+            "Details modal must present structured metadata");
+        await page.keyboard.press("Escape");
+        await page.waitForFunction(() => !document.querySelector("#mediaDetailsDialog")?.open
+            && document.querySelector("#mediaOverviewDialog")?.open);
 
         const cardCount = await page.locator("#mediaOverviewList [data-media-card]:not([hidden])").count();
         if (cardCount > 1) {
             const second = page.locator("#mediaOverviewList [data-media-card]:not([hidden])").nth(1);
             await second.locator("[data-media-card-trigger]").click();
-            await page.waitForFunction(() => document.querySelectorAll("#mediaOverviewList [data-media-card] [data-media-card-trigger][aria-expanded=\"true\"]").length === 1);
-            assert.equal(await first.locator("[data-media-card-trigger]").getAttribute("aria-expanded"), "false");
-            assert.equal(await second.locator("[data-media-card-trigger]").getAttribute("aria-expanded"), "true");
+            await page.waitForFunction(() => document.querySelector("#mediaDetailsDialog")?.open);
+            await page.keyboard.press("Escape");
+            await page.waitForFunction(() => !document.querySelector("#mediaDetailsDialog")?.open
+                && document.querySelector("#mediaOverviewDialog")?.open);
         }
-        await page.keyboard.press("Escape");
-        await page.waitForFunction(() => document.querySelectorAll("#mediaOverviewList [data-media-card] [data-media-card-trigger][aria-expanded=\"true\"]").length === 0);
 
         const group = page.locator("#mediaOverviewList button.media-overview-group").first();
         if (await group.count()) {
             const before = await page.locator("#mediaOverviewList [data-media-card]:not([hidden])").count();
             await group.evaluate(element => element.click());
-            const afterCollapse = await page.locator("#mediaOverviewList [data-media-card]:not([hidden])").count();
-            assert(afterCollapse < before || before === 0, "A section header must collapse its cards");
+            // Colapso é animado (~400 ms): espera o fim, não lê no clique.
+            if (before > 0) {
+                await page.waitForFunction(count => document.querySelectorAll("#mediaOverviewList [data-media-card]:not([hidden])").length < count, before);
+            }
             await group.evaluate(element => element.click());
+            if (before > 0) {
+                await page.waitForFunction(count => document.querySelectorAll("#mediaOverviewList [data-media-card]:not([hidden])").length >= count, before);
+            }
         }
 
         await page.locator("#mediaOverviewSelectDelete").evaluate(element => element.click());
@@ -112,23 +130,23 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
             showButtons: document.querySelectorAll("#mediaOverviewList .media-overview-show").length,
             titleButtons: document.querySelectorAll("#mediaOverviewList .media-overview-title-toggle").length,
             visibleChecks: [...document.querySelectorAll("#mediaOverviewList input[type=checkbox]")].filter(input => !input.hidden).length,
-            expanded: document.querySelectorAll("#mediaOverviewList [data-media-card-trigger][aria-expanded=\"true\"]").length
+            detailsOpen: document.querySelector("#mediaDetailsDialog")?.open
         }));
         assert.equal(deletion.viewHidden, true);
         assert.equal(deletion.showButtons, 0);
         assert.equal(deletion.titleButtons, 0);
         assert(deletion.visibleChecks > 0, "Deletion mode must expose selection controls");
-        assert.equal(deletion.expanded, 0);
+        assert.equal(deletion.detailsOpen, false);
         await page.locator("#mediaOverviewDeleteCancel").evaluate(element => element.click());
 
         await page.locator("#mediaOverviewCancel").evaluate(element => element.click());
         await page.waitForFunction(() => !document.querySelector("#mediaOverviewDialog")?.open);
         const previewResult = await page.evaluate(() => {
             const result = {};
-            for (const [toggleId, detailsId] of [["partPreviewToggle", "partPreviewDetails"], ["mediaPreviewToggle", "mediaPreviewDetails"]]) {
+            for (const [toggleId, detailsId] of [["partPreviewToggle", "partDetailsDialog"], ["mediaPreviewToggle", "mediaDetailsDialog"]]) {
                 const toggle = document.getElementById(toggleId);
                 const details = document.getElementById(detailsId);
-                result[toggleId] = Boolean(toggle && details && toggle.getAttribute("aria-controls") === detailsId);
+                result[toggleId] = Boolean(toggle && details && toggle.getAttribute("aria-controls") === detailsId && toggle.getAttribute("aria-haspopup") === "dialog");
             }
             return result;
         });
@@ -137,7 +155,7 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
 
         const overlay = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
         overlay.on("pageerror", error => errors.push(error.message));
-        overlay.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+        overlay.on("console", collectConsole);
         await overlay.goto(`${base}/overlay.html`, { waitUntil: "domcontentloaded" });
         const coverParity = await Promise.all([
             page.evaluate(() => {
@@ -174,7 +192,7 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
 
         assert.deepEqual(externalRequests, [], "Aceternity must never be loaded at runtime");
         assert.deepEqual(errors, [], `Design UI errors: ${errors.join("; ")}`);
-        console.log("Design UI checks passed: list/grid, expandable cards, deletion mode, previews, fallback and responsive overflow.");
+        console.log("Design UI checks passed: list/grid, details modal, deletion mode, previews, fallback and responsive overflow.");
     }
     finally {
         await browser.close();

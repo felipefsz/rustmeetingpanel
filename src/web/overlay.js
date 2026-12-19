@@ -101,6 +101,16 @@ const speakerExitTimers = new WeakMap();
 let mediaTitleExitTimer = null;
 let mediaTitleTransitionToken = 0;
 let pollFailures = 0;
+// Server-outage policy (docs/PLANO-B.md): if the server dies mid-meeting
+// the last frame stays on air for OUTAGE_HOLD_MS (a restart usually
+// returns inside that), then the output hides silently — never an error
+// message on the broadcast — while reconnect keeps trying with backoff.
+const OUTAGE_HOLD_MS = 10000;
+const SSE_RETRY_MIN_MS = 1000;
+const SSE_RETRY_MAX_MS = 30000;
+let outageSince = 0;
+let outageHideTimer = null;
+let sseRetryDelayMs = SSE_RETRY_MIN_MS;
 let lastAppliedLocale = "";
 let fetchedYearText = "";
 let yearTextFetchAt = 0;
@@ -445,7 +455,7 @@ function fitPartText() {
         ]
         : [
             [nodes.partTitle, (hasImage ? 80 : 86) * scale, 34 * scale],
-            [nodes.partDetail, (hasImage ? 34 : 38) * scale, 15 * scale]
+            [nodes.partDetail, (hasImage ? 34 : 38) * scale, 26 * scale]
         ];
     sizes.forEach(([element, value]) => {
         element.style.fontSize = value + "px";
@@ -478,16 +488,22 @@ function fitSpeakerText() {
         // overrode grid/count sizes and cut letters at small viewports.
         let size = Number.parseFloat(getComputedStyle(name).fontSize) || 48 * scale;
         name.style.fontSize = size + "px";
-        while (size > 18 * scale
+        while (size > 40 * scale
             && (name.scrollWidth > name.clientWidth + 1
                 || card.scrollHeight > card.clientHeight + 1)) {
             size -= Math.max(0.5, scale * 0.5);
             name.style.fontSize = size + "px";
         }
+        if (name.scrollWidth > name.clientWidth + 1
+            || card.scrollHeight > card.clientHeight + 1) {
+            // At the legibility floor: grow instead of shrinking into
+            // unreadable type (TV 50-70" at 10-20 m).
+            card.style.maxHeight = "86dvh";
+        }
         if (description?.textContent.trim()) {
             let descSize = Number.parseFloat(getComputedStyle(description).fontSize) || 22 * scale;
             description.style.fontSize = descSize + "px";
-            while (descSize > 13 * scale
+            while (descSize > 28 * scale
                 && (description.scrollHeight > description.clientHeight + 1
                     || card.scrollHeight > card.clientHeight + 1)) {
                 descSize -= Math.max(0.5, scale * 0.5);
@@ -802,13 +818,12 @@ function currentTimerValue(timer) {
         const sampled = serverElapsedSeconds(timer);
         const wall = (Date.now() - Date.parse(timer.startedAt)) / 1000;
         const serverElapsed = Number.isFinite(wall) && Math.abs(wall - sampled) <= 2 ? wall : sampled;
-        // elapsedMillis is only rewritten on the server per-second tick,
-        // so the first sample can be up to ~1 s stale: snap forward when
-        // a fresher sample proves the anchor behind, never backward.
+        // No per-second revision from the server (NET-02): between
+        // events the sample is frozen while the anchor counts. Snap
+        // forward on a fresher sample, never backward on a stale one.
         const predicted = timerAnchor && timerAnchor.key === timer.startedAt
             ? timerAnchor.base + (performance.now() - timerAnchor.at) / 1000 : null;
-        if (predicted === null || serverElapsed - predicted > 0.04
-            || predicted - serverElapsed > 2) {
+        if (predicted === null || serverElapsed - predicted > 0.04) {
             timerAnchor = { key: timer.startedAt, base: serverElapsed, at: performance.now() };
         }
         const elapsed = Math.floor(timerAnchor.base + (performance.now() - timerAnchor.at) / 1000);
@@ -929,11 +944,11 @@ function animateSpeakerLayout(continuing) {
                 || document.body?.dataset.motion === "off") continue;
             const dx = (previous.left + previous.width / 2) - (rect.left + rect.width / 2);
             const dy = (previous.top + previous.height / 2) - (rect.top + rect.height / 2);
-            window.PanelMotion?.layoutShift(card, { x: dx, y: dy }, {
+            window.PanelMotion?.layoutShift(card, {
+                x: dx, y: dy,
                 scaleX: rect.width ? previous.width / rect.width : 1,
-                scaleY: rect.height ? previous.height / rect.height : 1,
-                duration: 0.38
-            });
+                scaleY: rect.height ? previous.height / rect.height : 1
+            }, { duration: 0.38 });
         }
     });
 }
@@ -1264,12 +1279,40 @@ function render(nextState) {
     requestLayoutFit();
 }
 
+function noteServerContact() {
+    outageSince = 0;
+    sseRetryDelayMs = SSE_RETRY_MIN_MS;
+    window.clearTimeout(outageHideTimer);
+    outageHideTimer = null;
+}
+function noteServerOutage() {
+    if (outageSince) return;
+    outageSince = Date.now();
+    window.clearTimeout(outageHideTimer);
+    outageHideTimer = window.setTimeout(() => {
+        outageHideTimer = null;
+        if (!outageSince) return;
+        // Sustained outage: hide silently and stop local media so no
+        // ghost audio keeps playing over a hidden scene. Reconnect
+        // (SSE backoff + fallback polling) continues regardless; the
+        // first snapshot after the server returns re-renders as-is.
+        hideNow();
+        try { overlayVideoElement?.pause(); } catch (_) { /* already gone */ }
+    }, OUTAGE_HOLD_MS);
+}
+function scheduleSseReconnect() {
+    window.clearTimeout(sseRetryTimer);
+    sseRetryTimer = window.setTimeout(connectEventStream, sseRetryDelayMs);
+    sseRetryDelayMs = Math.min(SSE_RETRY_MAX_MS, sseRetryDelayMs * 2);
+}
+
 async function poll() {
     try {
         const headers = stateRevision >= 0 ? { "If-None-Match": `"state-${stateRevision}"` } : {};
         const response = await fetch("/api/state", { cache: "no-store", headers });
         if (response.status === 304) {
             pollFailures = 0;
+            noteServerContact();
             lowerRevisionPolls = 0;
             await refreshOverlayVideoState();
             return;
@@ -1277,6 +1320,7 @@ async function poll() {
         const nextState = await response.json();
         if (!response.ok) throw new Error("State unavailable");
         pollFailures = 0;
+        noteServerContact();
         const revision = Number(nextState.revision || 0);
         if (revision > stateRevision) { lowerRevisionPolls = 0; render(nextState); }
         else if (revision < stateRevision && ++lowerRevisionPolls >= 3) {
@@ -1288,14 +1332,22 @@ async function poll() {
         else if (revision === stateRevision) lowerRevisionPolls = 0;
     }
     catch (_) {
-        // Keep the last frame through a transient blip; only a sustained outage clears output.
+        // Keep the last frame through the outage hold; only a sustained
+        // outage (OUTAGE_HOLD_MS) clears the output, silently.
         pollFailures += 1;
-        if (pollFailures >= 3) hideNow();
+        noteServerOutage();
     }
     finally {
         if (fallbackPolling) {
             const mode = normalizePerformance(currentState?.overlay?.performanceMode);
-            const delay = performanceOptionsFor(mode, currentState?.settings || {}).fastUpdates ? 220 : 620;
+            let delay = performanceOptionsFor(mode, currentState?.settings || {}).fastUpdates ? 220 : 620;
+            // Server down: exponential backoff with jitter (cap 5 s,
+            // same as the panel) instead of hammering every 220 ms;
+            // first success resets pollFailures to the normal cadence.
+            if (pollFailures > 0) {
+                delay = Math.min(5000, delay * 2 ** Math.min(4, pollFailures))
+                    * (0.8 + Math.random() * 0.4);
+            }
             pollTimer = window.setTimeout(poll, delay);
         }
     }
@@ -1324,15 +1376,16 @@ function armSseWatchdog(source) {
         sseFirstStatePending = false;
         source.close();
         eventSource = null;
+        noteServerOutage();
         startFallbackPolling();
-        window.clearTimeout(sseRetryTimer);
-        sseRetryTimer = window.setTimeout(connectEventStream, 2000);
+        scheduleSseReconnect();
     }, 35000);
 }
 function noteSseActivity(source) {
     if (eventSource !== source) return;
     sseConnected = true;
     pollFailures = 0;
+    noteServerContact();
     window.clearTimeout(sseFallbackTimer);
     stopFallbackPolling();
     armSseWatchdog(source);
@@ -1386,18 +1439,21 @@ function connectEventStream() {
     source.addEventListener("ping", () => noteSseActivity(source));
     source.addEventListener("error", () => {
         sseConnected = false;
+        noteServerOutage();
         if (!sseEverOpened) {
+            // Backend without SSE (or server down at load): polling is
+            // the transport; keep probing SSE with the same backoff.
             window.clearTimeout(sseWatchdogTimer);
             source.close();
             if (eventSource === source) eventSource = null;
             startFallbackPolling();
-            sseRetryTimer = window.setTimeout(connectEventStream, 60000);
+            scheduleSseReconnect();
             return;
         }
         window.clearTimeout(sseFallbackTimer);
         sseFallbackTimer = window.setTimeout(() => { if (!sseConnected) startFallbackPolling(); }, 4000);
         if (source.readyState === window.EventSource.CLOSED) {
-            sseRetryTimer = window.setTimeout(connectEventStream, 10000);
+            scheduleSseReconnect();
         }
     });
 }
@@ -1454,6 +1510,7 @@ window.addEventListener("beforeunload", () => {
     eventSource?.close();
     window.clearTimeout(clockTimer);
     window.clearTimeout(coverSequenceTimer);
+    window.clearTimeout(outageHideTimer);
     window.clearTimeout(hideTimer);
     window.cancelAnimationFrame(layoutFrame);
     nodes.speakerCards.forEach((card) => {
@@ -1491,6 +1548,8 @@ let initialSeekApplied = false;
 let appliedSeekRevision = -1;
 let videoSyncTimer = null;
 let videoTelemetryPending = false;
+let videoTelemetryQueuedAction = "";
+let lastVideoTelemetryAt = 0;
 let videoPlayRetryTimer = null;
 let videoPlayRetries = 0;
 let videoGestureBound = false;
@@ -1502,6 +1561,11 @@ function bindOverlayVideoEvents() {
         && currentState?.overlay?.video?.sessionId === activeVideoSession
         && currentState?.overlay?.video?.mediaType !== "image";
     element.addEventListener("ended", () => { if (isCurrent()) void sendVideoTelemetry("ended"); });
+    // NET-01 transitions report at once; the heartbeat below only
+    // covers steady playing, and a paused video sends nothing.
+    for (const eventName of ["pause", "seeked"]) {
+        element.addEventListener(eventName, () => { if (isCurrent()) void sendVideoTelemetry(); });
+    }
     element.addEventListener("error", () => { if (isCurrent() && element.error) void sendVideoTelemetry("error"); });
     for (const eventName of ["loadstart", "loadedmetadata", "loadeddata", "canplay", "canplaythrough", "playing"]) {
         element.addEventListener(eventName, () => {
@@ -1548,7 +1612,15 @@ function mountOverlayPlayer(engine, sessionId) {
         document.addEventListener("pointerdown", () => requestVideoPlayback(currentState?.overlay?.video), {passive:true});
         videoGestureBound = true;
     }
-    if (!videoSyncTimer) videoSyncTimer = setInterval(() => sendVideoTelemetry(), 250);
+    // NET-01: 5 s heartbeat while actually playing (consumers
+    // extrapolate from telemetryAt), zero traffic while paused —
+    // pause/seeked/ended/error/playing transitions send immediately.
+    if (!videoSyncTimer) videoSyncTimer = setInterval(() => {
+        if (overlayVideoElement && !overlayVideoElement.paused && !overlayVideoElement.ended
+            && Date.now() - lastVideoTelemetryAt >= 5000) {
+            void sendVideoTelemetry();
+        }
+    }, 1000);
     return true;
 }
 
@@ -1734,7 +1806,7 @@ function applyVideoCommand(video, force = false) {
                 } else {
                     const reportedAt = Number(video.telemetryAt) || 0;
                     const elapsed = video.playing && video.status === "playing" && reportedAt
-                        ? Math.min(3, Math.max(0, (Date.now() - reportedAt) / 1000)) : 0;
+                        ? Math.min(6, Math.max(0, (Date.now() - reportedAt) / 1000)) : 0;
                     target = (Number(video.currentTime) || 0) + elapsed;
                 }
                 target = Math.min(target, overlayVideoElement.duration || Infinity);
@@ -1889,7 +1961,13 @@ function renderVideoState(video, visible) {
 }
 async function sendVideoTelemetry(action = "sync") {
     const video = currentState?.overlay?.video;
-    if (!activeVideoSession || !video || !overlayVideoElement || video.mediaType === "image" || video.sessionId !== activeVideoSession || (videoTelemetryPending && action === "sync")) return;
+    if (!activeVideoSession || !video || !overlayVideoElement || video.mediaType === "image" || video.sessionId !== activeVideoSession) return;
+    // One flight at a time (retries included): a transition landing
+    // mid-flight is queued once, never sent in parallel/duplicated.
+    if (videoTelemetryPending) {
+        if (action !== "sync") videoTelemetryQueuedAction = action;
+        return;
+    }
     // Never report the pre-seek clock: joining mid-song, this element
     // sits at 0 until the frozen position is applied; reporting it
     // would rewind everyone. Ended/error still go through.
@@ -1900,18 +1978,41 @@ async function sendVideoTelemetry(action = "sync") {
         markMediaFailed(video);
     }
     videoTelemetryPending = true;
+    const sessionId = activeVideoSession;
     try {
-        await fetch("/api/video", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({
-            action, source:"overlay", sourceClientId:overlayClientId,
-            sessionId:activeVideoSession, commandRevision:appliedVideoCommand,
-            currentTime: overlayVideoElement.currentTime || 0,
-            duration: Number.isFinite(overlayVideoElement.duration) ? overlayVideoElement.duration : 0,
-            status: video.playing && overlayVideoElement.dataset.autoplay === "blocked" ? "awaiting-autoplay"
-                : overlayVideoElement.readyState < 3 ? "loading" : overlayVideoElement.paused ? "paused" : "playing"
-        })});
-    } catch (_) {
-        // The next telemetry tick retries after a disconnect; desired state stays intact.
-    } finally {videoTelemetryPending = false;}
+        // Transition reports (pause/seeked/ended/error) have no
+        // heartbeat behind them while paused, so a single lost
+        // fetch used to lose the transition for good. Retry with
+        // short backoff, rebuilding the payload each attempt, and
+        // only stamp lastVideoTelemetryAt after a confirmed send
+        // (a failure leaves the heartbeat due immediately).
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+            if (attempt > 0) {
+                await new Promise(resolve => window.setTimeout(resolve, attempt === 1 ? 300 : 900));
+                if (sessionId !== activeVideoSession || !overlayVideoElement) return;
+            }
+            try {
+                const response = await fetch("/api/video", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({
+                    action, source:"overlay", sourceClientId:overlayClientId,
+                    sessionId, commandRevision:appliedVideoCommand,
+                    currentTime: overlayVideoElement.currentTime || 0,
+                    duration: Number.isFinite(overlayVideoElement.duration) ? overlayVideoElement.duration : 0,
+                    status: currentState?.overlay?.video?.playing && overlayVideoElement.dataset.autoplay === "blocked" ? "awaiting-autoplay"
+                        : overlayVideoElement.readyState < 3 ? "loading" : overlayVideoElement.paused ? "paused" : "playing"
+                })});
+                if (!response.ok) throw new Error("telemetry rejected");
+                lastVideoTelemetryAt = Date.now();
+                return;
+            } catch (_) { /* retry below; desired state stays intact */ }
+        }
+    } finally {
+        videoTelemetryPending = false;
+        const queued = videoTelemetryQueuedAction;
+        videoTelemetryQueuedAction = "";
+        if (queued && queued !== action && sessionId === activeVideoSession) {
+            void sendVideoTelemetry(queued);
+        }
+    }
 }
 function stopVideo() {
     const scene = document.getElementById("videoScene");

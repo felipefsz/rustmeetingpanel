@@ -115,10 +115,48 @@ sobe versão.
 ## Camada 6 — Plataformas (luxo, depois)
 - [ ] Android nativo: retomar apps/android-native (checklist, notificação,
       Tile, biometria opt-in, tablet) — servidor intacto.
-- [ ] Tauri desktop se a janela wry ficar curta.
-- [ ] iOS via PWA melhorado (depende de HTTPS LAN).
+- [~] Janela desktop nativa em Rust sem WebView (`docs/APP-RUST-PLAN.md`):
+      Fases 1a/1b feitas atrás de flag (`--supervisor`/`--native`,
+      feature `native`), com paridade total do /app web na janela
+      (4 abas, 2026-12-19), mirando v2.8.0 sem bump ainda; falta prova
+      no Windows (bandeja/NVDA/update com supervisor) e o controle de
+      reunião nativo (Fases 2–4).
+      Remote nativo sem WebKit (APK Android) é desenho futuro no mesmo doc.
+- Escopo fechado (Andrey, 2026-12-19): só Windows, Linux e APK Android;
+  iOS fora por enquanto.
+
+## Revisão externa do Claude (2026-12-19) — adiados
+
+Análise item a item em `docs/CLAUDE-REVIEW-ANALYSIS.md` (válida / já
+existe / adiada / recusada, filtrada por custo zero, paleta, sem reescrita
+ampla e escopo Windows/Linux/APK). Sem versão 2.7.1: a estabilização entra
+no bloco pré-2.8.
+
+- [x] Bloco pré-2.8 (válidas P1/P2): SEC-01 CSRF nas rotas de operação;
+      ENG-02/03 + NET-01/02/03 persistência coalescida, tick sem clone e
+      telemetria por âncora (+ teste de orçamento de rede); SEC-02/03
+      limite de corpo por rota e `/cache` só mídia; A11Y-01 + pacote pair;
+      docs verdadeiras (PWA/SECURITY), `PRIVACY.md`, checklist de release;
+      miudezas SEC-04 (parcial)/06a/b/c/h/10, FE-05/07/08/09, A11Y-02–06.
+      Feito localmente em 2026-12-19, sem push (aguardando Andrey).
+- [ ] Adiado 2.8: configurar OBS automaticamente (PROD-01) + dono do áudio
+      explícito; pareamento com aprovação no PC, sessão deslizante com
+      aviso e código digitável; automação visível/cancelável; fontes Noto
+      locais (OFL); CI com e2e/visual/soak e release via CI com
+      attestations (workflows colados pelo Andrey); axe no CI; overlay
+      resiliente e PC acordado durante a reunião; quem agiu/auditoria;
+      `state.json.bak` + recuperar; erros tipados; papéis finos e modos
+      Operar/Preparar só com decisão do Andrey.
+- [ ] Adiado 3.0 (fundação/contrato): estado tipado + migrações
+      versionadas; bundle ES modules/esbuild e CSP estrita; API v1 com
+      envelope idempotente, comandos tipados, jobs e OpenAPI; HTTPS na
+      LAN/PWA real/Wake Lock web; assinatura offline do update; idiomas
+      além de PT/EN/RTL.
+- Recusado: modo ensaio acelerado como produto (ensaio removido da UI),
+  temas por congregação (paleta), porta alternativa automática, OSC/MIDI.
 
 ## Não fazer (decisões)
-- Não reescrever UI em Rust/React; frontend web é a vantagem.
+- Não reescrever o frontend web em Rust/React; a janela desktop nativa
+  gradual (APP-RUST-PLAN) é subconjunto ao lado do web, não substituto.
 - Não virar serviço em nuvem; local-first, sem conta, sem telemetria.
 - Não adicionar configuração sem necessidade operacional real.

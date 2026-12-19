@@ -24,7 +24,7 @@ fn push_record(packet: &mut Vec<u8>, name: &str, rtype: u16, rdata: &[u8]) {
     encode_name(name, packet);
     packet.extend_from_slice(&rtype.to_be_bytes());
     packet.extend_from_slice(&1u16.to_be_bytes()); // IN (cache-flush bit
-    // deliberately unset: several PCs may announce the generic name)
+                                                   // deliberately unset: several PCs may announce the generic name)
     packet.extend_from_slice(&120u32.to_be_bytes());
     packet.extend_from_slice(&(rdata.len() as u16).to_be_bytes());
     packet.extend_from_slice(rdata);
@@ -129,12 +129,13 @@ pub fn spawn(port: u16, root: &Path) -> bool {
             return false;
         }
     };
-    if let Err(e) = socket.join_multicast_v4(
-        &"224.0.0.251".parse().unwrap(),
-        &"0.0.0.0".parse().unwrap(),
-    ) {
-        crate::log_line(root, &format!(
-            "mDNS: multicast recusado ({e}); respondendo só a consultas diretas."));
+    if let Err(e) =
+        socket.join_multicast_v4(&"224.0.0.251".parse().unwrap(), &"0.0.0.0".parse().unwrap())
+    {
+        crate::log_line(
+            root,
+            &format!("mDNS: multicast recusado ({e}); respondendo só a consultas diretas."),
+        );
     }
     let _ = socket.set_read_timeout(Some(Duration::from_secs(5)));
     std::thread::spawn(move || {
@@ -145,12 +146,8 @@ pub fn spawn(port: u16, root: &Path) -> bool {
                     // Parse first: foreign/malformed traffic on 5353
                     // must not trigger a route lookup per packet.
                     let reply = match parse_query(&buffer[..len]) {
-                        Some(Query::Service(id)) => {
-                            Some(service_response(id, port, current_ip()))
-                        }
-                        Some(Query::HostA(id)) => {
-                            current_ip().map(|ip| host_response(id, ip))
-                        }
+                        Some(Query::Service(id)) => Some(service_response(id, port, current_ip())),
+                        Some(Query::HostA(id)) => current_ip().map(|ip| host_response(id, ip)),
                         None => None,
                     };
                     if let Some(reply) = reply {
@@ -184,13 +181,24 @@ mod tests {
     fn service_response_has_ptr_srv_and_a() {
         let ip: Ipv4Addr = "192.168.0.10".parse().unwrap();
         let packet = service_response(7, 9387, Some(ip));
-        assert_eq!(u16::from_be_bytes([packet[6], packet[7]]), 2, "PTR+SRV answers");
-        assert_eq!(u16::from_be_bytes([packet[10], packet[11]]), 1, "A additional");
+        assert_eq!(
+            u16::from_be_bytes([packet[6], packet[7]]),
+            2,
+            "PTR+SRV answers"
+        );
+        assert_eq!(
+            u16::from_be_bytes([packet[10], packet[11]]),
+            1,
+            "A additional"
+        );
         let text = String::from_utf8_lossy(&packet);
         assert!(text.contains("_meetingpanel"));
         assert!(text.contains("meetingpanel"));
         assert!(packet.windows(2).any(|w| w == 9387u16.to_be_bytes()));
-        assert!(packet.windows(4).any(|w| w == ip.octets()), "A rdata = current IP");
+        assert!(
+            packet.windows(4).any(|w| w == ip.octets()),
+            "A rdata = current IP"
+        );
         // No known address: still PTR+SRV, no bogus A.
         let packet = service_response(7, 9387, None);
         assert_eq!(u16::from_be_bytes([packet[10], packet[11]]), 0);
@@ -198,11 +206,24 @@ mod tests {
 
     #[test]
     fn host_a_query_is_answered() {
-        assert_eq!(parse_query(&query_packet("meetingpanel.local", 1)), Some(Query::HostA(7)));
-        assert_eq!(parse_query(&query_packet("MeetingPanel.LOCAL", 255)), Some(Query::HostA(7)));
-        assert_eq!(parse_query(&query_packet("_meetingpanel._tcp.local", 12)), Some(Query::Service(7)));
+        assert_eq!(
+            parse_query(&query_packet("meetingpanel.local", 1)),
+            Some(Query::HostA(7))
+        );
+        assert_eq!(
+            parse_query(&query_packet("MeetingPanel.LOCAL", 255)),
+            Some(Query::HostA(7))
+        );
+        assert_eq!(
+            parse_query(&query_packet("_meetingpanel._tcp.local", 12)),
+            Some(Query::Service(7))
+        );
         assert_eq!(parse_query(&query_packet("other.local", 1)), None);
-        assert_eq!(parse_query(&query_packet("meetingpanel.local", 28)), None, "AAAA not ours");
+        assert_eq!(
+            parse_query(&query_packet("meetingpanel.local", 28)),
+            None,
+            "AAAA not ours"
+        );
         let ip: Ipv4Addr = "10.0.0.5".parse().unwrap();
         let packet = host_response(7, ip);
         assert_eq!(u16::from_be_bytes([packet[6], packet[7]]), 1);

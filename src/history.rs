@@ -19,7 +19,13 @@ pub const MAX_PER_PROFILE: usize = 104; // ~2 years of weekly meetings
 pub const MAX_TOTAL: usize = 416;
 
 fn trunc(value: &Value, max: usize) -> String {
-    value.as_str().unwrap_or("").trim().chars().take(max).collect()
+    value
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(max)
+        .collect()
 }
 
 fn seconds(value: &Value) -> i64 {
@@ -71,10 +77,15 @@ fn sanitize_entry(raw: &Value) -> Option<Value> {
 /// Sanitize + cap history in place. Newest first; per-profile cap keeps
 /// one busy congregation from evicting another's past.
 pub fn normalize_history(state: &mut Value) {
-    let raw = state["meetingHistory"].as_array().cloned().unwrap_or_default();
+    let raw = state["meetingHistory"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     let mut entries: Vec<Value> = Vec::new();
     for item in &raw {
-        let Some(entry) = sanitize_entry(item) else { continue };
+        let Some(entry) = sanitize_entry(item) else {
+            continue;
+        };
         if entries.iter().any(|e| e["id"] == entry["id"]) {
             continue;
         }
@@ -101,18 +112,32 @@ pub fn archive_if_complete(state: &mut Value, today: &str) -> bool {
     }
     let completed: Vec<String> = timeline["completedItemIds"]
         .as_array()
-        .map(|list| list.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+        .map(|list| {
+            list.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
         .unwrap_or_default();
     if completed.is_empty() {
         return false;
     }
-    let profile_id = state["activeProfileId"].as_str().unwrap_or("p1").to_string();
+    let profile_id = state["activeProfileId"]
+        .as_str()
+        .unwrap_or("p1")
+        .to_string();
     let profile_name = state["profiles"]
         .as_array()
-        .and_then(|list| list.iter().find(|p| p["id"].as_str() == Some(profile_id.as_str())))
+        .and_then(|list| {
+            list.iter()
+                .find(|p| p["id"].as_str() == Some(profile_id.as_str()))
+        })
         .map(|p| p["name"].as_str().unwrap_or("").to_string())
         .unwrap_or_default();
-    let session = timeline["sessionId"].as_str().unwrap_or("").trim().to_string();
+    let session = timeline["sessionId"]
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .to_string();
     let week = state["meeting"]["week"].as_i64().unwrap_or(0);
     let year = state["meeting"]["year"].as_i64().unwrap_or(0);
     let id = if session.is_empty() {
@@ -125,6 +150,10 @@ pub fn archive_if_complete(state: &mut Value, today: &str) -> bool {
         .as_array()
         .map(|list| {
             list.iter()
+                .filter(|item| {
+                    item["kind"].as_str() != Some("placeholder")
+                        && item["countsInPacing"] != false
+                })
                 .map(|item| {
                     let item_id = item["id"].as_str().unwrap_or("");
                     json!({
@@ -151,7 +180,9 @@ pub fn archive_if_complete(state: &mut Value, today: &str) -> bool {
         "totalCount": items.len(),
         "items": items,
     });
-    let Some(entry) = sanitize_entry(&entry) else { return false };
+    let Some(entry) = sanitize_entry(&entry) else {
+        return false;
+    };
     if !state["meetingHistory"].is_array() {
         state["meetingHistory"] = json!([]);
     }
@@ -164,7 +195,10 @@ pub fn archive_if_complete(state: &mut Value, today: &str) -> bool {
 }
 
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
-    (status, Json(json!({"ok": false, "code": code, "errorCode": code, "error": message})))
+    (
+        status,
+        Json(json!({"ok": false, "code": code, "errorCode": code, "error": message})),
+    )
         .into_response()
 }
 
@@ -191,13 +225,23 @@ pub async fn history_post(
     }
     let body: Value = match serde_json::from_slice(&raw) {
         Ok(value) => value,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "badRequest", "Solicitação inválida."),
+        Err(_) => {
+            return error(
+                StatusCode::BAD_REQUEST,
+                "badRequest",
+                "Solicitação inválida.",
+            )
+        }
     };
     let action = body["action"].as_str().unwrap_or("").to_string();
     let id = trunc(&body["id"], 80);
     let profile_id = trunc(&body["profileId"], 40);
     if !matches!(action.as_str(), "delete" | "clear") {
-        return error(StatusCode::BAD_REQUEST, "badAction", "Ação de histórico inválida.");
+        return error(
+            StatusCode::BAD_REQUEST,
+            "badAction",
+            "Ação de histórico inválida.",
+        );
     }
     let state = app
         .store
@@ -277,7 +321,14 @@ mod tests {
         let history = state["meetingHistory"].as_array().unwrap();
         assert_eq!(history.len(), MAX_PER_PROFILE + 1);
         assert_eq!(history[0]["plannedSeconds"], 0);
-        assert_eq!(history[0]["items"][0]["title"].as_str().unwrap().chars().count(), 160);
+        assert_eq!(
+            history[0]["items"][0]["title"]
+                .as_str()
+                .unwrap()
+                .chars()
+                .count(),
+            160
+        );
         assert_eq!(history[0]["items"][0]["plannedSeconds"], 24 * 3600);
     }
 }

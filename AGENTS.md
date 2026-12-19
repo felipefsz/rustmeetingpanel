@@ -61,7 +61,8 @@ tarefa pedir.
 Raiz: `AGENTS.md` (este mapa/regras) · `CLAUDE.md` (entrada Claude, aponta
 pra cá) · `README.md` (operar/instalar, estado) · `CHANGELOG.md` (por
 versão) · `DESIGN.md` (sistema visual/paleta) · `PRODUCT.md` (produto) ·
-`SECURITY.md` (segurança/LAN) · `THIRD-PARTY-NOTICES.md` (licenças).
+`SECURITY.md` (segurança/LAN) · `PRIVACY.md` (dados locais/rede, PT/EN) ·
+`THIRD-PARTY-NOTICES.md` (licenças).
 
 Docs: `docs/ROADMAP.md` (camadas/blocos por versão) ·
 `docs/PENDING-FIXES.md` (pendências dos críticos) · `docs/PROJECT.md`
@@ -69,7 +70,8 @@ Docs: `docs/ROADMAP.md` (camadas/blocos por versão) ·
 domínio JW/reunião) · `docs/TECHNICAL-DOCUMENTATION.md` (contratos) ·
 `docs/API-INVENTORY.md` (rotas /api/*) · `docs/UI-KIT.md` (componentes) ·
 `docs/ASTRYX-ADOPTION.md` (mapa Astryx) · `docs/APP-PLAN.md` (apps
-desktop/celular, decisão Tauri) · `docs/DISTRIBUTION.md` (distribuição
+desktop/celular, decisão Tauri) · `docs/APP-RUST-PLAN.md` (janela
+desktop nativa Rust sem WebView: pesquisa, Slint×egui, fases) · `docs/DISTRIBUTION.md` (distribuição
 grátis, canais, workflow por tag) · `docs/PACKAGING.md` (empacotamento) ·
 `docs/SIGNPATH.md` (assinatura gratuita, candidatura dele) ·
 `docs/DEPENDENCIES.md` (auditoria de dependências) ·
@@ -82,7 +84,12 @@ porte) · `docs/PLAYLIST-FIXTURES.md` (fixtures .jwlplaylist) ·
 `docs/RUST-MIGRATION.md` (histórico da migração) ·
 `docs/PORTING-STATUS.md` (estado do porte, histórico) ·
 `docs/SOAK-AND-VISUAL-CI.md` (soak/baselines, visual.yml) ·
-`docs/STREAM-DECK.md` (automações locais).
+`docs/FAULT-INJECTION.md` (falha induzida + desempenho local) ·
+`docs/STREAM-DECK.md` (automações locais) ·
+`docs/CLAUDE-REVIEW-ANALYSIS.md` (veredito item a item da revisão externa
+00–10 de 2026-12-19: válidas/já existe/adiadas 2.8/3.0) ·
+`docs/PLANO-B.md` (falhas ao vivo: overlay, suspensão, isolamento de rede, backup) ·
+`docs/RELEASE-CHECKLIST.md` (checklist de publicação, regra dos .md).
 
 Outros: `legacy/ps1/README.md` (legado v1.1.0, sem manutenção) ·
 `packages/releases/README.md` (assets de release) · `tests/README.md`
@@ -108,7 +115,8 @@ contrato) · `tests/fixtures/wol/README.md` (corpus WOL) ·
   visita/congresso/assembleia/Celebração; `mdns.rs` descoberta opt-in;
   `static_assets.rs` assets embutidos comprimidos; `preflight.rs` checklist
   pré-reunião; `history.rs` histórico de reuniões por perfil; `timeline.rs`, `refresh.rs`, `download.rs`, `playlist.rs`
-  etc.). `#![forbid(unsafe_code)]`; `Cargo.toml`/`Cargo.lock` na raiz.
+  etc.). `#![deny(unsafe_code)]` (allow só no código gerado pela macro Slint em
+  `native_ui.rs`, feature `native`); `Cargo.toml`/`Cargo.lock` na raiz.
 - `src/web/`: HTML, CSS, i18n (PT/EN), assets próprios e bibliotecas
   vendorizadas. `panel.js`/`media-panel.js`/`overlay.js`: interface, mídia e
   saída OBS; `motion.js`: adaptador Motion com fallback CSS e cancelamento
@@ -175,7 +183,7 @@ local diferente.
   do GitHub do projeto com digest SHA-256 da API, health-check e
   rollback (`.old.exe`); sem digest, falha fechado; nenhum token
   embutido (Alpha baixa o ZIP via nightly.link).
-- Valide com `cargo test` na raiz (217/217; CI verde run #121 (`d8e5133`)) e clippy `-D warnings`;
+- Valide com `cargo test` na raiz (258 testes locais em 2026-12-19; CI verde da 2.7.0 foi a run #121) e clippy `-D warnings`;
   dependência nova exige justificativa em `docs/DEPENDENCIES.md` e aviso em
   `THIRD-PARTY-NOTICES.md`.
 

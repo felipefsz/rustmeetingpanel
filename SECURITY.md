@@ -51,6 +51,22 @@ headers CORS. Aparelhos pareados podem ser revogados na janela do app.
   de substituir estado ou cache.
 - CSRF local: mutações só-locais exigem header próprio ou origem local —
   um site aberto no navegador do operador não consegue comandar o painel.
+  As rotas de operação (timer/action/speaker/video/notification, a
+  superfície do Stream Deck) dispensam o header, mas recusam qualquer
+  mutação com `Origin`/`Referer` de outro host ou
+  `Sec-Fetch-Site: cross-site`, que um navegador sempre envia num POST
+  cross-site e uma automação local nunca envia. O sinal JSON é o tipo
+  exato `application/json` (não substring: `text/plain;
+  application/json` não conta).
+- Corpo das requisições: limite pequeno por padrão (1 MiB); só as rotas
+  que precisam de mais sobem o teto (restaurar backup 32 MiB, mídia com
+  imagem embutida e commit de playlist 16 MiB, estado/programa/perfis/
+  histórico/configurações 4 MiB, uploads em streaming com teto próprio
+  de 2 GiB/512 MiB).
+- `/cache/*` serve só mídia (allowlist de extensões de vídeo/áudio/
+  imagem/fonte): sidecars JSON, downloads `.part` e qualquer outro
+  arquivo da árvore de cache respondem 404, inclusive para aparelhos
+  pareados. SVG do cache vai com `Content-Security-Policy: sandbox`.
 - Aparelho só-ver recebe snapshot reduzido do estado (sem settings, perfis
   alheios, guid da congregação ou diagnósticos) em `/api/state`, SSE e
   `/api/calendar`; revogar o aparelho ou expirar a sessão encerra o stream
@@ -72,6 +88,29 @@ headers CORS. Aparelhos pareados podem ser revogados na janela do app.
   enviada a host loopback/privado, nunca a host público.
 - O crate usa `#![forbid(unsafe_code)]`; dependências são auditadas no CI
   (`cargo audit`/clippy) e o `Cargo.lock` é versionado.
+- Headers: `nosniff`, `Referrer-Policy: no-referrer` e
+  `Permissions-Policy` em tudo; `frame-ancestors 'none'` +
+  `X-Frame-Options: DENY` nas superfícies que nunca são embutidas
+  (`/pair`, `/app`, `/remote` e `/api/*`). Painel e overlay continuam
+  embutíveis de propósito (dock/fonte do OBS). CSP estrita depende de
+  tirar o inline das páginas (fundação 3.0).
+- Aparelhos pareados: sessões expiradas são podadas de
+  `devices.json`, há teto de aparelhos guardados (os menos recentes
+  saem primeiro) e a lista do PC só mostra sessões vivas. O token do
+  QR sai da barra de endereços do celular assim que a página de
+  pareamento o lê (`history.replaceState`) e nunca entra no cache do
+  service worker.
+- Loopback é confiança total **para quem já está no PC**: outro
+  usuário/processo local com acesso à porta comanda o painel como o
+  operador (o supervisor prova identidade só para o próprio filho).
+  Não rode o painel numa conta compartilhada esperando isolamento
+  entre usuários locais; PIN/token de API local é decisão pendente
+  (2.8). O que o loopback **não** aceita é página web cross-site
+  comandando via navegador (CSRF acima) nem Host de domínio (DNS
+  rebinding).
+- Privacidade (o que guarda, onde, HTTP na LAN, como apagar):
+  `PRIVACY.md`. Checklist de cada publicação:
+  `docs/RELEASE-CHECKLIST.md`.
 
 Não coloque tokens, senhas ou chaves em código, `storage/`, `cache/` ou issues
 públicas. Não altere instalações locais do JW Library ou do Watchtower Library.
@@ -79,7 +118,9 @@ públicas. Não altere instalações locais do JW Library ou do Watchtower Libra
 ## Reporte
 
 Para vulnerabilidades, não publique detalhes exploráveis em issue pública.
-Informe o problema de forma privada ao mantenedor, incluindo versão, passos
+Use o relato privado do GitHub (Security → Report a vulnerability, se
+habilitado no repositório) ou informe o problema de forma privada ao
+mantenedor, incluindo versão, passos
 de reprodução, impacto e um exemplo mínimo sem dados pessoais. Não envie
 segredos nem arquivos proprietários JW. Em caso de dúvida, remova dados
 sensíveis antes do envio.

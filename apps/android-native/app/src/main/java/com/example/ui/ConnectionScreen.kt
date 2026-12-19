@@ -686,7 +686,7 @@ private fun BrandHeaderBar(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.weight(1f),
       ) {
-        ThreeBarLogoMark(heightDp = 34)
+        PanelLogoMark(heightDp = 34)
         Column {
           Text(
             text = stringResource(R.string.app_name),

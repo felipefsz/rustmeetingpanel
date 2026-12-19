@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f6f5f2">
 <title>Meeting Panel</title>
+<link rel="icon" href="/icons/icon-192.png">
 <script src="/mobile-kit.js"></script>
 <link rel="stylesheet" href="/ui-kit.css">
 <link rel="stylesheet" href="/mobile-kit.css">
@@ -23,9 +24,8 @@
     background:color-mix(in oklch,var(--paper) 88%,transparent);backdrop-filter:blur(12px);
     border-bottom:1px solid var(--line);animation:mp-rise var(--motion-duration-scene) var(--ease) both}
   .hero-copy{flex:1;min-width:0}
-  .mark{width:36px;height:36px;flex:none;border-radius:var(--ui-radius-element);background:var(--teal);
-    display:grid;place-items:center;box-shadow:var(--shadow)}
-  .mark i{width:18px;height:18px;border-radius:var(--ui-radius-inner);background:#fff;display:block}
+  .mark{width:36px;height:36px;flex:none}
+  .mark svg{width:100%;height:100%;display:block}
   h1{font-size:1.0625rem;letter-spacing:-.01em;margin:0;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .sub{color:var(--ink-soft);margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0}
   .seal{display:inline-flex;align-items:center;gap:6px;min-height:26px;padding:2px 9px;min-width:0;flex:0 1 auto;border-radius:999px;
@@ -168,7 +168,7 @@
 <body>
 <main>
   <header class="hero">
-    <div class="mark" aria-hidden="true"><i></i></div>
+    <div class="mark" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="7" y="10" width="50" height="36" rx="7" style="fill:var(--ink)"/><rect x="15" y="17" width="34" height="6" rx="3" fill="#2a6b77"/><rect x="15" y="27" width="24" height="6" rx="3" fill="#ab7800"/><rect x="15" y="37" width="29" height="6" rx="3" fill="#942924"/><rect x="25" y="50" width="14" height="4" rx="2" style="fill:var(--ink)"/></svg></div>
     <div class="hero-copy">
       <h1 id="viewTitle">Meeting Panel</h1>
       <p class="sub"><span class="seal" id="seal" role="status" aria-live="polite"><span class="dot" id="dot"></span><span id="headline">Carregando…</span></span>

@@ -29,6 +29,46 @@ allow = [
 confidence-threshold = 0.8
 unused-allowed-license = "warn"
 
+# Slint (feature `native`, opt-in): licença tripla; usamos a via
+# royalty-free 2.0 com atribuição (AboutSlint na tela Sobre +
+# THIRD-PARTY-NOTICES.md), custo zero. Exceção revisada, só p/ estes crates.
+[[licenses.exceptions]]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+name = "i-slint-backend-linuxkms"
+[[licenses.exceptions]]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+name = "i-slint-backend-selector"
+[[licenses.exceptions]]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+name = "i-slint-backend-testing"
+[[licenses.exceptions]]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+name = "i-slint-backend-winit"
+[[licenses.exceptions]]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+name = "i-slint-common"
+[[licenses.exceptions]]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+name = "i-slint-compiler"
+[[licenses.exceptions]]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+name = "i-slint-core"
+[[licenses.exceptions]]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+name = "i-slint-core-macros"
+[[licenses.exceptions]]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+name = "i-slint-renderer-skia"
+[[licenses.exceptions]]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+name = "i-slint-renderer-software"
+[[licenses.exceptions]]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+name = "slint"
+[[licenses.exceptions]]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+name = "slint-macros"
+
 [bans]
 # Duplicates are normal in this tree (e.g. getrandom 0.2 via ring);
 # warn keeps them visible without blocking.

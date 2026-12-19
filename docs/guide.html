@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Meeting Panel — Guia rápido / Quick guide</title>
 <meta name="description" content="Guia rápido do Meeting Panel: primeira execução, perfis, OBS, celular, atualização e problemas comuns.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='102' fill='%23171512'/%3E%3Crect x='113' y='113' width='67' height='286' rx='33' fill='%232a6b77'/%3E%3Crect x='223' y='113' width='67' height='286' rx='33' fill='%23ab7800'/%3E%3Crect x='333' y='113' width='67' height='286' rx='33' fill='%23942924'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%23171512%22%2F%3E%3Cg%20transform%3D%22translate%2832%2032%29%20scale%280.88%29%20translate%28-32%20-32%29%22%3E%3Crect%20x%3D%227%22%20y%3D%2210%22%20width%3D%2250%22%20height%3D%2236%22%20rx%3D%227%22%20fill%3D%22%23f6f5f2%22%2F%3E%3Crect%20x%3D%2215%22%20y%3D%2217%22%20width%3D%2234%22%20height%3D%226%22%20rx%3D%223%22%20fill%3D%22%232a6b77%22%2F%3E%3Crect%20x%3D%2215%22%20y%3D%2227%22%20width%3D%2224%22%20height%3D%226%22%20rx%3D%223%22%20fill%3D%22%23ab7800%22%2F%3E%3Crect%20x%3D%2215%22%20y%3D%2237%22%20width%3D%2229%22%20height%3D%226%22%20rx%3D%223%22%20fill%3D%22%23942924%22%2F%3E%3Crect%20x%3D%2225%22%20y%3D%2250%22%20width%3D%2214%22%20height%3D%224%22%20rx%3D%222%22%20fill%3D%22%23f6f5f2%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
 <style>
   :root { color-scheme:light dark; --paper:#f6f5f2; --ink:#292929; --muted:#5c5850; --line:#d9d5cf;
     --teal:#2a6b77; --teal-fill:#2a6b77; --gold:#ab7800; --card:#fff; }
@@ -44,7 +44,7 @@
 <body>
 <main>
   <header>
-    <svg class="mark" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="102" fill="#171512"/><rect x="113" y="113" width="67" height="286" rx="33" fill="#2a6b77"/><rect x="223" y="113" width="67" height="286" rx="33" fill="#ab7800"/><rect x="333" y="113" width="67" height="286" rx="33" fill="#942924"/></svg>
+    <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#171512"/><g transform="translate(32 32) scale(0.88) translate(-32 -32)"><rect x="7" y="10" width="50" height="36" rx="7" fill="#f6f5f2"/><rect x="15" y="17" width="34" height="6" rx="3" fill="#2a6b77"/><rect x="15" y="27" width="24" height="6" rx="3" fill="#ab7800"/><rect x="15" y="37" width="29" height="6" rx="3" fill="#942924"/><rect x="25" y="50" width="14" height="4" rx="2" fill="#f6f5f2"/></g></svg>
     <strong>Meeting Panel</strong>
     <div class="lang" role="group" aria-label="Idioma / Language">
       <button type="button" id="langPt" aria-pressed="true">PT</button>
@@ -88,8 +88,10 @@
           data-en="In OBS, add a 1920×1080 Browser source pointing to the output address the panel shows (it ends in /overlay). That source is what goes on air.">No OBS, adicione uma fonte Navegador de 1920×1080 apontando para o endereço de saída que o painel mostra (termina em /overlay). É essa fonte que vai para a transmissão.</li>
       <li data-pt="Opcional: ative o obs-websocket no OBS e nas configurações do painel para trocar de cena sozinho (capa, parte, oculto). A senha fica guardada só no seu PC, nunca no estado compartilhado."
           data-en="Optional: enable obs-websocket in OBS and in the panel settings to switch scenes automatically (cover, part, hidden). The password stays only on your PC, never in shared state.">Opcional: ative o obs-websocket no OBS e nas configurações do painel para trocar de cena sozinho (capa, parte, oculto). A senha fica guardada só no seu PC, nunca no estado compartilhado.</li>
-      <li data-pt="Antes da reunião, use o modo ensaio e o checklist: no ensaio nada vai para o OBS, então dá para treinar sem medo."
-          data-en="Before the meeting, use rehearsal mode and the checklist: in rehearsal nothing reaches OBS, so you can practice safely.">Antes da reunião, use o modo ensaio e o checklist: no ensaio nada vai para o OBS, então dá para treinar sem medo.</li>
+      <li data-pt="Antes da reunião, rode o checklist pré-reunião no painel: ele confere semana, cache, fontes, mídias e OBS e diz o que falta."
+          data-en="Before the meeting, run the pre-meeting checklist in the panel: it checks the week, cache, sources, media and OBS and says what is missing.">Antes da reunião, rode o checklist pré-reunião no painel: ele confere semana, cache, fontes, mídias e OBS e diz o que falta.</li>
+      <li data-pt="Não abra o /overlay numa aba comum do navegador durante a reunião: o navegador limita conexões por site e a aba pode roubar a conexão ao vivo do painel. O overlay vive só na fonte do OBS; para conferir, use a prévia do painel."
+          data-en="Do not open /overlay in a regular browser tab during the meeting: browsers limit connections per site and the tab can starve the panel's live connection. The overlay lives only in the OBS source; use the panel preview to check it.">Não abra o /overlay numa aba comum do navegador durante a reunião: o navegador limita conexões por site e a aba pode roubar a conexão ao vivo do painel. O overlay vive só na fonte do OBS; para conferir, use a prévia do painel.</li>
     </ol>
   </section>
 

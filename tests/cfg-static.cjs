@@ -74,7 +74,7 @@ function parseCfg(src, where) {
       const s = /^"([^"]*)"/.exec(src.slice(i));
       if (!s) fail("expected string value");
       i += s[0].length;
-      if (!["target_os", "target_family", "target_arch", "target_env"].includes(name)) {
+      if (!["target_os", "target_family", "target_arch", "target_env", "feature"].includes(name)) {
         fail(`unsupported key ${name}`);
       }
       return { op: "eq", key: name, value: s[1] };
@@ -102,6 +102,10 @@ function evalCfg(ast, env, where) {
       // gnu/msvc by OS so a future cfg still evaluates sanely.
       if (ast.key === "target_arch") return ast.value === "x86_64";
       if (ast.key === "target_env") return env.os === "windows" ? ast.value === "msvc" : ast.value === "gnu";
+      // This audit models the default build: optional features are off
+      // and their module files are excluded below (clippy --features
+      // native covers them).
+      if (ast.key === "feature") return false;
       throw new Error(`${where}: unhandled cfg key ${ast.key}`);
     }
     case "flag": {
@@ -776,7 +780,9 @@ if (process.argv.includes("--self-test")) {
   selfTest();
 } else {
   const files = fs.readdirSync(path.join(root, "src"))
-    .filter((f) => f.endsWith(".rs"))
+    // Feature-gated native modules (#[cfg(feature = "native")] in
+    // main.rs) are not part of the default build this audit models.
+    .filter((f) => f.endsWith(".rs") && !["native_ui.rs", "native_client.rs"].includes(f))
     .sort()
     .map((f) => ({ path: `src/${f}`, src: fs.readFileSync(path.join(root, "src", f), "utf8") }));
   files.push({ path: "build.rs", src: fs.readFileSync(path.join(root, "build.rs"), "utf8") });

@@ -12,7 +12,8 @@ fora de `API_ROUTES`). Fora da API: URLs limpas `/` → `/panel`
 (permanente), `/panel`, `/overlay`, `/app`, `/remote`, `/guide`
 (guia embutido de `docs/guide.html`), `/pair` (as formas `.html`
 seguem aceitas como estáticos), `/icons/{name}`, `/favicon.ico`
-(204), `/cache/*` (`ServeDir`) e estáticos de `src/web/` embutidos
+(204), `/cache/*` (`ServeDir` atrás de allowlist de extensões de
+mídia/fonte — SEC-03; o resto da árvore de cache é 404) e estáticos de `src/web/` embutidos
 (rust-embed, fallback disco) — páginas: `panel/overlay/app/remote/pair/
 not-found.html`, `manifest.webmanifest`, `sw.js`.
 
