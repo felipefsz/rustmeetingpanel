@@ -50,6 +50,11 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
+      - name: Dependências da janela nativa (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig-dev libxkbcommon-dev libwayland-dev libdbus-1-dev
       - name: Build (release)
         run: cargo build --release --locked
       - name: Test
