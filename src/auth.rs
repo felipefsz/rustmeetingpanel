@@ -221,7 +221,8 @@ fn is_view_api(path: &str) -> bool {
 /// edit meeting content from the phone — media library entries
 /// (save/delete/restore), the weekend opening song and the loaded week
 /// — almost 1:1 with the panel. System surface stays localhost-only:
-/// settings, profiles, uploads, backup, update, shutdown, rehearsal.
+/// settings, profile management (switching is operate, below), uploads,
+/// backup, update, shutdown, rehearsal.
 fn is_operate_api(path: &str) -> bool {
     matches!(
         path,
@@ -233,6 +234,10 @@ fn is_operate_api(path: &str) -> bool {
             | "/api/media"
             | "/api/weekend-opening-song"
             | "/api/refresh"
+            // Andrey: quem opera pode trocar a congregação pelo celular.
+            // Só a troca: criar/editar/excluir/exportar segue só no PC
+            // (/api/profiles continua localhost-only).
+            | "/api/profiles/switch"
     )
 }
 
@@ -493,6 +498,7 @@ mod tests {
             "/api/media",
             "/api/weekend-opening-song",
             "/api/refresh",
+            "/api/profiles/switch",
         ] {
             assert_eq!(
                 authorize(&remote("POST", path, Some("operate"))),

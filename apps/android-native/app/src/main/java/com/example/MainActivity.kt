@@ -2,10 +2,10 @@ package com.example
 
 import android.content.Intent
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -13,26 +13,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
-import androidx.navigation.toRoute
+import com.example.core.canShowUpdateBanner
 import com.example.data.DeviceStorage
 import com.example.network.AndroidSessionCookieStore
 import com.example.network.MeetingContentApi
@@ -40,29 +38,17 @@ import com.example.network.ServerProbe
 import com.example.system.AndroidShortcutSync
 import com.example.system.BiometricGate
 import com.example.system.LiveTimerService
-import com.example.core.canShowUpdateBanner
 import com.example.ui.ConnectionScreen
+import com.example.ui.OnboardingScreen
+import com.example.ui.QrScannerScreen
+// RemoteNativeScreen: tela nativa da outra frente (ainda será criada em
+// com.example.ui). Assinatura combinada:
+//   RemoteNativeScreen(targetUrl, host, isPairing, onChangePc, onScanNewQr)
+import com.example.ui.RemoteNativeScreen
+import com.example.ui.theme.MeetingPanelTheme
 import com.example.ui.update.UpdateBanner
 import com.example.ui.update.UpdateSheet
 import com.example.update.UpdateController
-import com.example.ui.OnboardingScreen
-import com.example.ui.QrScannerScreen
-import com.example.ui.RemoteWebViewScreen
-import com.example.ui.theme.MeetingPanelTheme
-import kotlinx.serialization.Serializable
-
-@Serializable private data class OnboardingNavRoute(val reopenedFromHelp: Boolean = false)
-
-@Serializable private data object ConnectNavRoute
-
-@Serializable private data object QrScannerNavRoute
-
-@Serializable
-private data class RemoteSessionNavRoute(
-  val url: String,
-  val host: String,
-  val isPairing: Boolean,
-)
 
 class MainActivity : FragmentActivity() {
 
@@ -77,9 +63,6 @@ class MainActivity : FragmentActivity() {
   }
 
   private var pendingDeepLinkUri by mutableStateOf<String?>(null)
-
-  private val meetingContentApi = MeetingContentApi()
-  private val sessionCookieStore = AndroidSessionCookieStore()
 
   private val updateController: UpdateController by lazy {
     UpdateController(
@@ -139,144 +122,119 @@ class MainActivity : FragmentActivity() {
         if (!uiState.onboardingReady) {
           Box(
             modifier =
-              Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+              Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
           )
         } else {
-          val navController = rememberNavController()
-          val targetNavRoute: Any =
-            when (val r = uiState.route) {
-              is ShellRoute.Onboarding -> OnboardingNavRoute(reopenedFromHelp = r.reopenedFromHelp)
-              ShellRoute.Connect -> ConnectNavRoute
-              ShellRoute.QrScanner -> QrScannerNavRoute
-              is ShellRoute.RemoteSession ->
-                RemoteSessionNavRoute(url = r.url, host = r.host, isPairing = r.isPairing)
-            }
-
-          LaunchedEffect(uiState.route) {
-            navController.navigate(targetNavRoute) {
-              popUpTo(0) { inclusive = true }
-              launchSingleTop = true
-            }
-          }
-
-          NavHost(
-            navController = navController,
-            startDestination = targetNavRoute,
-            modifier = Modifier.fillMaxSize(),
-          ) {
-            composable<OnboardingNavRoute> { entry ->
-              val route = entry.toRoute<OnboardingNavRoute>()
+          // Navegação state-driven: a rota do ViewModel É a tela. Sem NavHost,
+          // sem startDestination dinâmico, sem navigate(popUpTo(0) inclusive)
+          // a cada troca — era isso que fechava o app ao conectar/parear pelo
+          // link (back stack esvaziada + destino inicial trocando sob o
+          // NavController). Trocar de rota só troca o ramo do when; sair do
+          // ramo descarta o estado local da tela, como antes.
+          // Voltar hierárquico: cada tela pode ter BackHandler próprio (o de
+          // dentro vence); os daqui são o piso — onboarding-ajuda/remote
+          // voltam para Conectar (QR já tem o dele), e na raiz Voltar
+          // minimiza sem matar.
+          when (val route = uiState.route) {
+            is ShellRoute.Onboarding -> {
+              BackHandler {
+                if (route.reopenedFromHelp) {
+                  viewModel.completeOnboarding()
+                } else {
+                  moveTaskToBack(true)
+                }
+              }
               OnboardingScreen(
                 reopenedFromHelp = route.reopenedFromHelp,
                 onFinish = viewModel::completeOnboarding,
               )
             }
 
-            composable<ConnectNavRoute> {
+            ShellRoute.Connect -> {
               // Raiz: Voltar minimiza em vez de matar (estado preservado).
               BackHandler { moveTaskToBack(true) }
               Box(modifier = Modifier.fillMaxSize()) {
-              ConnectionScreen(
-                uiState = uiState,
-                isTwoPane = isTwoPane,
-                onTargetChange = viewModel::onTargetInputChange,
-                onScanQrClick = viewModel::openQrScanner,
-                onPasteLinkClick = viewModel::pasteFromClipboard,
-                onDiscoverLanClick = viewModel::discoverLanPcs,
-                onDiscoveredHostClick = viewModel::selectDiscoveredHost,
-                onConnectClick = {
-                  runWithBiometricIfEnabled(R.string.biometric_prompt_title) {
-                    viewModel.connect()
-                  }
-                },
-                onQuickReconnectClick = { host ->
-                  runWithBiometricIfEnabled(R.string.biometric_prompt_title) {
-                    viewModel.connect(host)
-                  }
-                },
-                onRunConnectionTestClick = viewModel::runConnectionTest,
-                onSavedPcClick = { host ->
-                  runWithBiometricIfEnabled(R.string.biometric_prompt_title) {
-                    viewModel.connect(host)
-                  }
-                },
-                onRenamePc = viewModel::renamePc,
-                onUnpairPcClick = { host ->
-                  runWithBiometricIfEnabled(R.string.biometric_prompt_unpair_title) {
-                    viewModel.unpairPc(host)
-                  }
-                },
-                onToggleShowIp = viewModel::toggleShowIpInSavedList,
-                onHelpClick = viewModel::openOnboardingFromHelp,
-                onSelectTab = viewModel::selectHomeTab,
-                onRefreshPreflightClick = { viewModel.refreshPreflight() },
-                onToggleBiometricLock = viewModel::setBiometricLockEnabled,
-              )
-              if (
-                canShowUpdateBanner(
-                  meetingActive = false,
-                  dismissedIdentity = updateState.dismissedIdentity,
-                  offer = updateState.offer,
+                ConnectionScreen(
+                  uiState = uiState,
+                  isTwoPane = isTwoPane,
+                  onTargetChange = viewModel::onTargetInputChange,
+                  onScanQrClick = viewModel::openQrScanner,
+                  onPasteLinkClick = viewModel::pasteFromClipboard,
+                  onDiscoverLanClick = viewModel::discoverLanPcs,
+                  onDiscoveredHostClick = viewModel::selectDiscoveredHost,
+                  onConnectClick = {
+                    runWithBiometricIfEnabled(R.string.biometric_prompt_title) {
+                      viewModel.connect()
+                    }
+                  },
+                  onQuickReconnectClick = { host ->
+                    runWithBiometricIfEnabled(R.string.biometric_prompt_title) {
+                      viewModel.connect(host)
+                    }
+                  },
+                  onRunConnectionTestClick = viewModel::runConnectionTest,
+                  onSavedPcClick = { host ->
+                    runWithBiometricIfEnabled(R.string.biometric_prompt_title) {
+                      viewModel.connect(host)
+                    }
+                  },
+                  onRenamePc = viewModel::renamePc,
+                  onUnpairPcClick = { host ->
+                    runWithBiometricIfEnabled(R.string.biometric_prompt_unpair_title) {
+                      viewModel.unpairPc(host)
+                    }
+                  },
+                  onToggleShowIp = viewModel::toggleShowIpInSavedList,
+                  onHelpClick = viewModel::openOnboardingFromHelp,
+                  onSelectTab = viewModel::selectHomeTab,
+                  onRefreshPreflightClick = { viewModel.refreshPreflight() },
+                  onToggleBiometricLock = viewModel::setBiometricLockEnabled,
                 )
-              ) {
-                UpdateBanner(
-                  state = updateState,
-                  onOpen = { showUpdateSheet = true },
-                  onDismiss = updateController::dismissOffer,
-                  modifier =
-                    Modifier
-                      .align(Alignment.BottomCenter)
-                      .navigationBarsPadding()
-                      .padding(horizontal = 14.dp)
-                      .padding(bottom = 12.dp)
-                      .widthIn(max = 560.dp),
-                )
-              }
+                if (
+                  canShowUpdateBanner(
+                    meetingActive = false,
+                    dismissedIdentity = updateState.dismissedIdentity,
+                    offer = updateState.offer,
+                  )
+                ) {
+                  UpdateBanner(
+                    state = updateState,
+                    onOpen = { showUpdateSheet = true },
+                    onDismiss = updateController::dismissOffer,
+                    modifier =
+                      Modifier.align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 14.dp)
+                        .padding(bottom = 12.dp)
+                        .widthIn(max = 560.dp),
+                  )
+                }
               }
             }
 
-            composable<QrScannerNavRoute> {
+            ShellRoute.QrScanner -> {
+              // QrScannerScreen já tem BackHandler(onClose) próprio.
               QrScannerScreen(
                 onQrScanned = viewModel::onQrScanned,
                 onClose = viewModel::closeQrScanner,
               )
             }
 
-            composable<RemoteSessionNavRoute> { entry ->
-              val route = entry.toRoute<RemoteSessionNavRoute>()
-              RemoteWebViewScreen(
-                targetUrl = route.url,
-                host = route.host,
-                alias = uiState.aliasOrHost(route.host),
-                keepScreenOn = uiState.keepScreenOn,
-                liveNotificationEnabled = uiState.liveNotificationEnabled,
-                updateState = updateState,
-                themeChoice = uiState.themeChoice,
-                onSelectTheme = viewModel::setThemeChoice,
-                onRefreshInstallPermission = updateController::refreshInstallPermission,
-                fetchMeetingActive = {
-                  val cookie = sessionCookieStore.getCookieHeader(route.host)
-                  meetingContentApi.fetchMeetingActive(route.host, cookie)
-                },
-                onToggleKeepScreenOn = viewModel::setKeepScreenOn,
-                onToggleLiveNotification = viewModel::setLiveNotificationEnabled,
-                onSelectUpdateChannel = updateController::setChannel,
-                onToggleUpdateWifiOnly = updateController::setWifiOnly,
-                onToggleReduceTransparency = updateController::setReduceTransparency,
-                onCheckUpdateNow = { updateController.check(force = true) },
-                onInstallUpdate = { meetingActive, revalidate ->
-                  updateController.downloadAndInstall(meetingActive, revalidate)
-                },
-                onDismissUpdateBanner = updateController::dismissOffer,
-                onChangePc = viewModel::returnToConnect,
-                onScanNewQr = viewModel::openQrScanner,
-                onExitApp = {
-                  LiveTimerService.stop(applicationContext)
-                  finish()
-                },
-              )
+            is ShellRoute.RemoteSession -> {
+              // Piso hierárquico: se a tela nativa não consumir o Voltar
+              // (aba/sheet internos vencem por estarem dentro), volta p/ Conectar.
+              BackHandler { viewModel.returnToConnect() }
+              // key(url): parear/trocar de PC recria a sessão do zero;
+              // recompor com a mesma URL preserva o estado da tela.
+              key(route.url) {
+                RemoteNativeScreen(
+                  targetUrl = route.url,
+                  host = route.host,
+                  isPairing = route.isPairing,
+                  onChangePc = viewModel::returnToConnect,
+                  onScanNewQr = viewModel::openQrScanner,
+                )
+              }
             }
           }
 

@@ -280,6 +280,7 @@ const API_ROUTES: &[(&str, &[&str])] = &[
     ("/api/notification", &["POST"]),
     ("/api/settings", &["POST"]),
     ("/api/profiles", &["POST"]),
+    ("/api/profiles/switch", &["POST"]),
     ("/api/history", &["GET", "POST"]),
     ("/api/backup", &["GET"]),
     ("/api/backup/restore", &["POST"]),
@@ -769,6 +770,7 @@ async fn serve(port: u16, autostart_launch: bool) {
         .route("/api/video", post(video::video))
         .route("/api/settings", post(update::settings_post).layer(DefaultBodyLimit::max(4 * 1024 * 1024)))
         .route("/api/profiles", post(profiles::profiles_post).layer(DefaultBodyLimit::max(4 * 1024 * 1024)))
+        .route("/api/profiles/switch", post(profiles::profiles_switch))
         .route("/api/history", get(history::history_get).post(history::history_post).layer(DefaultBodyLimit::max(4 * 1024 * 1024)))
         .route("/api/backup", get(backup::export))
         .route("/api/backup/restore", post(backup::restore).layer(DefaultBodyLimit::max(32 * 1024 * 1024)))

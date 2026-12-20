@@ -239,7 +239,7 @@
     <ol class="steps" aria-label="Como parear">
       <li id="stepLan"><b>1</b><span>Ligue a rede local e reinicie o programa.</span></li>
       <li id="stepQr"><b>2</b><span>Gere o código QR.</span></li>
-      <li id="stepCam"><b>3</b><span>Aponte a câmera do celular, no mesmo Wi-Fi.</span></li>
+      <li id="stepCam"><b>3</b><span>Aponte a câmera do celular, no mesmo Wi-Fi — o QR abre o app Meeting Panel.</span></li>
     </ol>
     <div class="pair">
       <div>
@@ -247,7 +247,7 @@
         <div class="expiry" id="qrExpiry" hidden><i id="qrExpiryBar" style="width:100%"></i></div>
       </div>
       <div class="pair-copy">
-        <p>Aponte a câmera do celular para o código. Ele vale por poucos minutos e só pode ser usado uma vez.</p>
+        <p><strong>QR = app:</strong> aponte a câmera do celular para o código e ele abre o app Meeting Panel já pareando. Sem o app, copie o link abaixo e abra no <strong>navegador do celular</strong>. Vale por poucos minutos e só pode ser usado uma vez.</p>
         <div class="row">
           <button id="lanToggle" type="button">Ligar rede local</button>
           <button id="mdnsToggle" type="button">Descoberta automática</button>
@@ -266,8 +266,9 @@
           <button id="pairNew" type="button" class="primary">Gerar código</button>
         </div>
         <p class="msg" id="pairMsg"></p>
+        <p class="msg" id="pairUrlLabel" hidden>Link para o navegador (sem o app):</p>
         <p class="url" id="pairUrl"></p>
-        <button id="copyPairUrl" type="button" hidden>Copiar endereço</button>
+        <button id="copyPairUrl" type="button" hidden>Copiar link do navegador</button>
       </div>
     </div>
     <ul class="devices" id="devices"></ul>
@@ -652,7 +653,8 @@ $("pairNew").addEventListener("click", async () => {
     code.addData(d.url);
     code.make();
     box.innerHTML = code.createSvgTag(4, 0);
-    set("pairUrl", d.url);
+    set("pairUrl", d.browserUrl || d.url);
+    $("pairUrlLabel").hidden = false;
     $("copyPairUrl").hidden = false;
     $("stepQr").classList.add("done");
     const total = d.expiresInSeconds || 300;
@@ -665,6 +667,7 @@ $("pairNew").addEventListener("click", async () => {
         box.textContent = "Código expirado. Gere outro.";
         set("pairMsg", "");
         set("pairUrl", "");
+        $("pairUrlLabel").hidden = true;
         $("copyPairUrl").hidden = true;
         $("qrExpiry").hidden = true;
         $("stepQr").classList.remove("done");
@@ -810,9 +813,14 @@ MobileKit.i18n({
   "Como parear": "How to pair",
   "Ligue a rede local e reinicie o programa.": "Turn on the local network and restart the program.",
   "Gere o código QR.": "Generate the QR code.",
-  "Aponte a câmera do celular, no mesmo Wi-Fi.": "Point the phone camera, on the same Wi-Fi.",
+  "Aponte a câmera do celular, no mesmo Wi-Fi — o QR abre o app Meeting Panel.": "Point the phone camera, on the same Wi-Fi — the QR opens the Meeting Panel app.",
   "Gere um código para parear o celular.": "Generate a code to pair the phone.",
-  "Aponte a câmera do celular para o código. Ele vale por poucos minutos e só pode ser usado uma vez.": "Point the phone camera at the code. It is valid for a few minutes and can be used only once.",
+  "QR = app:": "QR = app:",
+  "aponte a câmera do celular para o código e ele abre o app Meeting Panel já pareando. Sem o app, copie o link abaixo e abra no": "point the phone camera at the code and it opens the Meeting Panel app already pairing. Without the app, copy the link below and open it in the phone",
+  "navegador do celular": "browser",
+  ". Vale por poucos minutos e só pode ser usado uma vez.": ". It is valid for a few minutes and can be used only once.",
+  "Link para o navegador (sem o app):": "Browser link (without the app):",
+  "Copiar link do navegador": "Copy browser link",
   "Ligar rede local": "Turn on local network",
   "Desligar rede local": "Turn off local network",
   "Descoberta automática": "Automatic discovery",

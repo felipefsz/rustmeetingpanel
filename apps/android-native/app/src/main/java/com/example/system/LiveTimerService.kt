@@ -29,6 +29,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -38,8 +39,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
  * estiver aberta no app e o operador tiver ativado a notificação ao vivo.
  *
  * - Encerra automaticamente ao sair do controle, fechar o app ou se a sessão expirar (401).
- * - Checa previamente o papel via sonda não-mutante (`POST /api/timer {"action":"__probe__"}`):
- *   se receber 403 (`viewOnly`), omite todos os botões de comando para nunca exibir botão que falha.
+ * - Papel via `GET /api/session` (revalidado a cada reconexão): só-ver
+ *   omite os botões de comando para nunca exibir botão que falha.
  */
 class LiveTimerService : Service() {
 
@@ -47,10 +48,12 @@ class LiveTimerService : Service() {
   private val cookieStore = AndroidSessionCookieStore()
 
   private var streamJob: Job? = null
-  private var activeHost: String = ""
-  private var activeAlias: String = ""
-  private var canOperate: Boolean = false
-  private var lastSnapshot: LiveTimerSnapshot? = null
+  @Volatile private var activeCall: Call? = null
+  @Volatile private var stopped: Boolean = false
+  @Volatile private var activeHost: String = ""
+  @Volatile private var activeAlias: String = ""
+  @Volatile private var canOperate: Boolean = false
+  @Volatile private var lastSnapshot: LiveTimerSnapshot? = null
 
   private val httpClient: OkHttpClient =
     OkHttpClient.Builder()
@@ -59,6 +62,12 @@ class LiveTimerService : Service() {
       .retryOnConnectionFailure(false)
       .connectTimeout(3000L, TimeUnit.MILLISECONDS)
       .readTimeout(42_000L, TimeUnit.MILLISECONDS)
+      .build()
+
+  private val shortClient: OkHttpClient =
+    httpClient.newBuilder()
+      .readTimeout(5_000L, TimeUnit.MILLISECONDS)
+      .callTimeout(8_000L, TimeUnit.MILLISECONDS)
       .build()
 
   override fun onBind(intent: Intent?): IBinder? = null
@@ -92,6 +101,9 @@ class LiveTimerService : Service() {
           stopSelf()
           return START_NOT_STICKY
         }
+        stopped = false
+        activeHost = host
+        activeAlias = alias
         val initialNotif = buildNotification(snapshot = null)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
           ServiceCompat.startForeground(
@@ -104,12 +116,9 @@ class LiveTimerService : Service() {
           startForeground(NOTIF_ID, initialNotif)
         }
 
-        if (activeHost != host || streamJob?.isActive != true) {
-          activeHost = host
-          activeAlias = alias
+        if (streamJob?.isActive != true) {
           startMonitoringSession(host)
         } else {
-          activeAlias = alias
           updateNotification(lastSnapshot)
         }
         return START_NOT_STICKY
@@ -128,21 +137,31 @@ class LiveTimerService : Service() {
   }
 
   override fun onDestroy() {
+    stopped = true
+    activeCall?.cancel() // leitura SSE bloqueante não para só com coroutine
     streamJob?.cancel()
     scope.cancel()
     super.onDestroy()
+  }
+
+  override fun onTimeout(startId: Int, fgsType: Int) {
+    stopped = true
+    activeCall?.cancel()
+    stopSelf()
   }
 
   private fun startMonitoringSession(host: String) {
     streamJob?.cancel()
     streamJob =
       scope.launch {
-        canOperate = probeOperateRole(host)
+        probeOperateRole(host)?.let { canOperate = it }
         if (!isActive) return@launch
         fetchInitialState(host)
         updateNotification(lastSnapshot)
 
         while (isActive) {
+          // Revalida papel a cada reconexão (troca no PC reflete no botão).
+          probeOperateRole(host)?.let { canOperate = it }
           val continueLoop = listenSseStream(host)
           if (!continueLoop) {
             stopSelf()
@@ -153,36 +172,34 @@ class LiveTimerService : Service() {
       }
   }
 
-  private fun probeOperateRole(host: String): Boolean {
+  /** Papel pela rota oficial de sessão (sem POST de sondagem). 401 encerra. */
+  /** true/false = papel confirmado; null = rede falhou (manter anterior). */
+  private fun probeOperateRole(host: String): Boolean? {
     val origin = "http://$host:${TargetResolver.SERVER_PORT}"
     val cookie = cookieStore.getCookieHeader(host).orEmpty()
-    if (cookie.isBlank()) return false
-
-    val body = """{"action":"__probe__"}""".toRequestBody("application/json; charset=utf-8".toMediaType())
+    if (cookie.isBlank()) return null
     val req =
       Request.Builder()
-        .url("$origin/api/timer")
-        .post(body)
-        .header("Content-Type", "application/json")
-        .header("Origin", origin)
-        .header("X-MeetingPanel-Action", "1")
+        .url("$origin/api/session")
+        .get()
         .header("Cookie", cookie)
         .build()
-
     return try {
-      httpClient.newCall(req).execute().use { resp ->
+      shortClient.newCall(req).execute().use { resp ->
         when (resp.code) {
-          400 -> true // Papel operate passou pelo auth.rs e bateu na validação sem mutar estado
-          403 -> false // Papel viewOnly — omite botão de comando
-          401 -> {
+          200 -> {
+            val body = resp.body?.string().orEmpty()
+            body.contains("\"role\":\"operate\"") || body.contains("\"role\": \"operate\"")
+          }
+          401, 403 -> {
             stopSelf()
             false
           }
-          else -> false
+          else -> null
         }
       }
     } catch (_: IOException) {
-      false
+      null
     }
   }
 
@@ -197,7 +214,7 @@ class LiveTimerService : Service() {
         .build()
 
     try {
-      httpClient.newCall(req).execute().use { resp ->
+      shortClient.newCall(req).execute().use { resp ->
         if (resp.code == 401) {
           stopSelf()
           return
@@ -226,7 +243,9 @@ class LiveTimerService : Service() {
         .build()
 
     return try {
-      httpClient.newCall(req).execute().use { resp ->
+      val call = httpClient.newCall(req)
+      activeCall = call
+      call.execute().use { resp ->
         if (resp.code == 401 || resp.code == 403) {
           return false
         }
@@ -235,7 +254,7 @@ class LiveTimerService : Service() {
         var eventName = ""
         val dataBuilder = StringBuilder()
 
-        while (!source.exhausted()) {
+        while (!stopped && !source.exhausted()) {
           val line = source.readUtf8Line() ?: break
           when {
             line.isEmpty() -> {
@@ -282,7 +301,7 @@ class LiveTimerService : Service() {
         .build()
 
     try {
-      httpClient.newCall(req).execute().use { resp ->
+      shortClient.newCall(req).execute().use { resp ->
         when (resp.code) {
           401 -> stopSelf()
           403 -> {
@@ -305,6 +324,7 @@ class LiveTimerService : Service() {
   }
 
   private fun updateNotification(snapshot: LiveTimerSnapshot?) {
+    if (stopped) return
     val nm = getSystemService(NotificationManager::class.java) ?: return
     nm.notify(NOTIF_ID, buildNotification(snapshot))
   }

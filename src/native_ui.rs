@@ -1035,6 +1035,7 @@ mod ui {
             in-out property <string> t-qr-placeholder: "";
             in-out property <string> t-qr-expired: "";
             in-out property <string> t-pair-hint: "";
+            in-out property <string> t-pair-browser: "";
             in-out property <string> t-permission: "";
             in-out property <string> t-view: "";
             in-out property <string> t-operate: "";
@@ -1814,6 +1815,14 @@ mod ui {
                                     text: root.pair-msg;
                                     dark: root.dark;
                                     fs: root.fs;
+                                }
+                                if root.pair-url != "": Text {
+                                    text: root.t-pair-browser;
+                                    font-size: 13px * root.fs;
+                                    font-weight: 650;
+                                    color: root.ink-soft;
+                                    accessible-role: AccessibleRole.text;
+                                    accessible-label: root.t-pair-browser;
                                 }
                                 if root.pair-url != "": Text {
                                     text: root.pair-url;
@@ -2724,6 +2733,7 @@ struct Texts {
     qr_placeholder: &'static str,
     qr_expired: &'static str,
     pair_hint: &'static str,
+    pair_browser: &'static str,
     permission: &'static str,
     view: &'static str,
     operate: &'static str,
@@ -2867,15 +2877,16 @@ fn texts(lang: &str) -> Texts {
             pair_warn: "Attention: on the local network the connection is HTTP, unencrypted. Turn it on only on the trusted meeting Wi-Fi, never on a public network. The “Operate” permission expires in 12 hours; “View only”, in 30 days.",
             step1: "Turn on the local network and restart the program.",
             step2: "Generate the QR code.",
-            step3: "Point the phone camera, on the same Wi-Fi.",
+            step3: "Point the phone camera, on the same Wi-Fi — the QR opens the Meeting Panel app.",
             qr_placeholder: "Generate a code to pair the phone.",
             qr_expired: "Code expired. Generate another one.",
-            pair_hint: "Point the phone camera at the code. It is valid for a few minutes and can be used only once.",
+            pair_hint: "QR = app: point the phone camera at the code and it opens the Meeting Panel app already pairing. Without the app, copy the browser link above and open it on the phone. Valid for a few minutes, single use.",
             permission: "Permission",
             view: "View only",
             operate: "Operate",
             generate: "Generate code",
-            copy: "Copy address",
+            pair_browser: "Browser link (without the app):",
+            copy: "Copy browser link",
             devices_empty: "No phones paired.",
             revoke: "Revoke",
             update: "UPDATE",
@@ -3012,15 +3023,16 @@ fn texts(lang: &str) -> Texts {
             pair_warn: "Atenção: na rede local a conexão é HTTP, sem criptografia. Ligue só no Wi-Fi de confiança da reunião, nunca em rede pública. A permissão “Operar” expira em 12 horas; “Só ver”, em 30 dias.",
             step1: "Ligue a rede local e reinicie o programa.",
             step2: "Gere o código QR.",
-            step3: "Aponte a câmera do celular, no mesmo Wi-Fi.",
+            step3: "Aponte a câmera do celular, no mesmo Wi-Fi — o QR abre o app Meeting Panel.",
             qr_placeholder: "Gere um código para parear o celular.",
             qr_expired: "Código expirado. Gere outro.",
-            pair_hint: "Aponte a câmera do celular para o código. Ele vale por poucos minutos e só pode ser usado uma vez.",
+            pair_hint: "QR = app: aponte a câmera do celular para o código e ele abre o app Meeting Panel já pareando. Sem o app, copie o link do navegador acima e abra no celular. Vale por poucos minutos, uso único.",
             permission: "Permissão",
             view: "Só ver",
             operate: "Operar",
             generate: "Gerar código",
-            copy: "Copiar endereço",
+            pair_browser: "Link para o navegador (sem o app):",
+            copy: "Copiar link do navegador",
             devices_empty: "Nenhum celular pareado.",
             revoke: "Revogar",
             update: "ATUALIZAÇÃO",
@@ -3176,6 +3188,7 @@ fn apply_texts(app: &AppWindow, lang: &str) {
     app.set_t_qr_placeholder(set(t.qr_placeholder));
     app.set_t_qr_expired(set(t.qr_expired));
     app.set_t_pair_hint(set(t.pair_hint));
+    app.set_t_pair_browser(set(t.pair_browser));
     app.set_t_permission(set(t.permission));
     app.set_t_view(set(t.view));
     app.set_t_operate(set(t.operate));
@@ -5060,7 +5073,13 @@ impl Worker {
                 });
                 match result {
                     Ok(data) => {
+                        // url = deep link do QR (abre o app); browserUrl =
+                        // link http exibido/copiado (fallback navegador).
                         let url = text_of(&data, "url");
+                        let browser_url = {
+                            let b = text_of(&data, "browserUrl");
+                            if b.trim().is_empty() { url.clone() } else { b }
+                        };
                         if url.trim().is_empty() {
                             let message = tr(
                                 &lang,
@@ -5083,7 +5102,7 @@ impl Worker {
                                     app.set_qr_image(qr_image(total, &modules));
                                     app.set_has_qr(true);
                                     app.set_qr_expired(false);
-                                    app.set_pair_url(SharedString::from(url));
+                                    app.set_pair_url(SharedString::from(browser_url));
                                     // Contagem regressiva mora na UI
                                     // (timer de 1 s lê estes campos).
                                     app.set_pair_expiry_frac(1.0);
@@ -5102,7 +5121,7 @@ impl Worker {
                                 self.message(generation, move |app| {
                                     app.set_has_qr(false);
                                     PAIR_COUNTDOWN.with(|cell| *cell.borrow_mut() = None);
-                                    app.set_pair_url(SharedString::from(url));
+                                    app.set_pair_url(SharedString::from(browser_url));
                                     app.set_pair_msg(SharedString::from(message));
                                 });
                             }
@@ -6770,7 +6789,7 @@ mod tests {
 
     #[test]
     fn qr_matrix_has_quiet_zone_and_finder() {
-        let (total, modules) = qr_modules("http://192.168.0.10:9387/pair?token=abc").unwrap();
+        let (total, modules) = qr_modules("meetingpanel://pair?host=192.168.0.10&token=abc123").unwrap();
         assert!(total >= 29);
         assert_eq!(modules.len(), total * total);
         // Zona de silêncio limpa e canto do finder escuro.

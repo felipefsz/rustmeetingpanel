@@ -464,6 +464,22 @@ fn import_collision<'a>(profiles: &'a [Value], incoming: &Value) -> Option<&'a V
     })
 }
 
+/// POST /api/profiles/switch {id, confirmLive?} — operate pelo celular
+/// (Andrey): força action=switch, nunca cria/edita/exclui/exporta.
+pub async fn profiles_switch(
+    State(app): State<Arc<AppState>>,
+    headers: HeaderMap,
+    raw: Bytes,
+) -> Response {
+    let mut body: Value = serde_json::from_slice(&raw).unwrap_or_else(|_| json!({}));
+    if let Some(obj) = body.as_object_mut() {
+        obj.insert("action".into(), json!("switch"));
+        obj.remove("profile");
+    }
+    let forced = Bytes::from(serde_json::to_vec(&body).unwrap_or_default());
+    profiles_post(State(app), headers, forced).await
+}
+
 /// POST /api/profiles {action: create|update|delete|switch|export|import, id?, profile?,
 /// confirmLive?} — localhost-only (auth.rs), like /api/settings, plus the
 /// CSRF guard: loopback alone does not stop a cross-site form/fetch in the

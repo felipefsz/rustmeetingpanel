@@ -166,3 +166,10 @@ https://github.com/tauri-apps/wry, https://github.com/tauri-apps/tao,
 https://github.com/tauri-apps/tray-icon, https://github.com/tauri-apps/muda.
 O WebView2 é componente do sistema Windows (Microsoft), não redistribuído
 pelo projeto.
+
+## Android (apps/android-native)
+
+Bibliotecas oficiais Google/AndroidX: Jetpack Compose/Material3, CameraX,
+ML Kit Barcode Scanning (modelo embutido no APK — variante Play Services
+quebrava o QR em instalação fora da Play Store), OkHttp (Apache-2.0).
+ML Kit: termos do Google ML Kit; demais AndroidX: Apache-2.0.

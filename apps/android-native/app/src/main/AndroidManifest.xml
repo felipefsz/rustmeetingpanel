@@ -26,12 +26,7 @@
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.MeetingPanel.Starting">
-        <!-- Modelo de QR do ML Kit via Play Services: baixado na
-             instalação, fora do APK (era ~21 MB embutido). Sem Play
-             Services/modelo, o pareamento manual continua valendo. -->
-        <meta-data
-            android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="barcode" />
+        <!-- QR: ML Kit bundled (modelo no APK, offline/sideload; sem meta-data DEPENDENCIES). -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden"

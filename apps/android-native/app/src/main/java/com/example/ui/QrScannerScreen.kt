@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.util.Size as AndroidSize
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -11,6 +12,8 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
@@ -49,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -81,10 +85,13 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Leitor de QR Code nativo 100% on-device (CameraX + ML Kit barcode-scanning embutido).
- * Nenhuma imagem, quadro de câmera ou conteúdo lido é enviado para a nuvem.
+ * Leitor de QR Code 100% offline (CameraX + ML Kit oficial BUNDLED:
+ * com.google.mlkit:barcode-scanning, modelo dentro do APK). Sem download
+ * async nem Play Services — funciona sideload/sem rede/sem conta Google.
+ * Nenhuma imagem ou conteúdo lido sai do aparelho.
  */
 @Composable
 fun QrScannerScreen(
@@ -105,6 +112,8 @@ fun QrScannerScreen(
   }
   var torchEnabled by remember { mutableStateOf(false) }
   var invalidQrMessage by remember { mutableStateOf<String?>(null) }
+  var cameraError by remember { mutableStateOf<String?>(null) }
+  var cameraAttempt by remember { mutableStateOf(0) }
   var cameraRef by remember { mutableStateOf<Camera?>(null) }
 
   val permissionLauncher =
@@ -129,20 +138,27 @@ fun QrScannerScreen(
         .background(Color(0xFF171A1B))
   ) {
     if (hasPermission) {
-      OnDeviceCameraPreview(
-        onQrValue = { rawValue ->
-          if (TargetResolver.parseTarget(rawValue) != null) {
-            invalidQrMessage = null
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            onQrScanned(rawValue)
-            true
-          } else {
-            invalidQrMessage = context.getString(R.string.err_qr_invalid)
-            false
-          }
-        },
-        onCameraReady = { cameraRef = it },
-      )
+      key(cameraAttempt) {
+        OnDeviceCameraPreview(
+          onQrValue = { rawValue ->
+            if (TargetResolver.parseTarget(rawValue) != null) {
+              invalidQrMessage = null
+              cameraError = null
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+              onQrScanned(rawValue)
+              true
+            } else {
+              invalidQrMessage = context.getString(R.string.err_qr_invalid)
+              false
+            }
+          },
+          onCameraReady = { cameraRef = it },
+          onCameraError = {
+            // Falha de câmera é visível (nunca silêncio): banner + tentar de novo.
+            cameraError = context.getString(R.string.err_qr_camera)
+          },
+        )
+      }
 
       // Viewfinder mask
       val frameColor = ext.tealAccent
@@ -311,7 +327,7 @@ fun QrScannerScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        invalidQrMessage?.let { err ->
+        (cameraError ?: invalidQrMessage)?.let { err ->
           Surface(
             color = ext.wine,
             shape = MaterialTheme.shapes.small,
@@ -325,6 +341,23 @@ fun QrScannerScreen(
               modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
               textAlign = TextAlign.Center,
             )
+          }
+        }
+        if (cameraError != null) {
+          Button(
+            onClick = {
+              cameraError = null
+              cameraAttempt++
+            },
+            modifier =
+              Modifier
+                .widthIn(max = 440.dp)
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .testTag("qr_camera_retry_button"),
+            shape = MaterialTheme.shapes.small,
+          ) {
+            Text(stringResource(R.string.remote_retry))
           }
         }
         Surface(
@@ -354,24 +387,23 @@ fun QrScannerScreen(
 private fun OnDeviceCameraPreview(
   onQrValue: (String) -> Boolean,
   onCameraReady: (Camera?) -> Unit,
+  onCameraError: () -> Unit,
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
   val executor = remember { Executors.newSingleThreadExecutor() }
-  val scanner = remember {
-    val options =
-      BarcodeScannerOptions.Builder()
-        .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-        .build()
-    BarcodeScanning.getClient(options)
-  }
   val previewView = remember {
     PreviewView(context).apply {
       implementationMode = PreviewView.ImplementationMode.COMPATIBLE
       scaleType = PreviewView.ScaleType.FILL_CENTER
     }
   }
-  var consumed by remember { mutableStateOf(false) }
+  val consumed = remember { AtomicBoolean(false) }
+  val scanner = remember {
+    BarcodeScanning.getClient(
+      BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+    )
+  }
 
   DisposableEffect(Unit) {
     onDispose {
@@ -384,53 +416,106 @@ private fun OnDeviceCameraPreview(
     val providerFuture = ProcessCameraProvider.getInstance(context)
     val mainExecutor = ContextCompat.getMainExecutor(context)
     var boundProvider: ProcessCameraProvider? = null
+    var disposed = false
+    var lastAnalyzedAt = 0L
+    var lastReported: String? = null
+    var consecutiveFailures = 0
+    val inFlight = AtomicBoolean(false)
 
     providerFuture.addListener(
       {
-        val cameraProvider = runCatching { providerFuture.get() }.getOrNull() ?: return@addListener
+        if (disposed) return@addListener
+        val cameraProvider =
+          runCatching { providerFuture.get() }.getOrElse {
+            onCameraError()
+            return@addListener
+          }
         boundProvider = cameraProvider
 
         val preview =
-          Preview.Builder().build().also {
-            it.surfaceProvider = previewView.surfaceProvider
-          }
+          Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
 
         val analysis =
           ImageAnalysis.Builder()
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .setResolutionSelector(
+              ResolutionSelector.Builder()
+                .setResolutionStrategy(
+                  ResolutionStrategy(
+                    AndroidSize(1280, 720),
+                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                  )
+                )
+                .build()
+            )
             .build()
             .also { imageAnalysis ->
               imageAnalysis.setAnalyzer(executor) { imageProxy ->
+                val now = System.currentTimeMillis()
                 val mediaImage = imageProxy.image
-                if (mediaImage == null || consumed) {
+                // Gate: 1 quadro por vez no ML Kit (async), throttle 100 ms.
+                if (
+                  mediaImage == null || consumed.get() || inFlight.get() ||
+                    now - lastAnalyzedAt < 100L
+                ) {
                   imageProxy.close()
                   return@setAnalyzer
                 }
+                lastAnalyzedAt = now
+                inFlight.set(true)
                 val inputImage =
                   InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
                 scanner
                   .process(inputImage)
                   .addOnSuccessListener(mainExecutor) { barcodes ->
-                    if (consumed) return@addOnSuccessListener
+                    consecutiveFailures = 0
                     val value =
-                      barcodes.firstNotNullOfOrNull { it.rawValue?.trim()?.takeIf(String::isNotEmpty) }
-                    if (value != null && onQrValue(value)) {
-                      consumed = true
+                      barcodes.firstNotNullOfOrNull {
+                        it.rawValue?.trim()?.takeIf(String::isNotEmpty)
+                      }
+                    // Dedupe: mesmo QR inválido não re-dispara a cada quadro.
+                    if (value != null && value != lastReported && !consumed.get()) {
+                      lastReported = value
+                      if (onQrValue(value)) consumed.set(true)
                     }
                   }
-                  .addOnCompleteListener { imageProxy.close() }
+                  .addOnFailureListener(mainExecutor) {
+                    // Bundled não baixa modelo: falha repetida é problema
+                    // real — banner visível + tentar novamente, nunca silêncio.
+                    if (++consecutiveFailures >= 3 && !consumed.get()) onCameraError()
+                  }
+                  .addOnCompleteListener {
+                    inFlight.set(false)
+                    imageProxy.close()
+                  }
               }
             }
 
-        runCatching {
-          cameraProvider.unbindAll()
-          val camera =
+        // Traseira primeiro; frontal como plano B; sem nenhuma = erro visível.
+        val camera =
+          runCatching {
+            cameraProvider.unbindAll()
             cameraProvider.bindToLifecycle(
               lifecycleOwner,
               CameraSelector.DEFAULT_BACK_CAMERA,
               preview,
               analysis,
             )
+          }.recoverCatching {
+            cameraProvider.unbindAll()
+            cameraProvider.bindToLifecycle(
+              lifecycleOwner,
+              CameraSelector.DEFAULT_FRONT_CAMERA,
+              preview,
+              analysis,
+            )
+          }.getOrElse {
+            onCameraError()
+            return@addListener
+          }
+        if (disposed) {
+          cameraProvider.unbindAll()
+        } else {
           onCameraReady(camera)
         }
       },
@@ -438,6 +523,7 @@ private fun OnDeviceCameraPreview(
     )
 
     onDispose {
+      disposed = true
       onCameraReady(null)
       boundProvider?.unbindAll()
     }

@@ -92,7 +92,7 @@ android {
   buildTypes {
     release {
       // R8 + shrink: meta ≤15 MB. Regras em proguard-rules.pro; libs
-      // (Compose/ML Kit/serialization) trazem consumer rules próprias.
+      // (Compose/CameraX/serialization) trazem consumer rules próprias.
       isMinifyEnabled = true
       isShrinkResources = true
       isCrunchPngs = false
@@ -163,11 +163,11 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
-  implementation(libs.androidx.navigation.compose)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.kotlinx.serialization.json)
-  implementation(libs.play.services.mlkit.barcode.scanning)
+  implementation(libs.mlkit.barcode.scanning)
+  implementation(libs.androidx.fragment.ktx)
   implementation(libs.okhttp)
 
   testImplementation(platform(libs.androidx.compose.bom))

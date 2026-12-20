@@ -1,0 +1,433 @@
+package com.example.network
+
+import android.webkit.CookieManager
+import com.example.core.RemoteSession
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.min
+import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+
+/** Falha de rede/HTTP do servidor do PC. [status] 0 = sem resposta (rede). */
+class RemoteApiException(
+  val status: Int,
+  val errorCode: String = "",
+  message: String,
+  cause: Throwable? = null,
+) : IOException(message, cause) {
+  val isUnauthorized: Boolean
+    get() = status == 401 || status == 403
+}
+
+data class RemoteResponse(
+  val status: Int,
+  val body: JSONObject?,
+)
+
+enum class RemoteConnection {
+  CONNECTING,
+  /** SSE vivo (evento recebido). */
+  LIVE,
+  /** SSE caído, state vindo do polling de fallback. */
+  POLLING,
+  DOWN,
+}
+
+/** Um evento SSE já montado (`event:` + `data:` multilinha). */
+internal data class SseEvent(val name: String, val data: String)
+
+/**
+ * Parser SSE linha a linha (spec WHATWG, enxuto): `event:`/`data:` (várias
+ * linhas `data:` juntam com `\n`), comentário `:`, linha em branco despacha,
+ * `id:`/`retry:` ignorados. Sem `event:` o nome é "message".
+ */
+internal class SseParser {
+  private var name = ""
+  private val data = StringBuilder()
+
+  fun feed(rawLine: String): SseEvent? {
+    val line = rawLine.removeSuffix("\r")
+    if (line.isEmpty()) {
+      if (data.isEmpty() && name.isEmpty()) return null
+      val event = SseEvent(name.ifEmpty { "message" }, data.toString())
+      name = ""
+      data.setLength(0)
+      return event
+    }
+    if (line.startsWith(":")) return null
+    val colon = line.indexOf(':')
+    val field = if (colon >= 0) line.substring(0, colon) else line
+    var value = if (colon >= 0) line.substring(colon + 1) else ""
+    if (value.startsWith(" ")) value = value.substring(1)
+    when (field) {
+      "event" -> name = value.trim()
+      "data" -> {
+        if (data.isNotEmpty()) data.append('\n')
+        data.append(value)
+      }
+    }
+    return null
+  }
+}
+
+/**
+ * Cliente nativo (sem WebView) da API do servidor Rust na LAN
+ * (`http://<host>:9387`, só IPv4 privado — mesma guarda do [TargetResolver]).
+ *
+ * Sessão: o cookie `meetingpanel_session` mora no [CookieManager] (mesma
+ * origem do WebView, então pareamento antigo continua valendo e o
+ * [AndroidSessionCookieStore] lê/remove). [claimPair] grava o `Set-Cookie`
+ * da resposta; as demais chamadas mandam o cookie lido do store.
+ *
+ * Um coletor de [events] por vez (o [connection] reflete esse coletor).
+ */
+class RemoteApi(
+  private val cookieStore: SessionCookieStore = AndroidSessionCookieStore(),
+  client: OkHttpClient? = null,
+  /** Grava um `Set-Cookie` p/ a origem do host; injetável p/ teste. */
+  private val cookieWriter: (host: String, setCookie: String) -> Unit =
+    { host, setCookie ->
+      val origin = "http://$host:${TargetResolver.SERVER_PORT}"
+      runCatching {
+        val cm = CookieManager.getInstance()
+        cm.setCookie(origin, setCookie)
+        cm.flush()
+      }
+    },
+) {
+  private val baseClient: OkHttpClient =
+    (client ?: OkHttpClient.Builder().build()).newBuilder()
+      .followRedirects(false)
+      .followSslRedirects(false)
+      .retryOnConnectionFailure(false)
+      .connectTimeout(5, TimeUnit.SECONDS)
+      .build()
+
+  private val _connection = MutableStateFlow(RemoteConnection.DOWN)
+  val connection: StateFlow<RemoteConnection> = _connection.asStateFlow()
+
+  // Ritmos do fallback/reconnect (remote.html); vars internas p/ teste rápido.
+  internal var pollIntervalMs: Long = 3_000
+  internal var initialBackoffMs: Long = 1_000
+  internal var maxBackoffMs: Long = 30_000
+  internal var jitter: Boolean = true
+
+  /**
+   * `POST /api/pair/claim {token, deviceName}` — o papel vem do token (o PC
+   * escolheu ao gerar o QR). Sucesso grava o cookie de sessão no
+   * CookieManager e devolve a sessão (papel + expiração).
+   */
+  suspend fun claimPair(
+    host: String,
+    token: String,
+    deviceName: String = "Celular",
+  ): Result<RemoteSession> {
+    val body =
+      JSONObject()
+        .put("token", token.trim())
+        .put("deviceName", deviceName.trim().ifEmpty { "Celular" })
+    return runCatching {
+      val (response, setCookies) = execute(host, "/api/pair/claim", body, sendCookie = false)
+      val json = response.body ?: JSONObject()
+      if (response.status !in 200..299 || !json.optBoolean("ok", false)) {
+        throw errorFrom(response.status, json)
+      }
+      val session = RemoteSession.parse(json)
+      val cookies =
+        setCookies.ifEmpty {
+          // Servidor antigo sem Set-Cookie: monta do sessionToken do corpo.
+          val sessionToken = json.optString("sessionToken")
+          if (sessionToken.isEmpty()) {
+            emptyList()
+          } else {
+            val ttl =
+              session.expiresAtEpochSec?.let { it - System.currentTimeMillis() / 1000 }
+            listOf(
+              "meetingpanel_session=$sessionToken; Path=/; HttpOnly; SameSite=Lax" +
+                (ttl?.takeIf { it > 0 }?.let { "; Max-Age=$it" } ?: ""),
+            )
+          }
+        }
+      cookies.forEach { cookieWriter(host, it) }
+      // Confirma que o cookie gravou; se não, tenta o sessionToken do corpo
+      // antes de declarar pareado (senão 401 em loop com token já gasto).
+      if (cookieStore.getCookieHeader(host).isNullOrBlank()) {
+        val sessionToken = json.optString("sessionToken")
+        if (sessionToken.isNotEmpty()) {
+          cookieWriter(host, "meetingpanel_session=$sessionToken; Path=/; HttpOnly; SameSite=Lax")
+        }
+        if (cookieStore.getCookieHeader(host).isNullOrBlank()) {
+          throw RemoteApiException(
+            0,
+            "cookie",
+            "Pareamento não gravou a sessão neste aparelho. Gere um novo QR no PC e tente de novo.",
+          )
+        }
+      }
+      session
+    }.recoverCatching { throw it.asRemoteApiException() }
+  }
+
+  /** `GET /api/session` — papel/expiração do aparelho (ou local). */
+  suspend fun fetchSession(host: String): Result<RemoteSession> =
+    runCatching {
+      val (response, _) = execute(host, "/api/session", body = null)
+      val json = response.body ?: JSONObject()
+      if (response.status !in 200..299) throw errorFrom(response.status, json)
+      RemoteSession.parse(json)
+    }.recoverCatching { throw it.asRemoteApiException() }
+
+  /**
+   * `GET /api/state` — state completo (operate) ou projeção view (só-ver).
+   * Lança [RemoteApiException] em HTTP != 200 ou falha de rede.
+   */
+  suspend fun fetchState(host: String): JSONObject {
+    val (response, _) =
+      try {
+        execute(host, "/api/state", body = null)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        throw e.asRemoteApiException()
+      }
+    val json = response.body
+    if (response.status !in 200..299 || json == null) {
+      throw errorFrom(response.status, json ?: JSONObject())
+    }
+    return json
+  }
+
+  /**
+   * POST JSON genérico (`/api/action`, `/api/video`, `/api/timer`,
+   * `/api/speaker`, ...). Sucesso = 2xx com status+corpo; falha =
+   * [RemoteApiException] com status, `errorCode` e mensagem do servidor.
+   */
+  suspend fun post(host: String, path: String, body: JSONObject): Result<RemoteResponse> =
+    runCatching {
+      val (response, _) = execute(host, path, body)
+      if (response.status !in 200..299) {
+        throw errorFrom(response.status, response.body ?: JSONObject())
+      }
+      response
+    }.recoverCatching { throw it.asRemoteApiException() }
+
+  /**
+   * Stream de state: SSE `GET /api/events` com reconnect/backoff e polling
+   * interno de `/api/state` enquanto o SSE está caído (mesma política do
+   * remote.html: ping a cada 15 s, ~35 s de silêncio = stream congelado).
+   *
+   * Emite o JSONObject do state (evento `state` ou polling, sem repetir a
+   * mesma `revision` vinda do polling). Evento `video` (telemetria) vem
+   * como `{"_event":"video","revision":N,"video":{...}}`; `ping` não emite,
+   * só prova vida. Nunca completa sozinho: cancele o coletor p/ parar.
+   */
+  fun events(host: String): Flow<JSONObject> = channelFlow {
+    if (!TargetResolver.isPrivateIpv4(host)) {
+      _connection.value = RemoteConnection.DOWN
+      awaitClose { }
+      return@channelFlow
+    }
+    val activeCall = AtomicReference<Call?>()
+    val lastRevision = AtomicLong(Long.MIN_VALUE)
+    val pollingJob = AtomicReference<Job?>(null)
+
+    fun stopPolling() {
+      pollingJob.getAndSet(null)?.cancel()
+    }
+
+    fun startPolling() {
+      if (pollingJob.get()?.isActive == true) return
+      pollingJob.set(launch {
+        while (isActive) {
+          val state = runCatching { fetchState(host) }.getOrNull()
+          if (state != null) {
+            if (_connection.value != RemoteConnection.LIVE) {
+              _connection.value = RemoteConnection.POLLING
+            }
+            val revision = state.optLong("revision", Long.MIN_VALUE)
+            // Só avança: polling atrasado nunca regride state vindo do SSE.
+            if (revision > lastRevision.get()) {
+              lastRevision.set(revision)
+              trySend(state)
+            }
+          } else if (_connection.value != RemoteConnection.LIVE) {
+            _connection.value = RemoteConnection.DOWN
+          }
+          delay(pollIntervalMs)
+        }
+      })
+    }
+
+    val streamJob = launch(Dispatchers.IO) {
+      var backoff = initialBackoffMs
+      while (isActive) {
+        _connection.value =
+          if (pollingJob.get()?.isActive == true) _connection.value
+          else RemoteConnection.CONNECTING
+        val received = AtomicReference(false)
+        try {
+          val request = requestBuilder(host, "/api/events")
+            .header("Accept", "text/event-stream")
+            .get()
+            .build()
+          // Ping a cada 15 s: 40 s sem linha = stream congelado, reconecta.
+          val call =
+            baseClient.newBuilder()
+              .readTimeout(40, TimeUnit.SECONDS)
+              .build()
+              .newCall(request)
+          activeCall.set(call)
+          call.execute().use { response ->
+            if (!response.isSuccessful) {
+              throw errorFrom(
+                response.code,
+                parseJson(runCatching { response.body?.string() }.getOrNull()) ?: JSONObject(),
+              )
+            }
+            val source = response.body?.source() ?: throw IOException("SSE sem corpo")
+            val parser = SseParser()
+            while (isActive) {
+              val line = source.readUtf8Line() ?: break // EOF: reconecta
+              val event = parser.feed(line) ?: continue
+              received.set(true)
+              backoff = initialBackoffMs
+              stopPolling()
+              _connection.value = RemoteConnection.LIVE
+              when (event.name) {
+                "state" -> parseJson(event.data)?.let { state ->
+                  lastRevision.set(state.optLong("revision", lastRevision.get()))
+                  trySend(state)
+                }
+                "video" -> parseJson(event.data)?.let { payload ->
+                  payload.put("_event", "video")
+                  trySend(payload)
+                }
+                // "ping" e desconhecidos: só atividade (watchdog acima).
+              }
+            }
+          }
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Throwable) {
+          // Rede/HTTP/timeout do watchdog: cai p/ polling + reconnect.
+        } finally {
+          activeCall.set(null)
+        }
+        if (!isActive) break
+        if (_connection.value == RemoteConnection.LIVE) {
+          _connection.value = RemoteConnection.DOWN
+        }
+        startPolling()
+        delay(withJitter(backoff))
+        if (!received.get()) backoff = min(backoff * 2, maxBackoffMs)
+      }
+    }
+
+    awaitClose {
+      activeCall.get()?.cancel()
+      streamJob.cancel()
+      stopPolling()
+      _connection.value = RemoteConnection.DOWN
+    }
+  }
+
+  private fun withJitter(ms: Long): Long =
+    if (jitter) (ms * (0.8 + Random.nextDouble() * 0.4)).toLong() else ms
+
+  private fun requestBuilder(host: String, path: String): Request.Builder {
+    require(TargetResolver.isPrivateIpv4(host)) { "host fora da LAN: $host" }
+    require(path.startsWith("/") && !path.startsWith("//")) { "path inválido: $path" }
+    return Request.Builder().url("http://$host:${TargetResolver.SERVER_PORT}$path")
+  }
+
+  /** Executa e devolve resposta + headers Set-Cookie (só o claim usa). */
+  private suspend fun execute(
+    host: String,
+    path: String,
+    body: JSONObject?,
+    sendCookie: Boolean = true,
+  ): Pair<RemoteResponse, List<String>> =
+    withContext(Dispatchers.IO) {
+      val builder = requestBuilder(host, path)
+      if (sendCookie) {
+        cookieStore.getCookieHeader(host)?.trim()?.takeIf { it.isNotEmpty() }
+          ?.let { builder.header("Cookie", it) }
+      }
+      val request =
+        if (body == null) {
+          builder.get().build()
+        } else {
+          builder
+            .header("X-MeetingPanel-Action", "1")
+            .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        }
+      val client =
+        baseClient.newBuilder()
+          .readTimeout(10, TimeUnit.SECONDS)
+          .callTimeout(15, TimeUnit.SECONDS)
+          .build()
+      client.newCall(request).execute().use { response ->
+        val text = runCatching { response.body?.string() }.getOrNull()
+        RemoteResponse(response.code, parseJson(text)) to response.headers("Set-Cookie")
+      }
+    }
+
+  private fun parseJson(text: String?): JSONObject? {
+    val trimmed = text?.trim().orEmpty()
+    if (!trimmed.startsWith("{")) return null
+    return runCatching { JSONObject(trimmed) }.getOrNull()
+  }
+
+  private fun errorFrom(status: Int, json: JSONObject): RemoteApiException {
+    val message =
+      json.optString("error").ifEmpty { json.optString("message") }
+        .ifEmpty {
+          when (status) {
+            401, 403 -> "Sessão expirada ou sem permissão. Pareie de novo pelo QR no PC."
+            429 -> "Muitas tentativas. Aguarde um minuto e tente de novo."
+            else -> "O PC respondeu HTTP $status."
+          }
+        }
+    return RemoteApiException(status, json.optString("errorCode"), message)
+  }
+
+  private fun Throwable.asRemoteApiException(): RemoteApiException =
+    when (this) {
+      is RemoteApiException -> this
+      is CancellationException -> throw this
+      is IllegalArgumentException ->
+        RemoteApiException(0, "badHost", message ?: "Endereço inválido.", this)
+      else ->
+        RemoteApiException(
+          0,
+          "network",
+          "Não foi possível falar com o PC. Confira o Wi-Fi e se o Meeting Panel está aberto.",
+          this,
+        )
+    }
+
+  private companion object {
+    val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+  }
+}

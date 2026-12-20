@@ -1,8 +1,12 @@
 //! LAN pairing (WhatsApp-style QR), per docs/RUST-MIGRATION.md.
 //!
 //! Flow: the PC panel calls `POST /api/pair/token` and renders a QR code
-//! (frontend) with the returned URL. The PC picks the role when creating
-//! the token (`POST /api/pair/token {role?}`, default "view"); the phone
+//! (frontend) with the returned `url`: a `meetingpanel://pair?host=<ip>&
+//! token=<token>` deep link, so the phone camera opens the Android app
+//! (intent-filter + parser there) and pairing completes in-app. The
+//! response also carries `browserUrl` (`http://<ip>:<port>/pair?token=…`),
+//! shown as a copyable fallback for phones without the app. The PC picks
+//! the role when creating the token (`POST /api/pair/token {role?}`, default "view"); the phone
 //! calls `POST /api/pair/claim {token, deviceName}` (any client-sent role
 //! is ignored) and the one-time token
 //! (5 min, single use) is exchanged for a device session. Only SHA-256
@@ -378,6 +382,16 @@ pub(crate) fn lan_ip() -> Option<String> {
     valid_lan_ip(ip).then(|| ip.to_string())
 }
 
+/// (QR payload, browser fallback) for a fresh pairing token. The deep
+/// link carries no port: the Android parser assumes the default 9387.
+/// Token is hex, so no percent-encoding is needed in either URL.
+fn pair_urls(ip: &str, port: u16, token: &str) -> (String, String) {
+    (
+        format!("meetingpanel://pair?host={ip}&token={token}"),
+        format!("http://{ip}:{port}/pair?token={token}"),
+    )
+}
+
 /// POST /api/pair/token {role?} — localhost panel only (enforced by
 /// caller/bind). The role is fixed here by the PC; default "view".
 pub async fn pair_token(State(app): State<std::sync::Arc<AppState>>, raw: Bytes) -> Response {
@@ -414,11 +428,13 @@ pub async fn pair_token(State(app): State<std::sync::Arc<AppState>>, raw: Bytes)
         evict_oldest_pending(&mut pending);
         pending.insert(token_hash(&token), (now + TOKEN_TTL.as_secs(), role, false));
     }
+    let (url, browser_url) = pair_urls(&ip, app.port, &token);
     Json(json!({
         "ok": true,
         "role": role,
         "token": token,
-        "url": format!("http://{ip}:{}/pair?token={token}", app.port),
+        "url": url,
+        "browserUrl": browser_url,
         "expiresInSeconds": TOKEN_TTL.as_secs(),
     }))
     .into_response()
@@ -665,6 +681,15 @@ pub async fn session_info(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pair_urls_deep_link_for_qr_http_for_browser() {
+        let (url, browser) = pair_urls("192.168.0.10", 9387, "abc123");
+        // QR: camera opens the Android app, which parses host+token.
+        assert_eq!(url, "meetingpanel://pair?host=192.168.0.10&token=abc123");
+        // Fallback shown/copied in the panel: plain browser pairing page.
+        assert_eq!(browser, "http://192.168.0.10:9387/pair?token=abc123");
+    }
 
     #[test]
     fn token_hash_known_vector() {

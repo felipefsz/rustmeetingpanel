@@ -12,7 +12,6 @@ lifecycleRuntimeCompose = "2.8.7"
 activityCompose = "1.10.1"
 kotlin = "2.4.21"
 composeBom = "2026.06.01"
-navigationCompose = "2.8.9"
 kotlinxCoroutinesTest = "1.10.2"
 core = "1.6.1"
 runner = "1.6.2"
@@ -25,7 +24,8 @@ cameraCore = "1.5.0"
 okhttp = "4.10.0"
 datastorePreferences = "1.1.7"
 robolectric = "4.16.1"
-playServicesMlkitBarcodeScanning = "18.3.1"
+mlkitBarcodeScanning = "17.3.0"
+fragmentKtx = "1.8.9"
 coreSplashscreen = "1.0.1"
 biometric = "1.1.0"
 kotlinxSerializationJson = "1.8.0"
@@ -45,7 +45,6 @@ androidx-compose-ui-graphics = { group = "androidx.compose.ui", name = "ui-graph
 androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
 androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
-androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "kotlinxCoroutinesTest" }
 androidx-core = { group = "androidx.test", name = "core", version.ref = "core" }
 androidx-runner = { group = "androidx.test", name = "runner", version.ref = "runner" }
@@ -61,9 +60,14 @@ androidx-camera-core = { group = "androidx.camera", name = "camera-core", versio
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastorePreferences" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
-# ML Kit via Play Services (modelo baixado pelo sistema, fora do APK):
-# a variante embutida custava ~21 MB de libs nativas/modelos no APK.
-play-services-mlkit-barcode-scanning = { group = "com.google.android.gms", name = "play-services-mlkit-barcode-scanning", version.ref = "playServicesMlkitBarcodeScanning" }
+# QR offline: ML Kit OFICIAL BUNDLED (modelo dentro do APK, sem download
+# async nem Play Services — funciona sideload/offline). NÃO trocar pela
+# variante play-services-mlkit-*: ela baixa o modelo depois e o QR quebra
+# em silêncio sem ele. Bundled não precisa da meta-data DEPENDENCIES.
+mlkit-barcode-scanning = { group = "com.google.mlkit", name = "barcode-scanning", version.ref = "mlkitBarcodeScanning" }
+# Sem navigation-compose, o fragment transitivo caía p/ 1.2.5 (via biometric);
+# pin moderno p/ FragmentActivity/biometria não regredirem.
+androidx-fragment-ktx = { group = "androidx.fragment", name = "fragment-ktx", version.ref = "fragmentKtx" }
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
 androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
 androidx-compose-material3-window-size = { group = "androidx.compose.material3", name = "material3-window-size-class" }

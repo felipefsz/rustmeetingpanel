@@ -6,16 +6,14 @@ público/observável — stack interna não pública não é afirmada) e o que
 faz sentido pro Meeting Panel. Escopo atual: Windows, Linux e APK
 Android; iOS depois.
 
-**Estado 2026-12-20 (autorizado pelo Andrey): fases 0–2 implementadas**
-em `apps/android-native/` — fundação enxuta com R8, self-update
-Estável/Teste/Alpha com SHA-256 fail-closed e gate de reunião, shell
-glass com 4 destinos sobre o `/remote` sem recarregar, aba Mais nativa,
-paridade de tokens com o painel (inventário em
-`apps/android-native/PARIDADE.md`). **Ainda não compilado**: o ambiente
-de trabalho não tem Java/Android SDK; falta a primeira build no CI/PC e
-o teste no celular dele. Assinatura: passo dele em
-`apps/android-native/KEYSTORE.md` (nenhuma chave no repo). Fase 3
-(telas 100% nativas) é o próximo bloco.
+**Estado 2026-12-20: remote nativo implementado** em
+`apps/android-native/` — telas Início/Timeline/Mídias/Partes/Mais
+100% Compose sem WebView (`/remote` só reserva), Atualizar visível,
+preview de mídia, long-press, animações sem bounce, tablet, timer na
+notificação, troca de congregação p/ operar e QR/deep link.
+Compilado/testado local (55 testes); falta prova no celular e CI do
+commit. Assinatura definitiva: passo dele em
+`apps/android-native/KEYSTORE.md` (nenhuma chave no repo).
 
 ## Decisão de base (críticos seniores, 2026-12-20)
 

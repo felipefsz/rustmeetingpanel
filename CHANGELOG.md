@@ -17,12 +17,17 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
   Atualizar/Ocultar contextuais, segurar abre ações), visão geral e
   Detalhes em modal com busca, material de leitura, temporizador
   programado, selo de ritmo, checklist de prontidão.
-- Android nativo (Kotlin/Compose, fases 0-2): fundação core/ui/
-  system/update, self-update Estável/Teste/Alpha com SHA-256
-  conferido e nunca durante a reunião, shell com barra flutuante
-  glass (Início/Partes/Mídias-Lower/Mais), teclado adaptando e
-  estado preservado sem recarregar. Ainda não compilado aqui:
-  primeira build no CI/PC e teste no celular.
+- Remote Android 100% nativo (Kotlin/Compose): telas Início guiado/
+  Timeline/Mídias/Partes/Mais sem WebView (`/remote` só reserva),
+  visual do painel/remote, Atualizar sempre visível, preview de
+  mídia 16:9 fiel ao remote, apertar e segurar com folha de ações,
+  animações sem bounce, tablet com rail lateral, timer na
+  notificação, sessão/papel revalidados e QR/deep link de
+  pareamento. Quem opera troca de congregação pelo celular
+  (`POST /api/profiles/switch` só-trocar; criar/editar/excluir
+  seguem só no PC). Self-update Estável/Teste/Alpha com SHA-256.
+  Compilado e testado local (55 testes); prova final é o CI do
+  commit e o teste no celular.
 
 - Barra de mídia: o laranja agora começa e termina exatamente nos
   mesmos pontos da trilha cinza (reduzida e maximizada). A trilha
