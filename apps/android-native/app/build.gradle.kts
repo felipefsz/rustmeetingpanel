@@ -234,7 +234,6 @@ val reportAndroidReleaseFailure by tasks.registering {
     val root = buildDir.get().asFile
     val candidates = listOf(
       "outputs/mapping/release/missing_rules.txt",
-      "outputs/mapping/release/configuration.txt",
       "reports/lint-results-release.txt",
       "intermediates/lint_vital_report_lintModel/release/lintVitalRelease/lint-results-release.txt",
     )
@@ -248,12 +247,8 @@ val reportAndroidReleaseFailure by tasks.registering {
         }
       }
     }
-    if (!found) {
-      val recent = root.walkTopDown().filter { it.isFile }
-        .sortedByDescending { it.lastModified() }.take(10)
-        .joinToString(", ") { it.relativeTo(root).path }
-      println("::error title=Release Android falhou::sem relatório R8/lint; arquivos recentes: $recent")
-    }
+    // Sem missing_rules/lint: ou sucesso, ou falha antes do R8 — não
+    // anotar erro falso em build verde.
   }
 }
 tasks.matching { it.name in setOf("assembleRelease", "lintVitalRelease", "minifyReleaseWithR8") }
