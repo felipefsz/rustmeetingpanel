@@ -71,7 +71,11 @@ fun isValidReleaseTag(tag: String?): Boolean =
 
 /** Digest da API do GitHub: "sha256:<64 hex>". Qualquer outra coisa é inutilizável. */
 fun parseSha256Digest(raw: String?): String? {
-  val hex = raw?.trim()?.removePrefix("sha256:")?.trim()?.lowercase() ?: return null
+  // Fail-closed: só o formato da API do GitHub ("sha256:<hex>"); hex puro
+  // sem prefixo é recusado, nunca adivinhado.
+  val trimmed = raw?.trim() ?: return null
+  if (!trimmed.startsWith("sha256:", ignoreCase = true)) return null
+  val hex = trimmed.substring(7).trim().lowercase()
   return if (hex.length == 64 && hex.all { it in '0'..'9' || it in 'a'..'f' }) hex else null
 }
 
