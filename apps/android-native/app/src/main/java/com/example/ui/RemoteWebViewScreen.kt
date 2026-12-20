@@ -544,7 +544,9 @@ fun RemoteWebViewScreen(
         }
 
         // Aba Mais nativa sobre o WebView (que segue vivo atrás).
-        AnimatedVisibility(
+        // Qualificado: dentro do Box, o ColumnScope externo faria o
+        // compilador escolher a sobrecarga ColumnScope (DSL_SCOPE_VIOLATION).
+        androidx.compose.animation.AnimatedVisibility(
           visible = selectedTab == ShellTab.MORE,
           enter = fadeIn(animationSpec = tween(PanelMotion.STANDARD_MS, easing = PanelMotion.ease)),
           exit = fadeOut(animationSpec = tween(PanelMotion.DIALOG_EXIT_MS, easing = PanelMotion.easeExit)),
