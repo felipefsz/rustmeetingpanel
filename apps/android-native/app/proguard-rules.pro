@@ -1,21 +1,16 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# R8 (release). Compose, ML Kit, CameraX e kotlinx-serialization trazem
+# consumer rules próprias; aqui só o específico deste app.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Stack traces legíveis em relato de erro do operador.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# DTOs de rede/update via kotlinx-serialization (reflection mínima).
+-keepclassmembers class com.example.network.** { *; }
+-keepclassmembers class com.example.update.** { *; }
+-keep class kotlinx.serialization.** { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Receiver do PackageInstaller é referenciado pelo manifesto.
+-keep class com.example.update.UpdateInstallReceiver { *; }
+
+# Sem @JavascriptInterface: nada do WebView precisa ser preservado.

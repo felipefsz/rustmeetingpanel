@@ -65,6 +65,12 @@ sealed interface PreflightFetchResult {
 
 interface MeetingContentClient {
   suspend fun fetchPreflightAndCalendar(host: String, cookieHeader: String?): PreflightFetchResult
+
+  /**
+   * Reunião em andamento no PC (cronômetro rodando ou overlay no ar)?
+   * null = não deu pra confirmar. Gate do self-update: null bloqueia.
+   */
+  suspend fun fetchMeetingActive(host: String, cookieHeader: String?): Boolean? = null
 }
 
 /**
@@ -108,6 +114,16 @@ class MeetingContentApi : MeetingContentClient {
           PreflightFetchResult.Loaded(host = host, preflight = preflight, calendar = calendar)
         }
       }
+    }
+  }
+
+  override suspend fun fetchMeetingActive(host: String, cookieHeader: String?): Boolean? {
+    if (!TargetResolver.isPrivateIpv4(host)) return null
+    return withContext(Dispatchers.IO) {
+      val res = fetchPath(host, "/api/state", cookieHeader)
+      if (res.code != 200) return@withContext null
+      val body = res.body ?: return@withContext null
+      com.example.system.LiveTimerParser.parseStateJson(body)?.meetingActive
     }
   }
 

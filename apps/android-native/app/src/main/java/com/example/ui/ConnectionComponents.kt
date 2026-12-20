@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,6 +60,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -786,7 +790,17 @@ fun SecurityAndSystemCard(
       )
 
       Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            // TalkBack: linha inteira é um switch só (merge + toggleable).
+            .toggleable(value = biometricLockEnabled, role = Role.Switch) { next ->
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              onToggleBiometricLock(next)
+            }
+            .semantics(mergeDescendants = true) {}
+            .testTag("biometric_lock_switch"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
@@ -808,21 +822,14 @@ fun SecurityAndSystemCard(
             color = ext.muted,
           )
         }
-        Switch(
-          checked = biometricLockEnabled,
-          onCheckedChange = { next ->
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onToggleBiometricLock(next)
-          },
-          modifier = Modifier.minimumInteractiveComponentSize().testTag("biometric_lock_switch"),
-        )
+        Switch(checked = biometricLockEnabled, onCheckedChange = null)
       }
 
       if (biometricUnavailableShown || !biometricSupported) {
         Text(
           text = stringResource(R.string.biometric_unavailable_msg),
           style = MaterialTheme.typography.bodySmall,
-          color = if (biometricUnavailableShown) ext.wine else ext.muted,
+          color = if (biometricUnavailableShown) MaterialTheme.colorScheme.error else ext.muted,
           modifier = Modifier.testTag("biometric_unavailable_text"),
         )
       }

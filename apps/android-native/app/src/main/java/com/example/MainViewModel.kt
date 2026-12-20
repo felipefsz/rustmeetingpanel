@@ -102,6 +102,8 @@ data class MainUiState(
   val keepScreenOn: Boolean = false,
   val biometricLockEnabled: Boolean = false,
   val liveNotificationEnabled: Boolean = false,
+  /** Tema do aparelho: "system" | "light" | "dark" (persistido, sincroniza c/ /remote). */
+  val themeChoice: String = "",
   val activeHomeTab: HomeTab = HomeTab.CONNECTION,
   val preflightState: PreflightUiState = PreflightUiState.Idle,
 ) {
@@ -197,6 +199,12 @@ class MainViewModel(
         _uiState.update { it.copy(liveNotificationEnabled = enabled) }
       }
     }
+
+    viewModelScope.launch {
+      prefs.themeChoice.collect { choice ->
+        _uiState.update { it.copy(themeChoice = choice) }
+      }
+    }
   }
 
   fun onTargetInputChange(value: String) {
@@ -260,6 +268,12 @@ class MainViewModel(
 
   fun setLiveNotificationEnabled(enabled: Boolean) {
     viewModelScope.launch { prefs.setLiveNotificationEnabled(enabled) }
+  }
+
+  fun setThemeChoice(choice: String) {
+    if (choice !in setOf("system", "light", "dark")) return
+    _uiState.update { it.copy(themeChoice = choice) }
+    viewModelScope.launch { prefs.setThemeChoice(choice) }
   }
 
   fun selectHomeTab(tab: HomeTab) {

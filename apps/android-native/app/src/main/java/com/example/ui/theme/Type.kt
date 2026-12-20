@@ -20,7 +20,7 @@ val MeetingPanelTypography =
       TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 17.sp,
+        fontSize = 18.sp, // --type-title 1.12rem do painel
         lineHeight = 22.sp,
       ),
     titleSmall =
@@ -35,7 +35,7 @@ val MeetingPanelTypography =
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
-        lineHeight = 24.sp,
+        lineHeight = 22.sp, // body 1rem/1.35 do painel
       ),
     bodyMedium =
       TextStyle(
@@ -55,8 +55,8 @@ val MeetingPanelTypography =
       TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.9.sp,
+        fontSize = 11.5.sp, // --type-label 0.71rem do painel
+        lineHeight = 14.sp,
+        letterSpacing = 1.5.sp, // 0.13em
       ),
   )

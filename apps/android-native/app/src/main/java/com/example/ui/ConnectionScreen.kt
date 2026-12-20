@@ -626,7 +626,7 @@ private fun ConnectionPrimaryColumn(
           text = stringResource(feedback.messageRes),
           style = MaterialTheme.typography.bodyMedium,
           fontWeight = FontWeight.SemiBold,
-          color = if (feedback.isError) ext.wine else ext.tealAccent,
+          color = if (feedback.isError) MaterialTheme.colorScheme.error else ext.tealAccent,
           modifier =
             Modifier
               .fillMaxWidth()

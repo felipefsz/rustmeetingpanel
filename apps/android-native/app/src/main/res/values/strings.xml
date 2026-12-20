@@ -180,4 +180,55 @@
     <string name="notif_action_open">Abrir</string>
     <string name="notif_action_stop">Fechar aviso</string>
     <string name="notif_connecting_title">Sincronizando cronômetro…</string>
+
+    <!-- Shell nativo (barra flutuante) e aba Mais -->
+    <string name="shell_tab_home">Início</string>
+    <string name="shell_tab_parts">Partes</string>
+    <string name="shell_tab_media_lower">Mídias/Lower</string>
+    <string name="shell_tab_more">Mais</string>
+    <string name="shell_tab_more_update_cd">Mais, atualização disponível</string>
+    <string name="shell_segment_media">Mídias</string>
+    <string name="shell_segment_lower">Lower</string>
+    <string name="more_pc_online">Disponível na rede · %1$s</string>
+    <string name="more_pc_offline">Sem resposta agora · %1$s</string>
+    <string name="more_pc_online_short">No PC</string>
+    <string name="more_pc_offline_short">Sem resposta</string>
+    <string name="more_device_title">Este aparelho</string>
+    <string name="more_keep_screen_body">Mantém a tela acesa enquanto o controle está aberto.</string>
+    <string name="more_live_notif_title">Cronômetro na notificação</string>
+    <string name="more_live_notif_body">Mostra o cronômetro ao vivo somente durante a reunião.</string>
+    <string name="more_reduce_transparency">Reduzir transparência</string>
+    <string name="more_reduce_transparency_body">Barra inferior sólida, sem efeito de vidro.</string>
+
+    <!-- Self-update (canais iguais aos do painel) -->
+    <string name="update_section_title">Atualização do app</string>
+    <string name="update_installed">Instalado: %1$s</string>
+    <string name="update_channel_stable">Estável</string>
+    <string name="update_channel_dev">Teste</string>
+    <string name="update_channel_alpha">Alpha</string>
+    <string name="update_channel_stable_hint">Recomendado: só versões publicadas e testadas.</string>
+    <string name="update_channel_dev_hint">Versões de teste (pre-release) antes da estável.</string>
+    <string name="update_channel_alpha_hint">Build mais novo do código na main, direto do GitHub Actions.</string>
+    <string name="update_wifi_only">Baixar só no Wi-Fi</string>
+    <string name="update_wifi_only_hint">Evita gastar dados móveis com a atualização.</string>
+    <string name="update_check_now">Verificar agora</string>
+    <string name="update_checking">Verificando…</string>
+    <string name="update_banner_title">Atualização %1$s disponível</string>
+    <string name="update_banner_body">Canal %1$s · toque para ver as novidades</string>
+    <string name="update_banner_open">Ver</string>
+    <string name="update_banner_later">Depois</string>
+    <string name="update_sheet_eyebrow">Novidades</string>
+    <string name="update_sheet_title">Meeting Panel %1$s</string>
+    <string name="update_sheet_meta">Canal %1$s · %2$s · conferência SHA-256 antes de instalar</string>
+    <string name="update_no_digest">O GitHub não publicou o resumo SHA-256 desta versão; a instalação fica recusada até publicar.</string>
+    <string name="update_during_meeting">Durante a reunião a atualização fica pausada. Ela continua disponível aqui quando terminar.</string>
+    <string name="update_install">Baixar e instalar</string>
+    <string name="update_downloading">Baixando…</string>
+    <string name="update_downloading_percent">Baixando… %1$d%%</string>
+    <string name="update_install_permission">Permitir instalar atualizações</string>
+    <string name="update_install_permission_hint">O Android pede sua permissão para este app instalar atualizações.</string>
+    <string name="more_theme_title">Tema</string>
+    <string name="more_theme_system">Sistema</string>
+    <string name="more_theme_light">Claro</string>
+    <string name="more_theme_dark">Escuro</string>
 </resources>

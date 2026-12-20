@@ -126,7 +126,7 @@ fun QrScannerScreen(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(Color(0xFF171512))
+        .background(Color(0xFF171A1B))
   ) {
     if (hasPermission) {
       OnDeviceCameraPreview(
@@ -262,19 +262,19 @@ fun QrScannerScreen(
           modifier =
             Modifier
               .minimumInteractiveComponentSize()
-              .background(Color(0x99171512), RoundedCornerShape(999.dp))
+              .background(Color(0x99171A1B), RoundedCornerShape(999.dp))
               .testTag("qr_back_button"),
         ) {
           Icon(
             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
             contentDescription = stringResource(R.string.qr_back_cd),
-            tint = Color(0xFFF0EFE9),
+            tint = Color(0xFFF4F1EA),
           )
         }
         Text(
           text = stringResource(R.string.qr_title),
           style = MaterialTheme.typography.titleMedium,
-          color = Color(0xFFF0EFE9),
+          color = Color(0xFFF4F1EA),
           modifier = Modifier.padding(start = 6.dp),
         )
       }
@@ -285,7 +285,7 @@ fun QrScannerScreen(
           modifier =
             Modifier
               .minimumInteractiveComponentSize()
-              .background(Color(0x99171512), RoundedCornerShape(999.dp))
+              .background(Color(0x99171A1B), RoundedCornerShape(999.dp))
               .testTag("qr_torch_button"),
         ) {
           Icon(
@@ -293,7 +293,7 @@ fun QrScannerScreen(
               if (torchEnabled) Icons.Rounded.FlashlightOff else Icons.Rounded.FlashlightOn,
             contentDescription =
               stringResource(if (torchEnabled) R.string.qr_torch_off else R.string.qr_torch_on),
-            tint = Color(0xFFF0EFE9),
+            tint = Color(0xFFF4F1EA),
           )
         }
       }
@@ -328,17 +328,17 @@ fun QrScannerScreen(
           }
         }
         Surface(
-          color = Color(0xCC171512),
+          color = Color(0xCC171A1B),
           shape = MaterialTheme.shapes.medium,
           modifier =
             Modifier
               .widthIn(max = 440.dp)
               .fillMaxWidth()
-              .border(1.dp, Color(0x29F0EFE9), MaterialTheme.shapes.medium),
+              .border(1.dp, Color(0xFF485150), MaterialTheme.shapes.medium),
         ) {
           Text(
             text = stringResource(R.string.qr_hint),
-            color = Color(0xFFF0EFE9),
+            color = Color(0xFFF4F1EA),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(14.dp),

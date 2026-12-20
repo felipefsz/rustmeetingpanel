@@ -455,6 +455,47 @@
   .item.is-static{cursor:default}
   .item.is-static:active{scale:1}
 input,select,textarea{font-size:max(16px,1rem)}
+  /* Paridade painel: primário contextual, ritmo, grupos, detalhes, QR, checklist */
+  .primary-row{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:8px;margin:10px 0}
+  .primary-row .primary{min-height:52px}
+  .pacing-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px}
+  .pacing-seal{display:inline-flex;align-items:center;min-height:32px;padding:4px 12px;border-radius:999px;
+    border:1px solid var(--line);background:var(--surface-soft);font-size:.8125rem;font-weight:800}
+  .pacing-seal.is-on-time{border-color:var(--ok);color:var(--accent-text)}
+  .pacing-seal.is-early{border-color:var(--teal);color:var(--accent-text)}
+  .pacing-seal.is-attention{background:var(--gold-soft);border-color:var(--gold)}
+  .pacing-seal.is-critical{background:var(--wine-soft);border-color:var(--wine);color:var(--danger-text)}
+  .pacing-row .spacer{flex:1}
+  #timelineReset.confirming{background:var(--wine-soft);border-color:var(--wine);color:var(--danger-text)}
+  .group-head{margin:14px 0 6px;font-size:.75rem;font-weight:800;text-transform:uppercase;
+    letter-spacing:.08em;color:var(--ink-soft)}
+  .group-head:first-child{margin-top:0}
+  .details-visual{margin:0 0 12px;aspect-ratio:16/9;background:var(--ink);border:1px solid var(--line);
+    border-radius:var(--ui-radius-inner);overflow:hidden}
+  .details-visual img,.details-visual video{width:100%;height:100%;display:block;object-fit:contain}
+  .details-desc{margin:0 0 10px;line-height:1.5;overflow-wrap:anywhere}
+  .overview-list{display:grid;gap:0;max-height:52dvh;overflow:auto}
+  .qr-fields{display:grid;gap:8px;margin:10px 0}
+  .qr-fields label{display:grid;gap:5px;font-size:.8125rem;font-weight:700;color:var(--ink-soft)}
+  .qr-fields input{min-height:44px;padding:8px 10px;border:1px solid var(--line);
+    border-radius:var(--ui-radius-inner);background:var(--surface-soft);color:var(--ink)}
+  .check-item{display:flex;gap:10px;align-items:flex-start;padding:9px 2px;border-bottom:1px solid var(--line)}
+  .check-item:last-child{border-bottom:0}
+  .check-dot{width:10px;height:10px;border-radius:999px;flex:none;margin-top:6px;background:#8f8a84}
+  .check-item.is-ok .check-dot{background:var(--ok)}
+  .check-item.is-warning .check-dot{background:var(--gold)}
+  .check-item.is-error .check-dot{background:var(--wine)}
+  .check-copy{flex:1;min-width:0}.check-copy strong{display:block}
+  .check-copy p{margin:2px 0 0;color:var(--ink-soft);font-size:.84375rem;overflow-wrap:anywhere}
+  .check-status{flex:none;font-size:.75rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em}
+  .lt-apply{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:0 0 10px}
+  .lt-apply label{display:grid;gap:5px;font-size:.75rem;font-weight:700;color:var(--ink-soft);flex:1;min-width:140px}
+  .lt-apply select{min-height:44px;padding:8px;border:1px solid var(--line);border-radius:var(--ui-radius-inner);
+    background:var(--surface-soft);color:var(--ink)}
+  .scheduled-note{display:flex;align-items:center;gap:10px;margin:10px 0 0;padding:8px 10px;
+    border:1px solid var(--gold);border-radius:var(--ui-radius-inner);background:var(--gold-soft);
+    font-size:.84375rem;font-weight:650}
+  .scheduled-note span{flex:1;min-width:0}
 </style>
 </head>
 <body>
@@ -522,36 +563,9 @@ input,select,textarea{font-size:max(16px,1rem)}
     <button id="chooseWeekBtn" type="button" aria-haspopup="dialog"><span class="week-label">Escolher semana</span><span class="chev" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg></span></button>
     <button id="refreshWeekBtn" type="button" data-edit-only>Atualizar agora</button>
   </div>
-  <section aria-label="Temporizador" style="--i:0">
-    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2.5h6"/></svg></span><h2>Temporizador</h2></div>
-    <div class="clock" id="clock">--:--</div>
-    <p class="clock-state" id="clockState">Parado</p>
-    <div class="timer-row">
-      <button id="timerMinus" type="button" aria-label="Tirar 1 minuto">−1 min</button>
-      <button id="timerToggle" class="primary" type="button">Iniciar</button>
-      <button id="timerPlus" type="button" aria-label="Adicionar 1 minuto">+1 min</button>
-      <button id="timerReset" class="reset" type="button">Zerar</button>
-    </div>
-    <div class="timer-config edit-only">
-      <div class="theme-seg" id="timerModeSeg" role="group" aria-label="Modo do cronômetro">
-        <span class="seg-thumb" aria-hidden="true"></span>
-        <button type="button" data-timer-mode="timer" data-edit-only aria-pressed="true">Temporizador</button>
-        <button type="button" data-timer-mode="stopwatch" data-edit-only aria-pressed="false">Cronômetro</button>
-        <button type="button" data-timer-mode="clock" data-edit-only aria-pressed="false">Relógio</button>
-      </div>
-      <div class="timer-presets" role="group" aria-label="Minutos do temporizador">
-        <button type="button" data-timer-minutes="1" data-edit-only>1 min</button>
-        <button type="button" data-timer-minutes="3" data-edit-only>3 min</button>
-        <button type="button" data-timer-minutes="5" data-edit-only>5 min</button>
-        <button type="button" data-timer-minutes="10" data-edit-only>10 min</button>
-        <label>Minutos<input id="timerMinutes" type="number" min="1" max="180" step="1" inputmode="numeric" data-edit-only></label>
-        <button id="timerMinutesApply" type="button" data-edit-only>Aplicar</button>
-      </div>
-    </div>
-  </section>
 
-  <section aria-label="Apresentação" style="--i:1">
-    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v3M8.5 20.5h7"/></svg></span><h2>Apresentação</h2><span class="sec-meta" id="airMeta"></span></div>
+  <section aria-label="Acionamento rápido" style="--i:0">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v3M8.5 20.5h7"/></svg></span><h2>Acionamento rápido</h2><span class="sec-meta" id="airMeta"></span></div>
     <button class="mini-stage" id="miniStage" type="button" data-kind="none">
       <span class="stage-dot" aria-hidden="true"></span>
       <span class="stage-copy">
@@ -595,14 +609,56 @@ input,select,textarea{font-size:max(16px,1rem)}
       </button>
     </div>
   </section>
-  <section aria-label="Linha do tempo" style="--i:2">
-    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"/></svg></span><h2>Linha do tempo</h2><span class="sec-meta" id="timelineMeta"></span></div>
-    <p class="note">Toque numa parte para exibir; segure um item para mais ações.</p>
+  <section aria-label="Relógio da reunião" style="--i:1">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2.5h6"/></svg></span><h2>Relógio da reunião</h2></div>
+    <div class="clock" id="clock">--:--</div>
+    <p class="clock-state" id="clockState">Parado</p>
+    <div class="timer-row">
+      <button id="timerMinus" type="button" aria-label="Tirar 1 minuto">−1 min</button>
+      <button id="timerToggle" class="primary" type="button">Iniciar</button>
+      <button id="timerPlus" type="button" aria-label="Adicionar 1 minuto">+1 min</button>
+      <button id="timerReset" class="reset" type="button">Zerar</button>
+    </div>
+    <div class="timer-config edit-only">
+      <div class="theme-seg" id="timerModeSeg" role="group" aria-label="Modo do cronômetro">
+        <span class="seg-thumb" aria-hidden="true"></span>
+        <button type="button" data-timer-mode="timer" data-edit-only aria-pressed="true">Temporizador</button>
+        <button type="button" data-timer-mode="stopwatch" data-edit-only aria-pressed="false">Cronômetro</button>
+        <button type="button" data-timer-mode="clock" data-edit-only aria-pressed="false">Relógio</button>
+      </div>
+      <div class="timer-presets" role="group" aria-label="Minutos do temporizador">
+        <button type="button" data-timer-minutes="1" data-edit-only>1 min</button>
+        <button type="button" data-timer-minutes="3" data-edit-only>3 min</button>
+        <button type="button" data-timer-minutes="5" data-edit-only>5 min</button>
+        <button type="button" data-timer-minutes="10" data-edit-only>10 min</button>
+        <!-- data-ui-native: steppers do kit teriam 23px (<44px de toque);
+             presets e −1/+1 min já ajustam, digitar segue igual. -->
+        <label>Minutos<input id="timerMinutes" type="number" min="1" max="180" step="1" inputmode="numeric" data-edit-only data-ui-native></label>
+        <button id="timerMinutesApply" type="button" data-edit-only>Aplicar</button>
+      </div>
+    </div>
+    <div class="scheduled-note" id="scheduledNote" hidden>
+      <span id="scheduledText"></span>
+      <button id="scheduledCancel" type="button">Cancelar</button>
+    </div>
+  </section>
+  <section aria-label="Ritmo da reunião" style="--i:2">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"/></svg></span><h2>Ritmo da reunião</h2><span class="sec-meta" id="timelineMeta"></span></div>
+    <p class="note">Toque seleciona; o botão abaixo exibe/inicia. Segure um item para mais ações.</p>
+    <div class="pacing-row">
+      <span class="pacing-seal" id="pacingSeal" role="status">Não iniciada</span>
+      <span class="spacer"></span>
+      <button id="checklistBtn" type="button">Checklist pré-reunião</button>
+      <button id="timelineReset" type="button">Reiniciar</button>
+    </div>
     <div class="pending-automation" id="pendingAutomation" hidden>
       <span id="pendingAutomationText"></span>
       <button id="pendingAutomationCancel" type="button">Cancelar</button>
     </div>
     <div id="timelineList"><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div></div>
+    <div class="primary-row" style="grid-template-columns:minmax(0,1fr)">
+      <button id="timelinePrimary" class="primary" type="button">Exibir parte selecionada</button>
+    </div>
   </section>
 </div>
 
@@ -614,11 +670,15 @@ input,select,textarea{font-size:max(16px,1rem)}
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
     </button>
   </div>
-  <section aria-label="Partes" style="--i:0">
-    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg></span><h2>Partes</h2><span class="sec-meta" id="partsMeta"></span></div>
-    <p class="note parts-legend">Anel dourado: selecionada · preenchido com ✓: no ar. Anterior só seleciona. Segure uma parte para mais ações.</p>
+  <section aria-label="Parte selecionada" style="--i:0">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg></span><h2>Parte selecionada</h2><span class="sec-meta" id="partsMeta"></span></div>
+    <p class="note parts-legend">Toque seleciona (nunca põe no ar). Anel dourado: selecionada · preenchido com ✓: no ar. Segure uma parte para mais ações.</p>
     <div id="parts" aria-live="off"><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div></div>
     <p class="empty" id="partsNoMatch" hidden>Nada encontrado para essa busca.</p>
+    <div class="primary-row">
+      <button id="partShowBtn" class="primary" type="button">Exibir parte</button>
+      <button id="partDetailsBtn" type="button">Detalhes</button>
+    </div>
     <div class="part-nav">
       <button id="prevPart" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5m6-6-6 6 6 6"/></svg>Anterior</button>
       <button id="nextPart" type="button"><span id="nextPartLabel">Próxima</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
@@ -642,6 +702,10 @@ input,select,textarea{font-size:max(16px,1rem)}
       <span class="chev" aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 3 5 5-5 5"/></svg></span>
     </button>
     <div id="songs"><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div></div>
+    <p class="note">Toque seleciona o cântico; Tocar coloca no ar. Segure para mais ações.</p>
+    <div class="primary-row" style="grid-template-columns:minmax(0,1fr)">
+      <button id="songPlayBtn" class="primary" type="button">Tocar cântico selecionado</button>
+    </div>
     <div class="row">
       <button id="songPause" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg><span id="songPauseLabel">Pausar</span></button>
       <button id="songStop" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>Parar</button>
@@ -687,8 +751,9 @@ input,select,textarea{font-size:max(16px,1rem)}
       <button id="mediaEditBtn" class="edit-only" type="button" data-edit-only>Editar</button>
       <button id="mediaDeleteBtn" class="edit-only danger" type="button" data-edit-only>Excluir</button>
       <button id="mediaOverviewBtn" type="button">Visão geral</button>
+      <button id="mediaDetailsBtn" type="button">Detalhes</button>
     </div>
-    <p class="note">Toque para selecionar; segure uma mídia para exibir, editar ou excluir.</p>
+    <p class="note" id="mediaNote">Toque para selecionar; segure uma mídia para exibir, detalhes, editar ou excluir.</p>
     <div id="media"><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div></div>
     <p class="empty" id="mediaNoMatch" hidden>Nada encontrado para essa busca.</p>
     <div class="media-show-bar" role="group" aria-label="Exibir mídia selecionada">
@@ -705,8 +770,22 @@ input,select,textarea{font-size:max(16px,1rem)}
 </div>
 
 <div class="view" data-view="more" hidden>
-  <section aria-label="Lower thirds" data-tone="wine" style="--i:0">
-    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/></svg></span><h2>Lower thirds</h2><span class="sec-meta" id="ltMeta"></span></div>
+  <section aria-label="Material para leitura" style="--i:0">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM21 14v.01M14 21v.01M18 18h3v3h-3z"/></svg></span><h2>Material para leitura</h2><span class="sec-meta" id="qrMeta"></span></div>
+    <p class="note">Código QR · toque seleciona o material. Criar/editar material e trocar o material no ar ficam no PC: a permissão Operar não alcança essas configurações.</p>
+    <div id="qrList"><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div></div>
+    <div class="qr-fields">
+      <label>Título<input id="qrTitleRemote" type="text" maxlength="180" placeholder="Título que aparecerá na tela"></label>
+      <label>Link<input id="qrUrlRemote" type="url" maxlength="900" placeholder="https://www.jw.org/..."></label>
+    </div>
+    <p class="note" id="qrNote"></p>
+    <div class="primary-row" style="grid-template-columns:minmax(0,1fr)">
+      <button id="qrShowBtn" class="primary" type="button">Exibir QR no OBS</button>
+    </div>
+  </section>
+
+  <section aria-label="Até quatro pessoas" data-tone="wine" style="--i:1">
+    <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/></svg></span><h2>Até quatro pessoas</h2><span class="sec-meta" id="ltMeta"></span></div>
     <div class="media-tools">
       <button id="ltVisibilityBtn" type="button" aria-pressed="false" title="Mostrar ou ocultar as lower thirds selecionadas no OBS">Ocultas</button>
     </div>
@@ -721,6 +800,13 @@ input,select,textarea{font-size:max(16px,1rem)}
         <select id="ltLongName" data-edit-only><option value="shrink">Reduzir a fonte</option><option value="grow">Aumentar a altura</option></select>
       </label>
     </div>
+    <div class="lt-apply edit-only" id="ltApplyRow" hidden>
+      <label>Aplicar posição
+        <select id="ltApplyPosition" data-edit-only><option value="left">Esquerda</option><option value="center" selected>Centro</option><option value="right">Direita</option></select>
+      </label>
+      <button type="button" id="ltApplyAll" data-edit-only>Aplicar a todas</button>
+    </div>
+    <p class="note" id="ltWidthNote"></p>
     <div class="lt-batch" aria-label="Exibição conjunta de lower thirds">
       <span class="lt-batch-label">Exibição conjunta — selecione de 1 a 4</span>
       <button type="button" data-batch-index="0" aria-pressed="false">LT 1</button>
@@ -732,7 +818,7 @@ input,select,textarea{font-size:max(16px,1rem)}
     <div id="speakers"><div class="ui-skeleton ui-skeleton-row" aria-hidden="true"></div></div>
   </section>
 
-  <section aria-label="Aparência" style="--i:1">
+  <section aria-label="Aparência" style="--i:2">
     <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg></span><h2>Tema deste aparelho</h2></div>
     <div class="theme-seg" data-theme-seg data-choice="system" role="group" aria-label="Tema deste aparelho">
       <span class="seg-thumb" aria-hidden="true"></span>
@@ -757,12 +843,12 @@ input,select,textarea{font-size:max(16px,1rem)}
     </div>
   </section>
 
-  <section aria-label="Histórico" style="--i:2">
+  <section aria-label="Histórico" style="--i:3">
     <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 1 2.3 5.6M4 12H2.8M4 12l2.2-2.2M12 8v4.5l3 1.8"/></svg></span><h2>Nesta sessão</h2></div>
     <ul class="history" id="history"><li><span>Nenhuma ação ainda.</span></li></ul>
   </section>
 
-  <section aria-label="Estado" style="--i:3">
+  <section aria-label="Estado" style="--i:4">
     <div class="sec-head"><span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></span><h2>Estado</h2></div>
     <dl class="meta-list">
       <div><dt>Congregação</dt><dd id="metaProfile">—</dd></div>
@@ -913,6 +999,71 @@ input,select,textarea{font-size:max(16px,1rem)}
   </form>
 </dialog>
 
+<dialog class="sheet" id="detailsDialog" aria-labelledby="detailsTitle">
+  <form method="dialog">
+    <header class="sheet-head"><div><p class="sheet-eyebrow" id="detailsEyebrow">Detalhes</p><h2 id="detailsTitle">Detalhes</h2></div>
+      <button type="button" class="sheet-close" data-close aria-label="Fechar detalhes"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
+    <div class="sheet-body">
+      <figure class="details-visual" id="detailsVisual" hidden>
+        <img id="detailsImage" alt="" hidden>
+        <video id="detailsVideo" muted playsinline preload="metadata" hidden></video>
+      </figure>
+      <p class="details-desc" id="detailsDesc" hidden></p>
+      <dl class="meta-list" id="detailsMeta"></dl>
+    </div>
+    <footer class="sheet-actions">
+      <button type="button" data-close>Fechar</button>
+      <button type="button" class="primary" id="detailsPrimary" hidden>Exibir</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="overviewDialog" aria-labelledby="overviewTitle">
+  <form method="dialog">
+    <header class="sheet-head"><div><p class="sheet-eyebrow">Mídia</p><h2 id="overviewTitle">Visão geral</h2></div>
+      <button type="button" class="sheet-close" data-close aria-label="Fechar visão geral"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
+    <div class="sheet-body">
+      <div class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+        <input id="overviewSearch" data-ui-native type="search" autocomplete="off" placeholder="Buscar mídia" aria-label="Buscar mídia">
+      </div>
+      <p class="note">Toque seleciona; segure para exibir ou ver detalhes.</p>
+      <div class="overview-list" id="overviewList"></div>
+    </div>
+    <footer class="sheet-actions">
+      <button type="button" data-close>Fechar</button>
+      <button type="button" class="primary" id="overviewShowBtn">Exibir</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="timerScheduleDialog" aria-labelledby="timerScheduleTitle">
+  <form method="dialog">
+    <header class="sheet-head"><div><p class="sheet-eyebrow">Temporizador</p><h2 id="timerScheduleTitle">Iniciar temporizador?</h2></div>
+      <button type="button" class="sheet-close" data-close aria-label="Fechar"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
+    <div class="sheet-body"><p id="timerScheduleMessage"></p></div>
+    <footer class="sheet-actions">
+      <button type="button" id="timerScheduleLater">Programar</button>
+      <button type="button" class="primary" id="timerScheduleNow">Iniciar agora</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="checklistDialog" aria-labelledby="checklistTitle">
+  <form method="dialog">
+    <header class="sheet-head"><div><p class="sheet-eyebrow">Antes de começar</p><h2 id="checklistTitle">Checklist pré-reunião</h2></div>
+      <button type="button" class="sheet-close" data-close aria-label="Fechar checklist"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></header>
+    <div class="sheet-body">
+      <p class="note" id="checklistSummary">Verificando…</p>
+      <div id="checklistList"></div>
+    </div>
+    <footer class="sheet-actions">
+      <button type="button" data-close>Fechar</button>
+      <button type="button" class="primary" id="checklistRefresh">Verificar de novo</button>
+    </footer>
+  </form>
+</dialog>
+
 <dialog class="sheet" id="actionsDialog" aria-labelledby="actionsTitle">
   <form method="dialog">
     <header class="sheet-head"><div><p class="sheet-eyebrow" id="actionsEyebrow">Ações</p><h2 id="actionsTitle">Item</h2></div>
@@ -934,6 +1085,8 @@ input,select,textarea{font-size:max(16px,1rem)}
 let guidedStep = null;
 let state = null, revision = -1, toastTimer = 0, connState = "connecting", browserOffline = false, readonly = true, sessionKnown = false, currentView = "home";
 let selectedMediaId = "", editingMediaItem = null, editingSpeakerIndex = -1;
+let selectedSongKey = "", selectedTimelineId = "", selectedQrId = "", mediaTotalCount = 0;
+let scheduledCountdownAt = 0, timerScheduleChoice = null, pacingAnchor = null;
 let seekDragging = false, volumeDragging = false, pendingVolume = null, volumeTimer = 0;
 let songCatalog = [], songCatalogStatus = "idle", selectedSongNumber = 0;
 let calendarData = null, weekMode = "number";
@@ -980,7 +1133,7 @@ function applyConnButtons() {
   // abas, busca e o mini-stage (navegação) continuam utilizáveis.
   $("readonlyBanner").hidden = !(readonly && sessionKnown);
   document.querySelectorAll("section button, .thumbbar button").forEach((b) => {
-    if (b.closest("[data-theme-seg], [data-lang-seg], [data-font-seg]") || b.id === "moreReconnect" || b.id === "miniStage") return;
+    if (b.closest("[data-theme-seg], [data-lang-seg], [data-font-seg]") || ["moreReconnect", "miniStage", "partDetailsBtn", "mediaDetailsBtn", "mediaOverviewBtn", "checklistBtn"].includes(b.id)) return;
     let off = connState === "down" || readonly;
     if (b.id === "songPause" || b.id === "songStop") off = off || !mediaOnAir();
     if (b.id === "seekBack" || b.id === "seekForward") off = off || !transportActive();
@@ -996,7 +1149,12 @@ function applyConnButtons() {
     }
     if (b.id === "homeNext") off = off || !guidedStep || guidedStep.disabled;
     if (b.id === "prevPart") off = off || selectedIdx() <= 0;
-    if (b.id === "partBtn" || b.id === "thumbPart") off = off || !programParts().length;
+    if (b.id === "partBtn" || b.id === "thumbPart" || b.id === "partShowBtn") off = off || !programParts().length;
+    if (b.id === "timelinePrimary") off = off || timelinePrimaryOff();
+    if (b.id === "songPlayBtn") off = off || !songs().length;
+    if (b.id === "qrShowBtn") off = off || !qrCanShow();
+    if (b.id === "timelineReset") off = off || !timelineHasSession();
+    if (b.id === "scheduledCancel") off = off || !scheduledCountdownAt;
     if (["timerToggle", "timerMinus", "timerPlus", "timerReset", "thumbTimer"].includes(b.id)) {
       off = off || timerButtonOff(b.id === "thumbTimer" ? "timerToggle" : b.id);
     }
@@ -1453,6 +1611,7 @@ function openActions(eyebrow, title, actions) {
   });
   openDialog("actionsDialog");
 }
+const songKeyOf = (song) => String(song?.id || song?.sourceId || song?.number || song?.title || "");
 function songs() {
   const m = state?.meeting || {}, out = [], seen = new Set();
   const add = (s) => {
@@ -1482,6 +1641,8 @@ function renderProfile() {
   $("topMenuBtn").setAttribute("aria-label",
     name ? (MobileKit.isEn() ? "Menu — congregation: " : "Menu — congregação: ") + name : "Menu");
 }
+const mediaGroupOf = (item) => item?.groupTitle || item?.sectionTitle
+  || item?.partTitle || "Mídias";
 function applyMediaFilter() {
   const q = $("mediaSearch").value.trim().toLowerCase();
   $("mediaSearchClear").hidden = !q;
@@ -1492,6 +1653,14 @@ function applyMediaFilter() {
     if (show) visible++;
   });
   $("mediaNoMatch").hidden = !(q && visible === 0);
+  document.querySelectorAll("#media .group-head").forEach((head) => {
+    let el = head.nextElementSibling, any = false;
+    while (el && !el.classList.contains("group-head")) {
+      if (el.classList.contains("item") && !el.hidden) any = true;
+      el = el.nextElementSibling;
+    }
+    head.hidden = !any;
+  });
 }
 $("mediaSearch").addEventListener("input", applyMediaFilter);
 $("mediaSearchClear").addEventListener("click", () => {
@@ -1722,20 +1891,31 @@ function timelineKindLabel(kind) {
   return { song: "Cântico", opening: "Comentários iniciais", closing: "Comentários finais",
     part: "Parte", timer: "Temporizador" }[kind] || "Parte";
 }
-// Parte no ar: tocar outra só seleciona; o botão Parte vira Atualizar
-// (mesma lógica do painel/lower thirds). Sem parte no ar, toque exibe.
 function partOnAir() {
   const ov = state?.overlay || {};
   return Boolean(ov.visible && ov.mode === "part" && ov.activePartId);
 }
-function tapPart(part, btn) {
-  if (partOnAir() && part.id !== state.overlay.activePartId) {
-    post("/api/action", { action: "select", partId: part.id },
-      { button: btn, toastLabel: true,
-        plan: () => ({ body: { action: "select", partId: part.id },
-          patch: { selectedPartId: part.id },
-          label: "Selecionada: " + (part.title || "Parte") + " — toque Atualizar parte" }) });
-  } else sendScene({ kind: "part", partId: part.id }, btn);
+// Toque simples seleciona SEMPRE (painel = referência-mãe); quem põe
+// no ar é o botão primário Exibir/Atualizar, o passo guiado ou a
+// thumbbar. Segurar abre as ações (inclui Exibir e Detalhes).
+function selectPartRemote(part, btn) {
+  if (!part) return;
+  if (state?.overlay?.selectedPartId === part.id) { render(); return; }
+  post("/api/action", { action: "select", partId: part.id },
+    { button: btn, toastLabel: true,
+      plan: () => ({ body: { action: "select", partId: part.id },
+        patch: { selectedPartId: part.id },
+        label: "Selecionada: " + (part.title || "Parte") + " — toque "
+          + (partOnAir() ? "Atualizar" : "Exibir") }) });
+}
+function tapPart(part, btn) { selectPartRemote(part, btn); }
+// Rótulo contextual do primário de parte (Exibir/Atualizar/No ar).
+function partPrimaryLabel() {
+  const selected = programParts()[selectedIdx()];
+  if (!selected) return "Exibir parte";
+  if (partOnAir() && selected.id !== state.overlay.activePartId) return "Atualizar parte";
+  if (partOnAir()) return "No ar — ocultar parte";
+  return "Exibir parte";
 }
 // Same gate as panel/backend: closing comments unlock from the Bible
 // study itself (manual advance) or once the meeting moved past it.
@@ -1892,16 +2072,7 @@ async function runGuidedStep(btn) {
   if (step.kind === "showTimer" || step.kind === "cover") {
     sendScene({ kind: step.kind === "cover" ? "cover" : "timer" }, btn);
   } else if (step.kind === "startTimer") {
-    if (!sceneIsActive("timer")) await sendScene({ kind: "timer" }, btn);
-    // Pre-meeting countdown always starts from the configured value,
-    // unless the operator explicitly set this one; a leftover 1/3 min
-    // from another part must never become the countdown.
-    if (state?.timer?.preMeetingExplicit !== true) {
-      await post("/api/timer", { action: "setDuration",
-        value: Number(state?.settings?.timelineOpeningSeconds) || 300 }, { button: btn });
-    }
-    await post("/api/timer", { action: "start" },
-      { button: btn, log: "Cronômetro pré-reunião contando" });
+    await startTimerStepRemote(btn);
   } else if (step.kind === "media") {
     playSongRemote(songForTimelineItem(
       timelineItemsRemote().find((i) => i.kind === "song")), btn);
@@ -1929,6 +2100,93 @@ async function runGuidedStep(btn) {
     if (target) sendScene({ kind: "part", partId: target.id }, btn);
   }
 }
+// Temporizador programado igual ao painel: Mostrar -> Iniciar abre a
+// escolha agora × programar para zerar no horário da reunião (hub ou
+// manual). O agendamento é deste aparelho, como no painel.
+function meetingStartTodayRemote() {
+  const settings = state?.settings || {};
+  const today = new Date().getDay();
+  const mt = calendarData?.meetingTimes;
+  const isMeetingDay = mt
+    && (Number(mt.midweekDay) === today || Number(mt.weekendDay) === today);
+  let time = "";
+  if (settings.meetingTimeSource === "manual") {
+    if (!isMeetingDay) return null;
+    time = settings.meetingTimeManual;
+  } else {
+    if (!mt || !isMeetingDay) return null;
+    time = String((Number(mt.weekendDay) === today
+      ? mt.weekendTime : mt.midweekTime) || "").slice(0, 5);
+  }
+  const match = /^(\d{2}):(\d{2})$/.exec(String(time || ""));
+  if (!match) return null;
+  const at = new Date();
+  at.setHours(Number(match[1]), Number(match[2]), 0, 0);
+  return at;
+}
+const timerStepSecondsRemote = () =>
+  Number(state?.settings?.timelineOpeningSeconds) || 300;
+async function startCountdownNowRemote(btn, remainingSeconds) {
+  scheduledCountdownAt = 0;
+  renderScheduledNote();
+  if (!sceneIsActive("timer")) await sendScene({ kind: "timer" }, btn);
+  // Pre-meeting countdown always starts from the configured value,
+  // unless the operator explicitly set this one; a leftover 1/3 min
+  // from another part must never become the countdown.
+  const seconds = Math.max(1, Math.round(remainingSeconds
+    || (state?.timer?.preMeetingExplicit === true
+      ? Number(state?.timer?.durationSeconds) || timerStepSecondsRemote()
+      : timerStepSecondsRemote())));
+  if (Number(state?.timer?.durationSeconds) !== seconds
+      || state?.timer?.preMeetingExplicit !== true) {
+    await post("/api/timer", { action: "setDuration", value: seconds }, { button: btn });
+  }
+  await post("/api/timer", { action: "start" },
+    { button: btn, log: "Temporizador pré-reunião contando" });
+}
+async function startTimerStepRemote(btn) {
+  if (readonly) { toast("Somente leitura neste aparelho."); return; }
+  if (state?.timer?.displayMode === "clock") {
+    if (!sceneIsActive("timer")) sendScene({ kind: "timer" }, btn);
+    return;
+  }
+  // Igual ao painel: 1º toque só mostra; o seguinte abre a escolha.
+  if (!sceneIsActive("timer")) { await sendScene({ kind: "timer" }, btn); return; }
+  const startAt = meetingStartTodayRemote();
+  if (!startAt || startAt.getTime() <= Date.now()) {
+    await startCountdownNowRemote(btn);
+    return;
+  }
+  const label = startAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  timerScheduleChoice = { at: startAt.getTime(), label, btn };
+  $("timerScheduleMessage").textContent =
+    "Iniciar agora começa a contagem já. Programar deixa para zerar às "
+    + label + " (horário da reunião). Fechar não faz nada.";
+  $("timerScheduleLater").textContent = "Programar para " + label;
+  openDialog("timerScheduleDialog");
+}
+function renderScheduledNote() {
+  const note = $("scheduledNote");
+  if (!scheduledCountdownAt) { note.hidden = true; return; }
+  const label = new Date(scheduledCountdownAt)
+    .toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  $("scheduledText").textContent =
+    "Temporizador programado para zerar às " + label + ".";
+  note.hidden = false;
+  applyConnButtons();
+}
+function checkScheduledCountdown() {
+  if (!scheduledCountdownAt) return;
+  const phase = String(state?.operation?.timeline?.phase || "idle");
+  if (phase !== "idle" || Date.now() > scheduledCountdownAt + 120000) {
+    scheduledCountdownAt = 0; renderScheduledNote(); return;
+  }
+  if (Date.now() >= scheduledCountdownAt - timerStepSecondsRemote() * 1000) {
+    const remaining = Math.max(1, (scheduledCountdownAt - Date.now()) / 1000);
+    scheduledCountdownAt = 0; renderScheduledNote();
+    startCountdownNowRemote($("timerToggle"), remaining);
+  }
+}
 function renderPendingAutomation() {
   const box = $("pendingAutomation");
   if (!box) return;
@@ -1944,6 +2202,107 @@ function renderPendingAutomation() {
   $("pendingAutomationCancel").disabled = readonly;
   box.hidden = false;
 }
+function timelineHasSession() {
+  const tl = state?.operation?.timeline || {};
+  return Boolean(String(tl.sessionId || "").trim()) && tl.phase && tl.phase !== "idle";
+}
+const pacingOffsetLabel = (seconds) => {
+  const amount = Math.abs(Math.round(Number(seconds) || 0));
+  const value = amount >= 60 ? fmt(amount) : amount + "s";
+  return (seconds >= 0 ? "+" : "-") + value;
+};
+// Mesmo cálculo do painel (updateTimelinePacing), sem o seek de cântico:
+// base congelada do servidor + relógio monotônico desde o recebimento
+// (relógio do celular não salta o ritmo).
+function pacingInfo() {
+  const settings = state?.settings || {};
+  const tl = state?.operation?.timeline || {};
+  if (!state?.operation?.timeline) return null; // só-ver: sem linha do tempo
+  if (settings.timelineEnabled === false) return { text: "Desativada", cls: "is-unknown" };
+  if (settings.timelineAutomatic === false) return { text: "Ritmo automático desativado", cls: "is-unknown" };
+  if (!timelineHasSession()) return { text: "Não iniciada", cls: "" };
+  const items = timelineItemsRemote();
+  const active = items.find((i) => i.id === tl.activeItemId);
+  const durationOf = (item) => item?.id === "pre-meeting-timer"
+    ? Number(settings.timelineOpeningSeconds) || 300
+    : item?.id === "opening-comments"
+      ? Number(settings.timelineOpeningCommentsSeconds) || 60
+      : Math.max(0, Number(item?.durationSeconds) || 0);
+  const activeDuration = durationOf(active);
+  const known = Boolean(active) && (active.durationKnown === true || activeDuration > 0);
+  let segment = Math.max(0, Number(tl.segmentElapsedSeconds) || 0);
+  if (["running", "media"].includes(tl.phase) && tl.activeStartedAt) {
+    const key = (tl.sessionId || "") + "|" + (tl.activeItemId || "");
+    if (!pacingAnchor || pacingAnchor.key !== key
+        || pacingAnchor.startedAt !== tl.activeStartedAt) {
+      pacingAnchor = { key, startedAt: tl.activeStartedAt, base: segment, at: performance.now() };
+    }
+    segment = pacingAnchor.base + Math.max(0, (performance.now() - pacingAnchor.at) / 1000);
+  } else pacingAnchor = null;
+  segment = Math.max(0, Math.floor(segment));
+  const actual = Math.max(0, Number(tl.actualCompletedSeconds) || 0) + segment;
+  const planned = Math.max(0, Number(tl.completedSeconds) || 0)
+    + (known ? Math.min(segment, activeDuration) : 0);
+  let delta = actual - planned;
+  const closingIdx = items.findIndex((i) => i.id === "closing-comments");
+  const activeIdx = active ? items.findIndex((i) => i.id === active.id) : -1;
+  const closingUsed = (tl.completedItemIds || []).includes("closing-comments")
+    || tl.activeItemId === "closing-comments";
+  if (closingIdx > 0 && !closingUsed && delta > 0 && activeIdx === closingIdx - 1) {
+    delta = Math.max(0, delta - durationOf(items[closingIdx]));
+  }
+  const tolerance = Number(settings.timelinePacingToleranceSeconds) || 30;
+  const warning = Math.max(tolerance, Number(settings.timelinePacingWarningSeconds) || 120);
+  const unknown = Math.max(0, Number(tl.unknownSegmentCount) || 0);
+  const canPace = (known || (tl.phase === "ready" && planned > 0))
+    && (settings.timelineUnknownPolicy || "exclude") === "exclude" && unknown === 0;
+  if (!canPace) return { text: "Ritmo indeterminado", cls: "is-unknown" };
+  if (delta > tolerance) return { text: "Atrasada " + pacingOffsetLabel(delta),
+    cls: delta > warning ? "is-critical" : "is-attention" };
+  if (delta < -tolerance) return { text: "Adiantada " + pacingOffsetLabel(delta), cls: "is-early" };
+  return { text: "No ritmo", cls: "is-on-time" };
+}
+function renderPacing() {
+  const seal = $("pacingSeal");
+  const info = pacingInfo();
+  seal.hidden = !info;
+  $("timelineReset").hidden = !info;
+  if (!info) return;
+  seal.textContent = info.text;
+  seal.className = "pacing-seal " + info.cls;
+}
+// Primário contextual da linha do tempo: reflete o item selecionado
+// pelo toque (comentários/temporizador/cântico só selecionam).
+function timelineSelection() {
+  const items = timelineItemsRemote();
+  return items.find((i) => i.id === selectedTimelineId) || null;
+}
+function timelinePrimaryState() {
+  const item = timelineSelection();
+  if (!item) return { label: partPrimaryLabel().replace("parte", "parte selecionada"), kind: "part" };
+  if (item.id === "opening-comments") return { label: "Iniciar comentários iniciais", kind: "opening" };
+  if (item.id === "closing-comments") return { label: "Iniciar comentários finais", kind: "closing",
+    off: !closingUnlockedRemote(), hint: "Comentários finais só depois do estudo bíblico" };
+  if (item.id === "pre-meeting-timer") {
+    const shown = sceneIsActive("timer");
+    const running = state?.timer?.status === "running";
+    return { label: running ? "Temporizador contando" : shown ? "Iniciar temporizador" : "Mostrar temporizador",
+      kind: "timer", off: running };
+  }
+  if (item.kind === "song") return { label: "Exibir mídia", kind: "song", item };
+  const part = programParts().find((pt) => pt.id === (item.partId || item.id));
+  if (part) return { label: partOnAir() && state.overlay.activePartId === part.id
+      ? "No ar — ocultar parte"
+      : partOnAir() ? "Atualizar parte" : "Exibir parte", kind: "partItem", part };
+  return { label: partPrimaryLabel(), kind: "part" };
+}
+function timelinePrimaryOff() { return Boolean(timelinePrimaryState().off); }
+function renderTimelinePrimary() {
+  const btn = $("timelinePrimary");
+  const primary = timelinePrimaryState();
+  btn.textContent = primary.label;
+  btn.title = primary.hint || "";
+}
 function renderTimeline() {
   renderPendingAutomation();
   const tl = state?.operation?.timeline || {};
@@ -1956,7 +2315,8 @@ function renderTimeline() {
     ? (phase === "idle" ? "antes de começar" : "em andamento") : "";
   renderList("timeline",
     JSON.stringify([items.map((i) => [i.id, i.kind, i.title, i.durationSeconds]),
-      activeId, selectedId, phase, [...completed], readonly]),
+      activeId, selectedId, phase, [...completed], readonly, selectedTimelineId,
+      state?.overlay?.selectedPartId]),
     () => {
       const box = $("timelineList"); box.replaceChildren();
       items.forEach((item) => {
@@ -1975,18 +2335,21 @@ function renderTimeline() {
           [timelineKindLabel(item.kind), dur ? fmt(dur) : "", status].filter(Boolean).join(" · "),
           item.id === activeId,
           (b) => {
-            if (part) tapPart(part, b);
-            else if (item.id === "closing-comments") startCommentsRemote("closing", b);
-            else if (item.id === "opening-comments") startCommentsRemote("opening", b);
-            else if (item.id === "pre-meeting-timer") sendScene({ kind: "timer" }, b);
-            else if (item.kind === "song") tabsCtl.show("media");
+            // Toque seleciona sempre — comentários e temporizador
+            // inclusive; quem inicia/exibe é o primário abaixo.
+            selectedTimelineId = item.id;
+            if (part) selectPartRemote(part, b);
+            else render();
           },
           item.kind === "song" ? "song" : "media",
-          { selected: item.id === selectedId, airLabel: "agora", static: !actionable });
+          { selected: item.id === selectedTimelineId || item.id === selectedId,
+            airLabel: "agora", static: !actionable });
         btn.classList.add("tl-item");
         if (completed.has(item.id)) btn.classList.add("done");
         btn.dataset.key = "tl:" + item.id;
         attachLongPress(btn, () => openActions("Linha do tempo", title, [
+          part && ["Detalhes", () => openPartDetails(part)],
+          item.kind === "song" && ["Ver cânticos", () => tabsCtl.show("media")],
           part && !readonly && ["Exibir parte no OBS", () => sendScene({ kind: "part", partId: part.id }, btn)],
           item.id === "closing-comments" && !readonly &&
             ["Iniciar comentários finais", () => startCommentsRemote("closing", btn)],
@@ -1994,7 +2357,6 @@ function renderTimeline() {
             ["Iniciar comentários iniciais", () => startCommentsRemote("opening", btn)],
           item.id === "opening-comments" && !readonly && ["Mostrar capa", () => sendScene({ kind: "cover" }, btn)],
           item.id === "pre-meeting-timer" && !readonly && ["Mostrar/ocultar temporizador", () => sendScene({ kind: "timer" }, btn)],
-          item.kind === "song" && ["Ver cânticos", () => tabsCtl.show("media")],
           !readonly && ["Editar temporizador", () => {
             tabsCtl.show("home"); $("timerMinutes").focus({ preventScroll: false });
           }]
@@ -2079,6 +2441,11 @@ function render() {
     ? "No ar · " + (ov.resource?.title || "Material para leitura")
     : ov.resource?.title || "Material para leitura";
   $("thumbPart").setAttribute("aria-label", selected ? "Parte: " + selected.title : "Parte");
+  $("partShowBtn").textContent = partPrimaryLabel();
+  renderPacing();
+  renderQr();
+  renderTimelinePrimary();
+  if ($("overviewDialog").open) renderOverview();
   renderClock();
 
   const nextPart = program[currentIdx + 1];
@@ -2102,7 +2469,7 @@ function render() {
   $("partsMeta").textContent = program.length ? program.length + " partes" : "";
 
   renderList("parts",
-    JSON.stringify([program.map((p) => [p.id, p.title, p.duration, p.section, p.detail]),
+    JSON.stringify([program.map((p) => [p.id, p.title, p.duration, p.section, p.detail, p.imagePath, p.study?.imagePath]),
       ov.selectedPartId, ov.activePartId, ov.visible, ov.mode]),
     () => {
       const parts = $("parts"); parts.replaceChildren();
@@ -2116,6 +2483,8 @@ function render() {
         if (status === "concluída") btn.classList.add("done");
         if (status === "próxima") btn.classList.add("next");
         attachLongPress(btn, () => openActions("Parte", part.title || "Parte", [
+          ["Detalhes", () => openPartDetails(part)],
+          !readonly && ["Selecionar parte", () => selectPartRemote(part, btn)],
           !readonly && ["Exibir parte no OBS", () => sendScene({ kind: "part", partId: part.id }, btn)],
           ["Ver mídias desta parte", () => {
             tabsCtl.show("media");
@@ -2132,21 +2501,31 @@ function render() {
     });
 
   const songList = songs();
+  if (!songList.some((sg) => songKeyOf(sg) === selectedSongKey)) {
+    selectedSongKey = songKeyOf(songList.find((sg) => mediaOnAir()
+      && (video.sourceId === (sg.id || sg.sourceId) || video.url === (sg.url || sg.videoUrl))) || songList[0]);
+  }
+  const selectedSong = songList.find((sg) => songKeyOf(sg) === selectedSongKey);
+  const selectedSongActive = Boolean(selectedSong && mediaOnAir()
+    && (video.sourceId === (selectedSong.id || selectedSong.sourceId)
+      || video.url === (selectedSong.url || selectedSong.videoUrl)));
+  $("songPlayBtn").textContent = selectedSongActive
+    ? "Tocando — parar cântico"
+    : "Tocar " + (selectedSong?.title || (selectedSong ? "Cântico " + selectedSong.number : "cântico selecionado"));
   renderList("songs",
     JSON.stringify([songList.map((s) => [s.id, s.sourceId, s.number, s.title, s.url || s.videoUrl]),
-      video.url, video.sourceId, mediaOnAir()]),
+      video.url, video.sourceId, mediaOnAir(), selectedSongKey]),
     () => {
       const songBox = $("songs"); songBox.replaceChildren();
       songList.forEach((song) => {
         const active = mediaOnAir() && (video.sourceId === (song.id || song.sourceId) || video.url === (song.url || song.videoUrl));
         const title = song.title || ("Cântico " + song.number);
-        const btn = itemButton(title, "", active, (b) => post("/api/video", {
-          action: "play", id: song.id || "", sourceId: song.sourceId || song.id || "",
-          url: song.url || song.videoUrl || "", title, poster: song.poster || song.videoPoster || "",
-          duration: Number(song.duration) || 0, sectionKey: "song"
-        }, { button: b }), "song", { airLabel: "tocando" });
+        const btn = itemButton(title, "", active, () => {
+          selectedSongKey = songKeyOf(song); render();
+        }, "song", { airLabel: "tocando", selected: songKeyOf(song) === selectedSongKey });
         attachLongPress(btn, () => openActions("Cântico", title, [
-          !readonly && ["Tocar agora", () => btn.click()],
+          ["Detalhes", () => openSongDetails(song)],
+          !readonly && ["Tocar agora", () => { selectedSongKey = songKeyOf(song); playSongRemote(song, btn); }],
           !readonly && meetingIsWeekend() && ["Usar como cântico inicial", () => openSongPicker()],
           !readonly && ["Parar reprodução", () => $("songStop").click()]
         ]));
@@ -2191,11 +2570,37 @@ function cancelResetConfirm() {
   b.classList.remove("confirming");
   b.textContent = "Zerar";
 }
-$("timerToggle").addEventListener("click", (e) =>
+$("timerScheduleNow").addEventListener("click", () => {
+  const choice = timerScheduleChoice;
+  timerScheduleChoice = null;
+  $("timerScheduleDialog").close();
+  startCountdownNowRemote(choice?.btn || $("timerToggle"));
+});
+$("timerScheduleLater").addEventListener("click", () => {
+  const choice = timerScheduleChoice;
+  timerScheduleChoice = null;
+  $("timerScheduleDialog").close();
+  if (!choice) return;
+  scheduledCountdownAt = choice.at;
+  renderScheduledNote();
+  toast("Temporizador programado para zerar às " + choice.label + ".",
+    { ok: true, duration: 4000 });
+});
+$("timerScheduleDialog").addEventListener("close", () => { timerScheduleChoice = null; });
+$("scheduledCancel").addEventListener("click", () => {
+  scheduledCountdownAt = 0;
+  renderScheduledNote();
+  toast("Programação cancelada.", { ok: true, duration: 3000 });
+});
+$("timerToggle").addEventListener("click", (e) => {
+  if (state?.timer?.status !== "running" && scheduledCountdownAt) {
+    scheduledCountdownAt = 0; renderScheduledNote();
+  }
   post("/api/timer", null, {
     button: e.currentTarget,
     plan: () => ({ body: { action: state?.timer?.status === "running" ? "pause" : "start" } })
-  }));
+  });
+});
 $("timerReset").addEventListener("click", (e) => {
   const b = e.currentTarget;
   if (!b.classList.contains("confirming")) {
@@ -2233,6 +2638,20 @@ $("hideBtn").addEventListener("click", (e) => sendScene({ kind: "hide" }, e.curr
 $("timerBtn").addEventListener("click", (e) => sendScene({ kind: "timer" }, e.currentTarget));
 $("qrBtn").addEventListener("click", (e) => sendScene({ kind: "qr" }, e.currentTarget));
 $("nextPart").addEventListener("click", (e) => sendScene({ kind: "next" }, e.currentTarget));
+$("partShowBtn").addEventListener("click", (e) => sendScene({ kind: "part" }, e.currentTarget));
+$("partDetailsBtn").addEventListener("click", () => {
+  const part = programParts()[selectedIdx()] || programParts()[0];
+  if (part) openPartDetails(part);
+});
+$("songPlayBtn").addEventListener("click", (e) => {
+  const song = songs().find((sg) => songKeyOf(sg) === selectedSongKey) || songs()[0];
+  const video = state?.overlay?.video || {};
+  const active = song && mediaOnAir()
+    && (video.sourceId === (song.id || song.sourceId) || video.url === (song.url || song.videoUrl));
+  if (active) post("/api/video", { action: "stop", sessionId: video.sessionId || "" },
+    { button: e.currentTarget, log: "Cântico parado" });
+  else playSongRemote(song, e.currentTarget);
+});
 $("homeNext").addEventListener("click", (e) => runGuidedStep(e.currentTarget));
 $("prevPart").addEventListener("click", (e) => {
   // Anterior só seleciona (não coloca no ar), via action "select".
@@ -2294,7 +2713,7 @@ $("thumbCover").addEventListener("click", (e) => sendScene({ kind: "cover" }, e.
 $("thumbPart").addEventListener("click", (e) => sendScene({ kind: "part" }, e.currentTarget));
 $("thumbHide").addEventListener("click", (e) => sendScene({ kind: "hide" }, e.currentTarget));
 $("thumbNext").addEventListener("click", (e) => sendScene({ kind: "next" }, e.currentTarget));
-setInterval(renderClock, 250);
+setInterval(() => { renderClock(); checkScheduledCountdown(); }, 250);
 let polling = 0, eventSource = null, watchdog = 0, retryTimer = 0, pollFailures = 0, pollGeneration = 0;
 let sseEverOpened = false, firstStatePending = false;
 function startPolling() {
@@ -2501,9 +2920,10 @@ function mediaItems() {
   official.sort(byOrder);
   const ordered = state?.settings?.sourceOptions?.officialFirst === false
     ? [...custom, ...official] : [...official, ...custom];
-  return ordered
-    .filter((i) => i && (i.url || i.videoUrl) && !String(i.role || "").toLowerCase().includes("song"))
-    .slice(0, 60);
+  const all = ordered
+    .filter((i) => i && (i.url || i.videoUrl) && !String(i.role || "").toLowerCase().includes("song"));
+  mediaTotalCount = all.length;
+  return all.slice(0, 60);
 }
 // Campos de contexto que o save do servidor grava a partir do payload:
 // omitir qualquer um zera o campo na cópia editada (parte, grupo,
@@ -2622,7 +3042,13 @@ function renderMedia(m, video) {
     selectedMediaId = mediaKey(items.find(isMediaActive) || items[0]);
   }
   const selected = selectedMediaItem();
-  $("mediaMeta").textContent = items.length ? items.length + " itens" : "";
+  $("mediaMeta").textContent = items.length
+    ? items.length + " itens" + (mediaTotalCount > items.length
+      ? " de " + mediaTotalCount : "") : "";
+  $("mediaNote").textContent = mediaTotalCount > items.length
+    ? "Mostrando as primeiras " + items.length + " de " + mediaTotalCount
+      + " mídias — busque para achar as demais. Toque seleciona; segure para mais ações."
+    : "Toque para selecionar; segure uma mídia para exibir, detalhes, editar ou excluir.";
   const active = isMediaActive(selected);
   const anyMediaOn = mediaOnAir();
   const vis = $("mediaVisibilityBtn");
@@ -2659,10 +3085,19 @@ function renderMedia(m, video) {
     : titleOn ? "Toque para ocultar o título" : "Título oculto";
   renderList("media",
     JSON.stringify([items.map((i) => [i.id, i.sourceId, i.title, i.name, i.url || i.videoUrl,
-      i.partTitle, i.duration, i.type, i.available]), video.url, video.sourceId, mediaOnAir(), selectedMediaId]),
+      i.partTitle, i.duration, i.type, i.available, mediaGroupOf(i)]),
+      video.url, video.sourceId, mediaOnAir(), selectedMediaId]),
     () => {
       const box = $("media"); box.replaceChildren();
+      let lastGroup = "";
       items.forEach((item) => {
+        const group = mediaGroupOf(item);
+        if (group !== lastGroup) {
+          lastGroup = group;
+          const head = document.createElement("h3");
+          head.className = "group-head"; head.textContent = group;
+          box.append(head);
+        }
         const isActive = isMediaActive(item);
         const btn = itemButton(item.title || item.name || "Mídia",
           [mediaTypeLabel(item), item.partTitle, item.duration ? fmt(item.duration) : "",
@@ -2671,6 +3106,7 @@ function renderMedia(m, video) {
           isActive, () => { selectedMediaId = mediaKey(item); render(); }, "media",
           { selected: mediaKey(item) === selectedMediaId });
         attachLongPress(btn, () => openActions("Mídia", item.title || item.name || "Mídia", [
+          ["Detalhes", () => openMediaDetails(item)],
           !readonly && [isMediaActive(item) ? "Tirar do ar" : "Exibir no OBS", () => {
             selectedMediaId = mediaKey(item);
             if (isMediaActive(item)) post("/api/video", { action: "stop" }, { log: "Mídia ocultada" });
@@ -2682,7 +3118,8 @@ function renderMedia(m, video) {
           }, true]
         ]));
         btn.dataset.key = "media:" + mediaKey(item);
-        btn.dataset.search = ((item.title || item.name || "") + " " + (item.partTitle || "")).toLowerCase();
+        btn.dataset.search = ((item.title || item.name || "") + " " + (item.partTitle || "")
+          + " " + group).toLowerCase();
         box.append(btn);
       });
       if (!box.children.length) box.append(emptyNote("Nenhuma mídia carregada."));
@@ -2730,9 +3167,166 @@ async function toggleMediaTitleRemote(e) {
     { button: e.currentTarget, log: visible ? "Título da imagem visível" : "Título da imagem oculto" });
 }
 $("mediaShowTitleBtn").addEventListener("click", toggleMediaTitleRemote);
+// Detalhes (modal como o do painel): imagem/vídeo + descrição + meta,
+// com o primário contextual Exibir/Atualizar quando dá para operar.
+let detailsPrimaryAction = null;
+function openDetails({ eyebrow, title, image, videoUrl, poster, description, rows, primary }) {
+  $("detailsEyebrow").textContent = eyebrow;
+  $("detailsTitle").textContent = title;
+  const visual = $("detailsVisual"), img = $("detailsImage"), vid = $("detailsVideo");
+  const usable = Boolean(image || videoUrl);
+  visual.hidden = !usable;
+  img.hidden = !image; vid.hidden = !videoUrl;
+  if (image) { if (img.getAttribute("src") !== image) img.src = image; img.alt = title; }
+  else img.removeAttribute("src");
+  if (videoUrl) {
+    if (poster) vid.setAttribute("poster", poster); else vid.removeAttribute("poster");
+    if (vid.getAttribute("src") !== videoUrl) { vid.src = videoUrl; vid.load(); }
+  } else { vid.removeAttribute("src"); vid.removeAttribute("poster"); }
+  const desc = $("detailsDesc");
+  desc.textContent = description || "";
+  desc.hidden = !description;
+  const meta = $("detailsMeta"); meta.replaceChildren();
+  (rows || []).filter(([, value]) => String(value || "").trim()).forEach(([label, value]) => {
+    const row = document.createElement("div");
+    const dt = document.createElement("dt"); dt.textContent = label;
+    const dd = document.createElement("dd"); dd.textContent = value;
+    row.append(dt, dd); meta.append(row);
+  });
+  const btn = $("detailsPrimary");
+  detailsPrimaryAction = primary && !readonly ? primary : null;
+  btn.hidden = !detailsPrimaryAction;
+  if (primary) btn.textContent = primary.label;
+  openDialog("detailsDialog");
+}
+$("detailsPrimary").addEventListener("click", (e) => {
+  const action = detailsPrimaryAction;
+  $("detailsDialog").close();
+  action?.run(e.currentTarget);
+});
+$("detailsDialog").addEventListener("close", () => {
+  const vid = $("detailsVideo");
+  vid.pause?.(); vid.removeAttribute("src"); vid.load?.();
+});
+function openPartDetails(part) {
+  const image = part.study?.imagePath || part.imagePath || "";
+  const materials = Array.isArray(part.study?.materials) ? part.study.materials.length : 0;
+  openDetails({
+    eyebrow: "Detalhes", title: part.title || "Parte",
+    image: /^https?:\/\//i.test(image) || image.startsWith("/") ? image : "",
+    description: part.detail || part.study?.subject || "",
+    rows: [["Seção", part.section], ["Duração", part.duration],
+      ["Publicação", part.publicationTitle || part.study?.book],
+      ["Referência", part.reference || part.scripture],
+      ["Materiais", materials > 1 ? materials + " mídias" : ""],
+      ["No ar", partOnAir() && state.overlay.activePartId === part.id ? "Sim" : ""],
+      ["Selecionada", state?.overlay?.selectedPartId === part.id ? "Sim" : ""]],
+    primary: { label: partOnAir() && state.overlay.activePartId === part.id
+        ? "Ocultar parte" : partOnAir() ? "Atualizar parte" : "Exibir parte",
+      run: (btn) => sendScene({ kind: "part", partId: part.id }, btn) }
+  });
+}
+function openMediaDetails(item) {
+  if (!item) return;
+  const resolved = freshLankResolved(String(item.url || item.videoUrl || ""));
+  const url = resolved?.url || item.url || item.videoUrl || "";
+  const poster = resolved?.poster || item.poster || item.videoPoster || "";
+  const usable = item.available !== false && url && !isFinderLink(url);
+  const active = isMediaActive(item);
+  openDetails({
+    eyebrow: "Detalhes", title: item.title || item.name || "Mídia",
+    image: usable && item.type === "image" ? url : poster || "",
+    videoUrl: usable && item.type !== "image" ? url : "",
+    poster,
+    description: item.description || item.caption || "",
+    rows: [["Tipo", mediaTypeLabel(item)], ["Grupo", mediaGroupOf(item)],
+      ["Parte", item.partTitle], ["Duração", item.duration ? fmt(item.duration) : ""],
+      ["Referência", item.referenceText],
+      ["Origem", item.official ? "Oficial" : "Adicionada/editada neste PC"],
+      ["Cópia local", item.downloaded || String(item.localUrl || "").startsWith("/cache/") ? "Sim" : ""],
+      ["Disponibilidade", item.available === false ? "Indisponível no PC" : ""],
+      ["No ar", active ? "Sim" : ""]],
+    primary: { label: active ? "Tirar do ar" : mediaOnAir() ? "Atualizar" : "Exibir",
+      run: (btn) => {
+        selectedMediaId = mediaKey(item);
+        if (active) post("/api/video", { action: "stop" }, { button: btn, log: "Mídia ocultada" });
+        else playMedia(item, btn);
+      } }
+  });
+}
+function openSongDetails(song) {
+  const title = song.title || ("Cântico " + song.number);
+  const video = state?.overlay?.video || {};
+  const active = mediaOnAir()
+    && (video.sourceId === (song.id || song.sourceId) || video.url === (song.url || song.videoUrl));
+  openDetails({
+    eyebrow: "Detalhes", title,
+    image: song.poster || song.videoPoster || "",
+    description: "",
+    rows: [["Número", song.number ? String(song.number) : ""],
+      ["Duração", song.duration ? fmt(song.duration) : ""],
+      ["Tocando", active ? "Sim" : ""]],
+    primary: { label: active ? "Parar cântico" : "Tocar cântico",
+      run: (btn) => {
+        selectedSongKey = songKeyOf(song);
+        if (active) post("/api/video", { action: "stop", sessionId: video.sessionId || "" },
+          { button: btn, log: "Cântico parado" });
+        else playSongRemote(song, btn);
+      } }
+  });
+}
+$("mediaDetailsBtn").addEventListener("click", () => openMediaDetails(selectedMediaItem()));
+// Visão geral real: modal agrupado (mesmos grupos da lista), busca,
+// toque seleciona, segurar exibe/detalhes, primário contextual.
+function renderOverview() {
+  const q = $("overviewSearch").value.trim().toLowerCase();
+  const box = $("overviewList"); box.replaceChildren();
+  const items = mediaItems().filter((item) => !q
+    || ((item.title || item.name || "") + " " + mediaGroupOf(item)).toLowerCase().includes(q));
+  let lastGroup = "";
+  items.forEach((item) => {
+    const group = mediaGroupOf(item);
+    if (group !== lastGroup) {
+      lastGroup = group;
+      const head = document.createElement("h3");
+      head.className = "group-head"; head.textContent = group;
+      box.append(head);
+    }
+    const active = isMediaActive(item);
+    const btn = itemButton(item.title || item.name || "Mídia",
+      [mediaTypeLabel(item), item.duration ? fmt(item.duration) : "",
+       item.available === false ? "indisponível" : ""].filter(Boolean).join(" · "),
+      active, () => { selectedMediaId = mediaKey(item); render(); renderOverview(); },
+      "media", { selected: mediaKey(item) === selectedMediaId });
+    attachLongPress(btn, () => openActions("Mídia", item.title || item.name || "Mídia", [
+      ["Detalhes", () => openMediaDetails(item)],
+      !readonly && [active ? "Tirar do ar" : "Exibir no OBS", () => {
+        selectedMediaId = mediaKey(item);
+        if (active) post("/api/video", { action: "stop" }, { log: "Mídia ocultada" });
+        else playMedia(item, $("overviewShowBtn"));
+      }]
+    ]));
+    box.append(btn);
+  });
+  if (!items.length) box.append(emptyNote("Nenhuma mídia encontrada."));
+  const selected = selectedMediaItem();
+  const show = $("overviewShowBtn");
+  show.textContent = isMediaActive(selected) ? "No ar — tirar do ar"
+    : mediaOnAir() ? "Atualizar" : "Exibir";
+  show.disabled = readonly || connState === "down" || !selected;
+}
 $("mediaOverviewBtn").addEventListener("click", () => {
-  $("mediaSearch").value = ""; applyMediaFilter();
-  $("media").scrollIntoView({ block: "start", behavior: "smooth" });
+  $("overviewSearch").value = "";
+  renderOverview();
+  openDialog("overviewDialog");
+});
+$("overviewSearch").addEventListener("input", renderOverview);
+$("overviewShowBtn").addEventListener("click", (e) => {
+  const item = selectedMediaItem();
+  if (!item) return;
+  if (isMediaActive(item)) post("/api/video", { action: "stop" },
+    { button: e.currentTarget, log: "Mídia ocultada" });
+  else playMedia(item, e.currentTarget);
 });
 
 // Editor de mídia (mesmos campos/payload do painel; upload fica no PC)
@@ -2854,6 +3448,17 @@ function renderSpeakers(ov, activeIdx) {
   syncSelect("ltSlotCount", String(Number(settings.speakerSlotCount) === 4 ? 4 : 2));
   syncSelect("ltLayout", settings.lowerThirdLayout === "manual" ? "manual" : "split");
   syncSelect("ltLongName", settings.lowerThirdLongName === "grow" ? "grow" : "shrink");
+  $("ltApplyRow").hidden = settings.lowerThirdLayout !== "manual";
+  // Largura (lowerThirdTwoLayout) não tem campo na API operate
+  // (/api/speaker layout): mostra o valor do PC, sem fingir controle.
+  $("ltWidthNote").textContent = state?.settings
+    ? "Largura das lower thirds e do título: "
+      + (settings.lowerThirdTwoLayout === "grid"
+        ? (MobileKit.isEn() ? "full grid (to the end of the split)"
+          : "grade cheia (até o fim da divisão)")
+        : (MobileKit.isEn() ? "follow content size" : "seguir tamanho"))
+      + " — trocar fica no PC."
+    : "";
   document.querySelectorAll("[data-batch-index]").forEach((btn) => {
     const i = Number(btn.dataset.batchIndex);
     btn.hidden = i >= slots.length;
@@ -2966,6 +3571,12 @@ function postLtLayout() {
 }
 ["ltSlotCount", "ltLayout", "ltLongName"].forEach((id) =>
   $(id).addEventListener("change", postLtLayout));
+$("ltApplyAll").addEventListener("click", (e) => {
+  const position = $("ltApplyPosition").value;
+  post("/api/speaker", { action: "layout",
+    speakerPositions: [position, position, position, position] },
+    { button: e.currentTarget, log: "Posição aplicada a todas as lower thirds" });
+});
 document.querySelectorAll("[data-batch-index]").forEach((btn) =>
   btn.addEventListener("click", () => {
     const i = Number(btn.dataset.batchIndex);
@@ -3008,6 +3619,196 @@ $("ltVisibilityBtn").addEventListener("click", (e) => {
   post("/api/speaker", { action: "set", indices },
     { button: e.currentTarget, log: "Lower thirds no ar" });
 });
+
+// Material para leitura (QR): lista reconhecida + personalizada do PC,
+// editor título/link espelhando o painel. Limite real da API operate:
+// salvar material (settings.qrCustomItems) e trocar o recurso no ar
+// (POST /api/state) são localhost-only — daqui só exibe o material que
+// já está no PC; o resto fica registrado na própria seção.
+function qrResourcesRemote() {
+  const settings = state?.settings || {};
+  const locale = settings.sourceLanguage || state?.meeting?.language || "pt";
+  const out = [];
+  for (const part of programParts()) {
+    const materials = Array.isArray(part.study?.materials) ? part.study.materials : [];
+    const study = materials.map((material, index) => {
+      const documentId = String(material?.documentId || "").match(/^\d+$/)?.[0];
+      if (!documentId) return null;
+      return { id: index === 0 ? part.id : part.id + "::study-" + index, partId: part.id,
+        label: "Material para leitura",
+        title: material.book || part.study?.book || part.title || "Estudo bíblico",
+        subtitle: [material.chapter, material.subject, material.title].filter(Boolean).join(" · "),
+        url: "https://www.jw.org/finder?srcid=jwlshare&wtlocale="
+          + encodeURIComponent(locale) + "&prefer=lang&docid=" + documentId,
+        caption: "Leia no site" };
+    }).filter(Boolean);
+    if (study.length) { out.push(...study); continue; }
+    if (/^https?:\/\//i.test(String(part.resourceUrl || ""))) {
+      out.push({ id: part.id, partId: part.id,
+        label: part.resourceLabel || "Material para leitura",
+        title: part.resourceTitle || part.title || "Estudo bíblico",
+        subtitle: part.resourceSubtitle || "Estudo bíblico de congregação",
+        url: String(part.resourceUrl), caption: part.resourceCaption || "Leia no site" });
+      continue;
+    }
+    const documentId = String(part.study?.documentId || "").match(/^\d+$/)?.[0];
+    if (documentId) out.push({ id: part.id, partId: part.id, label: "Material para leitura",
+      title: part.study.book || part.title || "Estudo bíblico",
+      subtitle: [part.study.chapter, part.study.subject, part.study.title].filter(Boolean).join(" · "),
+      url: "https://www.jw.org/finder?srcid=jwlshare&wtlocale="
+        + encodeURIComponent(locale) + "&prefer=lang&docid=" + documentId,
+      caption: "Leia no site" });
+  }
+  const custom = (Array.isArray(settings.qrCustomItems) ? settings.qrCustomItems : [])
+    .filter((item) => item?.id && item?.title && item?.url)
+    .map((item) => ({ id: item.id, label: item.label || "Material para leitura",
+      title: item.title, subtitle: item.subtitle || "", url: item.url,
+      caption: item.caption || "Leia no site", custom: true }));
+  const recognized = settings.qrSelectionMode === "selected"
+    ? out.filter((r) => (settings.qrPartIds || []).includes(r.id)
+      || (settings.qrPartIds || []).includes(r.partId))
+    : out;
+  const all = [...recognized, ...custom];
+  if (!all.length && state?.overlay?.resource?.title) {
+    // Só-ver: a projeção só traz o título do material atual.
+    all.push({ id: "current", label: "Material para leitura",
+      title: state.overlay.resource.title, subtitle: "", url: "", caption: "" });
+  }
+  return all;
+}
+function qrCurrent() { return state?.overlay?.resource || {}; }
+function qrSelected() {
+  const list = qrResourcesRemote();
+  return list.find((r) => r.id === selectedQrId)
+    || list.find((r) => r.url && r.url === qrCurrent().url) || list[0] || null;
+}
+function qrCanShow() {
+  const selected = qrSelected();
+  if (!selected) return false;
+  if (sceneIsActive("qr")) return true; // toque oculta
+  // Só exibe o material que já é o recurso do PC (trocar é localhost).
+  return Boolean(qrCurrent().url) && selected.url === qrCurrent().url
+    && $("qrTitleRemote").value.trim() === String(qrCurrent().title || "").trim()
+    && $("qrUrlRemote").value.trim() === String(qrCurrent().url || "").trim();
+}
+function renderQr() {
+  const list = qrResourcesRemote();
+  const selected = qrSelected();
+  if (selected) selectedQrId = selected.id;
+  $("qrMeta").textContent = list.length ? list.length + " materiais" : "";
+  renderList("qr",
+    JSON.stringify([list.map((r) => [r.id, r.title, r.url]), selectedQrId,
+      qrCurrent().url, sceneIsActive("qr"), readonly]),
+    () => {
+      const box = $("qrList"); box.replaceChildren();
+      list.forEach((resource) => {
+        const isCurrent = Boolean(resource.url) && resource.url === qrCurrent().url;
+        const btn = itemButton(resource.title,
+          [resource.subtitle, isCurrent ? "material atual do PC" : "",
+           resource.custom ? "personalizado" : ""].filter(Boolean).join(" · "),
+          sceneIsActive("qr") && isCurrent,
+          () => { selectedQrId = resource.id; syncQrEditor(true); render(); },
+          "media", { selected: resource.id === selectedQrId, airLabel: "no ar" });
+        attachLongPress(btn, () => openActions("Código QR", resource.title, [
+          ["Detalhes", () => openDetails({ eyebrow: "Código QR", title: resource.title,
+            description: resource.subtitle,
+            rows: [["Rótulo", resource.label], ["Link", resource.url],
+              ["Texto sob o QR", resource.caption]] })],
+          !readonly && isCurrent && [sceneIsActive("qr") ? "Ocultar QR" : "Exibir QR no OBS",
+            () => sendScene({ kind: "qr" }, btn)]
+        ]));
+        btn.dataset.key = "qr:" + resource.id;
+        box.append(btn);
+      });
+      if (!box.children.length) box.append(emptyNote("Nenhum material QR nesta semana."));
+      applyConnButtons();
+    });
+  syncQrEditor(false);
+  const show = $("qrShowBtn");
+  show.textContent = sceneIsActive("qr") ? "No ar — ocultar QR" : "Exibir QR no OBS";
+  $("qrNote").textContent = !selected
+    ? "Sem material para exibir."
+    : sceneIsActive("qr") ? "QR no ar: " + (qrCurrent().title || selected.title)
+    : qrCanShow() ? "Material atual do PC pronto para exibir."
+    : "Este material ainda não é o atual do PC — selecione-o no painel para exibir daqui.";
+}
+function syncQrEditor(force) {
+  const selected = qrSelected();
+  const title = $("qrTitleRemote"), url = $("qrUrlRemote");
+  // Reconhecido é somente leitura como no painel; personalizado edita
+  // localmente, mas salvar fica no PC (limite registrado na seção).
+  title.readOnly = !selected?.custom;
+  url.readOnly = !selected?.custom;
+  if (force || (document.activeElement !== title && document.activeElement !== url)) {
+    title.value = selected?.title || "";
+    url.value = selected?.url || "";
+  }
+}
+["qrTitleRemote", "qrUrlRemote"].forEach((id) =>
+  $(id).addEventListener("input", () => applyConnButtons()));
+$("qrShowBtn").addEventListener("click", (e) => sendScene({ kind: "qr" }, e.currentTarget));
+
+// Checklist pré-reunião (leitura): /api/preflight vale também só-ver.
+let checklistPending = null;
+async function loadChecklist() {
+  const list = $("checklistList");
+  try {
+    const report = await (await fetch("/api/preflight")).json();
+    const checks = Array.isArray(report?.checks) ? report.checks : [];
+    const items = Array.isArray(report?.items) ? report.items : [];
+    checklistPending = [...checks, ...items]
+      .filter((entry) => entry.status === "warning" || entry.status === "error").length;
+    $("checklistBtn").textContent = checklistPending
+      ? "Checklist pré-reunião · " + checklistPending + " p/ verificar"
+      : "Checklist pré-reunião · pronto";
+    $("checklistSummary").textContent = checklistPending
+      ? checklistPending + (checklistPending === 1
+        ? " item para verificar antes de começar."
+        : " itens para verificar antes de começar.")
+      : "Tudo pronto nos itens verificáveis.";
+    list.replaceChildren();
+    const statusLabel = { ok: "Pronto", warning: "Atenção", error: "Corrigir",
+      unknown: "Não verificável" };
+    const addEntries = (entries, heading) => {
+      if (!entries.length) return;
+      if (heading) {
+        const h = document.createElement("h3");
+        h.className = "group-head"; h.textContent = heading;
+        list.append(h);
+      }
+      entries.forEach((entry) => {
+        const status = ["ok", "warning", "error", "unknown"].includes(entry.status)
+          ? entry.status : "unknown";
+        const row = document.createElement("article");
+        row.className = "check-item is-" + status;
+        const dot = document.createElement("span"); dot.className = "check-dot";
+        const copy = document.createElement("div"); copy.className = "check-copy";
+        const title = document.createElement("strong");
+        title.textContent = entry.label || entry.title || "Verificação";
+        const detail = document.createElement("p");
+        detail.textContent = entry.detail || "";
+        detail.hidden = !entry.detail;
+        copy.append(title, detail);
+        const seal = document.createElement("span");
+        seal.className = "check-status"; seal.textContent = statusLabel[status];
+        row.append(dot, copy, seal);
+        list.append(row);
+      });
+    };
+    addEntries(checks, "");
+    addEntries(items, "Prontidão por item");
+    if (!checks.length && !items.length) {
+      list.append(emptyNote("Nenhuma verificação disponível agora."));
+    }
+  } catch {
+    $("checklistSummary").textContent = "Não foi possível verificar agora.";
+  }
+}
+$("checklistBtn").addEventListener("click", () => {
+  openDialog("checklistDialog");
+  loadChecklist();
+});
+$("checklistRefresh").addEventListener("click", loadChecklist);
 
 // Cântico inicial (fim de semana), como o seletor do painel
 function meetingIsWeekend() {
@@ -3332,7 +4133,40 @@ $("refreshWeekBtn").addEventListener("click", async (e) => {
   if (result) toast("Programa atualizado.", { ok: true, duration: 3000 });
 });
 loadCalendarMarks();
+loadChecklist();
 
+$("timelinePrimary").addEventListener("click", (e) => {
+  const primary = timelinePrimaryState();
+  if (primary.off) { if (primary.hint) toast(primary.hint + "."); return; }
+  if (primary.kind === "opening") startCommentsRemote("opening", e.currentTarget);
+  else if (primary.kind === "closing") startCommentsRemote("closing", e.currentTarget);
+  else if (primary.kind === "timer") {
+    if (sceneIsActive("timer")) startTimerStepRemote(e.currentTarget);
+    else sendScene({ kind: "timer" }, e.currentTarget);
+  } else if (primary.kind === "song") playSongRemote(songForTimelineItem(primary.item), e.currentTarget);
+  else if (primary.kind === "partItem") sendScene({ kind: "part", partId: primary.part.id }, e.currentTarget);
+  else sendScene({ kind: "part" }, e.currentTarget);
+});
+// Reiniciar a linha do tempo pede confirmação no próprio botão
+// (2º toque em 4 s), como o Zerar do temporizador.
+let timelineResetTimer = 0;
+$("timelineReset").addEventListener("click", (e) => {
+  const b = e.currentTarget;
+  if (!b.classList.contains("confirming")) {
+    b.classList.add("confirming");
+    b.textContent = "Confirmar reiniciar?";
+    clearTimeout(timelineResetTimer);
+    timelineResetTimer = setTimeout(() => {
+      b.classList.remove("confirming"); b.textContent = "Reiniciar";
+    }, 4000);
+    return;
+  }
+  clearTimeout(timelineResetTimer);
+  b.classList.remove("confirming"); b.textContent = "Reiniciar";
+  selectedTimelineId = "";
+  post("/api/action", { action: "timelineReset" },
+    { button: b, log: "Linha do tempo reiniciada" });
+});
 $("pendingAutomationCancel").addEventListener("click", (e) => {
   post("/api/action", { action: "cancelPendingAutomation", kind: e.currentTarget.dataset.kind || "cover" },
     { button: e.currentTarget, toastLabel: true,
@@ -3670,8 +4504,115 @@ MobileKit.i18n({
   "Avançar 15s": "Forward 15s",
   "Avançar 15 segundos": "Forward 15 seconds",
   "Som pelo overlay (OBS)": "Sound from the overlay (OBS)",
-  "Som pelo painel": "Sound from the panel"
+  "Som pelo painel": "Sound from the panel",
+  "Acionamento rápido": "Quick actions",
+  "Ritmo da reunião": "Meeting pacing",
+  "Parte selecionada": "Selected part",
+  "Até quatro pessoas": "Up to four people",
+  "Detalhes": "Details",
+  "Visão geral": "Overview",
+  "Exibir parte": "Show part",
+  "Atualizar parte": "Update part",
+  "No ar — ocultar parte": "On air — hide part",
+  "Ocultar parte": "Hide part",
+  "Selecionar parte": "Select part",
+  "Toque seleciona; o botão abaixo exibe/inicia. Segure um item para mais ações.": "Tap selects; the button below shows/starts. Hold an item for more actions.",
+  "Toque seleciona (nunca põe no ar). Anel dourado: selecionada · preenchido com ✓: no ar. Segure uma parte para mais ações.": "Tap selects (never puts on air). Gold ring: selected · filled with ✓: on air. Hold a part for more actions.",
+  "Checklist pré-reunião": "Pre-meeting checklist",
+  "Reiniciar": "Restart",
+  "Confirmar reiniciar?": "Confirm restart?",
+  "Linha do tempo reiniciada": "Timeline restarted",
+  "Não iniciada": "Not started",
+  "No ritmo": "On pace",
+  "Ritmo indeterminado": "Pacing unknown",
+  "Ritmo automático desativado": "Automatic pacing off",
+  "Desativada": "Disabled",
+  "Iniciar comentários iniciais": "Start opening comments",
+  "Iniciar comentários finais": "Start closing comments",
+  "Mostrar temporizador": "Show timer",
+  "Iniciar temporizador": "Start timer",
+  "Temporizador contando": "Timer counting",
+  "Exibir mídia": "Show media",
+  "Toque seleciona o cântico; Tocar coloca no ar. Segure para mais ações.": "Tap selects the song; Play puts it on air. Hold for more actions.",
+  "Tocar cântico selecionado": "Play selected song",
+  "Tocando — parar cântico": "Playing — stop song",
+  "Parar cântico": "Stop song",
+  "Tocar cântico": "Play song",
+  "Cântico parado": "Song stopped",
+  "Toque seleciona; segure uma mídia para exibir, detalhes, editar ou excluir.": "Tap to select; hold a media item to show, details, edit or delete.",
+  "Toque seleciona; segure para exibir ou ver detalhes.": "Tap selects; hold to show or see details.",
+  "Buscar mídia": "Search media",
+  "Fechar visão geral": "Close overview",
+  "Fechar detalhes": "Close details",
+  "Fechar checklist": "Close checklist",
+  "Antes de começar": "Before starting",
+  "Verificar de novo": "Check again",
+  "Verificando…": "Checking…",
+  "Prontidão por item": "Readiness by item",
+  "Pronto": "Ready",
+  "Atenção": "Attention",
+  "Corrigir": "Fix",
+  "Não verificável": "Cannot verify",
+  "Tudo pronto nos itens verificáveis.": "Everything checkable is ready.",
+  "Não foi possível verificar agora.": "Could not check right now.",
+  "Nenhuma verificação disponível agora.": "No checks available right now.",
+  "Nenhuma mídia encontrada.": "No media found.",
+  "Iniciar temporizador?": "Start timer?",
+  "Iniciar agora": "Start now",
+  "Programação cancelada.": "Schedule cancelled.",
+  "Temporizador pré-reunião contando": "Pre-meeting timer counting",
+  "Código QR · toque seleciona o material. Criar/editar material e trocar o material no ar ficam no PC: a permissão Operar não alcança essas configurações.": "QR code · tap selects the material. Creating/editing material and swapping the on-air material stay on the PC: the Operate permission cannot reach those settings.",
+  "Título que aparecerá na tela": "Title shown on screen",
+  "Exibir QR no OBS": "Show QR in OBS",
+  "No ar — ocultar QR": "On air — hide QR",
+  "Ocultar QR": "Hide QR",
+  "Sem material para exibir.": "No material to show.",
+  "Material atual do PC pronto para exibir.": "The PC's current material is ready to show.",
+  "Este material ainda não é o atual do PC — selecione-o no painel para exibir daqui.": "This material is not the PC's current one yet — select it in the panel to show it from here.",
+  "Nenhum material QR nesta semana.": "No QR material this week.",
+  "material atual do PC": "PC's current material",
+  "personalizado": "custom",
+  "Aplicar posição": "Apply position",
+  "Aplicar a todas": "Apply to all",
+  "Posição aplicada a todas as lower thirds": "Position applied to all lower thirds",
+  "Seção": "Section",
+  "Duração": "Duration",
+  "Publicação": "Publication",
+  "Referência": "Reference",
+  "Materiais": "Materials",
+  "Selecionada": "Selected",
+  "Tipo": "Type",
+  "Grupo": "Group",
+  "Origem": "Source",
+  "Oficial": "Official",
+  "Adicionada/editada neste PC": "Added/edited on this PC",
+  "Cópia local": "Local copy",
+  "Disponibilidade": "Availability",
+  "Indisponível no PC": "Unavailable on the PC",
+  "Número": "Number",
+  "Tocando": "Playing",
+  "Rótulo": "Label",
+  "Link": "Link",
+  "Texto sob o QR": "Text under the QR",
+  "Tirar do ar": "Take off air",
+  "Atualizar": "Update",
+  "Exibir": "Show",
 }, [
+  [/^Atrasada (.+)$/, "Behind $1"],
+  [/^Adiantada (.+)$/, "Ahead $1"],
+  [/^Selecionada: (.+) — toque Exibir$/, "Selected: $1 — tap Show"],
+  [/^Tocar (.+)$/, "Play $1"],
+  [/^Programar para (.+)$/, "Schedule for $1"],
+  [/^Temporizador programado para zerar às (.+)\.$/, "Timer scheduled to reach zero at $1."],
+  [/^Iniciar agora começa a contagem já\. Programar deixa para zerar às (.+) \(horário da reunião\)\. Fechar não faz nada\.$/, "Start now begins counting right away. Scheduling makes it reach zero at $1 (meeting time). Closing does nothing."],
+  [/^(\d+) itens de (\d+)$/, "$1 of $2 items"],
+  [/^(\d+) materiais$/, "$1 materials"],
+  [/^Checklist pré-reunião · (\d+) p\/ verificar$/, "Pre-meeting checklist · $1 to check"],
+  [/^Checklist pré-reunião · pronto$/, "Pre-meeting checklist · ready"],
+  [/^Mostrando as primeiras (\d+) de (\d+) mídias — busque para achar as demais\. Toque seleciona; segure para mais ações\.$/, "Showing the first $1 of $2 media items — search to find the rest. Tap selects; hold for more actions."],
+  [/^Largura das lower thirds e do título: (.+) — trocar fica no PC\.$/, "Lower-third and title width: $1 — changing it stays on the PC."],
+  [/^grade cheia \(até o fim da divisão\)$/, "full grid (to the end of the split)"],
+  [/^seguir tamanho$/, "follow content size"],
   [/^Selecionada: (.+) — toque Atualizar parte$/, "Selected: $1 — tap Update part"],
   [/^Selecionada: (.+) — toque Atualizar$/, "Selected: $1 — tap Update"],
   [/^Selecionada: (.+) · toque para atualizar$/, "Selected: $1 · tap to update"],

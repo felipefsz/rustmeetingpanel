@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.network.TargetResolver
@@ -12,6 +13,7 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 private val Context.meetingPanelDataStore: DataStore<Preferences> by
@@ -38,6 +40,34 @@ interface DevicePrefsRepository {
   suspend fun setOnboardingSeen(seen: Boolean)
   suspend fun setBiometricLockEnabled(enabled: Boolean)
   suspend fun setLiveNotificationEnabled(enabled: Boolean)
+
+  // Self-update + shell (defaults p/ fakes de teste não quebrarem).
+  val updateChannelId: Flow<String>
+    get() = flowOf("stable")
+  val updateWifiOnly: Flow<Boolean>
+    get() = flowOf(true)
+  val reduceTransparency: Flow<Boolean>
+    get() = flowOf(false)
+  val dismissedUpdateIdentity: Flow<String>
+    get() = flowOf("")
+  val lastUpdateCheckEpochMs: Flow<Long>
+    get() = flowOf(0L)
+
+  suspend fun setUpdateChannelId(id: String) = Unit
+
+  suspend fun setUpdateWifiOnly(enabled: Boolean) = Unit
+
+  suspend fun setReduceTransparency(enabled: Boolean) = Unit
+
+  suspend fun setDismissedUpdateIdentity(identity: String) = Unit
+
+  suspend fun setLastUpdateCheckEpochMs(epochMs: Long) = Unit
+
+  /** Tema do aparelho: "system" | "light" | "dark" (sincroniza com o /remote). */
+  val themeChoice: Flow<String>
+    get() = flowOf("system")
+
+  suspend fun setThemeChoice(choice: String) = Unit
 }
 
 /**
@@ -53,6 +83,12 @@ class DeviceStorage(private val context: Context) : DevicePrefsRepository {
     val ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen_v1")
     val BIOMETRIC_LOCK = booleanPreferencesKey("biometric_lock_v1")
     val LIVE_NOTIFICATION = booleanPreferencesKey("live_notification_v1")
+    val UPDATE_CHANNEL = stringPreferencesKey("update_channel_v1")
+    val UPDATE_WIFI_ONLY = booleanPreferencesKey("update_wifi_only_v1")
+    val REDUCE_TRANSPARENCY = booleanPreferencesKey("reduce_transparency_v1")
+    val DISMISSED_UPDATE = stringPreferencesKey("dismissed_update_v1")
+    val LAST_UPDATE_CHECK = longPreferencesKey("last_update_check_v1")
+    val THEME_CHOICE = stringPreferencesKey("theme_choice_v1")
   }
 
   override val savedPcs: Flow<List<SavedPc>> =
@@ -139,6 +175,52 @@ class DeviceStorage(private val context: Context) : DevicePrefsRepository {
 
   override suspend fun setLiveNotificationEnabled(enabled: Boolean) {
     context.meetingPanelDataStore.edit { prefs -> prefs[Keys.LIVE_NOTIFICATION] = enabled }
+  }
+
+  override val updateChannelId: Flow<String> =
+    context.meetingPanelDataStore.data.map { prefs -> prefs[Keys.UPDATE_CHANNEL] ?: "stable" }
+
+  override val updateWifiOnly: Flow<Boolean> =
+    context.meetingPanelDataStore.data.map { prefs -> prefs[Keys.UPDATE_WIFI_ONLY] ?: true }
+
+  override val reduceTransparency: Flow<Boolean> =
+    context.meetingPanelDataStore.data.map { prefs -> prefs[Keys.REDUCE_TRANSPARENCY] ?: false }
+
+  override val dismissedUpdateIdentity: Flow<String> =
+    context.meetingPanelDataStore.data.map { prefs -> prefs[Keys.DISMISSED_UPDATE].orEmpty() }
+
+  override val lastUpdateCheckEpochMs: Flow<Long> =
+    context.meetingPanelDataStore.data.map { prefs -> prefs[Keys.LAST_UPDATE_CHECK] ?: 0L }
+
+  override suspend fun setUpdateChannelId(id: String) {
+    context.meetingPanelDataStore.edit { prefs -> prefs[Keys.UPDATE_CHANNEL] = id }
+  }
+
+  override suspend fun setUpdateWifiOnly(enabled: Boolean) {
+    context.meetingPanelDataStore.edit { prefs -> prefs[Keys.UPDATE_WIFI_ONLY] = enabled }
+  }
+
+  override suspend fun setReduceTransparency(enabled: Boolean) {
+    context.meetingPanelDataStore.edit { prefs -> prefs[Keys.REDUCE_TRANSPARENCY] = enabled }
+  }
+
+  override suspend fun setDismissedUpdateIdentity(identity: String) {
+    context.meetingPanelDataStore.edit { prefs -> prefs[Keys.DISMISSED_UPDATE] = identity }
+  }
+
+  override suspend fun setLastUpdateCheckEpochMs(epochMs: Long) {
+    context.meetingPanelDataStore.edit { prefs -> prefs[Keys.LAST_UPDATE_CHECK] = epochMs }
+  }
+
+  override val themeChoice: Flow<String> =
+    context.meetingPanelDataStore.data.map { prefs ->
+      // "" = nunca escolhido no nativo (adota o do /remote na 1ª sincronização).
+      prefs[Keys.THEME_CHOICE]?.takeIf { it in setOf("system", "light", "dark") } ?: ""
+    }
+
+  override suspend fun setThemeChoice(choice: String) {
+    if (choice !in setOf("system", "light", "dark")) return
+    context.meetingPanelDataStore.edit { prefs -> prefs[Keys.THEME_CHOICE] = choice }
   }
 
   companion object {

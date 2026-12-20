@@ -17,3 +17,7 @@ local.properties
 .env
 debug.keystore
 .android-preview/
+# Assinatura: NUNCA versionar chave nem senha (ver KEYSTORE.md)
+*.jks
+*.keystore
+keystore.properties

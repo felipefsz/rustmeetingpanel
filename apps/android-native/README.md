@@ -1,17 +1,24 @@
 # Meeting Panel — Android nativo (Kotlin/Compose)
 
-Casca fina em **Kotlin/Compose + WebView**: tela de conexão nativa e o
-controle é a `/remote` servida pelo PC na rede local (pareamento por QR,
-cookie persistente, SSE). Não embute servidor nem conteúdo da reunião.
+Controle remoto nativo do Meeting Panel: conexão/pareamento nativos e,
+na fase 2, shell glass com 4 destinos (Início · Partes · Mídias/Lower ·
+Mais) sobre o `/remote` servido pelo PC — sem recarregar entre abas.
+Self-update nos canais Estável/Teste/Alpha com SHA-256 fail-closed,
+igual ao painel. Não embute servidor nem conteúdo da reunião.
 
-Estado: **funcionou no celular do Andrey em 2026-12-14 e está pausado**
-por decisão dele — foco é o painel; app é luxo pra depois. O scaffold
-Tauri guardado fica em `apps/android/`; este nativo é o que funcionou.
-Ver `NOTICE.md`.
+Plano e fases: `docs/REMOTE-ANDROID-NATIVO.md`. Paridade com o painel:
+`PARIDADE.md`. Assinatura do APK: `KEYSTORE.md` (passo do Andrey).
 
-## Abrir/rodar (ao retomar)
+## Estrutura (KMP-ready)
+
+- `core/` — política pura sem Android (update, abas, voltar); testável na JVM.
+- `ui/` — Compose: tema com tokens do painel/Astryx, shell glass, telas.
+- `system/` — tile QS, notificação ao vivo, biometria, atalhos.
+- `update/` — cliente GitHub, download+SHA-256, PackageInstaller.
+- `network/` + `data/` — LAN/pareamento e preferências locais.
+
+## Abrir/rodar
 
 1. Android Studio: **Open** nesta pasta (`apps/android-native/`).
-2. Deixar o Gradle sincronizar e rodar num aparelho/emulador.
-3. **Nenhuma chave de API é necessária** — não há `.env` nem chave
-   de IA; o app só fala com o PC na rede local.
+2. Gradle sincroniza sozinho; rode num aparelho/emulador.
+3. Nenhuma chave de API é necessária. Release assinado: ver `KEYSTORE.md`.

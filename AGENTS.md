@@ -40,9 +40,11 @@ configuração. Versão atual: v2.7.0.
   aprovação dele; a integração **não edita `.github/workflows/*` (403)** —
   workflow só Andrey cola manualmente na `main`. Se o card expirar, nada
   subiu: diga claramente e tente de novo com ele presente.
-- **Android pausado** ("app é luxo pra depois"): caminho futuro aprovado é
-  Tauri 2 mobile (reaproveita remote/app e Rust); Expo/Flutter descartados
-  pelo retrabalho, Capacitor é alternativa. Não retome sem ele liberar.
+- **Android reaberto por Andrey (2026-12-20)**: remote nativo Kotlin/Compose
+  em `apps/android-native/` (fases 0-2: fundação, self-update por canal,
+  shell glass; telas 100% nativas na fase 3), painel como referência-mãe,
+  escopo Windows/Linux/APK (iOS depois, módulo KMP-ready). Scaffold Tauri
+  em `apps/android/` segue guardado. Plano: `docs/REMOTE-ANDROID-NATIVO.md`.
 - Não afirme verificação total sem ter feito: diga o que foi verificado,
   o que não foi e o que só o CI ou o teste dele no PC/OBS/celular prova.
 
@@ -70,7 +72,10 @@ Docs: `docs/ROADMAP.md` (camadas/blocos por versão) ·
 domínio JW/reunião) · `docs/TECHNICAL-DOCUMENTATION.md` (contratos) ·
 `docs/API-INVENTORY.md` (rotas /api/*) · `docs/UI-KIT.md` (componentes) ·
 `docs/ASTRYX-ADOPTION.md` (mapa Astryx) · `docs/APP-PLAN.md` (apps
-desktop/celular, decisão Tauri) · `docs/APP-RUST-PLAN.md` (janela
+desktop/celular, decisão Tauri) · `docs/REMOTE-ANDROID-NATIVO.md`
+(remote Android nativo Kotlin/Compose: padrões Meta/Google/Discord/
+Play Store, telas, animação, self-update; fases 0-2 implementadas) ·
+`docs/APP-RUST-PLAN.md` (janela
 desktop nativa Rust sem WebView: pesquisa, Slint×egui, fases) · `docs/DISTRIBUTION.md` (distribuição
 grátis, canais, workflow por tag) · `docs/PACKAGING.md` (empacotamento) ·
 `docs/SIGNPATH.md` (assinatura gratuita, candidatura dele) ·
@@ -101,6 +106,8 @@ contrato) · `tests/fixtures/wol/README.md` (corpus WOL) ·
 `apps/android/HANDOFF-GOOGLE-AI.md` (dossiê Android) ·
 `apps/android-native/README.md` (Kotlin/Compose que funcionou) ·
 `apps/android-native/NOTICE.md` (avisos do nativo) ·
+`apps/android-native/KEYSTORE.md` (assinatura/secrets/job Android) ·
+`apps/android-native/PARIDADE.md` (inventário painel×Android) ·
 `apps/android-native/public/assets/aistudio/HANDOFF-GOOGLE-AI_b88cd39e.md`
 (cópia do dossiê no app nativo).
 

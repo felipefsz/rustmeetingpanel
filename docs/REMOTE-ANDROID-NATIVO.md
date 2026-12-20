@@ -1,0 +1,124 @@
+# Remote Android nativo — padrões dos grandes apps e plano refinado
+
+Pesquisa 2026-12-20 a pedido do Andrey: olhar como Muse, apps Meta,
+Google, Discord e os principais da Play Store são feitos (só o que é
+público/observável — stack interna não pública não é afirmada) e o que
+faz sentido pro Meeting Panel. Escopo atual: Windows, Linux e APK
+Android; iOS depois.
+
+**Estado 2026-12-20 (autorizado pelo Andrey): fases 0–2 implementadas**
+em `apps/android-native/` — fundação enxuta com R8, self-update
+Estável/Teste/Alpha com SHA-256 fail-closed e gate de reunião, shell
+glass com 4 destinos sobre o `/remote` sem recarregar, aba Mais nativa,
+paridade de tokens com o painel (inventário em
+`apps/android-native/PARIDADE.md`). **Ainda não compilado**: o ambiente
+de trabalho não tem Java/Android SDK; falta a primeira build no CI/PC e
+o teste no celular dele. Assinatura: passo dele em
+`apps/android-native/KEYSTORE.md` (nenhuma chave no repo). Fase 3
+(telas 100% nativas) é o próximo bloco.
+
+## Decisão de base (críticos seniores, 2026-12-20)
+
+**Kotlin/Compose 100% nativo** atualizando `apps/android-native` (o app
+da IA do Google que já funcionou no celular dele), removendo a WebView
+do controle. Scores: engenharia 7,7 · design 9,3 · UI/UX 9,2 — lidera
+porque teclado, voltar, gestos e TalkBack já vêm certos da plataforma.
+Slint fica no desktop (no celular ainda é jovem em teclado/gestos/
+acessibilidade); núcleo Rust no celular resolve problema que quase não
+existe (a lógica pesada está no servidor do PC). Condição: módulos
+separados estilo KMP-ready, pra o iOS futuro não exigir reescrever.
+Preço honesto: cada função do remote é escrita duas vezes (web +
+Android). Isto supera a decisão Tauri mobile de 2026-12-16 em
+`APP-PLAN.md` para o remote; o scaffold Tauri segue guardado.
+
+## O que copiar de cada um (e o que não copiar)
+
+| Referência | Copiar | Não copiar |
+|---|---|---|
+| **Muse / apps Meta** | Barra inferior flutuante em pílula, botões redondos, sheets arrastáveis, estado preservado por aba, skeleton, ação primária no alcance do polegar | Densidade de rede social, feed infinito, badges de engajamento |
+| **Instagram** | Pílula flutuante sobre o conteúdo, seleção com indicador que desliza, barra que se adapta ao contexto (some/encolhe rolando, volta ao rolar pra cima), blur progressivo sob a barra | Só ícones sem rótulo (operador voluntário precisa de texto), gestos escondidos como único caminho |
+| **WhatsApp** | Barra flutuante que encolhe rolando e expande de volta, edge-to-edge de verdade, seleção circular na cor do tema | Remover rótulos das abas, aba de IA, rollout sem opção |
+| **Discord** | 4 destinos claros no rodapé, busca forte, tema OLED, abrir rápido e cache local, notificações acionáveis (tocar leva direto ao ponto) | Separar áreas que o usuário pensa juntas (eles mesmos desfizeram), saturação/contraste agressivos |
+| **Google / Material 3 Expressive** | Floating toolbar, botões em pílula com morph ao apertar, motion por springs, título grande que colapsa, rail em tela larga/tablet, predictive back | Bounce exagerado (regra do Andrey: sem bounce), forma expressiva em tudo — um herói por tela |
+| **Samsung One UI** | Blur translúcido leve, barras flutuantes arredondadas, busca/ações embaixo (polegar), Now Bar → nosso chip "no ar" | Transparência pesada que prejudica leitura, animações rígidas |
+| **JW Library** | Leitura limpa, hierarquia tipográfica calma, funciona offline, respeito ao conteúdo | Navegação datada, pouca animação/feedback |
+| **Spotify/YouTube** | Mini-player persistente → nossa barra "mídia no ar" com seek/volume sempre à mão; container transform card→detalhe | Autoplay, recomendações, anúncios |
+| **Telegram** | Long-press com haptic e menu contextual, swipe com significado claro, velocidade percebida | Gestos como único caminho pra ação crítica |
+| **Astryx (Meta, público)** | Tokens sim, componentes não: Astryx é React/StyleX web (beta, MIT, 150+ componentes); gerar o tema Compose dos mesmos tokens do painel, paleta preservada | Tentar rodar Astryx no Android; depender de beta em mudança rápida |
+
+Liquid glass: no Android não existe o vidro da Apple; o equivalente
+honesto é pílula translúcida com blur real só nas barras flutuantes
+(Haze ou RenderEffect), fallback sólido, opção "reduzir
+transparência" e glass **nunca** no conteúdo. Instagram no Android usa
+pílula sólida sem blur — prova de que forma + movimento importam mais
+que o vidro.
+
+## Arquitetura
+
+- `core/` — API + SSE, pareamento, reconexão com backoff, estado da
+  reunião; sem dependência de Android (KMP-ready pro iOS futuro).
+- `ui/` — Compose, tema gerado dos tokens do painel (paleta intacta),
+  barra flutuante glass, abas **Início · Partes · Mídias/Lower · Mais**.
+- `system/` — tile QS, widget, notificação ao vivo ("no ar" + próxima
+  parte), biometria; parte já existe no app atual.
+- `update/` — self-update (abaixo).
+- Servidor já está pronto pra nativo (SSE, sessão por papel, comandos
+  operate); nenhuma rota nova obrigatória. `capabilities` no servidor
+  liga/desliga função sem novo APK.
+
+## Telas e comportamento
+
+- **Teclado**: edge-to-edge + `imePadding` — campo e barra de ação
+  sobem junto com o teclado, animados em sincronia (queixa atual do
+  WebView resolvida na raiz).
+- **Voltar**: predictive back — fecha teclado/modal/sheet antes de
+  sair; na raiz, minimiza em vez de matar. Sair e voltar **não
+  recarrega**: estado por aba preservado, SSE reconecta sozinho.
+- **Animação**: springs do Material 3 Expressive com amortecimento
+  alto (suave, **sem bounce**, regra do Andrey), fade-through entre
+  abas, container transform card→detalhe, indicador da barra
+  deslizando, morph de forma ao apertar botão primário. Respeitar
+  "reduzir movimento" do sistema.
+- **Acessibilidade**: TalkBack com nome + estado ("no ar") sem roubar
+  foco, alvos ≥48dp, rótulos de texto nas abas, contraste AA também
+  sobre o glass (opacidade mínima garantida).
+- **Tablet/larga**: rail lateral no lugar da barra flutuante,
+  lista+detalhe lado a lado.
+
+## Self-update (igual painel/app desktop)
+
+Canais **Estável / Teste / Alpha**, APK + SHA-256 na mesma release,
+conferência fail-closed antes de instalar, `PackageInstaller`, aviso
+discreto com "Novidades", nunca atualizar durante reunião, download
+só Wi-Fi por padrão. `versionCode` monotônico por build em todos os
+canais (`MP_BUILD_SEQ=${{ github.run_number }}`, contrato em
+`apps/android-native/KEYSTORE.md`) e **sem oferta de downgrade** (o
+Android recusa versionCode menor): voltar de Teste/Alpha ao Estável
+acontece na próxima estável maior, ou reinstalando manualmente. O gate
+de reunião conta timer pausado/esperando e parte ativa, e é revalidado
+depois do download, antes do commit. **Ponto crítico: assinatura** — keystore própria
+do Andrey fora do repo, com backup; decidir trocar o `applicationId`
+agora, antes de distribuir (exige reinstalar uma vez). Perder a chave
+= todos reinstalam. Sem novo APK (~90% das mudanças): conteúdo,
+programa, mídias, textos, feature flags e o `/remote` web inteiro.
+Com APK: telas/gestos/permissões novos. Nada de OTA de código.
+
+## Fases
+
+0. Fundação: keystore, R8, enxugar libs, CI Android, meta ≤15 MB.
+   **Feito** (R8+shrink, libs enxugadas, assinatura fora do repo);
+   CI Android e keystore dependem do passo do Andrey (`KEYSTORE.md`).
+1. Self-update com canais. **Feito** (contrato de asset/artefato no
+   `KEYSTORE.md`; banner discreto some durante a reunião).
+2. Shell nativo glass com WebView atrás (transição segura). **Feito**
+   (barra dirige as abas web existentes; Mais nativa; Mídias/Lower com
+   segmento; voltar hierárquico/minimiza; teclado esconde a barra).
+3. Telas nativas 1:1 com o painel; WebView sai.
+4. Polimento: widget, tile, notificação ao vivo, TalkBack, tablet.
+5. iOS futuro via KMP/Compose Multiplatform — decisão dele.
+
+## Ideias extras (pra ele escolher, não implementadas)
+
+Modo só temporizador pro orador, vibração ao fim da parte, QR de
+presença, botões físicos de volume pra próxima parte, Wear OS, prévia
+do overlay em miniatura, histórico de ritmo no celular.

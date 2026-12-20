@@ -4,6 +4,21 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## Não lançado (mirando v2.8.0, sem bump ainda)
 
+- Janela nativa com barra de título própria e transparente estilo
+  apps modernos/Microsoft: logo + nome, minimizar/maximizar/fechar
+  rentes ao canto (fechar no vinho da paleta), arrastar, duplo clique
+  maximiza, aviso único de fechar-para-bandeja, tokens Astryx.
+- Remote web em paridade com o painel: toque só seleciona (Exibir/
+  Atualizar/Ocultar contextuais, segurar abre ações), visão geral e
+  Detalhes em modal com busca, material de leitura, temporizador
+  programado, selo de ritmo, checklist de prontidão.
+- Android nativo (Kotlin/Compose, fases 0-2): fundação core/ui/
+  system/update, self-update Estável/Teste/Alpha com SHA-256
+  conferido e nunca durante a reunião, shell com barra flutuante
+  glass (Início/Partes/Mídias-Lower/Mais), teclado adaptando e
+  estado preservado sem recarregar. Ainda não compilado aqui:
+  primeira build no CI/PC e teste no celular.
+
 - Barra de mídia: o laranja agora começa e termina exatamente nos
   mesmos pontos da trilha cinza (reduzida e maximizada). A trilha
   nativa do slider pintava de ponta a ponta porque a regra que a

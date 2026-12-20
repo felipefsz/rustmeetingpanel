@@ -133,3 +133,20 @@ movimento). O remote é o painel otimizado para o celular (seção Mobile
 acima), o app é a janela completa (Início/Parear/Servidor/Mais) e o pair é
 o formulário mínimo. Ícones PWA são
 desenhados pelo backend (`src/icons.rs`) nas cores das seções.
+
+## Janela nativa (Slint, `src/native_ui.rs`)
+
+A janela nativa copia os mesmos tokens (véu de hover 11%/pressionado 18%, duração
+rápida 140 ms, press 90 ms sem bounce, raio interno 4 px) sem dependência nova.
+A barra de título é própria e transparente sobre o papel do app: logo + nome à
+esquerda, captions estilo Microsoft (46 px, glifo 16 px/traço 1,3, fechar no
+wine da paleta) rentes ao canto, com tooltip igual ao rótulo acessível. Os
+captions ficam fora da ordem de Tab e do foco por clique, como os do sistema
+(Alt+F4/Alt+Espaço seguem do SO; leitor de tela alcança por role+label+ação).
+Arrastar vale na barra e no hero fora dos controles, clique duplo
+maximiza/restaura, e o resize pelas bordas é suspenso sobre os captions e
+maximizado para o canto do fechar ser do fechar. Sem foco da janela,
+logo/nome/captions esmaecem. Com bandeja, o fechar se chama "Fechar (continua
+na bandeja)" e a primeira vez mostra um aviso único persistido; sem bandeja,
+"Fechar" encerra. O hook de print por env (`MEETINGPANEL_NATIVE_SNAPSHOT`) só
+existe em build debug.

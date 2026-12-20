@@ -2,32 +2,43 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Light palette (matching src/web/remote.html, pair.html & DESIGN.md)
-val PaperLight = Color(0xFFF4F2EE)
+/**
+ * Tokens EXATOS do painel (referência-mãe): `src/web/panel.css` :root +
+ * dark, idênticos ao `mobile-kit.css` do /remote. Não inventar tom aqui —
+ * se o painel mudar, copiar de lá. (Antes o Android distorcia: paper
+ * #F4F2EE, primário #00696E, dark marrom #171512, verde/âmbar saturados.)
+ */
+
+// Claro — panel.css :root
+val PaperLight = Color(0xFFF6F5F2)
 val SurfaceLight = Color(0xFFFFFFFF)
-val SurfaceSoftLight = Color(0xFFFAF8F4)
+val SurfaceSoftLight = Color(0xFFFBFAF8)
 val InkLight = Color(0xFF292929)
-val MutedLight = Color(0xFF6B6B66)
-val TealPrimaryLight = Color(0xFF00696E)
+val MutedLight = Color(0xFF66625D) // --ink-soft
+val TealPrimaryLight = Color(0xFF2A6B77) // --teal
 val TealSoftLight = Color(0xFFE7F0F1)
-val HairlineLight = Color(0x24292929)
+val HairlineLight = Color(0xFFD9D5CF) // --line (sólida, não alpha)
 
-// Dark palette (matching src/web/remote.html, app-icon.svg & DESIGN.md)
-val PaperDark = Color(0xFF171512)
-val SurfaceDark = Color(0xFF22201C)
-val SurfaceSoftDark = Color(0xFF1D1B18)
-val InkDark = Color(0xFFF0EFE9)
-val MutedDark = Color(0xFFA8A49A)
-val TealPrimaryDark = Color(0xFF00696E)
-val TealAccentDark = Color(0xFF3AA7AD)
-val TealSoftDark = Color(0xFF1F3435)
-val HairlineDark = Color(0x29F0EFE9)
+// Escuro — panel.css dark / mobile-kit.css dark (mesmos valores)
+val PaperDark = Color(0xFF171A1B)
+val SurfaceDark = Color(0xFF222627)
+val SurfaceSoftDark = Color(0xFF2B3030)
+val InkDark = Color(0xFFF4F1EA)
+val MutedDark = Color(0xFFC3C9C6) // --ink-soft dark
+val TealPrimaryDark = Color(0xFF2A6B77)
+val TealAccentDark = Color(0xFFB8D4D2) // --accent-text dark
+val TealSoftDark = Color(0xFF263E40)
+val HairlineDark = Color(0xFF485150) // --line dark
 
-// Semantic section & status accents (preserved across themes)
+// Semânticos de seção/status — preservados nos dois temas (panel.css)
 val TreasuresTeal = Color(0xFF2A6B77)
 val MinistryGold = Color(0xFFAB7800)
+val OnGold = Color(0xFF17110B) // --on-gold
+val GoldSoftLight = Color(0xFFF7F0DC)
+val GoldSoftDark = Color(0xFF3A2F14)
 val LifeWine = Color(0xFF942924)
 val WineSoftLight = Color(0xFFF7E7E5)
-val WineSoftDark = Color(0xFF2E1B19)
-val OnlineGreen = Color(0xFF2E9E5B)
-val ConnectingAmber = Color(0xFFC98A00)
+val WineSoftDark = Color(0xFF452827)
+val OnlineGreen = Color(0xFF6F9A7A) // --green do painel
+val OnlineGreenDark = Color(0xFF7FC79B) // --ok dark do mobile-kit
+val ConnectingAmber = Color(0xFFB98A3E) // --amber do painel

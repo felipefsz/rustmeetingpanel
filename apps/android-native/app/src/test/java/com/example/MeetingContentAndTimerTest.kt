@@ -3,6 +3,7 @@ package com.example
 import com.example.network.MeetingContentApi
 import com.example.system.LiveTimerParser
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -121,5 +122,20 @@ class MeetingContentAndTimerTest {
     assertEquals(95L, snap.currentSeconds())
     assertEquals("01:35", LiveTimerParser.formatSeconds(snap.currentSeconds()))
     assertNull(LiveTimerParser.parseStateJson("{invalid"))
+  }
+
+  @Test
+  fun meetingGateCountsPausedAndActivePart() {
+    fun active(json: String) = LiveTimerParser.parseStateJson(json)!!.meetingActive
+    // Pausado no meio da parte continua sendo reunião.
+    assertTrue(active("""{"timer":{"status":"paused"},"overlay":{"visible":false}}"""))
+    assertTrue(active("""{"timer":{"status":"waiting"},"overlay":{"visible":false}}"""))
+    // Parte ativa conta mesmo com timer parado e overlay oculto.
+    assertTrue(
+      active("""{"timer":{"status":"idle"},"overlay":{"visible":false,"activePartId":"p1"}}""")
+    )
+    assertFalse(
+      active("""{"timer":{"status":"idle"},"overlay":{"visible":false,"activePartId":""}}""")
+    )
   }
 }

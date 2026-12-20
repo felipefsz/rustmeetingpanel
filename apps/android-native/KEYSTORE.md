@@ -1,0 +1,95 @@
+# Assinatura do APK — passo do Andrey (uma vez)
+
+O self-update só instala APK assinado com a **mesma chave** da instalação
+atual. A chave é sua, fica **fora do repo**, com backup. Perder a chave =
+todo mundo reinstala o app do zero (pareamento refeito). Nenhuma chave foi
+gerada nem guardada no repositório por agente — este é o seu passo.
+
+## 1. Decidir o `applicationId` antes de distribuir
+
+Hoje: `com.aistudio.meetingpanel.mpctrl` (herdado do AI Studio, funciona no
+seu celular). Trocar (ex.: algo seu e definitivo) exige **reinstalar uma
+vez** e reparear; depois de distribuir, trocar quebra a atualização de
+todos. Recomendação: decidir agora, antes da primeira release com APK.
+Se trocar, é uma linha em `app/build.gradle.kts` (`applicationId`) — peça
+que eu faço junto com a primeira build assinada.
+
+## 2. Gerar a chave (no seu PC, fora da pasta do projeto)
+
+Precisa do JDK (vem com o Android Studio). Guarde a senha num gerenciador
+de senhas; sem ela a chave não abre.
+
+```powershell
+keytool -genkeypair -v -keystore "$HOME\meetingpanel-upload.jks" `
+  -alias upload -keyalg RSA -keysize 4096 -validity 10000
+```
+
+- Backup: cópia do `.jks` em outro lugar seguro (pen drive/nuvem privada)
+  + senha no gerenciador. **Nunca** commitar, anexar em issue ou mandar
+  pra IA.
+- Confira a impressão digital (pra registrar e conferir builds depois):
+
+```powershell
+keytool -list -v -keystore "$HOME\meetingpanel-upload.jks" -alias upload
+```
+
+## 3. Ligar a build local (opcional)
+
+Copie `keystore.properties.example` para `keystore.properties` nesta pasta
+(ignorado pelo Git) e preencha caminho/senhas. Sem isso, `assembleRelease`
+sai **sem assinatura** (não instala) — por desenho, pra nunca assinar com
+chave errada em silêncio.
+
+## 4. CI (GitHub Actions) — contrato que o app espera
+
+O app (canais Estável/Teste/Alpha, igual ao desktop) lê:
+
+| Canal | Onde | Asset/artefato |
+|---|---|---|
+| Estável | release `vX.Y.Z` | `meetingpanel-android.apk` |
+| Teste | pre-release `vX.Y.Z-dev.N` | `meetingpanel-android.apk` |
+| Alpha | run verde de `rust.yml` na main | artefato `meetingpanel-android-latest` (ZIP com o APK), via nightly.link |
+
+Digest SHA-256 vem da API do GitHub (`digest` do asset/artefato); sem
+digest ou divergente, o app recusa instalar (fail-closed).
+
+Segredos do repositório (Settings → Secrets → Actions), criados por você:
+
+- `ANDROID_KEYSTORE_BASE64` — o `.jks` em base64
+  (`[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\meetingpanel-upload.jks"))`)
+- `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `ANDROID_KEY_ALIAS` (`upload`)
+
+O job Android (workflow só você cola, como o `rust.yml`) decodifica a chave
+num arquivo temporário do runner, exporta `KEYSTORE_PATH`, `STORE_PASSWORD`,
+`KEY_PASSWORD`, `KEY_ALIAS` e carimba a identidade da build:
+
+- `MP_VERSION_NAME` (ex.: `2.8.0` ou `2.8.0-dev.1`) e
+  **`MP_BUILD_SEQ=${{ github.run_number }}` em TODOS os canais** — o
+  `versionCode` vira `1_000_000 + seq`, monotônico por build (o Android
+  recusa instalar versionCode menor; sem isso, trocar de canal quebra).
+  `MP_VERSION_CODE` explícito também é aceito, mas precisa ser igualmente
+  monotônico entre builds/canais — nunca derivar só do SemVer.
+- **Sem oferta de downgrade**: o app só oferece versão estritamente mais
+  nova (Alpha: run mais novo). Quem está em Teste/Alpha volta ao Estável
+  na próxima estável maior que a instalada (ou reinstalando manualmente);
+  o instalador ainda confere pacote/versionCode/assinatura do APK baixado
+  antes do commit e recusa downgrade com mensagem clara.
+- Alpha também: `MP_BUILD_RUN_ID=${{ github.run_id }}`,
+  `MP_BUILD_SHA=${{ github.sha }}`, `MP_BUILD_SOURCE=alpha`
+  (Teste: `dev`; Estável: `stable`)
+
+Comando: `gradle :app:assembleRelease :app:testDebugUnitTest` em
+`apps/android-native/` (JDK 17+ e Android SDK no runner). Meta: APK
+≤15 MB (R8 + shrink já ligados; conferir o tamanho no job).
+**Atenção:** o repo não tem `gradle/wrapper/gradle-wrapper.jar` (só o
+script `gradlew` + `gradle-wrapper.properties`), então `./gradlew` ainda
+não roda — o job do CI usa `gradle/actions/setup-gradle` (Gradle 9.3.1).
+Ao abrir no Android Studio, commite o jar gerado (+ `gradlew.bat`) e aí
+`./gradlew` passa a valer local e no CI. Texto pronto do job:
+`workflow-android.txt` (entregue ao Andrey pra colar no `rust.yml`).
+
+## 5. Primeira instalação
+
+APK assinado com a chave nova não atualiza por cima de build com outra
+assinatura (ex.: a do AI Studio/debug): desinstale a antiga, instale a
+nova, repareie uma vez. Daí em diante o self-update cuida.

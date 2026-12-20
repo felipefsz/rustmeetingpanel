@@ -1,0 +1,483 @@
+package com.example.ui.update
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.core.UpdateChannel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.ui.shell.consumeTouches
+import com.example.ui.theme.LocalMeetingPanelColors
+import com.example.update.UpdateUiState
+
+private fun channelLabelRes(channel: UpdateChannel): Int =
+  when (channel) {
+    UpdateChannel.STABLE -> R.string.update_channel_stable
+    UpdateChannel.DEV -> R.string.update_channel_dev
+    UpdateChannel.ALPHA -> R.string.update_channel_alpha
+  }
+
+/** Abre "instalar apps desconhecidos" deste app nas configurações do Android. */
+@Composable
+private fun InstallPermissionButton(modifier: Modifier = Modifier) {
+  val context = LocalContext.current
+  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text(
+      text = stringResource(R.string.update_install_permission_hint),
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.error,
+    )
+    OutlinedButton(
+      onClick = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          runCatching {
+            context.startActivity(
+              Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}"),
+              )
+            )
+          }
+        }
+      },
+      modifier = modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .minimumInteractiveComponentSize().testTag("update_install_permission"),
+      shape = MaterialTheme.shapes.small,
+    ) {
+      Text(stringResource(R.string.update_install_permission))
+    }
+  }
+}
+
+/**
+ * Aviso discreto de atualização (padrão toast/notificação do painel:
+ * superfície, linha fina, régua de acento à esquerda). Quem chama decide
+ * mostrar — nunca durante a reunião (ver canShowUpdateBanner).
+ */
+@Composable
+fun UpdateBanner(
+  state: UpdateUiState,
+  onOpen: () -> Unit,
+  onDismiss: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val offer = state.offer ?: return
+  val ext = LocalMeetingPanelColors.current
+  Surface(
+    onClick = onOpen,
+    modifier =
+      modifier.fillMaxWidth().consumeTouches()
+        .semantics { liveRegion = LiveRegionMode.Polite }
+        .testTag("update_banner"),
+    shape = MaterialTheme.shapes.medium,
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(1.dp, ext.hairline),
+    shadowElevation = 6.dp,
+  ) {
+    Row(modifier = Modifier.heightIn(min = 56.dp)) {
+      Box(modifier = Modifier.width(4.dp).heightIn(min = 56.dp).background(ext.ministry))
+      Column(
+        modifier = Modifier.weight(1f).padding(start = 12.dp, top = 10.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
+        Text(
+          text = stringResource(R.string.update_banner_title, offer.displayVersion),
+          style = MaterialTheme.typography.titleSmall,
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          text =
+            stringResource(
+              R.string.update_banner_body,
+              stringResource(channelLabelRes(state.channel)),
+            ),
+          style = MaterialTheme.typography.bodyMedium,
+          color = ext.muted,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      TextButton(
+        onClick = onOpen,
+        modifier = Modifier.align(Alignment.CenterVertically).minimumInteractiveComponentSize(),
+      ) {
+        Text(stringResource(R.string.update_banner_open))
+      }
+      TextButton(
+        onClick = onDismiss,
+        modifier =
+          Modifier
+            .align(Alignment.CenterVertically)
+            .minimumInteractiveComponentSize()
+            .testTag("update_banner_dismiss"),
+      ) {
+        Text(stringResource(R.string.update_banner_later), color = ext.muted)
+      }
+    }
+  }
+}
+
+/** Sheet "Novidades" + baixar/instalar. Teclado sobe junto (imePadding). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun UpdateSheet(
+  state: UpdateUiState,
+  meetingActive: Boolean?,
+  onInstall: () -> Unit,
+  onDismiss: () -> Unit,
+  onRefreshInstallPermission: () -> Unit = {},
+) {
+  val offer = state.offer ?: return
+  val ext = LocalMeetingPanelColors.current
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+    containerColor = MaterialTheme.colorScheme.surface,
+  ) {
+    Column(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .imePadding()
+          .navigationBarsPadding()
+          .padding(horizontal = 20.dp)
+          .padding(bottom = 20.dp)
+          .verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Text(
+        text = stringResource(R.string.update_sheet_eyebrow).uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        color = ext.muted,
+      )
+      Text(
+        text = stringResource(R.string.update_sheet_title, offer.displayVersion),
+        style = MaterialTheme.typography.headlineSmall,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.semantics { heading() },
+      )
+      Text(
+        text =
+          stringResource(
+            R.string.update_sheet_meta,
+            stringResource(channelLabelRes(state.channel)),
+            "%.1f MB".format(offer.sizeBytes / 1_000_000.0),
+          ),
+        style = MaterialTheme.typography.bodyMedium,
+        color = ext.muted,
+      )
+      if (offer.releaseNotes.isNotBlank()) {
+        Surface(
+          shape = MaterialTheme.shapes.small,
+          color = ext.surfaceSoft,
+          border = BorderStroke(1.dp, ext.hairline),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text(
+            text = offer.releaseNotes.take(4000),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(14.dp),
+          )
+        }
+      }
+      if (offer.sha256Hex.isNullOrBlank()) {
+        Text(
+          text = stringResource(R.string.update_no_digest),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.error,
+        )
+      }
+      if (meetingActive != false) {
+        Text(
+          text = stringResource(R.string.update_during_meeting),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.error,
+        )
+      }
+      state.errorMessage?.let { error ->
+        Text(
+          text = error,
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.error,
+          modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+      }
+      if (state.needsInstallPermission) {
+        InstallPermissionButton()
+      }
+      if (state.downloading) {
+        val percent = state.downloadPercent
+        if (percent != null) {
+          LinearProgressIndicator(
+            progress = { percent / 100f },
+            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(999.dp)),
+            color = ext.tealAccent,
+            trackColor = ext.hairline,
+          )
+          Text(
+            text = stringResource(R.string.update_downloading_percent, percent),
+            style = MaterialTheme.typography.bodyMedium,
+            color = ext.muted,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+          )
+        } else {
+          LinearProgressIndicator(
+            modifier = Modifier.fillMaxWidth().height(4.dp),
+            color = ext.tealAccent,
+            trackColor = ext.hairline,
+          )
+        }
+      }
+      Button(
+        onClick = onInstall,
+        enabled = !state.downloading && meetingActive == false && !offer.sha256Hex.isNullOrBlank(),
+        modifier =
+          Modifier.fillMaxWidth().heightIn(min = 52.dp).minimumInteractiveComponentSize().testTag("update_install_button"),
+        shape = MaterialTheme.shapes.small,
+      ) {
+        Text(
+          text =
+            stringResource(
+              if (state.downloading) R.string.update_downloading else R.string.update_install
+            ),
+          fontWeight = FontWeight.Bold,
+        )
+      }
+      OutlinedButton(
+        onClick = onDismiss,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).minimumInteractiveComponentSize(),
+        shape = MaterialTheme.shapes.small,
+      ) {
+        Text(stringResource(R.string.update_banner_later))
+      }
+    }
+  }
+}
+
+/** Seção de atualização da aba Mais: canal, Wi-Fi, verificar, estado. */
+@Composable
+fun UpdateSection(
+  state: UpdateUiState,
+  onRefreshInstallPermission: () -> Unit = {},
+  onSelectChannel: (UpdateChannel) -> Unit,
+  onToggleWifiOnly: (Boolean) -> Unit,
+  onCheckNow: () -> Unit,
+  onOpenOffer: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val ext = LocalMeetingPanelColors.current
+  // Voltou das configurações do Android: reconfere a permissão de instalar.
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) onRefreshInstallPermission()
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+  Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = stringResource(R.string.update_section_title),
+          style = MaterialTheme.typography.titleMedium,
+          color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.semantics { heading() },
+        )
+        Text(
+          text = stringResource(R.string.update_installed, state.installedLabel),
+          style = MaterialTheme.typography.bodyMedium,
+          color = ext.muted,
+        )
+      }
+      if (state.checking) {
+        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = ext.tealAccent, strokeWidth = 2.dp)
+      }
+    }
+
+    // Canal: segmentado como o do painel (Estável/Teste/Alpha).
+    Surface(
+      shape = MaterialTheme.shapes.small,
+      color = ext.surfaceSoft,
+      border = BorderStroke(1.dp, ext.hairline),
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Row(modifier = Modifier.padding(4.dp).selectableGroup()) {
+        UpdateChannel.entries.forEach { channel ->
+          val selected = channel == state.channel
+          Box(
+            modifier =
+              Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .clip(MaterialTheme.shapes.small)
+                .background(
+                  if (selected) MaterialTheme.colorScheme.primary
+                  else androidx.compose.ui.graphics.Color.Transparent
+                )
+                .selectable(selected = selected, role = Role.Tab) { onSelectChannel(channel) }
+                .padding(vertical = 10.dp)
+                .testTag("update_channel_${channel.id}"),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              text = stringResource(channelLabelRes(channel)),
+              style = MaterialTheme.typography.labelLarge,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              color =
+                if (selected) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+    }
+    Text(
+      text =
+        stringResource(
+          when (state.channel) {
+            UpdateChannel.STABLE -> R.string.update_channel_stable_hint
+            UpdateChannel.DEV -> R.string.update_channel_dev_hint
+            UpdateChannel.ALPHA -> R.string.update_channel_alpha_hint
+          }
+        ),
+      style = MaterialTheme.typography.bodyMedium,
+      color = ext.muted,
+    )
+
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .heightIn(min = 48.dp)
+          // TalkBack: linha inteira é um switch só (merge + toggleable).
+          .toggleable(value = state.wifiOnly, role = Role.Switch) { onToggleWifiOnly(it) }
+          .semantics(mergeDescendants = true) {}
+          .testTag("update_wifi_only_toggle"),
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = stringResource(R.string.update_wifi_only),
+          style = MaterialTheme.typography.titleSmall,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+          text = stringResource(R.string.update_wifi_only_hint),
+          style = MaterialTheme.typography.bodyMedium,
+          color = ext.muted,
+        )
+      }
+      Switch(checked = state.wifiOnly, onCheckedChange = null)
+    }
+
+    state.lastInstallResult?.let { result ->
+      Text(text = result, style = MaterialTheme.typography.bodyMedium, color = ext.muted)
+    }
+    state.statusMessage?.let { status ->
+      Text(
+        text = status,
+        style = MaterialTheme.typography.bodyMedium,
+        color = ext.muted,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+      )
+    }
+    state.errorMessage?.let { error ->
+      Text(
+        text = error,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+      )
+    }
+    if (state.needsInstallPermission) {
+      InstallPermissionButton()
+    }
+
+    if (state.offer != null) {
+      Button(
+        onClick = onOpenOffer,
+        modifier =
+          Modifier.fillMaxWidth().heightIn(min = 52.dp).minimumInteractiveComponentSize().testTag("update_open_offer"),
+        shape = MaterialTheme.shapes.small,
+      ) {
+        Text(
+          text = stringResource(R.string.update_banner_title, state.offer.displayVersion),
+          fontWeight = FontWeight.Bold,
+        )
+      }
+    }
+    OutlinedButton(
+      onClick = onCheckNow,
+      enabled = !state.checking,
+      modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).minimumInteractiveComponentSize().testTag("update_check_now"),
+      shape = MaterialTheme.shapes.small,
+    ) {
+      Text(
+        stringResource(
+          if (state.checking) R.string.update_checking else R.string.update_check_now
+        )
+      )
+    }
+    Spacer(modifier = Modifier.height(2.dp))
+  }
+}

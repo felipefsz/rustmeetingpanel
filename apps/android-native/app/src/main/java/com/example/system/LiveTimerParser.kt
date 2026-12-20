@@ -51,7 +51,22 @@ data class LiveTimerSnapshot(
   val elapsedSeconds: Long = 0L,
   val startedAtEpochMs: Long? = null,
   val activeOverlayLabel: String = "",
+  val overlayVisible: Boolean = false,
+  /** Parte no ar (`overlay.activePartId`), mesmo com overlay oculto. */
+  val activePartId: String = "",
 ) {
+  /**
+   * Reunião em andamento p/ gate de update: timer rodando, PAUSADO ou
+   * esperando (pausa no meio da parte continua sendo reunião), algo no ar
+   * no overlay, ou parte ativa. Status desconhecido ≠ idle também conta
+   * (fail-closed).
+   */
+  val meetingActive: Boolean
+    get() =
+      status in setOf("running", "paused", "waiting") ||
+        (status.isNotBlank() && status != "idle") ||
+        overlayVisible ||
+        activePartId.isNotBlank()
   val isRunning: Boolean
     get() = status == "running"
 
@@ -103,6 +118,8 @@ object LiveTimerParser {
         elapsedSeconds = timer.elapsedSeconds,
         startedAtEpochMs = parseIsoTimestampMs(timer.startedAt),
         activeOverlayLabel = partTitle,
+        overlayVisible = overlay?.visible == true,
+        activePartId = overlay?.activePartId.orEmpty(),
       )
     }.getOrNull()
 

@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Tokens do painel (panel.css): não inventar tom aqui. -->
 <resources>
-    <color name="launch_background">#171512</color>
-    <color name="paper">#F4F2EE</color>
-    <color name="teal_primary">#00696E</color>
+    <color name="launch_background">#171A1B</color>
+    <color name="paper">#F6F5F2</color>
+    <color name="teal_primary">#2A6B77</color>
     <color name="wine_accent">#942924</color>
     <color name="gold_accent">#AB7800</color>
 </resources>

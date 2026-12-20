@@ -1,0 +1,209 @@
+package com.example.core
+
+import java.net.URI
+
+/**
+ * Política pura do self-update (sem Android — KMP-ready, testável na JVM).
+ * Espelha `src/selfupdate.rs` do desktop: mesmos canais, mesma ordem
+ * SemVer, mesmo fail-closed sem digest SHA-256. Se mudar lá, mudar aqui.
+ */
+
+enum class UpdateChannel(val id: String) {
+  STABLE("stable"),
+  DEV("dev"), // Teste (pre-release)
+  ALPHA("alpha");
+
+  companion object {
+    /** Valor desconhecido volta para Estável (igual ao desktop). */
+    fun fromId(raw: String?): UpdateChannel = entries.firstOrNull { it.id == raw } ?: STABLE
+  }
+}
+
+/** Ordem: 2.5.0 < 2.6.0-dev.1 < 2.6.0-dev.2 < 2.6.0. Fora disso não parseia. */
+data class SemVer(val major: Long, val minor: Long, val patch: Long, val dev: Long? = null) :
+  Comparable<SemVer> {
+  override fun compareTo(other: SemVer): Int {
+    val core =
+      compareValuesBy(this, other, { it.major }, { it.minor }, { it.patch })
+    if (core != 0) return core
+    return when {
+      dev == null && other.dev == null -> 0
+      dev != null && other.dev == null -> -1 // dev precede a própria estável
+      dev == null && other.dev != null -> 1
+      else -> dev!!.compareTo(other.dev!!)
+    }
+  }
+
+  override fun toString(): String =
+    if (dev == null) "$major.$minor.$patch" else "$major.$minor.$patch-dev.$dev"
+
+  companion object {
+    fun parse(raw: String?): SemVer? {
+      val text = raw?.trim()?.removePrefix("v").orEmpty()
+      if (text.isEmpty()) return null
+      val (core, dev) =
+        if ("-dev." in text) {
+          val parts = text.split("-dev.")
+          if (parts.size != 2) return null
+          val n = parts[1].toLongOrNull() ?: return null
+          // Sem zero à esquerda nem dev.0 (igual ao desktop).
+          if (n == 0L || n.toString() != parts[1]) return null
+          parts[0] to n
+        } else {
+          if ('-' in text) return null
+          text to null
+        }
+      val nums = core.split('.')
+      if (nums.size != 3) return null
+      val parsed =
+        nums.map { part ->
+          if (part.isEmpty() || !part.all { it.isDigit() }) return null
+          part.toLongOrNull() ?: return null
+        }
+      return SemVer(parsed[0], parsed[1], parsed[2], dev)
+    }
+  }
+}
+
+/** Tags que o updater pode selecionar: vX.Y.Z ou vX.Y.Z-dev.N. */
+fun isValidReleaseTag(tag: String?): Boolean =
+  tag != null && tag.startsWith("v") && SemVer.parse(tag) != null
+
+/** Digest da API do GitHub: "sha256:<64 hex>". Qualquer outra coisa é inutilizável. */
+fun parseSha256Digest(raw: String?): String? {
+  val hex = raw?.trim()?.removePrefix("sha256:")?.trim()?.lowercase() ?: return null
+  return if (hex.length == 64 && hex.all { it in '0'..'9' || it in 'a'..'f' }) hex else null
+}
+
+/**
+ * Só hosts do próprio GitHub servem o APK (URL inicial + redirects), mais o
+ * nightly.link do ZIP Alpha e o blob do Azure para onde ele redireciona.
+ * O digest é a trava real; a allowlist impede redirect comprometido.
+ * Parser real (URI), nunca substring: credencial embutida, porta fora da
+ * 443, host com %/underscore/ponto final/label vazio e esquema ≠ https
+ * são recusados — `github.com@evil.com`, `github.com.evil.com` e afins
+ * não passam (testes adversariais em UpdatePolicyTest).
+ */
+fun isAllowedDownloadUrl(rawUrl: String?): Boolean {
+  val url = rawUrl?.trim().orEmpty()
+  if (url.isEmpty() || url.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) {
+    return false
+  }
+  val uri = runCatching { URI(url) }.getOrNull() ?: return false
+  if (!uri.scheme.equals("https", ignoreCase = true)) return false
+  if (uri.userInfo != null) return false
+  if (uri.port != -1 && uri.port != 443) return false
+  val host = uri.host?.lowercase() ?: return false
+  if (host.isEmpty() || host.endsWith(".") || '%' in host || '_' in host) return false
+  if (host.split('.').any { it.isEmpty() || it.startsWith("xn--") }) return false
+  return host in
+    setOf(
+      "github.com",
+      "api.github.com",
+      "nightly.link",
+      "objects.githubusercontent.com",
+      "release-assets.githubusercontent.com",
+    ) ||
+    (host.endsWith(".githubusercontent.com") && host != "githubusercontent.com") ||
+    (host.endsWith(".blob.core.windows.net") && host != "blob.core.windows.net")
+}
+
+/** Uma build instalável oferecida por um canal. */
+data class UpdateOffer(
+  val channel: UpdateChannel,
+  /** "2.8.0" / "2.8.0-dev.1"; vazio no Alpha quando a versão não foi lida. */
+  val version: String,
+  val downloadUrl: String,
+  val sizeBytes: Long,
+  /** SHA-256 esperado (hex minúsculo) ou null = instalar recusado (fail-closed). */
+  val sha256Hex: String?,
+  val publishedAt: String? = null,
+  val releaseNotes: String = "",
+  val runId: Long? = null,
+  val commitSha: String? = null,
+  /** Alpha baixa ZIP (artefato) e extrai só o APK. */
+  val isZip: Boolean = false,
+) {
+  /** Identidade estável p/ "não avisar de novo desta build". */
+  val identity: String
+    get() = "${channel.id}:${runId ?: version}"
+
+  val displayVersion: String
+    get() =
+      when {
+        version.isNotBlank() -> "v${version.removePrefix("v")}"
+        runId != null -> "Alpha · run $runId"
+        else -> "Alpha"
+      }
+}
+
+/** Identidade da build instalada (carimbada no CI via BuildConfig). */
+data class InstalledBuild(
+  val version: String,
+  val source: UpdateChannel = UpdateChannel.STABLE,
+  val runId: Long? = null,
+  val commitSha: String? = null,
+  /** versionCode instalado; 0 = desconhecido (testes). */
+  val versionCode: Long = 0L,
+)
+
+/**
+ * Oferecer = estritamente mais nova no canal escolhido (ou run Alpha mais
+ * novo). SEM oferta de downgrade: o Android recusa instalar versionCode
+ * menor, e a metadata do GitHub não expõe o versionCode do APK — oferecer
+ * estável igual/menor pra quem está em Teste/Alpha só geraria falha do
+ * sistema. O caminho de volta é a próxima estável maior que a instalada
+ * (ou reinstalar manualmente). O CI carimba versionCode monotônico por
+ * build em todos os canais (MP_BUILD_SEQ, ver build.gradle.kts/KEYSTORE.md)
+ * e o instalador confere o versionCode do arquivo antes do commit.
+ */
+fun isUpdateOffered(offer: UpdateOffer, channel: UpdateChannel, installed: InstalledBuild): Boolean =
+  when (channel) {
+    UpdateChannel.ALPHA -> isAlphaOffered(offer, installed)
+    UpdateChannel.DEV -> isNewer(offer.version, installed.version)
+    UpdateChannel.STABLE -> isNewer(offer.version, installed.version)
+  }
+
+fun isNewer(candidate: String, current: String): Boolean {
+  val a = SemVer.parse(candidate) ?: return false
+  val b = SemVer.parse(current) ?: return false
+  return a > b
+}
+
+private fun isAlphaOffered(offer: UpdateOffer, installed: InstalledBuild): Boolean {
+  val offerRun = offer.runId ?: return false
+  val installedRun = installed.runId
+  if (installedRun == null || installedRun == 0L) return true // vindo de release: Alpha é o topo
+  if (offerRun != installedRun) return offerRun > installedRun
+  // Mesmo run: só oferece se o commit diferir (re-run com código novo).
+  val a = offer.commitSha?.takeIf { it.isNotBlank() }
+  val b = installed.commitSha?.takeIf { it.isNotBlank() }
+  return a != null && b != null && a != b
+}
+
+/** Verificação fail-closed: sem digest ou divergente, recusa. */
+sealed interface DigestVerdict {
+  data object Ok : DigestVerdict
+
+  data object MissingDigest : DigestVerdict
+
+  data object Mismatch : DigestVerdict
+}
+
+fun verifyDigest(actualSha256Hex: String, expectedSha256Hex: String?): DigestVerdict =
+  when {
+    expectedSha256Hex.isNullOrBlank() -> DigestVerdict.MissingDigest
+    expectedSha256Hex.lowercase() == actualSha256Hex.lowercase() -> DigestVerdict.Ok
+    else -> DigestVerdict.Mismatch
+  }
+
+/**
+ * Gate de reunião: nunca baixar/instalar durante a reunião. `meetingActive`
+ * null = não deu pra confirmar estando conectado — também bloqueia
+ * (fail-closed); fora de sessão conectada quem chama passa false.
+ */
+fun canInstallNow(meetingActive: Boolean?): Boolean = meetingActive == false
+
+/** Aviso discreto some durante a reunião (só aparece na aba Mais). */
+fun canShowUpdateBanner(meetingActive: Boolean?, dismissedIdentity: String?, offer: UpdateOffer?): Boolean =
+  offer != null && meetingActive == false && dismissedIdentity != offer.identity

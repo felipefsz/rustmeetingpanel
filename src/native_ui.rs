@@ -15,6 +15,18 @@
 //! restart/shutdown/handoff. Em handoff (self-update relançou fora do
 //! supervisor) nenhuma ação opera o servidor alheio.
 //!
+//! Barra de título própria integrada (`no-frame` + `WindowMoveArea`):
+//! logo B + nome, captions estilo Microsoft (minimizar/maximizar-
+//! restaurar/fechar, tooltip, leitor de tela; fora da ordem de Tab
+//! como na barra do sistema — Alt+F4/Alt+Espaço seguem do SO),
+//! arrastar pela barra e pelo hero (fora dos controles), clique
+//! duplo maximiza/restaura, resize pelas bordas (suspenso sobre os
+//! captions e maximizado, para o canto do fechar ser do fechar).
+//! Sem foco da janela, barra/logo/captions esmaecem. Fechar segue a
+//! regra da bandeja abaixo, igual ao fechamento pelo SO: com
+//! bandeja o rótulo diz "Fechar (continua na bandeja)" e a primeira
+//! vez mostra um aviso único (persistido nas prefs) antes de esconder.
+//!
 //! Bandeja: `SystemTrayIcon` do próprio Slint (feature `system-tray`),
 //! no mesmo event loop — menu Mostrar janela / Abrir painel /
 //! Reiniciar servidor / Sair. No Linux depende de StatusNotifier
@@ -38,6 +50,26 @@ mod ui {
         #[edition = "1.19"]
         import { AboutSlint, Palette } from "std-widgets.slint";
 
+        // Janela ativa/inativa p/ esmaecer a barra de título. O Slint
+        // 1.19 não expõe callback de ativação da janela; quem recebe
+        // FocusIn/FocusOut(WindowActivation) é o item focado, então
+        // cada FocusScope daqui reporta nesse global. Limite: com o
+        // foco num TextInput (sem focus-lost com razão), o esmaecer
+        // pode não disparar até o próximo foco num controle daqui.
+        global WinActivity {
+            in-out property <bool> active: true;
+        }
+
+        // Tooltip dos captions, desenhado na janela (overlay no fim
+        // da AppWindow): o Tooltip do Slint ancora no ponteiro sem
+        // clamp e cortava "Fechar (continua na bandeja)" no canto.
+        // Aqui ele alinha à direita do botão e nunca vaza da janela.
+        global CaptionTip {
+            in-out property <string> text: "";
+            // Distância da borda direita da janela à do botão (dono).
+            in-out property <length> right: 0px;
+        }
+
         // Tokens do ui-kit web (/app: mobile-kit.css + ui-kit.css), claro e
         // escuro, paleta intocável. Raio editorial 2 / interno 4 / elemento 8,
         // botões 44px (primário 48), press scale .975 em 90ms, transições
@@ -56,6 +88,7 @@ mod ui {
             in property <string> d;
             in property <color> tint;
             in property <length> size: 20px;
+            in property <length> weight: 1.8px;
             width: root.size;
             height: root.size;
             viewbox-x: 0;
@@ -64,7 +97,7 @@ mod ui {
             viewbox-height: 24;
             commands: root.d;
             stroke: root.tint;
-            stroke-width: 1.8px;
+            stroke-width: root.weight;
             fill: transparent;
         }
 
@@ -121,6 +154,12 @@ mod ui {
             accessible-action-default => { if (root.enabled) { root.clicked(); } }
             focus := FocusScope {
                 enabled: root.enabled;
+                focus-gained(reason) => {
+                    if (reason == FocusReason.window-activation) { WinActivity.active = true; }
+                }
+                focus-lost(reason) => {
+                    if (reason == FocusReason.window-activation) { WinActivity.active = false; }
+                }
                 key-pressed(event) => {
                     if (event.text == " " || event.text == "\n") {
                         root.clicked();
@@ -186,6 +225,12 @@ mod ui {
             accessible-action-default => { if (root.enabled) { root.clicked(); } }
             focus := FocusScope {
                 enabled: root.enabled;
+                focus-gained(reason) => {
+                    if (reason == FocusReason.window-activation) { WinActivity.active = true; }
+                }
+                focus-lost(reason) => {
+                    if (reason == FocusReason.window-activation) { WinActivity.active = false; }
+                }
                 key-pressed(event) => {
                     if (event.text == " " || event.text == "\n") {
                         root.clicked();
@@ -376,6 +421,12 @@ mod ui {
             }
             focus := FocusScope {
                 enabled: root.enabled;
+                focus-gained(reason) => {
+                    if (reason == FocusReason.window-activation) { WinActivity.active = true; }
+                }
+                focus-lost(reason) => {
+                    if (reason == FocusReason.window-activation) { WinActivity.active = false; }
+                }
                 key-pressed(event) => {
                     if (event.text == " " || event.text == "\n") {
                         root.checked = !root.checked;
@@ -432,8 +483,12 @@ mod ui {
             in property <bool> gold: false;
             in property <bool> dark: false;
             in property <float> fs: 1;
-            height: 26px;
-            border-radius: 13px;
+            // Altura acompanha a fonte grande; largura pode encolher
+            // até elidir (estreito/fonte grande) em vez de vazar —
+            // o texto inteiro segue no accessible-label.
+            height: 26px * root.fs;
+            min-width: 0px;
+            border-radius: self.height / 2;
             border-width: 1px;
             border-color: root.filled ? #942924 : root.gold ? #ab7800
                 : (root.dark ? #485150 : #d9d5cf);
@@ -462,6 +517,7 @@ mod ui {
                         text: root.text;
                         font-size: 11.5px * root.fs;
                         font-weight: 700;
+                        overflow: elide;
                         color: root.filled ? #ffffff
                             : root.dark ? #f4f1ea : #292929;
                         accessible-role: AccessibleRole.text;
@@ -494,6 +550,12 @@ mod ui {
             accessible-checked: root.selected;
             accessible-action-default => { root.clicked(); }
             focus := FocusScope {
+                focus-gained(reason) => {
+                    if (reason == FocusReason.window-activation) { WinActivity.active = true; }
+                }
+                focus-lost(reason) => {
+                    if (reason == FocusReason.window-activation) { WinActivity.active = false; }
+                }
                 key-pressed(event) => {
                     if (event.text == " " || event.text == "\n") {
                         root.clicked();
@@ -635,6 +697,117 @@ mod ui {
             }
         }
 
+        // Logo B (brand/logo-cor.svg) desenhada em código, grade 64:
+        // tela/base ink no claro, paper no escuro, faixas das seções.
+        component LogoB inherits Rectangle {
+            in property <length> size: 20px;
+            in property <bool> dark: false;
+            width: root.size;
+            height: root.size;
+            property <length> u: root.size / 64;
+            Rectangle { x: 7 * root.u; y: 10 * root.u; width: 50 * root.u; height: 36 * root.u; border-radius: 7 * root.u; background: root.dark ? #f6f5f2 : #292929; }
+            Rectangle { x: 15 * root.u; y: 17 * root.u; width: 34 * root.u; height: 6 * root.u; border-radius: 3 * root.u; background: #2a6b77; }
+            Rectangle { x: 15 * root.u; y: 27 * root.u; width: 24 * root.u; height: 6 * root.u; border-radius: 3 * root.u; background: #ab7800; }
+            Rectangle { x: 15 * root.u; y: 37 * root.u; width: 29 * root.u; height: 6 * root.u; border-radius: 3 * root.u; background: #942924; }
+            Rectangle { x: 25 * root.u; y: 50 * root.u; width: 14 * root.u; height: 4 * root.u; border-radius: 2 * root.u; background: root.dark ? #f6f5f2 : #292929; }
+            accessible-role: none;
+        }
+
+        // Botão de caption estilo Microsoft: 46px de largura, rente ao
+        // topo/canto, glifo 16px/traço 1,3 centrado; fechar acende no
+        // wine da paleta (não um vermelho novo). Tokens Astryx (MIT,
+        // valores copiados como no resto do projeto — sem dependência
+        // nova; atribuição em THIRD-PARTY-NOTICES.md): véu de hover =
+        // tinta a 11%, pressionado a 18% (--ui-hover/--ui-pressed),
+        // duração rápida 140ms, press do glifo em 90ms sem bounce,
+        // raio interno 4px no anel de foco. Fora da ordem de Tab e do
+        // foco por clique, como os captions do sistema (Alt+F4 e
+        // Alt+Espaço continuam do SO); leitor de tela alcança por
+        // role+label+ação padrão, e o tooltip mostra o mesmo rótulo.
+        // Sem foco da janela o glifo esmaece (hover do fechar segue
+        // aceso: é affordance, não estado).
+        component CaptionButton inherits Rectangle {
+            in property <string> glyph;
+            in property <string> label;
+            in property <bool> dark: false;
+            in property <bool> close: false;
+            out property <bool> hovered: touch.has-hover;
+            in property <length> tip-right: 0px;
+            callback clicked();
+            width: 46px;
+            background: root.close
+                ? (touch.pressed ? #7c211c : touch.has-hover ? #942924 : transparent)
+                : (touch.pressed ? (root.dark ? #f4f1ea.with-alpha(0.18) : #292929.with-alpha(0.18))
+                    : touch.has-hover ? (root.dark ? #f4f1ea.with-alpha(0.11) : #292929.with-alpha(0.11)) : transparent);
+            animate background { duration: 140ms; easing: ease-out; }
+            accessible-role: button;
+            accessible-label: root.label;
+            accessible-action-default => { root.clicked(); }
+            focus := FocusScope {
+                focus-on-tab-navigation: false;
+                focus-on-click: false;
+                focus-gained(reason) => {
+                    if (reason == FocusReason.window-activation) { WinActivity.active = true; }
+                }
+                focus-lost(reason) => {
+                    if (reason == FocusReason.window-activation) { WinActivity.active = false; }
+                }
+                key-pressed(event) => {
+                    if (event.text == " " || event.text == "\n") {
+                        root.clicked();
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+            // Foco visível sem deslocar o glifo: anel interno de acento.
+            if focus.has-focus: Rectangle {
+                x: 3px; y: 3px;
+                width: parent.width - 6px; height: parent.height - 6px;
+                border-radius: 4px;
+                border-width: 2px;
+                border-color: root.dark ? #b8d4d2 : #2a6b77;
+                background: transparent;
+            }
+            touch := TouchArea {
+                clicked => {
+                    if (CaptionTip.right == root.tip-right) {
+                        CaptionTip.text = "";
+                    }
+                    root.clicked();
+                }
+            }
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                size: 16px;
+                weight: 1.3px;
+                d: root.glyph;
+                tint: root.close && (touch.has-hover || touch.pressed)
+                    ? #ffffff
+                    : (root.dark ? #f4f1ea : #292929)
+                        .with-alpha(WinActivity.active ? 1 : 0.45);
+                animate tint { duration: 140ms; easing: ease-out; }
+                transform-scale: touch.pressed ? 0.9 : 1;
+                animate transform-scale { duration: 90ms; easing: ease-out; }
+            }
+            // Tooltip após 500ms de hover (delay do sistema), some
+            // ao sair/pressionar. Quem desenha é o overlay da janela.
+            Timer {
+                interval: 500ms;
+                running: touch.has-hover && !touch.pressed;
+                triggered => {
+                    CaptionTip.text = root.label;
+                    CaptionTip.right = root.tip-right;
+                }
+            }
+            changed hovered => {
+                if (!root.hovered && CaptionTip.right == root.tip-right) {
+                    CaptionTip.text = "";
+                }
+            }
+        }
+
         export component Tray inherits SystemTrayIcon {
             tooltip: "Meeting Panel";
             title: "Meeting Panel";
@@ -654,6 +827,29 @@ mod ui {
 
         export component AppWindow inherits Window {
             title: "Meeting Panel";
+            // Barra de título própria integrada (transparente sobre o
+            // papel do app): sem decoração do SO, resize pelas bordas
+            // (6px, backend winit) e arrastar pela WindowMoveArea.
+            // No Windows o winit mantém WS_CAPTION/MAXIMIZEBOX, então
+            // Aero Snap, Win+setas e Alt+Espaço seguem do sistema.
+            no-frame: true;
+            // Resize pelas bordas, mas nunca sobre os captions: o
+            // backend winit engole o press a <=6px da borda como
+            // resize, o que roubaria o canto superior-direito do
+            // fechar (Fitts). Com o mouse sobre um caption — ou
+            // maximizado, quando não há resize — a borda some e o
+            // clique é do botão. Limite conhecido: chegar ao canto
+            // e clicar sem nenhum movimento intermediário ainda pode
+            // cair no resize (a direção é calculada no último
+            // CursorMoved, antes do hover ser aplicado).
+            resize-border-width: root.win-maximized
+                || cap-min.hovered || cap-max.hovered || cap-close.hovered
+                ? 0px : 6px;
+            in-out property <image> win-icon;
+            icon: root.win-icon;
+            // Estado real da janela (backend sincroniza maximizado/
+            // minimizado vindos do SO: snap, Win+seta, clique duplo).
+            property <bool> win-maximized: root.maximized;
             default-font-family: "Segoe UI";
             preferred-width: 500px;
             preferred-height: 780px;
@@ -923,6 +1119,16 @@ mod ui {
             in-out property <string> t-confirm-alpha-title: "";
             in-out property <string> t-confirm-alpha-body: "";
             in-out property <string> t-use-alpha: "";
+            in-out property <string> t-win-minimize: "";
+            in-out property <string> t-win-maximize: "";
+            in-out property <string> t-win-restore: "";
+            in-out property <string> t-win-close: "";
+            in-out property <string> t-win-close-tray: "";
+            in-out property <string> t-tray-close-title: "";
+            in-out property <string> t-tray-close-body: "";
+            in-out property <string> t-tray-close-action: "";
+            // Bandeja presente: fechar esconde (rótulo/tooltip dizem).
+            in-out property <bool> win-has-tray: false;
 
             callback open-panel();
             callback open-remote();
@@ -960,35 +1166,113 @@ mod ui {
             callback meet-show-part();
             callback meet-next-cue();
             callback meet-timer-cmd(string);
+            callback win-minimize();
+            callback win-toggle-maximize();
+            callback win-close();
+            callback win-close-confirmed();
 
             VerticalLayout {
-                // Hero como o do /app: marca teal + título + selos.
+                // Barra de título transparente integrada ao papel do
+                // app: logo B + nome à esquerda (área de arrastar,
+                // clique duplo maximiza/restaura), captions à direita
+                // rentes ao canto. Sem linha divisória: é a mesma
+                // superfície do hero logo abaixo. Sem foco da janela,
+                // logo/nome/captions esmaecem juntos.
+                Rectangle {
+                    height: 40px;
+                    background: root.paper;
+                    animate background { duration: 240ms; easing: ease-out; }
+                    HorizontalLayout {
+                        WindowMoveArea {
+                            horizontal-stretch: 1;
+                            // Clique simples não move (filhos seguem
+                            // clicáveis); duplo alterna maximizado,
+                            // como na barra do sistema.
+                            TouchArea {
+                                double-clicked => { root.win-toggle-maximize(); }
+                            }
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                spacing: 9px;
+                                alignment: start;
+                                VerticalLayout {
+                                    alignment: center;
+                                    LogoB {
+                                        size: 20px;
+                                        dark: root.dark;
+                                        opacity: WinActivity.active ? 1 : 0.5;
+                                        animate opacity { duration: 150ms; easing: ease-out; }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Text {
+                                        text: "Meeting Panel";
+                                        font-size: 14px * root.fs;
+                                        font-weight: 650;
+                                        color: root.ink.with-alpha(
+                                            WinActivity.active ? 1 : 0.5);
+                                        animate color { duration: 150ms; easing: ease-out; }
+                                        overflow: elide;
+                                        accessible-role: AccessibleRole.text;
+                                        accessible-label: "Meeting Panel";
+                                    }
+                                }
+                            }
+                        }
+                        cap-min := CaptionButton {
+                            tip-right: 92px;
+                            glyph: "M5 12h14";
+                            label: root.t-win-minimize;
+                            dark: root.dark;
+                            clicked => { root.win-minimize(); }
+                        }
+                        cap-max := CaptionButton {
+                            tip-right: 46px;
+                            glyph: root.win-maximized
+                                ? "M8.5 8.5h10v10h-10z M5.5 15.5v-10h10"
+                                : "M6 6h12v12H6z";
+                            label: root.win-maximized
+                                ? root.t-win-restore : root.t-win-maximize;
+                            dark: root.dark;
+                            clicked => { root.win-toggle-maximize(); }
+                        }
+                        cap-close := CaptionButton {
+                            glyph: "M6 6l12 12M18 6L6 18";
+                            label: root.win-has-tray
+                                ? root.t-win-close-tray : root.t-win-close;
+                            dark: root.dark;
+                            close: true;
+                            clicked => { root.win-close(); }
+                        }
+                    }
+                }
+                // Hero como o do /app: título da tela + selos (a marca
+                // já está na barra de título, sem duplicar). A área de
+                // arrastar da barra se estende ao hero inteiro: fora
+                // dos controles (selos/textos não consomem o mouse) dá
+                // para arrastar e dar clique duplo; o botão Repetir,
+                // por cima, segue clicável.
                 Rectangle {
                     background: root.paper;
                     animate background { duration: 240ms; easing: ease-out; }
+                    WindowMoveArea {
+                        TouchArea {
+                            double-clicked => { root.win-toggle-maximize(); }
+                        }
+                    }
                     VerticalLayout {
                         padding-left: 14px;
                         padding-right: 14px;
-                        padding-top: 12px;
+                        padding-top: 2px;
                         padding-bottom: 10px;
                         spacing: 8px;
                         HorizontalLayout {
                             spacing: 10px;
-                            // Logo do projeto (brand/logo-cor.svg, direção B):
-                            // painel com as faixas das seções, grade 64 p/ 36;
-                            // tela/base ink no claro, paper no escuro.
-                            Rectangle {
-                                width: 36px;
-                                height: 36px;
-                                Rectangle { x: 3.9px; y: 5.6px; width: 28.1px; height: 20.3px; border-radius: 3.9px; background: root.dark ? #f6f5f2 : #292929; }
-                                Rectangle { x: 8.4px; y: 9.6px; width: 19.1px; height: 3.4px; border-radius: 1.7px; background: #2a6b77; }
-                                Rectangle { x: 8.4px; y: 15.2px; width: 13.5px; height: 3.4px; border-radius: 1.7px; background: #ab7800; }
-                                Rectangle { x: 8.4px; y: 20.8px; width: 16.3px; height: 3.4px; border-radius: 1.7px; background: #942924; }
-                                Rectangle { x: 14.1px; y: 28.1px; width: 7.9px; height: 2.3px; border-radius: 1.1px; background: root.dark ? #f6f5f2 : #292929; }
-                            }
                             VerticalLayout {
                                 alignment: center;
                                 spacing: 2px;
+                                min-width: 0px;
                                 Text {
                                     text: root.view-title;
                                     font-size: 17px * root.fs;
@@ -1012,6 +1296,7 @@ mod ui {
                                     text: root.updated-text;
                                     font-size: 12px * root.fs;
                                     color: root.ink-soft;
+                                    overflow: elide;
                                 }
                             }
                         }
@@ -1040,6 +1325,7 @@ mod ui {
                                 dot: root.profile-color;
                             }
                             if root.status-error || root.status-kind == "stopped": KitButton {
+                                horizontal-stretch: 0;
                                 text: root.t-retry;
                                 dark: root.dark;
                                 fs: root.fs;
@@ -2208,6 +2494,35 @@ mod ui {
                 }
             }
 
+            if !root.win-maximized: Rectangle {
+                border-width: 1px;
+                border-color: root.line;
+                background: transparent;
+                accessible-role: none;
+            }
+
+            // Tooltip dos captions (overlay, alinhado à direita do
+            // botão, clampado dentro da janela).
+            if CaptionTip.text != "": Rectangle {
+                x: max(4px, parent.width - self.width - CaptionTip.right);
+                y: 46px;
+                width: tip-label.preferred-width + 16px;
+                height: tip-label.preferred-height + 10px;
+                background: root.dark ? #2b3030 : #292929;
+                border-radius: 4px;
+                border-width: 1px;
+                border-color: root.dark ? #485150 : #d9d5cf;
+                accessible-role: none;
+                tip-label := Text {
+                    x: 8px;
+                    y: 5px;
+                    text: CaptionTip.text;
+                    font-size: 12px;
+                    color: #ffffff;
+                    accessible-role: none;
+                }
+            }
+
             // Toast de feedback (some sozinho em 4s).
             if root.toast-text != "": Rectangle {
                 x: (parent.width - self.width) / 2;
@@ -2243,6 +2558,15 @@ mod ui {
             FocusScope {
                 x: 0px; y: 0px;
                 width: parent.width; height: parent.height;
+                // Atalhos globais sem virar parada invisível de Tab.
+                focus-on-tab-navigation: false;
+                focus-on-click: false;
+                focus-gained(reason) => {
+                    if (reason == FocusReason.window-activation) { WinActivity.active = true; }
+                }
+                focus-lost(reason) => {
+                    if (reason == FocusReason.window-activation) { WinActivity.active = false; }
+                }
                 init => { self.focus(); }
                 key-pressed(event) => {
                     if (event.text == Key.Escape && root.confirm-kind != "") {
@@ -2267,7 +2591,7 @@ mod ui {
             if root.confirm-kind != "": Rectangle {
                 background: #171a1b7a;
                 accessible-role: region;
-                accessible-label: root.confirm-kind == "cover" ? root.t-confirm-cover-title : root.confirm-kind == "hide" ? root.t-confirm-hide-title : root.confirm-kind == "part" ? root.t-confirm-part-title : root.confirm-kind == "next" ? root.t-confirm-next-title : root.confirm-kind == "timer-reset" ? root.t-confirm-timer-title : root.confirm-kind == "shutdown" ? root.t-shutdown-title : root.confirm-kind == "restart" ? root.t-confirm-restart-title : root.confirm-kind == "revoke" ? root.t-confirm-revoke-title : root.confirm-kind == "update" ? root.t-confirm-update-title : root.confirm-kind == "password" ? root.t-confirm-password-title : root.confirm-kind == "quit" ? root.t-confirm-quit-title : root.confirm-kind == "alpha" ? root.t-confirm-alpha-title : root.t-confirm-prune-title;
+                accessible-label: root.confirm-kind == "cover" ? root.t-confirm-cover-title : root.confirm-kind == "hide" ? root.t-confirm-hide-title : root.confirm-kind == "part" ? root.t-confirm-part-title : root.confirm-kind == "next" ? root.t-confirm-next-title : root.confirm-kind == "timer-reset" ? root.t-confirm-timer-title : root.confirm-kind == "shutdown" ? root.t-shutdown-title : root.confirm-kind == "restart" ? root.t-confirm-restart-title : root.confirm-kind == "revoke" ? root.t-confirm-revoke-title : root.confirm-kind == "update" ? root.t-confirm-update-title : root.confirm-kind == "password" ? root.t-confirm-password-title : root.confirm-kind == "quit" ? root.t-confirm-quit-title : root.confirm-kind == "alpha" ? root.t-confirm-alpha-title : root.confirm-kind == "tray-close" ? root.t-tray-close-title : root.t-confirm-prune-title;
                 TouchArea {
                     clicked => { root.confirm-kind = ""; }
                 }
@@ -2287,7 +2611,7 @@ mod ui {
                         padding: 16px;
                         spacing: 12px;
                         Text {
-                            text: root.confirm-kind == "cover" ? root.t-confirm-cover-title : root.confirm-kind == "hide" ? root.t-confirm-hide-title : root.confirm-kind == "part" ? root.t-confirm-part-title : root.confirm-kind == "next" ? root.t-confirm-next-title : root.confirm-kind == "timer-reset" ? root.t-confirm-timer-title : root.confirm-kind == "shutdown" ? root.t-shutdown-title : root.confirm-kind == "restart" ? root.t-confirm-restart-title : root.confirm-kind == "revoke" ? root.t-confirm-revoke-title : root.confirm-kind == "update" ? root.t-confirm-update-title : root.confirm-kind == "password" ? root.t-confirm-password-title : root.confirm-kind == "quit" ? root.t-confirm-quit-title : root.confirm-kind == "alpha" ? root.t-confirm-alpha-title : root.t-confirm-prune-title;
+                            text: root.confirm-kind == "cover" ? root.t-confirm-cover-title : root.confirm-kind == "hide" ? root.t-confirm-hide-title : root.confirm-kind == "part" ? root.t-confirm-part-title : root.confirm-kind == "next" ? root.t-confirm-next-title : root.confirm-kind == "timer-reset" ? root.t-confirm-timer-title : root.confirm-kind == "shutdown" ? root.t-shutdown-title : root.confirm-kind == "restart" ? root.t-confirm-restart-title : root.confirm-kind == "revoke" ? root.t-confirm-revoke-title : root.confirm-kind == "update" ? root.t-confirm-update-title : root.confirm-kind == "password" ? root.t-confirm-password-title : root.confirm-kind == "quit" ? root.t-confirm-quit-title : root.confirm-kind == "alpha" ? root.t-confirm-alpha-title : root.confirm-kind == "tray-close" ? root.t-tray-close-title : root.t-confirm-prune-title;
                             font-size: 19px * root.fs;
                             font-weight: 750;
                             color: root.ink;
@@ -2295,7 +2619,7 @@ mod ui {
                             accessible-role: AccessibleRole.text;
                             accessible-label: self.text;
                         }
-                        Msg { text: root.confirm-kind == "cover" ? root.t-confirm-cover-body : root.confirm-kind == "hide" ? root.t-confirm-hide-body : root.confirm-kind == "part" ? root.t-confirm-part-body + " " + root.meet-selected : root.confirm-kind == "next" ? root.t-confirm-next-body + " " + root.meet-next : root.confirm-kind == "timer-reset" ? root.t-confirm-timer-body : root.confirm-kind == "shutdown" ? root.t-shutdown-body : root.confirm-kind == "restart" ? root.t-confirm-restart-body : root.confirm-kind == "revoke" ? root.t-confirm-revoke-body + " " + root.pending-revoke-name : root.confirm-kind == "update" ? root.t-confirm-update-body : root.confirm-kind == "password" ? root.t-confirm-password-body : root.confirm-kind == "quit" ? root.t-confirm-quit-body : root.confirm-kind == "alpha" ? root.t-confirm-alpha-body : root.t-confirm-prune-body; dark: root.dark; fs: root.fs; }
+                        Msg { text: root.confirm-kind == "cover" ? root.t-confirm-cover-body : root.confirm-kind == "hide" ? root.t-confirm-hide-body : root.confirm-kind == "part" ? root.t-confirm-part-body + " " + root.meet-selected : root.confirm-kind == "next" ? root.t-confirm-next-body + " " + root.meet-next : root.confirm-kind == "timer-reset" ? root.t-confirm-timer-body : root.confirm-kind == "shutdown" ? root.t-shutdown-body : root.confirm-kind == "restart" ? root.t-confirm-restart-body : root.confirm-kind == "revoke" ? root.t-confirm-revoke-body + " " + root.pending-revoke-name : root.confirm-kind == "update" ? root.t-confirm-update-body : root.confirm-kind == "password" ? root.t-confirm-password-body : root.confirm-kind == "quit" ? root.t-confirm-quit-body : root.confirm-kind == "alpha" ? root.t-confirm-alpha-body : root.confirm-kind == "tray-close" ? root.t-tray-close-body : root.t-confirm-prune-body; dark: root.dark; fs: root.fs; }
                         HorizontalLayout {
                             spacing: 8px;
                             KitButton {
@@ -2305,12 +2629,14 @@ mod ui {
                                 clicked => { root.confirm-kind = ""; }
                             }
                             KitButton {
-                                text: root.confirm-kind == "cover" ? root.t-meet-cover : root.confirm-kind == "hide" ? root.t-meet-hide : root.confirm-kind == "part" ? root.t-meet-show-part : root.confirm-kind == "next" ? root.t-meet-air-next : root.confirm-kind == "timer-reset" ? root.t-meet-reset : root.confirm-kind == "shutdown" ? root.t-shutdown : root.confirm-kind == "restart" ? root.t-restart : root.confirm-kind == "revoke" ? root.t-revoke : root.confirm-kind == "update" ? root.t-apply-now : root.confirm-kind == "password" ? root.t-obs-clear-password : root.confirm-kind == "quit" ? root.t-quit : root.confirm-kind == "alpha" ? root.t-use-alpha : root.t-free-space;
-                                filled-danger: true;
+                                text: root.confirm-kind == "cover" ? root.t-meet-cover : root.confirm-kind == "hide" ? root.t-meet-hide : root.confirm-kind == "part" ? root.t-meet-show-part : root.confirm-kind == "next" ? root.t-meet-air-next : root.confirm-kind == "timer-reset" ? root.t-meet-reset : root.confirm-kind == "shutdown" ? root.t-shutdown : root.confirm-kind == "restart" ? root.t-restart : root.confirm-kind == "revoke" ? root.t-revoke : root.confirm-kind == "update" ? root.t-apply-now : root.confirm-kind == "password" ? root.t-obs-clear-password : root.confirm-kind == "quit" ? root.t-quit : root.confirm-kind == "alpha" ? root.t-use-alpha : root.confirm-kind == "tray-close" ? root.t-tray-close-action : root.t-free-space;
+                                filled-danger: root.confirm-kind != "tray-close";
+                                primary: root.confirm-kind == "tray-close";
                                 dark: root.dark;
                                 fs: root.fs;
                                 clicked => {
-                                    if (root.confirm-kind == "cover") { root.meet-cover(); }
+                                    if (root.confirm-kind == "tray-close") { root.win-close-confirmed(); }
+                                    else if (root.confirm-kind == "cover") { root.meet-cover(); }
                                     else if (root.confirm-kind == "hide") { root.meet-hide(); }
                                     else if (root.confirm-kind == "part") { root.meet-show-part(); }
                                     else if (root.confirm-kind == "next") { root.meet-next-cue(); }
@@ -2482,6 +2808,14 @@ struct Texts {
     confirm_alpha_title: &'static str,
     confirm_alpha_body: &'static str,
     use_alpha: &'static str,
+    win_minimize: &'static str,
+    win_maximize: &'static str,
+    win_restore: &'static str,
+    win_close: &'static str,
+    win_close_tray: &'static str,
+    tray_close_title: &'static str,
+    tray_close_body: &'static str,
+    tray_close_action: &'static str,
 }
 
 fn texts(lang: &str) -> Texts {
@@ -2621,6 +2955,14 @@ fn texts(lang: &str) -> Texts {
             confirm_alpha_title: "Use the Alpha channel?",
             confirm_alpha_body: "Use the Alpha channel (newest, unstable)? It can break without warning. Before the first install the program saves a backup, and you can return to Stable afterwards.",
             use_alpha: "Use Alpha",
+            win_minimize: "Minimize",
+            win_maximize: "Maximize",
+            win_restore: "Restore",
+            win_close: "Close",
+            win_close_tray: "Close (keeps running in the tray)",
+            tray_close_title: "Closing keeps it in the tray",
+            tray_close_body: "The window closes, but the server keeps running in the tray — panel, overlay and phone control stay up. To quit for real, use Quit in the tray menu or in More. This notice shows only once.",
+            tray_close_action: "Close window",
         }
     } else {
         Texts {
@@ -2758,6 +3100,14 @@ fn texts(lang: &str) -> Texts {
             confirm_alpha_title: "Usar o canal Alpha?",
             confirm_alpha_body: "Usar o canal Alpha (mais novo, instável)? Ele pode quebrar sem aviso. Antes da primeira instalação o programa guarda um backup, e dá para voltar ao Estável depois.",
             use_alpha: "Usar Alpha",
+            win_minimize: "Minimizar",
+            win_maximize: "Maximizar",
+            win_restore: "Restaurar",
+            win_close: "Fechar",
+            win_close_tray: "Fechar (continua na bandeja)",
+            tray_close_title: "Fechar continua na bandeja",
+            tray_close_body: "A janela fecha, mas o servidor continua rodando na bandeja — painel, overlay e celular seguem no ar. Para sair de verdade, use Sair no menu da bandeja ou em Mais. Este aviso aparece uma vez só.",
+            tray_close_action: "Fechar janela",
         }
     }
 }
@@ -2769,7 +3119,7 @@ fn view_title(lang: &str, tab: i32) -> String {
         2 => tr(lang, "Parear celular", "Pair phone").to_string(),
         3 => t.server.to_string(),
         4 => t.more.to_string(),
-        _ => "Meeting Panel".to_string(),
+        _ => t.home.to_string(),
     }
 }
 
@@ -2910,6 +3260,14 @@ fn apply_texts(app: &AppWindow, lang: &str) {
     app.set_t_confirm_alpha_title(set(t.confirm_alpha_title));
     app.set_t_confirm_alpha_body(set(t.confirm_alpha_body));
     app.set_t_use_alpha(set(t.use_alpha));
+    app.set_t_win_minimize(set(t.win_minimize));
+    app.set_t_win_maximize(set(t.win_maximize));
+    app.set_t_win_restore(set(t.win_restore));
+    app.set_t_win_close(set(t.win_close));
+    app.set_t_win_close_tray(set(t.win_close_tray));
+    app.set_t_tray_close_title(set(t.tray_close_title));
+    app.set_t_tray_close_body(set(t.tray_close_body));
+    app.set_t_tray_close_action(set(t.tray_close_action));
     app.set_view_title(SharedString::from(view_title(lang, app.get_tab())));
 }
 
@@ -3837,6 +4195,8 @@ struct Prefs {
     theme: String,
     lang_choice: Option<String>,
     font: String,
+    /// Aviso único "fechar continua na bandeja" já aceito.
+    tray_notice_seen: bool,
 }
 
 fn prefs_path(root: &std::path::Path) -> std::path::PathBuf {
@@ -3848,6 +4208,7 @@ fn load_prefs(root: &std::path::Path) -> Prefs {
         theme: "system".into(),
         lang_choice: None,
         font: "normal".into(),
+        tray_notice_seen: false,
     };
     // Migração: o tema morava sozinho em native-theme.txt.
     if let Ok(saved) = std::fs::read_to_string(root.join("storage/runtime/native-theme.txt")) {
@@ -3870,6 +4231,7 @@ fn load_prefs(root: &std::path::Path) -> Prefs {
                     "font" if ["small", "normal", "large"].contains(&value) => {
                         prefs.font = value.into()
                     }
+                    "tray_notice" if value == "1" => prefs.tray_notice_seen = true,
                     _ => {}
                 }
             }
@@ -3902,6 +4264,9 @@ fn save_prefs(root: &std::path::Path, prefs: &Prefs) {
     let mut raw = format!("theme={}\nfont={}\n", prefs.theme, prefs.font);
     if let Some(lang) = &prefs.lang_choice {
         raw.push_str(&format!("lang={lang}\n"));
+    }
+    if prefs.tray_notice_seen {
+        raw.push_str("tray_notice=1\n");
     }
     let _ = std::fs::write(path, raw);
 }
@@ -5290,6 +5655,23 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+/// O que "fechar a janela" significa: com bandeja, esconde e o
+/// servidor segue no ar; sem bandeja, encerra o programa. Vale igual
+/// para o botão da barra própria e para o fechamento pelo SO.
+#[derive(Debug, PartialEq, Eq)]
+enum CloseAction {
+    HideToTray,
+    Quit,
+}
+
+fn close_action(has_tray: bool) -> CloseAction {
+    if has_tray {
+        CloseAction::HideToTray
+    } else {
+        CloseAction::Quit
+    }
+}
+
 /// Ícone da bandeja gerado em código: logo B (brand/app-icon.svg) sobre
 /// o fundo escuro do manifest, sem asset novo no repo.
 fn tray_icon(error: bool) -> slint::Image {
@@ -5443,12 +5825,17 @@ pub fn run(config: Config) -> i32 {
         "Loading…",
     )));
 
+    app.set_win_icon(tray_icon(false));
+
     // Bandeja no mesmo event loop; se a plataforma não tiver, segue sem.
     let tray = Tray::new().ok();
     if let Some(tray) = &tray {
         tray.set_icon_image(tray_icon(false));
     }
     let tray_weak = tray.as_ref().map(|t| t.as_weak());
+    // Rótulo/tooltip do fechar dizem a verdade: com bandeja, fechar
+    // só esconde; sem, encerra.
+    app.set_win_has_tray(tray.is_some());
 
     // Thread de comandos serializada: supervisor + API fora da UI.
     let (sender, receiver) = std::sync::mpsc::channel::<Command>();
@@ -6058,30 +6445,138 @@ pub fn run(config: Config) -> i32 {
     // reunião; sair é pelo menu/botão Sair). Sem bandeja, fechar
     // encerra, como documentado. No --autostart a janela nasce
     // escondida e "Mostrar janela" da bandeja é o caminho de volta.
+    // O botão Fechar da barra própria e o fechamento pelo SO
+    // (Alt+F4/botão do WM) passam pela mesma regra: `close_action`.
+    // Primeira vez com bandeja: aviso único antes de esconder (quem
+    // cancela não marca como visto; o aviso volta no próximo fechar).
+    let tray_notice_pending =
+        |prefs: &Arc<Mutex<Prefs>>| prefs.lock().map(|p| !p.tray_notice_seen).unwrap_or(false);
     {
         let has_tray = tray.is_some();
+        let prefs = prefs.clone();
         let weak = app.as_weak();
         app.window().on_close_requested(move || {
-            if has_tray {
+            if close_action(has_tray) == CloseAction::HideToTray {
                 if let Some(app) = weak.upgrade() {
-                    let _ = app.hide();
+                    if tray_notice_pending(&prefs) {
+                        if app.get_confirm_kind().is_empty() {
+                            app.set_confirm_kind(SharedString::from("tray-close"));
+                        }
+                    } else {
+                        let _ = app.hide();
+                    }
                 }
                 slint::CloseRequestResponse::KeepWindowShown
             } else {
+                // Sem bandeja, fechar encerra de verdade: o loop é
+                // until-quit (abaixo), então esconder não basta.
+                let _ = slint::quit_event_loop();
                 slint::CloseRequestResponse::HideWindow
             }
         });
     }
 
+    // Captions da barra de título própria.
+    {
+        let weak = app.as_weak();
+        app.on_win_minimize(move || {
+            if let Some(app) = weak.upgrade() {
+                app.window().set_minimized(true);
+            }
+        });
+    }
+    {
+        let weak = app.as_weak();
+        app.on_win_toggle_maximize(move || {
+            if let Some(app) = weak.upgrade() {
+                let window = app.window();
+                window.set_maximized(!window.is_maximized());
+            }
+        });
+    }
+    {
+        let has_tray = tray.is_some();
+        let prefs = prefs.clone();
+        let weak = app.as_weak();
+        app.on_win_close(move || {
+            let Some(app) = weak.upgrade() else { return };
+            match close_action(has_tray) {
+                CloseAction::HideToTray if tray_notice_pending(&prefs) => {
+                    app.set_confirm_kind(SharedString::from("tray-close"));
+                }
+                CloseAction::HideToTray => {
+                    let _ = app.hide();
+                }
+                CloseAction::Quit => {
+                    let _ = app.hide();
+                    let _ = slint::quit_event_loop();
+                }
+            }
+        });
+    }
+    {
+        // Aviso único aceito: persiste e esconde (só chega aqui com
+        // bandeja; sem bandeja o modal nunca abre).
+        let prefs = prefs.clone();
+        let root = root.clone();
+        let weak = app.as_weak();
+        app.on_win_close_confirmed(move || {
+            if let Ok(mut prefs) = prefs.lock() {
+                prefs.tray_notice_seen = true;
+                save_prefs(&root, &prefs);
+            }
+            if let Some(app) = weak.upgrade() {
+                let _ = app.hide();
+            }
+        });
+    }
+
+    // Env força maximizado p/ teste/print (não persiste).
+    if std::env::var_os("MEETINGPANEL_NATIVE_MAXIMIZED").is_some() {
+        app.window().set_maximized(true);
+    }
+    // Env grava um print PPM da janela e encerra (teste/print
+    // responsivo, como THEME/TAB/SIZE; não persiste nada). Só em
+    // build debug: em release o hook não existe — nada de env
+    // escrevendo arquivo e encerrando a janela do operador.
+    let snapshot_timer = slint::Timer::default();
+    #[cfg(debug_assertions)]
+    if let Ok(path) = std::env::var("MEETINGPANEL_NATIVE_SNAPSHOT") {
+        let weak = app.as_weak();
+        snapshot_timer.start(
+            slint::TimerMode::SingleShot,
+            Duration::from_secs(2),
+            move || {
+                if let Some(app) = weak.upgrade() {
+                    if let Ok(buffer) = app.window().take_snapshot() {
+                        let (w, h) = (buffer.width(), buffer.height());
+                        let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
+                        for px in buffer.as_slice() {
+                            ppm.extend_from_slice(&[px.r, px.g, px.b]);
+                        }
+                        let _ = std::fs::write(&path, ppm);
+                    }
+                }
+                let _ = slint::quit_event_loop();
+            },
+        );
+    }
+
+    // Loop until-quit nos dois modos: esconder na bandeja não pode
+    // encerrar o processo se o ícone da bandeja falhar ao registrar
+    // (ksni sem StatusNotifierWatcher, por exemplo) — o servidor
+    // segue no ar e a segunda abertura mostra a janela pelo stamp
+    // de foco. Sair é sempre explícito: Sair (menu/botão), fechar
+    // sem bandeja e o hook de print chamam quit_event_loop.
     // --autostart com --native: servidor + bandeja, sem janela no logon.
-    let result = if autostart {
-        slint::run_event_loop()
-    } else {
-        app.run()
-    };
+    if !autostart {
+        let _ = app.show();
+    }
+    let result = slint::run_event_loop_until_quit();
     drop(watch_timer);
     drop(poll_timer);
     drop(qr_timer);
+    drop(snapshot_timer);
     drop(tray);
     drop(sender);
     if let Ok(mut guard) = supervisor.lock() {
@@ -6284,6 +6779,19 @@ mod tests {
     }
 
     #[test]
+    fn close_button_matches_tray_rule_and_caption_labels() {
+        assert_eq!(close_action(true), CloseAction::HideToTray);
+        assert_eq!(close_action(false), CloseAction::Quit);
+        assert_eq!(texts("pt").win_close, "Fechar");
+        assert_eq!(texts("pt").win_close_tray, "Fechar (continua na bandeja)");
+        assert_eq!(texts("pt").win_restore, "Restaurar");
+        assert_eq!(texts("en").win_minimize, "Minimize");
+        assert_eq!(texts("en").win_maximize, "Maximize");
+        assert!(texts("en").win_close_tray.contains("tray"));
+        assert!(!texts("pt").tray_close_body.is_empty());
+    }
+
+    #[test]
     fn fmt_bytes_scales() {
         assert_eq!(fmt_bytes(0), "0 B");
         assert_eq!(fmt_bytes(2048), "2 KB");
@@ -6378,18 +6886,21 @@ mod tests {
         std::fs::write(root.join("storage/runtime/native-theme.txt"), "dark").unwrap();
         let prefs = load_prefs(&root);
         assert_eq!(prefs.theme, "dark"); // migração do arquivo antigo
+        assert!(!prefs.tray_notice_seen);
         save_prefs(
             &root,
             &Prefs {
                 theme: "light".into(),
                 lang_choice: Some("en".into()),
                 font: "large".into(),
+                tray_notice_seen: true,
             },
         );
         let prefs = load_prefs(&root);
         assert_eq!(prefs.theme, "light");
         assert_eq!(prefs.lang_choice.as_deref(), Some("en"));
         assert_eq!(prefs.font, "large");
+        assert!(prefs.tray_notice_seen);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

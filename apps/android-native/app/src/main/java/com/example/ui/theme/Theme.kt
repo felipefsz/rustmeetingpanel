@@ -53,7 +53,7 @@ private val DarkExtendedColors =
     ministry = MinistryGold,
     wine = LifeWine,
     wineSoft = WineSoftDark,
-    online = OnlineGreen,
+    online = OnlineGreenDark,
     amber = ConnectingAmber,
     isDark = true,
   )
@@ -67,7 +67,9 @@ private val LightColorScheme =
     primaryContainer = TealSoftLight,
     onPrimaryContainer = TealPrimaryLight,
     secondary = MinistryGold,
-    onSecondary = Color.White,
+    onSecondary = OnGold,
+    secondaryContainer = GoldSoftLight,
+    onSecondaryContainer = InkLight,
     tertiary = LifeWine,
     onTertiary = Color.White,
     background = PaperLight,
@@ -90,7 +92,9 @@ private val DarkColorScheme =
     primaryContainer = TealSoftDark,
     onPrimaryContainer = TealAccentDark,
     secondary = MinistryGold,
-    onSecondary = Color.White,
+    onSecondary = OnGold,
+    secondaryContainer = GoldSoftDark,
+    onSecondaryContainer = InkDark,
     tertiary = LifeWine,
     onTertiary = Color.White,
     background = PaperDark,
@@ -100,18 +104,22 @@ private val DarkColorScheme =
     surfaceVariant = SurfaceSoftDark,
     onSurfaceVariant = MutedDark,
     outline = HairlineDark,
-    error = Color(0xFFE06D67),
+    // --danger-text dark do mobile-kit: color-mix(in oklch, wine 45%, #fff)
+    error = Color(0xFFCE9F9D),
     onError = Color(0xFF2B0B09),
     errorContainer = WineSoftDark,
-    onErrorContainer = Color(0xFFF3BEB9),
+    onErrorContainer = Color(0xFFCE9F9D),
   )
 
-// Astryx mobile radii: inner 4dp, element 8dp, container 12dp
+// Raios do painel (DESIGN.md / ui-kit.css): editorial 2, controle 4,
+// flutuante 8, diálogo 12, pílula 999. O Android usava 4/8/12/12 (Material
+// genérico) — cards e botões mais redondos que o painel. A barra glass do
+// shell é a exceção pílula (sensação Meta/One UI), não a regra.
 val MeetingPanelShapes =
   Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
+    extraSmall = RoundedCornerShape(2.dp),
+    small = RoundedCornerShape(4.dp),
+    medium = RoundedCornerShape(8.dp),
     large = RoundedCornerShape(12.dp),
     extraLarge = RoundedCornerShape(12.dp),
   )

@@ -1,0 +1,64 @@
+# Paridade painel × Android nativo — inventário (2026-12-20)
+
+Referência-mãe: o **painel** (`DESIGN.md`, `src/web/panel.css`, `ui-kit.css`).
+O /remote web já distorce um pouco do painel; o app da IA do Google lembrava,
+mas faltava muita coisa. Regra: corrigir em direção ao painel sem perder a
+sensação nativa Meta/One UI (barra flutuante, sheets, gestos do sistema).
+
+## Distorções visuais encontradas e corrigidas (fases 0–2)
+
+| Item | Painel | Android antes | Agora |
+|---|---|---|---|
+| Paper claro | `#f6f5f2` | `#F4F2EE` | igual ao painel |
+| Surface-soft | `#fbfaf8` | `#FAF8F4` | igual |
+| Ink-soft | `#66625d` | `#6B6B66` | igual |
+| Linha | `#d9d5cf` sólida | alpha 14% | sólida igual |
+| Primário | teal `#2a6b77` | `#00696E` (de outro app) | igual |
+| Dark | `#171a1b/#222627/#2b3030`, ink `#f4f1ea`, linha `#485150` | marrom `#171512/#22201C`, ink `#F0EFE9` | igual ao painel/mobile-kit |
+| Verde/âmbar | `#6f9a7a` / `#b98a3e` | `#2E9E5B` / `#C98A00` saturados | igual |
+| Texto sobre dourado | `#17110b` | branco | igual |
+| Raios | 2/4/8/12/999 | 4/8/12/12 Material | 2/4/8/12/999 |
+| Tipografia | título 1.12rem, label 0.71rem ls 0.13em, body 1.35 | 17sp, label 12sp ls 0.9, body 1.5 | alinhada |
+| Ícones da navegação | traço 1.8 pontas redondas | Material preenchido | traço próprio igual ao /remote |
+| Movimento | curva `cubic-bezier(.22,.72,.28,1)`, 150/240/460ms | Material genérico | tokens do painel, spring sem bounce |
+| Barra do controle | tabbar do /remote + dock | chips no topo + tabbar web | barra glass nativa 4 destinos, tabbar web escondida |
+| Voltar | — | diálogo sair/trocar, recarregava | hierárquico, raiz minimiza, estado preservado |
+| Atualização | 3 canais SHA-256 | não tinha | Estável/Teste/Alpha igual ao desktop |
+| Versão | SemVer do projeto | `1.0` (code 2) | carimbada pelo CI, padrão 2.7.0 |
+
+## O que falta (não cabe nas fases 0–2 — fase 3/4 do plano)
+
+Funcional nativo (hoje vem do /remote web atrás do shell, funcional mas
+não nativo): Início (cronômetro, capa/texto do ano, selos), Partes (lista,
+selecionar≠atualizar, detalhes), Mídias (grade, busca, título, seek/volume),
+Lower thirds (slots, distribuição, exibição conjunta), timeline/ritmo,
+escolher semana, busca, prévia do overlay. Também faltam no nativo:
+tema/idioma/fonte por aparelho (hoje na view web "Lower"), EN nas strings
+nativas (painel é PT/EN), rail em tablet, widget, notificação ao vivo
+completa, TalkBack auditado, blur real na barra (ver libs abaixo).
+
+Só no PC por desenho (não é falta): configurações do sistema, perfis/
+congregação, upload, backup, OBS, atualizar o programa do PC.
+
+## Astryx e bibliotecas — avaliação
+
+- **Astryx** (Meta, MIT, beta): é React/StyleX **web**; no Android entram
+  só tokens/anatomia (Tab Bar, TopBar, Segmented, Sheet, Banner, Badge),
+  que o painel já segue. Código Astryx no app: não existe caminho seguro.
+- **Material 3 (Compose)** — Apache 2.0, Google: base atual, mantida.
+- **Haze** (blur de fundo Compose, MIT, Chris Banes): traria o vidro real
+  na barra. Não adicionada agora: sem compilador neste ambiente pra
+  validar, e forma+movimento importam mais que o vidro (Instagram usa
+  pílula sólida). Candidata segura pra fase 4, atrás da opção "reduzir
+  transparência" que já existe.
+- **Navigation Compose / DataStore / CameraX / ML Kit on-device / OkHttp**
+  — Apache 2.0 (ML Kit: termos do Google, roda no aparelho): já em uso,
+  mantidas. Nenhuma biblioteca nova entrou nas fases 0–2; o enxugamento
+  removeu Firebase/Room/Retrofit/Moshi/Coil/Credential Manager e os
+  plugins secrets/google-services/KSP do scaffold, sem uso.
+
+Inspiração de padrões (sem código de terceiros): barra flutuante em pílula
+e sheets arrastáveis (Meta/Instagram/WhatsApp), blur translúcido leve e
+ações no polegar (One UI), 4 destinos claros (Discord), floating toolbar
+e predictive back (Material 3 Expressive), mini-player→barra "no ar"
+(Spotify, fase 3/4).

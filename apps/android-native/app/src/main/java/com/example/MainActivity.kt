@@ -5,14 +5,22 @@ import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -31,7 +40,11 @@ import com.example.network.ServerProbe
 import com.example.system.AndroidShortcutSync
 import com.example.system.BiometricGate
 import com.example.system.LiveTimerService
+import com.example.core.canShowUpdateBanner
 import com.example.ui.ConnectionScreen
+import com.example.ui.update.UpdateBanner
+import com.example.ui.update.UpdateSheet
+import com.example.update.UpdateController
 import com.example.ui.OnboardingScreen
 import com.example.ui.QrScannerScreen
 import com.example.ui.RemoteWebViewScreen
@@ -65,11 +78,24 @@ class MainActivity : FragmentActivity() {
 
   private var pendingDeepLinkUri by mutableStateOf<String?>(null)
 
+  private val meetingContentApi = MeetingContentApi()
+  private val sessionCookieStore = AndroidSessionCookieStore()
+
+  private val updateController: UpdateController by lazy {
+    UpdateController(
+      context = applicationContext,
+      prefs = DeviceStorage(applicationContext),
+      scope = lifecycleScope,
+    )
+  }
+
   @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
   override fun onCreate(savedInstanceState: Bundle?) {
     val splashScreen = installSplashScreen()
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
+    // Check discreto e espaçado; nada baixa sem toque (ver UpdateController).
+    updateController.checkIfStale()
     splashScreen.setKeepOnScreenCondition { !viewModel.uiState.value.onboardingReady }
 
     if (savedInstanceState == null) {
@@ -77,8 +103,17 @@ class MainActivity : FragmentActivity() {
     }
 
     setContent {
-      MeetingPanelTheme {
-        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+      val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+      // Tema persistido do aparelho (sincroniza com o /remote web).
+      val darkTheme =
+        when (uiState.themeChoice) {
+          "dark" -> true
+          "light" -> false
+          else -> isSystemInDarkTheme()
+        }
+      MeetingPanelTheme(darkTheme = darkTheme) {
+        val updateState by updateController.state.collectAsStateWithLifecycle()
+        var showUpdateSheet by remember { mutableStateOf(false) }
         val windowSizeClass = calculateWindowSizeClass(this)
         val isTwoPane = windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
 
@@ -140,6 +175,9 @@ class MainActivity : FragmentActivity() {
             }
 
             composable<ConnectNavRoute> {
+              // Raiz: Voltar minimiza em vez de matar (estado preservado).
+              BackHandler { moveTaskToBack(true) }
+              Box(modifier = Modifier.fillMaxSize()) {
               ConnectionScreen(
                 uiState = uiState,
                 isTwoPane = isTwoPane,
@@ -176,6 +214,27 @@ class MainActivity : FragmentActivity() {
                 onRefreshPreflightClick = { viewModel.refreshPreflight() },
                 onToggleBiometricLock = viewModel::setBiometricLockEnabled,
               )
+              if (
+                canShowUpdateBanner(
+                  meetingActive = false,
+                  dismissedIdentity = updateState.dismissedIdentity,
+                  offer = updateState.offer,
+                )
+              ) {
+                UpdateBanner(
+                  state = updateState,
+                  onOpen = { showUpdateSheet = true },
+                  onDismiss = updateController::dismissOffer,
+                  modifier =
+                    Modifier
+                      .align(Alignment.BottomCenter)
+                      .navigationBarsPadding()
+                      .padding(horizontal = 14.dp)
+                      .padding(bottom = 12.dp)
+                      .widthIn(max = 560.dp),
+                )
+              }
+              }
             }
 
             composable<QrScannerNavRoute> {
@@ -193,8 +252,24 @@ class MainActivity : FragmentActivity() {
                 alias = uiState.aliasOrHost(route.host),
                 keepScreenOn = uiState.keepScreenOn,
                 liveNotificationEnabled = uiState.liveNotificationEnabled,
+                updateState = updateState,
+                themeChoice = uiState.themeChoice,
+                onSelectTheme = viewModel::setThemeChoice,
+                onRefreshInstallPermission = updateController::refreshInstallPermission,
+                fetchMeetingActive = {
+                  val cookie = sessionCookieStore.getCookieHeader(route.host)
+                  meetingContentApi.fetchMeetingActive(route.host, cookie)
+                },
                 onToggleKeepScreenOn = viewModel::setKeepScreenOn,
                 onToggleLiveNotification = viewModel::setLiveNotificationEnabled,
+                onSelectUpdateChannel = updateController::setChannel,
+                onToggleUpdateWifiOnly = updateController::setWifiOnly,
+                onToggleReduceTransparency = updateController::setReduceTransparency,
+                onCheckUpdateNow = { updateController.check(force = true) },
+                onInstallUpdate = { meetingActive, revalidate ->
+                  updateController.downloadAndInstall(meetingActive, revalidate)
+                },
+                onDismissUpdateBanner = updateController::dismissOffer,
                 onChangePc = viewModel::returnToConnect,
                 onScanNewQr = viewModel::openQrScanner,
                 onExitApp = {
@@ -203,6 +278,16 @@ class MainActivity : FragmentActivity() {
                 },
               )
             }
+          }
+
+          if (showUpdateSheet && updateState.offer != null) {
+            UpdateSheet(
+              state = updateState,
+              meetingActive = false,
+              onInstall = { updateController.downloadAndInstall(meetingActive = false) },
+              onDismiss = { showUpdateSheet = false },
+              onRefreshInstallPermission = updateController::refreshInstallPermission,
+            )
           }
         }
       }
