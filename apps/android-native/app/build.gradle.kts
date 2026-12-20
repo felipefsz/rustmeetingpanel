@@ -186,3 +186,26 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
 }
+
+// Falha de teste unitário vira anotação do CI (::error::), legível sem
+// abrir o log do job: nome do teste + primeira linha da exceção.
+gradle.buildFinished {
+  val resultsDir = layout.buildDirectory.dir("test-results/testDebugUnitTest").get().asFile
+  resultsDir.listFiles { f -> f.name.startsWith("TEST-") && f.extension == "xml" }
+    ?.forEach { file ->
+      val text = file.readText()
+      Regex("""<testcase name="([^"]+)" classname="([^"]+)"[^>]*>(.*?)</testcase>""", RegexOption.DOT_MATCHES_ALL)
+        .findAll(text)
+        .forEach { tc ->
+          val failure = Regex("""<(?:failure|error) message="([^"]*)"""")
+            .find(tc.groupValues[3])
+          if (failure != null) {
+            val msg = failure.groupValues[1]
+              .replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">")
+              .replace("&amp;", "&").lineSequence().firstOrNull().orEmpty()
+              .take(400)
+            println("::error title=Teste Android falhou::${tc.groupValues[2]}.${tc.groupValues[1]}: $msg")
+          }
+        }
+    }
+}
