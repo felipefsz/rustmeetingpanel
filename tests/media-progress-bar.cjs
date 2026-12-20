@@ -125,6 +125,54 @@ const harness = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
             `${where}: fill cheio não termina no fim da trilha`);
         }
       }
+      // Pixel a pixel: nenhum cinza antes do laranja nem depois do fim
+      // da trilha (a trilha nativa do slider pintava de ponta a ponta
+      // porque a regra juntava pseudos -webkit-/-moz- e era inválida).
+      await page.evaluate(() => {
+        for (const wrap of document.querySelectorAll(".mini-player-progress, .fs-progress")) {
+          wrap.style.setProperty("--progress-ratio", "0.42");
+        }
+      });
+      const shot = await page.screenshot();
+      const scan = await page.evaluate(async (b64) => {
+        const img = new Image();
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej;
+          img.src = "data:image/png;base64," + b64; });
+        const canvas = document.createElement("canvas");
+        canvas.width = img.width; canvas.height = img.height;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0);
+        const out = {};
+        for (const [key, wrapSel] of [["mini", ".mini-player-progress"], ["fs", ".fs-progress"]]) {
+          const box = document.querySelector(wrapSel).getBoundingClientRect();
+          const scale = img.width / innerWidth;
+          const y = Math.round((box.y + box.height / 2) * scale);
+          const row = ctx.getImageData(0, y, img.width, 1).data;
+          let orange = null, gray = null;
+          for (let x = Math.max(0, Math.floor((box.x - 4) * scale)); x < Math.min(img.width, Math.ceil((box.x + box.width + 4) * scale)); x += 1) {
+            const [r, g, b] = [row[x * 4], row[x * 4 + 1], row[x * 4 + 2]];
+            if (r > 110 && g > 50 && g < 180 && b < 90) {
+              orange = orange || [x, x]; orange[1] = x;
+            }
+            if (r > 35 && r < 95 && Math.abs(r - g) < 20 && Math.abs(g - b) < 20) {
+              gray = gray || [x, x]; gray[1] = x;
+            }
+          }
+          out[key] = { orange, gray, scale,
+            trackLeft: (box.x + 6) * scale, trackRight: (box.x + box.width - 6) * scale };
+        }
+        return out;
+      }, shot.toString("base64"));
+      for (const mode of ["mini", "fs"]) {
+        const m = scan[mode];
+        assert(m.orange && m.gray, `${mode} dsf=${dsf}: laranja/cinza não achados no scan`);
+        assert(Math.abs(m.orange[0] - m.trackLeft) <= 1.5 * m.scale,
+          `${mode} dsf=${dsf}: laranja começa em ${m.orange[0]}, trilha em ${m.trackLeft}`);
+        assert(m.gray[0] > m.orange[1],
+          `${mode} dsf=${dsf}: cinza antes do laranja (${m.gray[0]} <= ${m.orange[1]})`);
+        assert(Math.abs(m.gray[1] - m.trackRight) <= 1.5 * m.scale,
+          `${mode} dsf=${dsf}: cinza termina em ${m.gray[1]}, trilha em ${m.trackRight}`);
+      }
       await context.close();
     }
   } finally {

@@ -4,6 +4,11 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## Não lançado (mirando v2.8.0, sem bump ainda)
 
+- Barra de mídia: o laranja agora começa e termina exatamente nos
+  mesmos pontos da trilha cinza (reduzida e maximizada). A trilha
+  nativa do slider pintava de ponta a ponta porque a regra que a
+  desligava juntava pseudos -webkit-/-moz- na mesma lista e era
+  inválida; regras separadas, provado pixel a pixel.
 - Troca de semana/reunião e abertura do painel ganham skeleton de
   página inteira no padrão Astryx: cabeçalho, barra da semana,
   resumo, timeline, programa e mídias com formas de texto e botão

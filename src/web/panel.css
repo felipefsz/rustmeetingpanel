@@ -3669,10 +3669,13 @@ button.media-overview-group[aria-expanded="true"] .ui-collapsible-chevron,
 }
 
 .mini-progress-input::-webkit-slider-thumb,
-.fs-progress-input::-webkit-slider-thumb,
+.fs-progress-input::-webkit-slider-thumb {
+    /* A single custom thumb is positioned from the useful track width in JS.
+       Listas -webkit-/-moz- separadas: juntas, a regra é inválida. */
+    background: transparent !important;
+}
 .mini-progress-input::-moz-range-thumb,
 .fs-progress-input::-moz-range-thumb {
-    /* A single custom thumb is positioned from the useful track width in JS. */
     background: transparent !important;
 }
 
@@ -5182,10 +5185,34 @@ body[data-motion="off"] .command-palette-result { transition: none !important; }
     border: 0;
     box-sizing: border-box;
 }
+/* A trilha nativa pintava de ponta a ponta (cinza 6px antes e depois
+   do laranja, medido pixel a pixel): a regra antiga juntava os pseudos
+   -webkit- e -moz- na mesma lista, e pseudo desconhecido invalida a
+   regra inteira no outro motor. Regras separadas, altura zero e sem
+   fundo; quem desenha é o ::before no mesmo inset do fill. */
 .mini-progress-input::-webkit-slider-runnable-track,
-.fs-progress-input::-webkit-slider-runnable-track,
+.fs-progress-input::-webkit-slider-runnable-track {
+    height: 0 !important;
+    background: none !important;
+    background-image: none !important;
+    border: 0 !important;
+    box-shadow: none !important;
+}
 .mini-progress-input::-moz-range-track,
-.fs-progress-input::-moz-range-track { background: transparent !important; }
+.fs-progress-input::-moz-range-track {
+    height: 0 !important;
+    background: none !important;
+    background-image: none !important;
+    border: 0 !important;
+    box-shadow: none !important;
+}
+.mini-progress-input,
+.fs-progress-input {
+    -webkit-appearance: none !important;
+    appearance: none !important;
+    background: none !important;
+    background-image: none !important;
+}
 
 /* Icon standard: centered SVG, 16px, 1.8 stroke, currentColor. */
 .icon-button, .modal-close, .section-drag-handle, .on-air-preview-jump,
