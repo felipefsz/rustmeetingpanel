@@ -17,6 +17,12 @@
 
 # OkHttp referencia provedores TLS opcionais (Conscrypt/OpenJSSE/BouncyCastle)
 # que não vêm no APK; sem dontwarn o R8 reprova o release (missing_rules.txt).
--dontwarn org.conscrypt.**
--dontwarn org.openjsse.**
--dontwarn org.bouncycastle.jsse.**
+-dontwarn org.bouncycastle.jsse.BCSSLParameters
+-dontwarn org.bouncycastle.jsse.BCSSLSocket
+-dontwarn org.bouncycastle.jsse.provider.BouncyCastleJsseProvider
+-dontwarn org.conscrypt.Conscrypt$Version
+-dontwarn org.conscrypt.Conscrypt
+-dontwarn org.conscrypt.ConscryptHostnameVerifier
+-dontwarn org.openjsse.javax.net.ssl.SSLParameters
+-dontwarn org.openjsse.javax.net.ssl.SSLSocket
+-dontwarn org.openjsse.net.ssl.OpenJSSE
