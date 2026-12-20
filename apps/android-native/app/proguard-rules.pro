@@ -14,3 +14,9 @@
 -keep class com.example.update.UpdateInstallReceiver { *; }
 
 # Sem @JavascriptInterface: nada do WebView precisa ser preservado.
+
+# OkHttp referencia provedores TLS opcionais (Conscrypt/OpenJSSE/BouncyCastle)
+# que não vêm no APK; sem dontwarn o R8 reprova o release (missing_rules.txt).
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
+-dontwarn org.bouncycastle.jsse.**

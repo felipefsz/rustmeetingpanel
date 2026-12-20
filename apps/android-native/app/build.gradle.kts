@@ -11,12 +11,12 @@ plugins {
 fun buildEnv(name: String, fallback: String): String =
   System.getenv(name)?.trim()?.takeIf { it.isNotEmpty() } ?: fallback
 
-val mpVersionName = buildEnv("MP_VERSION_NAME", "2.7.0")
+val mpVersionName = buildEnv("MP_VERSION_NAME", "2.8.0")
 // versionCode MONOTÔNICO por build em todos os canais (o Android recusa
 // downgrade): o CI carimba MP_BUILD_SEQ = github.run_number (cresce a cada
 // execução do workflow, qualquer canal) e o código vira 1_000_000 + seq.
 // MP_VERSION_CODE explícito vence (também precisa ser monotônico).
-// Sem CI (local), deriva do versionName (2.7.0 -> 20700, como antes).
+// Sem CI (local), deriva do versionName (2.8.0 -> 20800).
 // Contrato completo em KEYSTORE.md.
 val mpBuildSeq = buildEnv("MP_BUILD_SEQ", "0").toLongOrNull() ?: 0L
 val mpVersionCode =
@@ -26,7 +26,7 @@ val mpVersionCode =
     } else {
       val core = mpVersionName.removePrefix("v").substringBefore('-').split('.')
       val nums = core.map { it.toIntOrNull() ?: 0 }
-      if (nums.size == 3) nums[0] * 10_000 + nums[1] * 100 + nums[2] else 20700
+      if (nums.size == 3) nums[0] * 10_000 + nums[1] * 100 + nums[2] else 20800
     }
 val mpBuildRunId = buildEnv("MP_BUILD_RUN_ID", "0").toLongOrNull() ?: 0L
 val mpBuildSha = buildEnv("MP_BUILD_SHA", "")

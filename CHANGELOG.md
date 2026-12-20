@@ -2,7 +2,7 @@
 
 Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, major só quebrando contrato; sem pular número nas releases).
 
-## Não lançado (mirando v2.8.0, sem bump ainda)
+## v2.8.0 (em desenvolvimento, ainda não publicada)
 
 - Janela nativa com barra de título própria e transparente estilo
   apps modernos/Microsoft: logo + nome, minimizar/maximizar/fechar

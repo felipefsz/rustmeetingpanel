@@ -118,7 +118,7 @@ sobe versão.
 - [~] Janela desktop nativa em Rust sem WebView (`docs/APP-RUST-PLAN.md`):
       Fases 1a/1b feitas atrás de flag (`--supervisor`/`--native`,
       feature `native`), com paridade total do /app web na janela
-      (4 abas, 2026-12-19), mirando v2.8.0 sem bump ainda; falta prova
+      (4 abas, 2026-12-19), v2.8.0 em desenvolvimento (bump feito, sem publicar); falta prova
       no Windows (bandeja/NVDA/update com supervisor) e o controle de
       reunião nativo (Fases 2–4).
       Remote nativo sem WebKit (APK Android) é desenho futuro no mesmo doc.
