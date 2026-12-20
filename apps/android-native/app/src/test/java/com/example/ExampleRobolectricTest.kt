@@ -2,7 +2,7 @@ package com.example
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -28,10 +28,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp")
+// Compose 1.11 (BOM 2026.06.01) desenha Canvas/ícones vetoriais/elevations que
+// o modo LEGACY do Robolectric simula com shadows incompletos (no-op ou
+// método nativo sem shadow); NATIVE usa o pipeline gráfico real do Android.
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ExampleRobolectricTest {
 
   @get:Rule val composeTestRule = createComposeRule()
@@ -167,11 +172,17 @@ class ExampleRobolectricTest {
     }
 
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("scan_qr_button").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("target_input").performTextReplacement("8.8.8.8")
+    // performScrollTo antes de assert/click: a altura do conteúdo rolável
+    // varia com métricas de fonte/densidade do Robolectric; o assert de
+    // exibição continua o mesmo depois de trazer o nó para a viewport.
+    composeTestRule.onNodeWithTag("scan_qr_button").performScrollTo().assertIsDisplayed()
+    composeTestRule
+      .onNodeWithTag("target_input")
+      .performScrollTo()
+      .performTextReplacement("8.8.8.8")
     composeTestRule.onNodeWithTag("connection_message").assertDoesNotExist()
 
-    composeTestRule.onNodeWithTag("connect_button").performClick()
+    composeTestRule.onNodeWithTag("connect_button").performScrollTo().performClick()
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag("connection_message").performScrollTo().assertIsDisplayed()

@@ -111,7 +111,14 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      // Robolectric (SDK 36) + Compose + icons-extended estouram o heap
+      // padrão de 512m do worker de teste no CI (OOM/morte do worker).
+      all { it.maxHeapSize = "2g" }
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
@@ -159,6 +166,11 @@ dependencies {
 
   testImplementation(platform(libs.androidx.compose.bom))
   testImplementation(libs.androidx.compose.ui.test.junit4)
+  // Host tests (Robolectric) também precisam da ComponentActivity do
+  // ui-test-manifest no manifest que o Robolectric lê; só em
+  // debugImplementation ela entra no APK debug, não no classpath/manifest
+  // de teste de forma garantida em todas as variantes.
+  testImplementation(libs.androidx.compose.ui.test.manifest)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
   testImplementation(libs.junit)
