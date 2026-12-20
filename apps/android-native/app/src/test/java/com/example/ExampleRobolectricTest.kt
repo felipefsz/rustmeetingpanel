@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
@@ -27,9 +28,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], qualifiers = "w411dp-h891dp")
 class ExampleRobolectricTest {
 
   @get:Rule val composeTestRule = createComposeRule()
@@ -172,7 +174,7 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("connect_button").performClick()
     composeTestRule.waitForIdle()
 
-    composeTestRule.onNodeWithTag("connection_message").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("connection_message").performScrollTo().assertIsDisplayed()
     composeTestRule
       .onNodeWithText("Endereço inválido. Use o QR ou um IP privado na rede local (ex.: 192.168.0.10).")
       .assertIsDisplayed()
@@ -186,7 +188,7 @@ class ExampleRobolectricTest {
     val viewModel = MainViewModel(prefs, prober, FakeCookieStore())
 
     viewModel.handleDeepLink("meetingpanel://pair?host=192.168.0.10&token=secret_one_time_token")
-    composeTestRule.waitForIdle()
+    ShadowLooper.idleMainLooper()
 
     val state = viewModel.uiState.value
     assertEquals(
@@ -209,7 +211,7 @@ class ExampleRobolectricTest {
 
     assertFalse(viewModel.uiState.value.keepScreenOn)
     viewModel.setKeepScreenOn(true)
-    composeTestRule.waitForIdle()
+    ShadowLooper.idleMainLooper()
     assertTrue(viewModel.uiState.value.keepScreenOn)
   }
 }
