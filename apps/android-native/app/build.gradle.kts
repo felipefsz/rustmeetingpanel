@@ -225,3 +225,36 @@ tasks.withType<Test>().configureEach {
     exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
   }
 }
+
+// Falha do assembleRelease (R8/lint) também vira anotação: lê os relatórios
+// que o AGP deixa em build/ (missing_rules, lint, mapping) sem abrir o log.
+val reportAndroidReleaseFailure by tasks.registering {
+  val buildDir = layout.buildDirectory
+  doLast {
+    val root = buildDir.get().asFile
+    val candidates = listOf(
+      "outputs/mapping/release/missing_rules.txt",
+      "outputs/mapping/release/configuration.txt",
+      "reports/lint-results-release.txt",
+      "intermediates/lint_vital_report_lintModel/release/lintVitalRelease/lint-results-release.txt",
+    )
+    var found = false
+    candidates.forEach { rel ->
+      val f = root.resolve(rel)
+      if (f.exists() && f.length() > 0) {
+        found = true
+        f.readLines().filter { it.isNotBlank() }.take(15).forEach { line ->
+          println("::error title=Release Android falhou ($rel)::${line.take(400)}")
+        }
+      }
+    }
+    if (!found) {
+      val recent = root.walkTopDown().filter { it.isFile }
+        .sortedByDescending { it.lastModified() }.take(10)
+        .joinToString(", ") { it.relativeTo(root).path }
+      println("::error title=Release Android falhou::sem relatório R8/lint; arquivos recentes: $recent")
+    }
+  }
+}
+tasks.matching { it.name in setOf("assembleRelease", "lintVitalRelease", "minifyReleaseWithR8") }
+  .configureEach { finalizedBy(reportAndroidReleaseFailure) }
