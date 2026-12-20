@@ -83,15 +83,17 @@ import com.example.ui.theme.LocalMeetingPanelColors
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.android.gms.common.moduleinstall.ModuleInstall
+import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
 import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Leitor de QR Code 100% offline (CameraX + ML Kit oficial BUNDLED:
- * com.google.mlkit:barcode-scanning, modelo dentro do APK). Sem download
- * async nem Play Services — funciona sideload/sem rede/sem conta Google.
- * Nenhuma imagem ou conteúdo lido sai do aparelho.
+ * Leitor de QR (CameraX + ML Kit oficial via Play Services: modelo
+ * fora do APK, que era ~21 MB mais pesado bundled). O módulo é pedido
+ * na abertura (ModuleInstall) com aviso visível se indisponível — o
+ * plano B é colar o link do QR. Nenhuma imagem sai do aparelho.
  */
 @Composable
 fun QrScannerScreen(
@@ -115,6 +117,29 @@ fun QrScannerScreen(
   var cameraError by remember { mutableStateOf<String?>(null) }
   var cameraAttempt by remember { mutableStateOf(0) }
   var cameraRef by remember { mutableStateOf<Camera?>(null) }
+  var moduleReady by remember { mutableStateOf(false) }
+  var moduleFailed by remember { mutableStateOf(false) }
+
+  // ML Kit via Play Services: garante o módulo antes de ler (sem
+  // silêncio: preparando/falha aparecem na tela, link colado é plano B).
+  LaunchedEffect(Unit) {
+    val scannerApi = BarcodeScanning.getClient(
+      BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+    )
+    val client = ModuleInstall.getClient(context)
+    client.areModulesAvailable(scannerApi)
+      .addOnSuccessListener { resp ->
+        if (resp.areModulesAvailable()) {
+          moduleReady = true
+        } else {
+          val req = ModuleInstallRequest.newBuilder().addApi(scannerApi).build()
+          client.installModules(req)
+            .addOnSuccessListener { moduleReady = true }
+            .addOnFailureListener { moduleFailed = true }
+        }
+      }
+      .addOnFailureListener { moduleFailed = true }
+  }
 
   val permissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -327,7 +352,9 @@ fun QrScannerScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        (cameraError ?: invalidQrMessage)?.let { err ->
+        (cameraError ?: invalidQrMessage
+          ?: if (moduleFailed) context.getString(R.string.err_qr_camera)
+          else if (!moduleReady) context.getString(R.string.qr_preparing) else null)?.let { err ->
           Surface(
             color = ext.wine,
             shape = MaterialTheme.shapes.small,
@@ -480,8 +507,8 @@ private fun OnDeviceCameraPreview(
                     }
                   }
                   .addOnFailureListener(mainExecutor) {
-                    // Bundled não baixa modelo: falha repetida é problema
-                    // real — banner visível + tentar novamente, nunca silêncio.
+                    // Falha repetida (módulo/câmera) — banner visível +
+                    // tentar novamente, nunca silêncio.
                     if (++consecutiveFailures >= 3 && !consumed.get()) onCameraError()
                   }
                   .addOnCompleteListener {

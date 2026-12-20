@@ -103,6 +103,7 @@
 
     <!-- Leitor de QR -->
     <string name="qr_title">Escanear QR do PC</string>
+    <string name="qr_preparing">Preparando o leitor de QR (Google Play Services)… Se não abrir, cole o link do QR.</string>
     <string name="qr_hint">Aponte a câmera para o QR Code na tela do Meeting Panel no PC. A leitura é feita localmente no aparelho.</string>
     <string name="qr_permission_title">Permissão de câmera necessária</string>
     <string name="qr_permission_body">A câmera é usada apenas para ler o QR Code de pareamento localmente, sem enviar imagens.</string>

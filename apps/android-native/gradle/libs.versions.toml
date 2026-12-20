@@ -24,7 +24,7 @@ cameraCore = "1.5.0"
 okhttp = "4.10.0"
 datastorePreferences = "1.1.7"
 robolectric = "4.16.1"
-mlkitBarcodeScanning = "17.3.0"
+mlkitBarcodeScanning = "18.3.1"
 fragmentKtx = "1.8.9"
 coreSplashscreen = "1.0.1"
 biometric = "1.1.0"
@@ -60,11 +60,11 @@ androidx-camera-core = { group = "androidx.camera", name = "camera-core", versio
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastorePreferences" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
-# QR offline: ML Kit OFICIAL BUNDLED (modelo dentro do APK, sem download
-# async nem Play Services — funciona sideload/offline). NÃO trocar pela
-# variante play-services-mlkit-*: ela baixa o modelo depois e o QR quebra
-# em silêncio sem ele. Bundled não precisa da meta-data DEPENDENCIES.
-mlkit-barcode-scanning = { group = "com.google.mlkit", name = "barcode-scanning", version.ref = "mlkitBarcodeScanning" }
+# QR: ML Kit OFICIAL via Play Services (modelo fora do APK: bundled
+# pesava ~21 MB). A tela do QR pede a instalação do módulo
+# (ModuleInstall) e avisa se indisponível — nunca quebra em silêncio;
+# meta-data DEPENDENCIES no manifest baixa na instalação quando possível.
+mlkit-barcode-scanning = { group = "com.google.android.gms", name = "play-services-mlkit-barcode-scanning", version.ref = "mlkitBarcodeScanning" }
 # Sem navigation-compose, o fragment transitivo caía p/ 1.2.5 (via biometric);
 # pin moderno p/ FragmentActivity/biometria não regredirem.
 androidx-fragment-ktx = { group = "androidx.fragment", name = "fragment-ktx", version.ref = "fragmentKtx" }

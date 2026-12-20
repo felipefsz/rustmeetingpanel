@@ -110,6 +110,7 @@ import com.example.network.RemoteConnection
 import com.example.network.TargetResolver
 import com.example.system.LiveTimerService
 import com.example.ui.theme.LocalMeetingPanelColors
+import com.example.ui.theme.PanelRadius
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -390,7 +391,7 @@ fun RemoteNativeScreen(
             tween(QUICK, easing = Ease), label = "rail",
           )
           Column(
-            Modifier.width(80.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
+            Modifier.width(80.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(PanelRadius.card))
               .background(bg).combinedClickable { tab = t }.padding(vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
           ) {
@@ -476,13 +477,13 @@ fun RemoteNativeScreen(
           ) {
             Text(error!!, style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(16.dp))
-            Button(onClick = onScanNewQr, shape = RoundedCornerShape(12.dp)) {
+            Button(onClick = onScanNewQr, shape = RoundedCornerShape(PanelRadius.button)) {
               Icon(Icons.Rounded.QrCodeScanner, null)
               Spacer(Modifier.width(8.dp))
               Text("Ler novo QR")
             }
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = onChangePc, shape = RoundedCornerShape(12.dp)) {
+            OutlinedButton(onClick = onChangePc, shape = RoundedCornerShape(PanelRadius.button)) {
               Text("Trocar PC")
             }
           }
@@ -499,7 +500,7 @@ fun RemoteNativeScreen(
                   label = "skeleton",
                 )
               Card(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(PanelRadius.card),
                 colors =
                   CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant
@@ -541,7 +542,7 @@ fun RemoteNativeScreen(
         exit = fadeOut(tween(QUICK, easing = Ease)),
       ) {
         Surface(
-          shape = RoundedCornerShape(12.dp),
+          shape = RoundedCornerShape(PanelRadius.button),
           color = MaterialTheme.colorScheme.inverseSurface,
           shadowElevation = 6.dp,
         ) {
@@ -621,7 +622,7 @@ private fun PrimaryAction(label: String, sub: String, enabled: Boolean, onClick:
   Button(
     onClick = onClick,
     enabled = enabled,
-    shape = RoundedCornerShape(12.dp),
+    shape = RoundedCornerShape(PanelRadius.button),
     modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
   ) {
     Column(Modifier.weight(1f)) {
@@ -782,7 +783,7 @@ private fun HomeTab(s: RemoteState, canOperate: Boolean, post: Poster, goTab: (N
     item {
       // Card "agora": o que está no ar, sem mentir estado.
       Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(PanelRadius.card),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, ext.hairline),
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -854,25 +855,25 @@ private fun HomeTab(s: RemoteState, canOperate: Boolean, post: Poster, goTab: (N
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton(
             onClick = { post("/api/action", sceneBody("timer"), "Temporizador no ar") },
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.weight(1.5f).heightIn(min = 48.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
           ) { Text("Temporizador", maxLines = 1, fontSize = 13.sp) }
           OutlinedButton(
             onClick = { post("/api/action", sceneBody("qr"), "QR no ar") },
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
           ) { Text("QR") }
           OutlinedButton(
             onClick = { post("/api/action", sceneBody("hide"), "Ocultado") },
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
           ) { Text("Ocultar") }
         }
       }
     } else {
       item {
-        Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
+        Card(shape = RoundedCornerShape(PanelRadius.card), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
           Text(
             "Somente leitura neste aparelho — peça o papel de operação no PC para controlar.",
             Modifier.padding(16.dp),
@@ -885,7 +886,7 @@ private fun HomeTab(s: RemoteState, canOperate: Boolean, post: Poster, goTab: (N
     item {
       OutlinedButton(
         onClick = { goTab(NativeTab.TIMELINE) },
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(PanelRadius.button),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
       ) { Text("Ver linha do tempo") }
       Spacer(Modifier.height(16.dp))
@@ -915,7 +916,7 @@ private fun TimerCard(s: RemoteState, canOperate: Boolean, post: Poster) {
         else -> fmt((t.remainingSeconds - if (t.isRunning) tick / 4 else 0).coerceAtLeast(0))
       }
     }
-  Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
+  Card(shape = RoundedCornerShape(PanelRadius.card), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
       Text(
         if (t.displayMode == "stopwatch") "CRONÔMETRO" else "TEMPORIZADOR",
@@ -968,7 +969,7 @@ private fun TimerCard(s: RemoteState, canOperate: Boolean, post: Poster) {
                 null,
               )
             },
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp),
           ) { Text("−1m", maxLines = 1, fontSize = 13.sp) }
@@ -980,7 +981,7 @@ private fun TimerCard(s: RemoteState, canOperate: Boolean, post: Poster) {
                 null,
               )
             },
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.heightIn(min = 48.dp),
           ) {
             Icon(if (t.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
@@ -994,13 +995,13 @@ private fun TimerCard(s: RemoteState, canOperate: Boolean, post: Poster) {
                 null,
               )
             },
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp),
           ) { Text("+1m", maxLines = 1, fontSize = 13.sp) }
           OutlinedButton(
             onClick = { post("/api/timer", JSONObject().put("action", "reset"), null) },
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp),
           ) { Text("Zerar", maxLines = 1, fontSize = 13.sp) }
@@ -1035,7 +1036,7 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster) {
   val haptics = LocalHapticFeedback.current
   var editing by remember { mutableIntStateOf(-1) }
   val slots = s.overlay.speakers.take(s.settings.speakerSlotCount.coerceIn(1, 4))
-  Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
+  Card(shape = RoundedCornerShape(PanelRadius.card), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Text(
         "LOWER THIRDS",
@@ -1115,7 +1116,7 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster) {
               "Lower thirds ocultadas",
             )
           },
-          shape = RoundedCornerShape(12.dp),
+          shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.heightIn(min = 48.dp),
         ) { Text("Ocultar todas") }
       }
@@ -1165,7 +1166,7 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster) {
             )
             editing = -1
           },
-          shape = RoundedCornerShape(12.dp),
+          shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) { Text("Salvar") }
       }
@@ -1203,7 +1204,7 @@ private fun TimelineTab(s: RemoteState, canOperate: Boolean, post: Poster) {
           label = "seg",
         )
       Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(PanelRadius.card),
         colors = CardDefaults.cardColors(containerColor = bg),
         border =
           when {
@@ -1263,6 +1264,20 @@ private fun TimelineTab(s: RemoteState, canOperate: Boolean, post: Poster) {
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // Barra proporcional à duração planejada (relativa à maior).
+            val maxDur = tl.schedule.maxOfOrNull { it.durationSeconds } ?: 0
+            if (seg.durationKnown && maxDur > 0) {
+              Spacer(Modifier.height(6.dp))
+              Box(
+                Modifier.fillMaxWidth((seg.durationSeconds.toFloat() / maxDur).coerceIn(0.04f, 1f))
+                  .height(4.dp)
+                  .background(
+                    if (done) sectionColor(seg.sectionKey, ext).copy(alpha = 0.35f)
+                    else sectionColor(seg.sectionKey, ext),
+                    RoundedCornerShape(PanelRadius.pill),
+                  )
+              )
+            }
           }
           if (active) Icon(Icons.Rounded.Check, null, tint = ext.tealAccent, modifier = Modifier.padding(end = 16.dp))
         }
@@ -1367,7 +1382,7 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       items(songs, key = { it.id + it.occurrence }) { song ->
-        Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
+        Card(shape = RoundedCornerShape(PanelRadius.card), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
           Row(
             Modifier.padding(12.dp).heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1399,7 +1414,7 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
                     song.title,
                   )
                 },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(PanelRadius.button),
                 modifier = Modifier.heightIn(min = 48.dp),
               ) { Text("Tocar") }
             }
@@ -1419,7 +1434,7 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
           video.url.isNotBlank() &&
             (video.sourceId == item.sourceId || video.sourceId == item.id)
         Card(
-          shape = RoundedCornerShape(16.dp),
+          shape = RoundedCornerShape(PanelRadius.card),
           colors = CardDefaults.cardColors(containerColor = if (selectedKey == item.key && !onAir) ext.tealAccent.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surface), border = when { onAir -> BorderStroke(2.dp, ext.tealAccent); selectedKey == item.key -> BorderStroke(2.dp, ext.tealAccent.copy(alpha = 0.55f)); else -> BorderStroke(1.dp, ext.hairline) },
           modifier =
             Modifier.combinedClickable(
@@ -1428,11 +1443,10 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
             ),
         ) {
           Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(
-              if (item.isImage) Icons.Rounded.Image else Icons.Rounded.PlayArrow,
-              null,
-              tint = ext.tealAccent,
-            )
+            Box(
+              Modifier.fillMaxWidth().height(72.dp)
+                .background(Color.Black, RoundedCornerShape(PanelRadius.floating))
+            ) { MediaPreviewImage(host, item) }
             Text(
               item.title.ifBlank { item.name },
               fontWeight = FontWeight.Bold,
@@ -1461,7 +1475,7 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
       }
     }
     if (video.url.isNotBlank()) {
-      Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+      Card(shape = RoundedCornerShape(PanelRadius.card), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Column(Modifier.padding(12.dp)) {
           Text(video.title.ifBlank { "Mídia no ar" }, fontWeight = FontWeight.Bold, maxLines = 1)
           Text(
@@ -1490,7 +1504,7 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
                     null,
                   )
                 },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(PanelRadius.button),
                 modifier = Modifier.heightIn(min = 48.dp),
               ) { Text("−10s") }
               Button(
@@ -1504,7 +1518,7 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
                     null,
                   )
                 },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(PanelRadius.button),
                 modifier = Modifier.heightIn(min = 48.dp),
               ) {
                 Icon(if (video.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
@@ -1521,7 +1535,7 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
                     null,
                   )
                 },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(PanelRadius.button),
                 modifier = Modifier.heightIn(min = 48.dp),
               ) { Text("+15s") }
               OutlinedButton(
@@ -1532,7 +1546,7 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
                     "Mídia ocultada",
                   )
                 },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(PanelRadius.button),
                 modifier = Modifier.heightIn(min = 48.dp),
               ) { Icon(Icons.Rounded.Stop, "Parar") }
             }
@@ -1545,7 +1559,7 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
       val selOnAir =
         video.url.isNotBlank() && (video.sourceId == sel.sourceId || video.sourceId == sel.id)
       Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(PanelRadius.card),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, ext.hairline),
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).animateContentSize(tween(STANDARD, easing = Ease))
@@ -1617,7 +1631,7 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
               )
             }
           },
-          shape = RoundedCornerShape(12.dp),
+          shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.weight(1f).heightIn(min = 48.dp),
         ) { Text(if (onAir) "Ocultar" else if (video.url.isNotBlank()) "Atualizar" else "Exibir") }
         OutlinedButton(
@@ -1633,12 +1647,12 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
               null,
             )
           },
-          shape = RoundedCornerShape(12.dp),
+          shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.weight(1f).heightIn(min = 48.dp),
         ) { Text(if (onAir && video.showTitle) "Título visível" else "Exibir título") }
         OutlinedButton(
           onClick = { details = selected },
-          shape = RoundedCornerShape(12.dp),
+          shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.heightIn(min = 48.dp),
         ) { Text("Detalhes") }
       }
@@ -1655,6 +1669,10 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
           style = MaterialTheme.typography.labelMedium,
           fontWeight = FontWeight.Bold,
         )
+        Box(
+          Modifier.fillMaxWidth().height(180.dp)
+            .background(Color.Black, RoundedCornerShape(PanelRadius.card))
+        ) { MediaPreviewImage(host, item) }
         Text(item.title.ifBlank { item.name }, style = MaterialTheme.typography.titleLarge)
         if (item.partTitle.isNotBlank()) Text(item.partTitle)
         Text(if (item.available) "Cópia local pronta" else "Só online — sem cópia local")
@@ -1675,7 +1693,7 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
               )
               details = null
             },
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
           ) { Text(if (video.url.isNotBlank()) "Atualizar no OBS" else "Exibir no OBS") }
           OutlinedButton(
@@ -1692,7 +1710,7 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
               )
               details = null
             },
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
           ) { Text("Exibir título") }
         }
@@ -1721,7 +1739,7 @@ private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
           val isSelected = part.id == s.overlay.selectedPartId
           val isActive = partOnAir && part.id == s.overlay.activePartId
           Card(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(PanelRadius.card),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             border =
               when {
@@ -1787,7 +1805,7 @@ private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
             }
           },
           enabled = idx > 0,
-          shape = RoundedCornerShape(12.dp),
+          shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.heightIn(min = 48.dp),
         ) { Text("Anterior") }
         Button(
@@ -1798,7 +1816,7 @@ private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
               post("/api/action", sceneBody("part", selected.id), "Parte no ar: ${selected.title}")
             }
           },
-          shape = RoundedCornerShape(12.dp),
+          shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.weight(1f).heightIn(min = 48.dp),
         ) {
           Text(
@@ -1816,7 +1834,7 @@ private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
             }
           },
           enabled = idx in 0 until program.lastIndex,
-          shape = RoundedCornerShape(12.dp),
+          shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.heightIn(min = 48.dp),
         ) { Text("Próxima") }
       }
@@ -1838,7 +1856,7 @@ private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
               post("/api/action", sceneBody("part", part.id), "Parte no ar: ${part.title}")
               details = null
             },
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
           ) { Text(if (partOnAir) "Atualizar parte" else "Exibir parte") }
           OutlinedButton(
@@ -1846,7 +1864,7 @@ private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
               post("/api/action", JSONObject().putAll("action" to "select", "partId" to part.id), null)
               details = null
             },
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
           ) { Text("Só selecionar") }
         }
@@ -1872,7 +1890,7 @@ private fun MoreTab(
   ) {
     item { SectionTitle("Nesta sessão") }
     item {
-      Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
+      Card(shape = RoundedCornerShape(PanelRadius.card), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
           Text("PC: $host")
           Text("Reunião: ${s.meeting?.label.orEmpty()}")
@@ -1889,7 +1907,7 @@ private fun MoreTab(
       }
     }
     item {
-      Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
+      Card(shape = RoundedCornerShape(PanelRadius.card), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
         Row(
           Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
@@ -1909,7 +1927,7 @@ private fun MoreTab(
     item { SectionTitle("Congregação") }
     item {
       var confirmSwitch by remember { mutableStateOf<com.example.core.RemoteProfile?>(null) }
-      Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
+      Card(shape = RoundedCornerShape(PanelRadius.card), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 4.dp)) {
           if (s.profiles.isEmpty()) {
             Text("Nenhuma congregação carregada.", Modifier.padding(16.dp))
@@ -1977,7 +1995,7 @@ private fun MoreTab(
     item {
       OutlinedButton(
         onClick = onScanNewQr,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(PanelRadius.button),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
       ) {
         Icon(Icons.Rounded.QrCodeScanner, null)
@@ -1988,7 +2006,7 @@ private fun MoreTab(
     item {
       OutlinedButton(
         onClick = onChangePc,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(PanelRadius.button),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
       ) { Text("Trocar de PC") }
       Spacer(Modifier.height(16.dp))

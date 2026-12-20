@@ -71,6 +71,10 @@ android {
     versionName = mpVersionName
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    // Só PT/EN (idiomas do projeto): corta recursos de libs em dezenas
+    // de locales. ABIs de celular/tablet reais (sem x86 de emulador).
+    resConfigs("pt", "en")
+    ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
 
     buildConfigField("String", "MP_VERSION_NAME", "\"$mpVersionName\"")
     buildConfigField("long", "MP_BUILD_RUN_ID", "${mpBuildRunId}L")
@@ -95,7 +99,7 @@ android {
       // (Compose/CameraX/serialization) trazem consumer rules próprias.
       isMinifyEnabled = true
       isShrinkResources = true
-      isCrunchPngs = false
+      isCrunchPngs = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig =
         if (hasReleaseSigning) {

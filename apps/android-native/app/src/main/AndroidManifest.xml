@@ -26,7 +26,10 @@
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.MeetingPanel.Starting">
-        <!-- QR: ML Kit bundled (modelo no APK, offline/sideload; sem meta-data DEPENDENCIES). -->
+        <!-- QR: ML Kit via Play Services; baixa o módulo na instalação. -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="barcode" />
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden"

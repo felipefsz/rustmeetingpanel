@@ -42,3 +42,7 @@ val WineSoftDark = Color(0xFF452827)
 val OnlineGreen = Color(0xFF6F9A7A) // --green do painel
 val OnlineGreenDark = Color(0xFF7FC79B) // --ok dark do mobile-kit
 val ConnectingAmber = Color(0xFFB98A3E) // --amber do painel
+// Dark: variantes claras p/ texto/régua sobre superfície escura (AA);
+// as cores de seção puras ficam p/ preenchimento. Paleta preservada.
+val MinistryGoldDark = Color(0xFFD9A441)
+val LifeWineDark = Color(0xFFCE9F9D) // --danger-text dark do mobile-kit

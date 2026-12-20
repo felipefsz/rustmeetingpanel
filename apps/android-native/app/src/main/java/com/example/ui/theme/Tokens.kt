@@ -40,4 +40,6 @@ object PanelRadius {
   val floating = 8.dp
   val dialog = 12.dp
   val pill = 999.dp
+  val card = 16.dp
+  val button = 12.dp
 }
