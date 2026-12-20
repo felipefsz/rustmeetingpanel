@@ -134,7 +134,7 @@ jobs:
       # Sem gradle-wrapper.jar no repo: Gradle instalado pela action,
       # na versão do gradle-wrapper.properties.
       - name: gradlew executável
-        run: chmod +x apps/android-native/gradlew
+        run: chmod +x ./gradlew
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: "9.3.1"
