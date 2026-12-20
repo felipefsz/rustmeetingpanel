@@ -1,7 +1,7 @@
 "use strict";
-// Week switch/refresh: full-page Astryx skeleton (header, week bar,
-// summary, timeline, program, media — text and button shapes),
-// replacing the page content like large sites.
+// Week switch/refresh: Astryx skeleton only for the content that
+// changes (summary, timeline, program, media — text/button shapes).
+// Nav/topbar and week toolbar do not change: real and functional.
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
@@ -16,6 +16,11 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const current = await (await context.request.get(`${base}/api/state`)).json();
+    // Empty local storage has no week yet; seed one so the panel renders.
+    if (!current.meeting) {
+      current.meeting = JSON.parse(require("node:fs").readFileSync(
+        require("node:path").join(__dirname, "..", "seed", "week-2026-36.json"), "utf8"));
+    }
     current.startup = { status: "ready", progress: 100, message: "" };
     if (current.overlay) current.overlay.visible = false;
     let releaseRefresh;
@@ -34,10 +39,20 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
     await page.waitForSelector(".page-skeleton.is-visible");
     const info = await page.evaluate(() => {
       const root = document.querySelector(".page-skeleton");
-      const rect = root.getBoundingClientRect();
+      const header = document.querySelector(".app-header");
+      const toolbar = document.querySelector(".meeting-toolbar");
+      const visible = (el) => !!el && getComputedStyle(el).display !== "none" &&
+        el.getBoundingClientRect().height > 0;
       return {
         layerHidden: document.querySelector("#loadingLayer").hidden,
-        coversViewport: rect.width >= innerWidth && rect.height >= innerHeight,
+        headerVisible: visible(header),
+        toolbarVisible: visible(toolbar),
+        headerTitle: header.querySelector("h1")?.textContent || "",
+        skeletonBelowToolbar: root.getBoundingClientRect().top >=
+          toolbar.getBoundingClientRect().bottom - 1,
+        noSkeletonHeader: !root.querySelector(".page-skeleton-header, .page-skeleton-weekbar"),
+        oldContentHidden: getComputedStyle(document.querySelector(".meeting-summary")).display === "none",
+        shellInert: document.querySelector(".app-shell").inert,
         shapes: root.querySelectorAll(".ui-skeleton").length,
         buttons: root.querySelectorAll(".page-skeleton-button").length,
         texts: root.querySelectorAll(".ui-skeleton-text").length,
@@ -48,7 +63,14 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
       };
     });
     assert.equal(info.layerHidden, true, "old loading layer stays hidden on week switch");
-    assert.ok(info.coversViewport, "skeleton replaces the whole page");
+    assert.ok(info.headerVisible && info.toolbarVisible, "nav/topbar and toolbar stay real");
+    assert.ok(info.headerTitle.length > 0, "real header title, not a skeleton shape");
+    assert.ok(info.skeletonBelowToolbar && info.noSkeletonHeader, "skeleton only below the nav");
+    assert.ok(info.oldContentHidden, "old week content hidden behind skeleton");
+    assert.equal(info.shellInert, false, "header stays operable during load");
+    await page.click("#openSearch");
+    await page.waitForFunction(() => document.querySelector("#commandPaletteDialog")?.open);
+    await page.keyboard.press("Escape");
     assert.ok(info.shapes >= 30, `text/button/card shapes across the page: ${info.shapes}`);
     assert.ok(info.buttons >= 8 && info.texts >= 10, "buttons and texts are skeleton too");
     assert.ok(info.cards >= 4, "summary/timeline/program/media cards");

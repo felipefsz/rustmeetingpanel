@@ -9,11 +9,10 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
   nativa do slider pintava de ponta a ponta porque a regra que a
   desligava juntava pseudos -webkit-/-moz- na mesma lista e era
   inválida; regras separadas, provado pixel a pixel.
-- Troca de semana/reunião e abertura do painel ganham skeleton de
-  página inteira no padrão Astryx: cabeçalho, barra da semana,
-  resumo, timeline, programa e mídias com formas de texto e botão
-  substituindo o conteúdo enquanto carrega, como nos sites grandes
-  (antes era só dentro dos cards). Um anúncio educado no leitor de
+- Troca de semana/reunião e abertura do painel ganham skeleton no
+  padrão Astryx só no conteúdo que muda (resumo, timeline, programa
+  e mídias, com formas de texto e botão); nav/topbar e barra da
+  semana ficam reais e funcionais. Um anúncio educado no leitor de
   tela, claro/escuro/mobile, sem bounce.
 
 - Overlay duplicado deixa de passar como pronto: com 2+ overlays

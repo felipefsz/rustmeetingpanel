@@ -6634,44 +6634,32 @@ body:has(.week-picker[open]) #priorityHud .toast-region {
     #preflightDialog .modal-actions .control-help { grid-column: 1 / -1; }
     #preflightDialog .modal-actions .button { width: 100%; }
 }
-/* Troca de reunião/semana e abertura do painel: skeleton de página
-   inteira no padrão Astryx (.ui-skeleton), como nos sites grandes —
-   cabeçalho, barra da semana, resumo, timeline, programa e mídias,
-   com formas de texto e botão substituindo o conteúdo. Não é camada
-   opaca solta: replica o layout e o fundo da página. */
+/* Troca de reunião/semana e abertura do painel: skeleton no padrão
+   Astryx (.ui-skeleton) só do conteúdo que muda — resumo, timeline,
+   programa e mídias, com formas de texto e botão. A nav/topbar e a
+   barra da semana não mudam na troca: ficam reais e funcionais. */
 .page-skeleton {
-    position: fixed; z-index: 60; inset: 0; overflow: hidden;
-    background: var(--paper);
+    margin-top: 18px;
     opacity: 0; transition: opacity var(--motion-duration-standard, 220ms) ease;
+}
+/* Conteúdo da semana anterior sai de cena (sem operar por teclado/AT);
+   header e toolbar permanecem. */
+.app-shell.is-week-loading > :not(.app-header):not(.meeting-toolbar):not(.page-skeleton) {
+    display: none !important;
 }
 .page-skeleton.is-visible { opacity: 1; }
 .page-skeleton.is-leaving { opacity: 0; pointer-events: none; }
 .page-skeleton-inner {
-    --shell-pad-inline: clamp(18px, 3vw, 42px);
-    width: min(1260px, 100%); margin: 0 auto;
-    padding: 0 var(--shell-pad-inline) 38px;
+    padding-bottom: 38px;
     display: grid; grid-template-columns: minmax(0, 1fr);
     gap: 18px; align-content: start;
 }
 .page-skeleton-stack { display: grid; gap: 8px; align-content: start; min-width: 0; }
 .page-skeleton-stack.is-loose { gap: 12px; }
-.page-skeleton-header {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    height: 56px; min-height: 56px;
-    margin-inline: calc(-1 * var(--shell-pad-inline));
-    padding: 0 var(--shell-pad-inline);
-    border-bottom: 1px solid var(--line); background: var(--surface);
-}
-.page-skeleton-brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto; }
-.page-skeleton-logo { width: 28px; height: 28px; flex: none; }
-.page-skeleton-eyebrow { width: 110px; }
-.page-skeleton-h1 { width: min(220px, 44vw); height: 24px; }
 .page-skeleton-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .page-skeleton-button { width: 104px; height: 40px; border-radius: var(--ui-radius-element, 6px); }
 .page-skeleton-button.is-wide { width: 148px; }
 .page-skeleton-button.is-small { width: 44px; }
-.page-skeleton-weekbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.page-skeleton-week-label { flex: 1 1 180px; max-width: 320px; height: 16px; margin-right: auto; }
 .page-skeleton-card {
     border: 1px solid var(--line); background: var(--surface);
     padding: 22px clamp(18px, 3vw, 32px); display: grid; gap: 16px;
@@ -6711,24 +6699,14 @@ body:has(.week-picker[open]) #priorityHud .toast-region {
 .page-skeleton-thumb { min-height: 92px; }
 /* Uma animação só (pulse): sweep+pulse em ~56 formas fica agitado. */
 .page-skeleton .ui-skeleton::after { animation: none; background: none; }
-body.is-page-loading { overflow: hidden; }
 /* Toast informativo da semana anterior não compete com a carga. */
 body.is-page-loading .toast:not(.toast-error) { opacity: 0; pointer-events: none; }
 .page-skeleton.is-error .ui-skeleton { animation: none; opacity: .45; }
 @media (max-width: 760px) {
-    .page-skeleton-inner { --shell-pad-inline: 14px; }
-    .page-skeleton-header { height: 52px; min-height: 52px; }
-    .page-skeleton-header .page-skeleton-actions .page-skeleton-button:not(.is-wide) { display: none; }
     .page-skeleton-summary { grid-template-columns: minmax(0, 1fr); }
     .page-skeleton-cover { display: none; }
     .page-skeleton-media-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .page-skeleton-part .page-skeleton-button { width: 72px; }
-    .page-skeleton-eyebrow { display: none; }
-    .page-skeleton-h1 { width: min(150px, 38vw); }
-    .page-skeleton-header .page-skeleton-button.is-wide { width: 96px; }
-    .page-skeleton-week-label { flex-basis: 110px; }
-    .page-skeleton-weekbar .page-skeleton-button { width: 72px; }
-    .page-skeleton-weekbar .page-skeleton-button.is-small { width: 40px; }
 }
 body[data-motion="off"] .week-skeleton,
 body[data-motion="reduced"] .week-skeleton,

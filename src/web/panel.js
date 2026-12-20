@@ -911,11 +911,11 @@ function closeDialogsForFullscreen() {
     for (const disclosure of document.querySelectorAll("details[open]")) disclosure.open = false;
 }
 
-// Week/meeting switch and panel startup: full-page Astryx skeleton.
-// Like large sites, the whole page shape is replaced while loading —
-// header, week bar, summary, timeline, program and media, with text
-// and button shapes — instead of a loose opaque layer or card-only
-// placeholders. One polite status announces the load.
+// Week/meeting switch and panel startup: Astryx skeleton for the
+// content that changes (summary, timeline, program, media, with text
+// and button shapes). The nav/topbar and week toolbar do not change
+// on a week switch, so they stay real and functional above it.
+// One polite status announces the load.
 function skeletonShape(className) {
     const node = document.createElement("div");
     node.className = `ui-skeleton ${className}`;
@@ -931,7 +931,6 @@ function clearWeekSkeleton() {
     const shell = document.querySelector(".app-shell");
     shell?.classList.remove("is-week-loading");
     shell?.removeAttribute("aria-busy");
-    if (shell) shell.inert = false;
     document.body.classList.remove("is-page-loading");
     document.querySelector(".page-skeleton")?.remove();
     document.querySelector("#weekLoadingStatus")?.remove();
@@ -941,8 +940,8 @@ function showWeekSkeleton(title, message) {
     const shell = document.querySelector(".app-shell");
     shell?.classList.add("is-week-loading");
     shell?.setAttribute("aria-busy", "true");
-    // Keyboard/AT must not operate the old week behind the skeleton.
-    if (shell) shell.inert = true;
+    // Old-week content is display:none via .is-week-loading; the
+    // header/toolbar stay operable (they do not change with the week).
     document.body.classList.add("is-page-loading");
     const status = document.createElement("span");
     status.id = "weekLoadingStatus";
@@ -956,24 +955,6 @@ function showWeekSkeleton(title, message) {
     root.setAttribute("aria-hidden", "true");
     const page = document.createElement("div");
     page.className = "page-skeleton-inner";
-
-    // Header: logo, title lines, action buttons.
-    const header = document.createElement("div");
-    header.className = "page-skeleton-header";
-    const brand = skeletonRow("page-skeleton-brand", ["ui-skeleton-circle page-skeleton-logo"]);
-    const brandText = document.createElement("div");
-    brandText.className = "page-skeleton-stack";
-    brandText.append(skeletonShape("ui-skeleton-text page-skeleton-eyebrow"),
-        skeletonShape("page-skeleton-h1"));
-    brand.append(brandText);
-    header.append(brand, skeletonRow("page-skeleton-actions",
-        ["page-skeleton-button", "page-skeleton-button", "page-skeleton-button is-wide"]));
-    page.append(header);
-
-    // Week bar: label text + navigation buttons.
-    page.append(skeletonRow("page-skeleton-weekbar",
-        ["ui-skeleton-text page-skeleton-week-label", "page-skeleton-button is-small",
-         "page-skeleton-button", "page-skeleton-button is-small"]));
 
     // Summary card: label, title, description lines, buttons, cover.
     const summary = document.createElement("section");
@@ -1051,7 +1032,9 @@ function showWeekSkeleton(title, message) {
     page.append(media);
 
     root.append(page);
-    document.body.append(root);
+    const anchor = shell?.querySelector(".meeting-toolbar") || shell?.querySelector(".app-header");
+    if (anchor) anchor.after(root);
+    else document.body.append(root);
     requestAnimationFrame(() => root.classList.add("is-visible"));
 }
 
