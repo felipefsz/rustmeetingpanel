@@ -189,13 +189,18 @@ dependencies {
 
 // Falha de teste unitário vira anotação do CI (::error::), legível sem
 // abrir o log do job: nome do teste + primeira linha da exceção.
-gradle.buildFinished {
-  val resultsDir = layout.buildDirectory.dir("test-results/testDebugUnitTest").get().asFile
-  val files = resultsDir.listFiles { f -> f.name.startsWith("TEST-") && f.extension == "xml" }
-  if (files.isNullOrEmpty()) {
-    println("::error title=Teste Android falhou::sem XML de resultados (worker morreu antes de reportar?)")
-  }
-  files?.forEach { file ->
+// finalizedBy (não gradle.buildFinished): buildFinished é incompatível com
+// configuration-cache=true e a anotação nunca saía; finalizer roda mesmo
+// quando a task de teste falha.
+val reportAndroidTestFailures by tasks.registering {
+  val resultsDir = layout.buildDirectory.dir("test-results/testDebugUnitTest")
+  doLast {
+    val files = resultsDir.get().asFile
+      .listFiles { f -> f.name.startsWith("TEST-") && f.extension == "xml" }
+    if (files.isNullOrEmpty()) {
+      println("::error title=Teste Android falhou::sem XML de resultados (worker morreu antes de reportar?)")
+    }
+    files?.forEach { file ->
       val text = file.readText()
       Regex("""<testcase name="([^"]+)" classname="([^"]+)"[^>]*>(.*?)</testcase>""", RegexOption.DOT_MATCHES_ALL)
         .findAll(text)
@@ -210,11 +215,13 @@ gradle.buildFinished {
             println("::error title=Teste Android falhou::${tc.groupValues[2]}.${tc.groupValues[1]}: $msg")
           }
         }
-      if (!text.contains("<failure") && !text.contains("<error")) return@forEach
-      Regex("""<(?:failure|error) message="([^"]*)"""").findAll(text).forEach { f ->
-        val msg = f.groupValues[1].replace("&quot;", "\"").replace("&lt;", "<")
-          .replace("&gt;", ">").replace("&amp;", "&").lineSequence().firstOrNull().orEmpty().take(400)
-        println("::error title=Teste Android falhou (${file.name})::$msg")
-      }
     }
+  }
+}
+tasks.withType<Test>().configureEach {
+  finalizedBy(reportAndroidTestFailures)
+  testLogging {
+    events("failed")
+    exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+  }
 }
