@@ -4,6 +4,11 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Android: APK instalável sem secrets (assinado com a chave debug
+  padrão, artifact `meetingpanel-android-debug-signed`; com secrets,
+  a chave definitiva e o Alpha não mudam) e enxuto de 24,7 MB pra
+  ~3,5 MB: ML Kit de QR via Play Services (modelo baixado pelo
+  sistema, fora do APK) em vez de embutido.
 - Janela nativa com barra de título própria e transparente estilo
   apps modernos/Microsoft: logo + nome, minimizar/maximizar/fechar
   rentes ao canto (fechar no vinho da paleta), arrastar, duplo clique

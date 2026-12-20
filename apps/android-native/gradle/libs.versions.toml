@@ -25,7 +25,7 @@ cameraCore = "1.5.0"
 okhttp = "4.10.0"
 datastorePreferences = "1.1.7"
 robolectric = "4.16.1"
-mlkitBarcodeScanning = "17.3.0"
+playServicesMlkitBarcodeScanning = "18.3.1"
 coreSplashscreen = "1.0.1"
 biometric = "1.1.0"
 kotlinxSerializationJson = "1.8.0"
@@ -61,7 +61,9 @@ androidx-camera-core = { group = "androidx.camera", name = "camera-core", versio
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastorePreferences" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
-mlkit-barcode-scanning = { group = "com.google.mlkit", name = "barcode-scanning", version.ref = "mlkitBarcodeScanning" }
+# ML Kit via Play Services (modelo baixado pelo sistema, fora do APK):
+# a variante embutida custava ~21 MB de libs nativas/modelos no APK.
+play-services-mlkit-barcode-scanning = { group = "com.google.android.gms", name = "play-services-mlkit-barcode-scanning", version.ref = "playServicesMlkitBarcodeScanning" }
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
 androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
 androidx-compose-material3-window-size = { group = "androidx.compose.material3", name = "material3-window-size-class" }

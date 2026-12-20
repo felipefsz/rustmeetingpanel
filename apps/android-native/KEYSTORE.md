@@ -36,9 +36,11 @@ keytool -list -v -keystore "$HOME\meetingpanel-upload.jks" -alias upload
 ## 3. Ligar a build local (opcional)
 
 Copie `keystore.properties.example` para `keystore.properties` nesta pasta
-(ignorado pelo Git) e preencha caminho/senhas. Sem isso, `assembleRelease`
-sai **sem assinatura** (não instala) — por desenho, pra nunca assinar com
-chave errada em silêncio.
+(ignorado pelo Git) e preencha caminho/senhas. Sem isso (e sem os secrets
+no CI), `assembleRelease` sai assinado com a **chave debug padrão** do
+Android: instalável pra testar, artifact
+`meetingpanel-android-debug-signed`, mas **não** é o canal
+Alpha/oficial. Com secrets, a chave definitiva vence automaticamente.
 
 ## 4. CI (GitHub Actions) — contrato que o app espera
 
@@ -92,4 +94,5 @@ Ao abrir no Android Studio, commite o jar gerado (+ `gradlew.bat`) e aí
 
 APK assinado com a chave nova não atualiza por cima de build com outra
 assinatura (ex.: a do AI Studio/debug): desinstale a antiga, instale a
-nova, repareie uma vez. Daí em diante o self-update cuida.
+nova, repareie uma vez. Daí em diante o self-update cuida. O mesmo vale
+ao contrário: o APK debug assinado não atualiza por cima do oficial.

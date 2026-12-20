@@ -33,9 +33,12 @@ val mpBuildSha = buildEnv("MP_BUILD_SHA", "")
 val mpBuildSource = buildEnv("MP_BUILD_SOURCE", "stable")
 
 // Assinatura de release FORA do repo: keystore.properties local (ignorado
-// pelo Git) ou variáveis de ambiente do CI. Sem isso, o release sai sem
-// assinatura (não instalável) — nunca gerar/guardar chave no repo.
-// Passo a passo do Andrey em KEYSTORE.md.
+// pelo Git) ou variáveis de ambiente do CI. Sem secrets, o release usa a
+// chave DEBUG padrão do Android como fallback: instalável pra testar, mas
+// NÃO é o canal Alpha/oficial (outra assinatura; atualizar por cima de
+// build com chave diferente exige desinstalar uma vez). Com secrets, a
+// chave definitiva vence e o Alpha assinado não muda. Nunca gerar/guardar
+// chave no repo. Passo a passo do Andrey em KEYSTORE.md.
 val keystoreProps = Properties().apply {
   val f = rootProject.file("keystore.properties")
   if (f.exists()) f.inputStream().use { load(it) }
@@ -94,9 +97,12 @@ android {
       isShrinkResources = true
       isCrunchPngs = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      if (hasReleaseSigning) {
-        signingConfig = signingConfigs.getByName("release")
-      }
+      signingConfig =
+        if (hasReleaseSigning) {
+          signingConfigs.getByName("release")
+        } else {
+          signingConfigs.getByName("debug")
+        }
     }
     debug {
       // Chave debug padrão do Android (sem arquivo no repo).
@@ -161,7 +167,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.kotlinx.serialization.json)
-  implementation(libs.mlkit.barcode.scanning)
+  implementation(libs.play.services.mlkit.barcode.scanning)
   implementation(libs.okhttp)
 
   testImplementation(platform(libs.androidx.compose.bom))
