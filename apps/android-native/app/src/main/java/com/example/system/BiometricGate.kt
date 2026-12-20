@@ -12,10 +12,12 @@ object BiometricGate {
     BiometricManager.Authenticators.BIOMETRIC_STRONG or
       BiometricManager.Authenticators.DEVICE_CREDENTIAL
 
-  fun canAuthenticate(context: Context): Boolean {
-    val manager = BiometricManager.from(context)
-    return manager.canAuthenticate(ALLOWED_AUTHENTICATORS) == BiometricManager.BIOMETRIC_SUCCESS
-  }
+  fun canAuthenticate(context: Context): Boolean =
+    // Nunca derrubar a tela por biometria indisponível/quebrada no aparelho.
+    runCatching {
+      BiometricManager.from(context).canAuthenticate(ALLOWED_AUTHENTICATORS) ==
+        BiometricManager.BIOMETRIC_SUCCESS
+    }.getOrDefault(false)
 
   fun authenticate(
     activity: FragmentActivity,
