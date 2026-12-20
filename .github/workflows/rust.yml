@@ -75,7 +75,7 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Upload binary
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: meetingpanel-${{ matrix.os }}
           path: |
@@ -198,7 +198,7 @@ jobs:
         # Instalável pra testar; NÃO é o canal Alpha (esse exige a
         # chave definitiva dos secrets).
         if: steps.signing.outputs.signed != 'true'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: meetingpanel-android-debug-signed
           path: apps/android-native/meetingpanel-android-debug-signed.apk
@@ -211,7 +211,7 @@ jobs:
           steps.signing.outputs.signed == 'true' &&
           github.ref == 'refs/heads/main' &&
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: meetingpanel-android-latest
           path: apps/android-native/meetingpanel-android.apk
