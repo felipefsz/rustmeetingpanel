@@ -6607,63 +6607,102 @@ body:has(.week-picker[open]) #priorityHud .toast-region {
     #preflightDialog .modal-actions .control-help { grid-column: 1 / -1; }
     #preflightDialog .modal-actions .button { width: 100%; }
 }
-/* Troca de reunião/semana: skeleton dentro dos cards que vão mudar
-   (resumo, timeline, programa, mídia). Cabeçalho, barra da semana e
-   títulos dos cards ficam visíveis como contexto; nada cobre a tela.
-   Fundo opaco do próprio card: semana antiga não vaza atrás. */
-.has-week-skeleton { position: relative; }
-.week-skeleton {
-    position: absolute; z-index: 3; inset: 0;
-    padding: 14px clamp(16px, 2.5vw, 24px) 18px;
-    background: var(--surface);
+/* Troca de reunião/semana e abertura do painel: skeleton de página
+   inteira no padrão Astryx (.ui-skeleton), como nos sites grandes —
+   cabeçalho, barra da semana, resumo, timeline, programa e mídias,
+   com formas de texto e botão substituindo o conteúdo. Não é camada
+   opaca solta: replica o layout e o fundo da página. */
+.page-skeleton {
+    position: fixed; z-index: 60; inset: 0; overflow: hidden;
+    background: var(--paper);
     opacity: 0; transition: opacity var(--motion-duration-standard, 220ms) ease;
 }
-.week-skeleton.is-visible { opacity: 1; }
-.week-skeleton.is-leaving { opacity: 0; pointer-events: none; }
-.week-skeleton-bars { display: grid; gap: 10px; align-content: start; }
-.week-skeleton-summary {
-    display: grid; align-content: center; gap: 14px 28px;
-    grid-template-columns: minmax(0, 1fr) 176px;
+.page-skeleton.is-visible { opacity: 1; }
+.page-skeleton.is-leaving { opacity: 0; pointer-events: none; }
+.page-skeleton-inner {
+    --shell-pad-inline: clamp(18px, 3vw, 42px);
+    width: min(1260px, 100%); margin: 0 auto;
+    padding: 0 var(--shell-pad-inline) 38px;
+    display: grid; grid-template-columns: minmax(0, 1fr);
+    gap: 18px; align-content: start;
 }
-.week-skeleton-summary::after {
-    content: ""; grid-column: 2; grid-row: 1 / span 2; min-height: 150px;
-    border-radius: var(--ui-radius-element, 6px);
-    background: color-mix(in srgb, var(--ink) 9%, transparent);
-    animation: ui-skeleton-pulse var(--motion-duration-skeleton, 1400ms) ease-in-out infinite;
+.page-skeleton-stack { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.page-skeleton-stack.is-loose { gap: 12px; }
+.page-skeleton-header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    height: 56px; min-height: 56px;
+    margin-inline: calc(-1 * var(--shell-pad-inline));
+    padding: 0 var(--shell-pad-inline);
+    border-bottom: 1px solid var(--line); background: var(--surface);
 }
-.week-skeleton-summary .week-skeleton-note { grid-column: 1; }
-@media (max-width: 720px) {
-    .week-skeleton-summary { grid-template-columns: minmax(0, 1fr); }
-    .week-skeleton-summary::after { display: none; }
+.page-skeleton-brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto; }
+.page-skeleton-logo { width: 28px; height: 28px; flex: none; }
+.page-skeleton-eyebrow { width: 110px; }
+.page-skeleton-h1 { width: min(220px, 44vw); height: 24px; }
+.page-skeleton-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.page-skeleton-button { width: 104px; height: 40px; border-radius: var(--ui-radius-element, 6px); }
+.page-skeleton-button.is-wide { width: 148px; }
+.page-skeleton-button.is-small { width: 44px; }
+.page-skeleton-weekbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.page-skeleton-week-label { flex: 1 1 180px; max-width: 320px; height: 16px; margin-right: auto; }
+.page-skeleton-card {
+    border: 1px solid var(--line); background: var(--surface);
+    padding: 22px clamp(18px, 3vw, 32px); display: grid; gap: 16px;
 }
-.week-skeleton-summary .week-skeleton-bars { max-width: 560px; }
+.page-skeleton-summary { grid-template-columns: minmax(0, 1fr) 176px; align-items: center; }
+.page-skeleton-cover { min-height: 190px; }
+.page-skeleton-title { width: min(440px, 86%); height: 34px; }
+.page-skeleton-line { width: min(380px, 78%); }
+.page-skeleton-line.is-short { width: min(220px, 52%); }
 .week-skeleton-label { width: 120px; height: 11px; }
-.week-skeleton-title { width: min(420px, 82%); height: 30px; }
-.week-skeleton-line { width: min(300px, 60%); height: 13px; }
-.week-skeleton-note { display: grid; gap: 3px; max-width: 560px; }
-.week-skeleton-note strong { color: var(--cover-ink, var(--ink)); font-size: .92rem; }
-.week-skeleton-note span { color: var(--ink-soft); font-size: .74rem; line-height: 1.45; }
+.week-skeleton-note { display: grid; gap: 3px; max-width: 560px; margin-top: 4px; }
+.week-skeleton-note strong { color: var(--cover-ink, var(--ink)); font-size: 1rem; }
+.week-skeleton-note span { color: var(--ink-soft); font-size: .85rem; line-height: 1.45; }
 .week-skeleton-progress { margin-top: 7px; }
 .week-skeleton-progress span { width: var(--loading-level, 0%); transition: width var(--motion-duration-standard, 220ms) ease; }
-.week-skeleton.is-error .week-skeleton-bars,
-.week-skeleton.is-error .week-skeleton-progress { display: none; }
-.week-skeleton.is-error .week-skeleton-note strong { color: var(--wine-strong, var(--ink)); }
-.week-skeleton-timeline .week-skeleton-bars {
-    display: flex; gap: 8px; align-items: stretch; min-height: 54px;
+.page-skeleton.is-error .week-skeleton-progress { display: none; }
+.page-skeleton.is-error .week-skeleton-note strong { color: var(--wine-strong, var(--ink)); }
+.page-skeleton-heading { display: flex; align-items: center; gap: 10px; }
+.page-skeleton-heading .page-skeleton-h2 { margin-right: auto; }
+.page-skeleton-h2 { width: min(210px, 45vw); height: 22px; }
+.page-skeleton-h2.is-short { width: 130px; }
+.page-skeleton-timeline { display: flex; gap: 8px; }
+.page-skeleton-seg { flex: 1 1 0; min-height: 54px; }
+.page-skeleton-seg.is-wide { flex-grow: 1.8; }
+.page-skeleton-seg.is-narrow { flex-grow: .55; }
+.page-skeleton-times { display: flex; justify-content: space-between; }
+.page-skeleton-time { width: 64px; }
+.page-skeleton-part {
+    display: flex; align-items: center; gap: 14px;
+    padding: 12px 0; border-top: 1px solid var(--line);
 }
-.week-skeleton-seg { flex: 1 1 0; min-height: 54px; }
-.week-skeleton-seg.is-wide { flex-grow: 1.8; }
-.week-skeleton-seg.is-narrow { flex-grow: .55; }
-/* Enquanto a semana troca, ações que agiriam sobre a semana antiga
-   ficam inertes, mas visíveis no lugar (sem sumir nem pular). */
-.app-shell.is-week-loading .operation-actions,
-.app-shell.is-week-loading .summary-actions,
-.app-shell.is-week-loading [data-section-id="program"] .heading-tools,
-.app-shell.is-week-loading [data-section-id="media"] .heading-tools {
-    pointer-events: none; opacity: .55;
+.page-skeleton-part:first-of-type { border-top: 0; }
+.page-skeleton-dot { width: 30px; height: 30px; flex: none; }
+.page-skeleton-part .page-skeleton-stack { flex: 1 1 auto; }
+.page-skeleton-part-title { width: min(340px, 72%); height: 15px; }
+.page-skeleton-media-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.page-skeleton-thumb { min-height: 92px; }
+/* Uma animação só (pulse): sweep+pulse em ~56 formas fica agitado. */
+.page-skeleton .ui-skeleton::after { animation: none; background: none; }
+body.is-page-loading { overflow: hidden; }
+/* Toast informativo da semana anterior não compete com a carga. */
+body.is-page-loading .toast:not(.toast-error) { opacity: 0; pointer-events: none; }
+.page-skeleton.is-error .ui-skeleton { animation: none; opacity: .45; }
+@media (max-width: 760px) {
+    .page-skeleton-inner { --shell-pad-inline: 14px; }
+    .page-skeleton-header { height: 52px; min-height: 52px; }
+    .page-skeleton-header .page-skeleton-actions .page-skeleton-button:not(.is-wide) { display: none; }
+    .page-skeleton-summary { grid-template-columns: minmax(0, 1fr); }
+    .page-skeleton-cover { display: none; }
+    .page-skeleton-media-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .page-skeleton-part .page-skeleton-button { width: 72px; }
+    .page-skeleton-eyebrow { display: none; }
+    .page-skeleton-h1 { width: min(150px, 38vw); }
+    .page-skeleton-header .page-skeleton-button.is-wide { width: 96px; }
+    .page-skeleton-week-label { flex-basis: 110px; }
+    .page-skeleton-weekbar .page-skeleton-button { width: 72px; }
+    .page-skeleton-weekbar .page-skeleton-button.is-small { width: 40px; }
 }
-body[data-motion="off"] .week-skeleton::after,
-body[data-motion="reduced"] .week-skeleton::after { animation: none; }
 body[data-motion="off"] .week-skeleton,
 body[data-motion="reduced"] .week-skeleton,
 body[data-motion="off"] .week-skeleton-progress span,

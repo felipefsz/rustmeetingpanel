@@ -4,6 +4,13 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## Não lançado (mirando v2.8.0, sem bump ainda)
 
+- Troca de semana/reunião e abertura do painel ganham skeleton de
+  página inteira no padrão Astryx: cabeçalho, barra da semana,
+  resumo, timeline, programa e mídias com formas de texto e botão
+  substituindo o conteúdo enquanto carrega, como nos sites grandes
+  (antes era só dentro dos cards). Um anúncio educado no leitor de
+  tela, claro/escuro/mobile, sem bounce.
+
 - Overlay duplicado deixa de passar como pronto: com 2+ overlays
   conectados (OBS + aba do navegador, por exemplo) o checklist marca
   atenção — o som sai só pelo primeiro, feche o do navegador — e o

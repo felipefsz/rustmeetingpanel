@@ -1,6 +1,7 @@
 "use strict";
-// Week switch/refresh: skeleton inside the cards, never a full-screen
-// layer. Header, toolbar and card headings stay visible as context.
+// Week switch/refresh: full-page Astryx skeleton (header, week bar,
+// summary, timeline, program, media — text and button shapes),
+// replacing the page content like large sites.
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
@@ -30,30 +31,33 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
     await page.goto(`${base}/panel.html`);
     await page.waitForFunction(() => state?.meeting && document.querySelector("#loadingLayer").hidden);
     await page.click("#refreshCurrent");
-    await page.waitForSelector(".week-skeleton-summary.is-visible");
-    const info = await page.evaluate(() => ({
-      layerHidden: document.querySelector("#loadingLayer").hidden,
-      skeletons: [...document.querySelectorAll(".week-skeleton")].map((n) => n.className),
-      busyCards: document.querySelectorAll(".has-week-skeleton[aria-busy='true']").length,
-      status: document.querySelector("#weekLoadingStatus")?.textContent || "",
-      headerVisible: !!document.querySelector(".app-header")?.offsetParent,
-      timelineHeadingVisible: !!document.querySelector("#timelineHeading")?.offsetParent,
-      summarySkeletonInsideCard: (() => {
-        const card = document.querySelector(".meeting-summary").getBoundingClientRect();
-        const skel = document.querySelector(".week-skeleton-summary").getBoundingClientRect();
-        return skel.left >= card.left && skel.right <= card.right + 1 && skel.width < innerWidth;
-      })()
-    }));
-    assert.equal(info.layerHidden, true, "full-screen loading layer stays hidden on week switch");
-    assert.ok(info.skeletons.length >= 3, `skeleton in summary/timeline/program cards: ${info.skeletons}`);
-    assert.ok(info.busyCards >= 3, "cards expose aria-busy while loading");
-    assert.ok(info.status.length > 0, "single polite status announcement");
-    assert.ok(info.headerVisible && info.timelineHeadingVisible, "header/timeline context stays visible");
-    assert.ok(info.summarySkeletonInsideCard, "summary skeleton contained in its card");
+    await page.waitForSelector(".page-skeleton.is-visible");
+    const info = await page.evaluate(() => {
+      const root = document.querySelector(".page-skeleton");
+      const rect = root.getBoundingClientRect();
+      return {
+        layerHidden: document.querySelector("#loadingLayer").hidden,
+        coversViewport: rect.width >= innerWidth && rect.height >= innerHeight,
+        shapes: root.querySelectorAll(".ui-skeleton").length,
+        buttons: root.querySelectorAll(".page-skeleton-button").length,
+        texts: root.querySelectorAll(".ui-skeleton-text").length,
+        cards: root.querySelectorAll(".page-skeleton-card").length,
+        busy: document.querySelector(".app-shell")?.getAttribute("aria-busy"),
+        status: document.querySelector("#weekLoadingStatus")?.textContent || "",
+        statusCount: document.querySelectorAll("#weekLoadingStatus").length
+      };
+    });
+    assert.equal(info.layerHidden, true, "old loading layer stays hidden on week switch");
+    assert.ok(info.coversViewport, "skeleton replaces the whole page");
+    assert.ok(info.shapes >= 30, `text/button/card shapes across the page: ${info.shapes}`);
+    assert.ok(info.buttons >= 8 && info.texts >= 10, "buttons and texts are skeleton too");
+    assert.ok(info.cards >= 4, "summary/timeline/program/media cards");
+    assert.equal(info.busy, "true", "app shell exposes aria-busy");
+    assert.ok(info.status.length > 0 && info.statusCount === 1, "single polite status");
     releaseRefresh();
-    await page.waitForFunction(() => !document.querySelector(".week-skeleton"));
+    await page.waitForFunction(() => !document.querySelector(".page-skeleton"));
     assert.deepEqual(errors, []);
-    console.log("week-skeleton: ok", info.skeletons.join(" | "));
+    console.log("week-skeleton: ok", info.shapes, "shapes");
   } finally {
     await browser.close();
   }

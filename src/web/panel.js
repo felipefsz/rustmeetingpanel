@@ -911,82 +911,148 @@ function closeDialogsForFullscreen() {
     for (const disclosure of document.querySelectorAll("details[open]")) disclosure.open = false;
 }
 
-// Week/meeting switch: skeleton lives inside the cards that are about
-// to change (summary, timeline, program, media) so the header, toolbar
-// and card headings keep the operator oriented. No full-screen layer.
-function weekSkeletonTargets() {
-    return [
-        { el: document.querySelector(".meeting-summary"), kind: "summary" },
-        { el: document.querySelector("#meetingTimeline"), kind: "timeline", heading: ".operation-panel-heading" },
-        { el: document.querySelector('[data-section-id="program"]'), kind: "rows", heading: ".block-heading" },
-        { el: document.querySelector('[data-section-id="media"]'), kind: "rows", heading: ".block-heading" }
-    ].filter(({ el }) => el && !el.hidden && el.offsetParent !== null);
+// Week/meeting switch and panel startup: full-page Astryx skeleton.
+// Like large sites, the whole page shape is replaced while loading —
+// header, week bar, summary, timeline, program and media, with text
+// and button shapes — instead of a loose opaque layer or card-only
+// placeholders. One polite status announces the load.
+function skeletonShape(className) {
+    const node = document.createElement("div");
+    node.className = `ui-skeleton ${className}`;
+    return node;
 }
-
+function skeletonRow(className, shapes) {
+    const row = document.createElement("div");
+    row.className = className;
+    for (const shape of shapes) row.append(skeletonShape(shape));
+    return row;
+}
 function clearWeekSkeleton() {
-    document.querySelector(".app-shell")?.classList.remove("is-week-loading");
-    for (const node of document.querySelectorAll(".week-skeleton")) {
-        node.parentElement?.classList.remove("has-week-skeleton");
-        node.parentElement?.removeAttribute("aria-busy");
-        node.remove();
-    }
+    const shell = document.querySelector(".app-shell");
+    shell?.classList.remove("is-week-loading");
+    shell?.removeAttribute("aria-busy");
+    if (shell) shell.inert = false;
+    document.body.classList.remove("is-page-loading");
+    document.querySelector(".page-skeleton")?.remove();
     document.querySelector("#weekLoadingStatus")?.remove();
 }
-
 function showWeekSkeleton(title, message) {
     clearWeekSkeleton();
-    document.querySelector(".app-shell")?.classList.add("is-week-loading");
-    // One polite announcement for the whole load; progress text below
-    // is aria-hidden so screen readers are not spammed per percent.
+    const shell = document.querySelector(".app-shell");
+    shell?.classList.add("is-week-loading");
+    shell?.setAttribute("aria-busy", "true");
+    // Keyboard/AT must not operate the old week behind the skeleton.
+    if (shell) shell.inert = true;
+    document.body.classList.add("is-page-loading");
     const status = document.createElement("span");
     status.id = "weekLoadingStatus";
     status.className = "visually-hidden";
     status.setAttribute("role", "status");
     status.textContent = title;
-    document.querySelector(".app-shell")?.append(status);
-    for (const { el, kind, heading } of weekSkeletonTargets()) {
-        const box = document.createElement("div");
-        box.className = `week-skeleton week-skeleton-${kind}`;
-        const head = heading ? el.querySelector(heading) : null;
-        if (head) {
-            const top = head.getBoundingClientRect().bottom - el.getBoundingClientRect().top + 6;
-            box.style.top = `${Math.max(0, Math.round(top))}px`;
-        }
-        const bars = document.createElement("div");
-        bars.className = "week-skeleton-bars";
-        bars.setAttribute("aria-hidden", "true");
-        const shapes = kind === "timeline"
-            ? ["week-skeleton-seg is-wide", "week-skeleton-seg", "week-skeleton-seg is-narrow", "week-skeleton-seg", "week-skeleton-seg is-wide"]
-            : kind === "summary"
-                ? ["ui-skeleton ui-skeleton-text week-skeleton-label", "ui-skeleton week-skeleton-title", "ui-skeleton ui-skeleton-text week-skeleton-line"]
-                : ["ui-skeleton ui-skeleton-row", "ui-skeleton ui-skeleton-row", "ui-skeleton ui-skeleton-row"];
-        for (const shape of shapes) {
-            const bar = document.createElement("div");
-            bar.className = shape.includes("ui-skeleton") ? shape : `ui-skeleton ${shape}`;
-            bars.append(bar);
-        }
-        box.append(bars);
-        if (kind === "summary") {
-            const note = document.createElement("div");
-            note.className = "week-skeleton-note";
-            note.setAttribute("aria-hidden", "true");
-            const strong = document.createElement("strong");
-            strong.className = "week-skeleton-status-title";
-            strong.textContent = title;
-            const text = document.createElement("span");
-            text.className = "week-skeleton-status-message";
-            text.textContent = message;
-            const progress = document.createElement("div");
-            progress.className = "loading-progress week-skeleton-progress";
-            progress.append(document.createElement("span"));
-            note.append(strong, text, progress);
-            box.append(note);
-        }
-        el.classList.add("has-week-skeleton");
-        el.setAttribute("aria-busy", "true");
-        el.append(box);
-        requestAnimationFrame(() => box.classList.add("is-visible"));
+    document.body.append(status);
+
+    const root = document.createElement("div");
+    root.className = "week-skeleton page-skeleton";
+    root.setAttribute("aria-hidden", "true");
+    const page = document.createElement("div");
+    page.className = "page-skeleton-inner";
+
+    // Header: logo, title lines, action buttons.
+    const header = document.createElement("div");
+    header.className = "page-skeleton-header";
+    const brand = skeletonRow("page-skeleton-brand", ["ui-skeleton-circle page-skeleton-logo"]);
+    const brandText = document.createElement("div");
+    brandText.className = "page-skeleton-stack";
+    brandText.append(skeletonShape("ui-skeleton-text page-skeleton-eyebrow"),
+        skeletonShape("page-skeleton-h1"));
+    brand.append(brandText);
+    header.append(brand, skeletonRow("page-skeleton-actions",
+        ["page-skeleton-button", "page-skeleton-button", "page-skeleton-button is-wide"]));
+    page.append(header);
+
+    // Week bar: label text + navigation buttons.
+    page.append(skeletonRow("page-skeleton-weekbar",
+        ["ui-skeleton-text page-skeleton-week-label", "page-skeleton-button is-small",
+         "page-skeleton-button", "page-skeleton-button is-small"]));
+
+    // Summary card: label, title, description lines, buttons, cover.
+    const summary = document.createElement("section");
+    summary.className = "page-skeleton-card page-skeleton-summary week-skeleton-summary";
+    const summaryMain = document.createElement("div");
+    summaryMain.className = "page-skeleton-stack is-loose";
+    summaryMain.append(
+        skeletonShape("ui-skeleton-text week-skeleton-label"),
+        skeletonShape("page-skeleton-title"),
+        skeletonShape("ui-skeleton-text page-skeleton-line"),
+        skeletonShape("ui-skeleton-text page-skeleton-line is-short"),
+        skeletonRow("page-skeleton-actions", ["page-skeleton-button is-wide", "page-skeleton-button"]));
+    const note = document.createElement("div");
+    note.className = "week-skeleton-note";
+    const strong = document.createElement("strong");
+    strong.className = "week-skeleton-status-title";
+    strong.textContent = title;
+    const text = document.createElement("span");
+    text.className = "week-skeleton-status-message";
+    text.textContent = message;
+    const progress = document.createElement("div");
+    progress.className = "loading-progress week-skeleton-progress";
+    progress.append(document.createElement("span"));
+    note.append(strong, text, progress);
+    summaryMain.append(note);
+    summary.append(summaryMain, skeletonShape("page-skeleton-cover"));
+    page.append(summary);
+
+    // Timeline card: heading text + button, segments, time labels.
+    const timeline = document.createElement("section");
+    timeline.className = "page-skeleton-card";
+    timeline.append(skeletonRow("page-skeleton-heading",
+        ["page-skeleton-h2", "page-skeleton-button is-small"]));
+    timeline.append(skeletonRow("page-skeleton-timeline",
+        ["page-skeleton-seg is-wide", "page-skeleton-seg", "page-skeleton-seg is-narrow",
+         "page-skeleton-seg", "page-skeleton-seg is-wide"]));
+    timeline.append(skeletonRow("page-skeleton-times",
+        ["ui-skeleton-text page-skeleton-time", "ui-skeleton-text page-skeleton-time",
+         "ui-skeleton-text page-skeleton-time"]));
+    page.append(timeline);
+
+    // Program card: heading + tools, part rows (dot, texts, button).
+    const program = document.createElement("section");
+    program.className = "page-skeleton-card";
+    program.append(skeletonRow("page-skeleton-heading",
+        ["page-skeleton-h2", "page-skeleton-button", "page-skeleton-button is-small"]));
+    for (let i = 0; i < 4; i += 1) {
+        const row = document.createElement("div");
+        row.className = "page-skeleton-part";
+        const texts = document.createElement("div");
+        texts.className = "page-skeleton-stack";
+        texts.append(skeletonShape("ui-skeleton-text page-skeleton-part-title"),
+            skeletonShape("ui-skeleton-text page-skeleton-line is-short"));
+        row.append(skeletonShape("ui-skeleton-circle page-skeleton-dot"), texts,
+            skeletonShape("page-skeleton-button"));
+        program.append(row);
     }
+    page.append(program);
+
+    // Media card: heading + thumbnail grid with captions.
+    const media = document.createElement("section");
+    media.className = "page-skeleton-card";
+    media.append(skeletonRow("page-skeleton-heading",
+        ["page-skeleton-h2 is-short", "page-skeleton-button is-wide"]));
+    const grid = document.createElement("div");
+    grid.className = "page-skeleton-media-grid";
+    for (let i = 0; i < 4; i += 1) {
+        const item = document.createElement("div");
+        item.className = "page-skeleton-stack";
+        item.append(skeletonShape("page-skeleton-thumb"),
+            skeletonShape("ui-skeleton-text page-skeleton-line is-short"));
+        grid.append(item);
+    }
+    media.append(grid);
+    page.append(media);
+
+    root.append(page);
+    document.body.append(root);
+    requestAnimationFrame(() => root.classList.add("is-visible"));
 }
 
 function showLoading(title, message, options = {}) {
@@ -1072,14 +1138,7 @@ function showLoadingError(operation, error) {
     window.clearTimeout(loadingHideTimer);
     const elapsed = loadingVisibleAt ? performance.now() - loadingVisibleAt : 0;
     if (loadingScope === "week") {
-        // Error stays in the summary card, next to the retry toast;
-        // the other cards go back to the still-loaded week at once.
-        for (const node of document.querySelectorAll(".week-skeleton:not(.week-skeleton-summary)")) {
-            node.parentElement?.classList.remove("has-week-skeleton");
-            node.parentElement?.removeAttribute("aria-busy");
-            node.remove();
-        }
-        const summary = document.querySelector(".week-skeleton-summary");
+        const summary = document.querySelector(".page-skeleton");
         if (summary) {
             summary.classList.add("is-error", "is-visible");
             const title = summary.querySelector(".week-skeleton-status-title");
@@ -1087,7 +1146,10 @@ function showLoadingError(operation, error) {
             if (title) title.textContent = uiText("operationFailed", "Falha na operação.");
             if (text) text.textContent = error?.message || uiText("operationFailed", "Falha na operação.");
             const status = document.querySelector("#weekLoadingStatus");
-            if (status) status.textContent = `${uiText("operationFailed", "Falha na operação.")} ${error?.message || ""}`.trim();
+            if (status) {
+                status.setAttribute("role", "alert");
+                status.textContent = `${uiText("operationFailed", "Falha na operação.")} ${error?.message || ""}`.trim();
+            }
         }
         loadingHideTimer = window.setTimeout(() => hideLoading(operation), Math.max(2200 - elapsed, 0));
         return;
@@ -9031,7 +9093,7 @@ async function start() {
     await window.PanelI18n?.sync(initialState?.settings?.sourceLanguage || "pt");
     await loadSourceLanguages();
     if (initialState?.startup?.status === "preparing") {
-        const loading = showLoading("Preparando o painel", initialState.startup.message || "Preparando os dados oficiais.");
+        const loading = showLoading("Preparando o painel", initialState.startup.message || "Preparando os dados oficiais.", { scope: "week" });
         let completed = false;
         try {
             const finalState = await waitForPreparation(loading, initialState);
