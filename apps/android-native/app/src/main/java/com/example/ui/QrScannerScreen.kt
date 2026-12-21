@@ -55,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -127,11 +128,18 @@ fun QrScannerScreen(
   // ML Kit via Play Services: garante o módulo antes de ler (sem
   // silêncio: preparando/falha aparecem na tela, link colado é plano B).
   LaunchedEffect(Unit) {
-    val scannerApi = BarcodeScanning.getClient(
-      BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
-    )
-    val client = ModuleInstall.getClient(context)
-    client.areModulesAvailable(scannerApi)
+    // Instalação fora da Play (APK baixado) NÃO baixa o módulo pelo
+    // meta-data: sem Play Services/módulo, getClient/ModuleInstall podem
+    // lançar — nunca fechar o app, cair pro plano B colar o link.
+    val scannerApi = runCatching {
+      BarcodeScanning.getClient(
+        BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+      )
+    }.getOrElse { moduleFailed = true; return@LaunchedEffect }
+    val client = runCatching { ModuleInstall.getClient(context) }
+      .getOrElse { moduleFailed = true; return@LaunchedEffect }
+    runCatching { client.areModulesAvailable(scannerApi) }
+      .getOrElse { moduleFailed = true; return@LaunchedEffect }
       .addOnSuccessListener { resp ->
         if (resp.areModulesAvailable()) {
           moduleReady = true
@@ -152,17 +160,17 @@ fun QrScannerScreen(
 
   LaunchedEffect(Unit) {
     if (!hasPermission) {
-      permissionLauncher.launch(Manifest.permission.CAMERA)
+      runCatching { permissionLauncher.launch(Manifest.permission.CAMERA) }
     }
   }
 
   LaunchedEffect(torchEnabled, cameraRef) {
-    cameraRef?.cameraControl?.enableTorch(torchEnabled)
+    runCatching { cameraRef?.cameraControl?.enableTorch(torchEnabled) }
   }
   LaunchedEffect(zoomRatio, cameraRef) {
     val cam = cameraRef ?: return@LaunchedEffect
     val maxZoom = cam.cameraInfo.zoomState.value?.maxZoomRatio ?: 1f
-    cam.cameraControl.setZoomRatio(zoomRatio.coerceIn(1f, maxOf(1f, maxZoom)))
+    runCatching { cam.cameraControl.setZoomRatio(zoomRatio.coerceIn(1f, maxOf(1f, maxZoom))) }
   }
 
   Box(
@@ -178,14 +186,16 @@ fun QrScannerScreen(
             if (TargetResolver.parseTarget(rawValue) != null) {
               invalidQrMessage = null
               cameraError = null
-              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-              onQrScanned(rawValue)
+              runCatching { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+              runCatching { onQrScanned(rawValue) }
+                .onFailure { invalidQrMessage = context.getString(R.string.err_qr_camera) }
               true
             } else {
               invalidQrMessage = context.getString(R.string.err_qr_invalid)
               false
             }
           },
+          moduleReady = moduleReady,
           onCameraReady = { cameraRef = it },
           onCameraError = {
             // Falha de câmera é visível (nunca silêncio): banner + tentar de novo.
@@ -261,7 +271,7 @@ fun QrScannerScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Button(
-              onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+              onClick = { runCatching { permissionLauncher.launch(Manifest.permission.CAMERA) } },
               modifier =
                 Modifier
                   .fillMaxWidth()
@@ -275,6 +285,24 @@ fun QrScannerScreen(
                 ),
             ) {
               Text(stringResource(R.string.qr_allow_camera))
+            }
+            OutlinedButton(
+              onClick = {
+                val pasted = clipboard.getText()?.text?.trim().orEmpty()
+                if (pasted.isNotEmpty() && TargetResolver.parseTarget(pasted) != null) {
+                  runCatching { onQrScanned(pasted) }
+                } else {
+                  invalidQrMessage = context.getString(
+                    if (pasted.isEmpty()) R.string.err_clipboard_empty else R.string.err_qr_invalid)
+                }
+              },
+              modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()
+                .testTag("qr_paste_link_button_denied"),
+              shape = MaterialTheme.shapes.small,
+            ) { Text(stringResource(R.string.qr_paste_link)) }
+            invalidQrMessage?.let { msg ->
+              Text(msg, color = ext.wine, style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center)
             }
             OutlinedButton(
               onClick = onClose,
@@ -412,8 +440,9 @@ fun QrScannerScreen(
             val pasted = clipboard.getText()?.text?.trim().orEmpty()
             if (pasted.isNotEmpty() && TargetResolver.parseTarget(pasted) != null) {
               invalidQrMessage = null
-              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-              onQrScanned(pasted)
+              runCatching { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+              runCatching { onQrScanned(pasted) }
+                .onFailure { invalidQrMessage = context.getString(R.string.err_qr_camera) }
             } else {
               invalidQrMessage = context.getString(
                 if (pasted.isEmpty()) R.string.err_clipboard_empty else R.string.err_qr_invalid)
@@ -447,11 +476,13 @@ fun QrScannerScreen(
 @OptIn(ExperimentalGetImage::class)
 @Composable
 private fun OnDeviceCameraPreview(
+  moduleReady: Boolean,
   onQrValue: (String) -> Boolean,
   onCameraReady: (Camera?) -> Unit,
   onCameraError: () -> Unit,
 ) {
   val context = LocalContext.current
+  val moduleReadyState = rememberUpdatedState(moduleReady)
   val lifecycleOwner = LocalLifecycleOwner.current
   val executor = remember { Executors.newSingleThreadExecutor() }
   val previewView = remember {
@@ -461,16 +492,20 @@ private fun OnDeviceCameraPreview(
     }
   }
   val consumed = remember { AtomicBoolean(false) }
+  // getClient pode lançar sem Play Services/módulo: null = só preview,
+  // banner + colar link (nunca crash na composição).
   val scanner = remember {
-    BarcodeScanning.getClient(
-      BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
-    )
+    runCatching {
+      BarcodeScanning.getClient(
+        BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+      )
+    }.getOrNull()
   }
 
   DisposableEffect(Unit) {
     onDispose {
-      scanner.close()
-      executor.shutdown()
+      runCatching { scanner?.close() }
+      runCatching { executor.shutdown() }
     }
   }
 
@@ -517,18 +552,28 @@ private fun OnDeviceCameraPreview(
                 val mediaImage = imageProxy.image
                 // Gate: 1 quadro por vez no ML Kit (async), throttle 100 ms.
                 if (
-                  mediaImage == null || consumed.get() || inFlight.get() ||
-                    now - lastAnalyzedAt < 100L
+                  mediaImage == null || scanner == null || !moduleReadyState.value || consumed.get() ||
+                    inFlight.get() || now - lastAnalyzedAt < 100L
                 ) {
                   imageProxy.close()
                   return@setAnalyzer
                 }
                 lastAnalyzedAt = now
                 inFlight.set(true)
-                val inputImage =
-                  InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
-                scanner
-                  .process(inputImage)
+                // process()/fromMediaImage podem lançar SINCRONAMENTE
+                // (módulo ausente, scanner fechado): exceção na thread do
+                // analyzer fechava o app. Capturar e virar banner.
+                val task = runCatching {
+                  val inputImage =
+                    InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+                  scanner.process(inputImage)
+                }.getOrElse {
+                  inFlight.set(false)
+                  imageProxy.close()
+                  if (++consecutiveFailures >= 3 && !consumed.get()) onCameraError()
+                  return@setAnalyzer
+                }
+                task
                   .addOnSuccessListener(mainExecutor) { barcodes ->
                     consecutiveFailures = 0
                     val value =
@@ -587,7 +632,7 @@ private fun OnDeviceCameraPreview(
     onDispose {
       disposed = true
       onCameraReady(null)
-      boundProvider?.unbindAll()
+      runCatching { boundProvider?.unbindAll() }
     }
   }
 
