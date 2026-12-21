@@ -84,7 +84,7 @@ class RemoteScreenshotTest {
          "congregation":{"name":"Congregação Banguê","guid":"y"}}],
        "meeting":{"type":"midweek","year":2026,"week":51,
          "dateRange":"14–20 de dezembro","bibleReading":"EZEQUIEL 5-6",
-         "publication":{"label":"Apostila","title":"Nossa Vida e Ministério Cristão"},
+         "publication":{"label":"Apostila","title":"Nossa Vida e Ministério Cristão","theme":{"title":"#4f2b0f","line":"#8a5a2b","accent":"#7a3b2e","meta":"#686868","soft":"#f7efe8","muted":"#d5c2af","ink":"#4f2b0f","lineSoft":"#e3d3bd","accentSoft":"#ecd9d2"}},
          "program":[
            {"id":"part-1","number":1,"section":"Tesouros da Palavra de Deus","sectionKey":"treasures",
             "title":"1. Tesouros da Palavra de Deus","duration":"10 min","detail":"","editorialOrder":100},

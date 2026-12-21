@@ -217,6 +217,15 @@ class RemoteApi(
     return json
   }
 
+  /** GET JSON genérico (`/api/preflight`, `/api/song-catalog`, `/api/calendar`). */
+  suspend fun fetchJson(host: String, path: String): Result<JSONObject> =
+    runCatching {
+      val (response, _) = execute(host, path, body = null)
+      val json = response.body ?: JSONObject()
+      if (response.status !in 200..299) throw errorFrom(response.status, json)
+      json
+    }.recoverCatching { throw it.asRemoteApiException() }
+
   /**
    * POST JSON genérico (`/api/action`, `/api/video`, `/api/timer`,
    * `/api/speaker`, ...). Sucesso = 2xx com status+corpo; falha =

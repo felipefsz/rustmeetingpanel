@@ -134,6 +134,13 @@ data class RemoteMediaItem(
     get() = id.ifEmpty { sourceId }.ifEmpty { playUrl }
 }
 
+/** Paleta viva da publicação/semana (servidor: publication.theme, amostrado da capa). */
+data class RemotePublicationTheme(
+  val title: String = "", val line: String = "", val accent: String = "",
+  val meta: String = "", val soft: String = "", val muted: String = "",
+  val ink: String = "", val lineSoft: String = "", val accentSoft: String = "",
+)
+
 data class RemoteMeeting(
   /** "midweek" | "weekend" | "" (sem reunião carregada). */
   val type: String,
@@ -150,6 +157,7 @@ data class RemoteMeeting(
   val watchtowerSongs: List<RemoteSong>,
   val mediaLibrary: List<RemoteMediaItem>,
   val openingCommentsSeconds: Int,
+  val theme: RemotePublicationTheme = RemotePublicationTheme(),
   val raw: JSONObject,
 ) {
   val isWeekend: Boolean
@@ -185,6 +193,7 @@ data class RemoteVideo(
   val sectionKey: String,
   val audioOwner: String,
   val overlayClients: Int,
+  val status: String = "",
   val raw: JSONObject,
 ) {
   val hasMedia: Boolean
@@ -415,6 +424,16 @@ data class RemoteState(
         songs = m.objects("songs").map(::parseSong),
         watchtowerSongs = m.obj("watchtower").objects("songs").map(::parseSong),
         mediaLibrary = m.objects("mediaLibrary").map { parseMediaItem(it, official = true) },
+        theme = publication.obj("theme").let { th ->
+          val editorial = publication.str("editorialColor")
+          RemotePublicationTheme(
+            title = th.str("title").ifEmpty { th.str("primary") },
+            line = editorial.ifEmpty { th.str("line") },
+            accent = editorial.ifEmpty { th.str("accent") },
+            meta = th.str("meta"), soft = th.str("soft"), muted = th.str("muted"),
+            ink = th.str("ink"), lineSoft = th.str("lineSoft"), accentSoft = th.str("accentSoft"),
+          )
+        },
         openingCommentsSeconds = m.int("openingCommentsSeconds"),
         raw = m,
       )
@@ -501,6 +520,7 @@ data class RemoteState(
             sectionKey = v.str("sectionKey", "neutral"),
             audioOwner = v.str("audioOwner"),
             overlayClients = v.int("overlayClients"),
+            status = v.str("status"),
             raw = v,
           ),
         raw = o,
@@ -569,7 +589,7 @@ data class RemoteState(
         coverYearTextEnabled = s.bool("coverYearTextEnabled", default = true),
         coverYearTextDelaySeconds = s.int("coverYearTextDelaySeconds", 10),
         timelineEnabled = s.bool("timelineEnabled", default = true),
-        timelineTimerStepEnabled = s.bool("timelineTimerStepEnabled"),
+        timelineTimerStepEnabled = s.bool("timelineTimerStepEnabled", default = true),
         timelineOpeningSeconds = s.int("timelineOpeningSeconds", 300),
         openingCommentsSeconds = s.int("openingCommentsSeconds"),
         closingCommentsSeconds = s.int("closingCommentsSeconds", 180),

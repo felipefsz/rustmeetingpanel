@@ -26,6 +26,12 @@ data class MeetingPanelColors(
   val online: Color,
   val amber: Color,
   val isDark: Boolean,
+  // Paleta viva da publicação (defaults = panel.css :root; servidor atualiza)
+  val monthTitle: Color = Color(0xFF4F2B0F),
+  val monthLine: Color = Color(0xFF577375),
+  val monthAccent: Color = Color(0xFF577375),
+  val monthSoft: Color = Color(0xFFF7EFE8),
+  val monthLineSoft: Color = Color(0xFFD9E0DF),
 )
 
 private val LightExtendedColors =

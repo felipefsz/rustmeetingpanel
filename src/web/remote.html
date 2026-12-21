@@ -2367,8 +2367,45 @@ function renderTimeline() {
       applyConnButtons();
     });
 }
+
+// Paleta viva da publicação/semana (mesmo applyMeetingTheme do painel):
+// --teal vira month-accent, linha/borda month-line(-soft), título month-title.
+function applyPublicationTheme(meeting) {
+  const theme = meeting?.publication?.theme || {};
+  const editorial = meeting?.publication?.editorialColor || "";
+  const set = (name, value) => {
+    if (/^#[0-9a-f]{6}$/i.test(String(value || "")))
+      document.documentElement.style.setProperty(name, value);
+  };
+  const title = theme.title || theme.primary || "#4f2b0f";
+  const line = editorial || theme.line || "#577375";
+  const accent = editorial || theme.accent || line;
+  set("--month-title", title); set("--month-primary", title);
+  set("--month-line", line); set("--month-line-soft", theme.lineSoft || "#d9e0df");
+  set("--month-accent", accent); set("--month-accent-soft", theme.accentSoft || theme.lineSoft || "#d9e0df");
+  set("--month-meta", theme.meta || "#686868");
+  set("--month-soft", theme.soft || "#f7efe8");
+  set("--month-muted", theme.muted || "#d5c2af");
+  set("--month-ink", theme.ink || title);
+  const dark = document.documentElement.dataset.theme === "dark"
+    || (document.documentElement.dataset.theme !== "light"
+      && matchMedia("(prefers-color-scheme: dark)").matches);
+  const blend = (hex, target, amt) => {
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const d = [1, 3, 5].map((i) => parseInt(target.slice(i, i + 2), 16));
+    return "#" + c.map((v, i) => Math.round(v + (d[i] - v) * amt)
+      .toString(16).padStart(2, "0")).join("");
+  };
+  set("--teal", accent);
+  set("--accent-text", dark ? blend(accent, "#ffffff", 0.27) : accent);
+  if (dark) set("--month-line", blend(line, "#ffffff", 0.27));
+  set("--teal-soft", dark
+    ? blend(theme.accentSoft || "#d9e0df", "#202526", 0.48)
+    : theme.accentSoft || theme.lineSoft || "#d9e0df");
+}
 function render() {
   if (!state) return;
+  applyPublicationTheme(state.meeting);
   renderProfile();
   const m = state.meeting, ov = state.overlay || {}, video = ov.video || {};
   const meetingText = m

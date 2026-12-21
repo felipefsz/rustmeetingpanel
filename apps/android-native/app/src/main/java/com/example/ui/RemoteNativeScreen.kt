@@ -51,6 +51,10 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material3.AlertDialog
@@ -72,6 +76,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -86,6 +91,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -162,6 +168,23 @@ private fun phaseLabel(phase: String): String =
     else -> phase
   }
 
+private fun hexColor(hex: String, fallback: Color): Color =
+  runCatching { Color(android.graphics.Color.parseColor(hex.trim())) }.getOrDefault(fallback)
+
+private fun blend(c: Color, target: Color, amount: Float): Color = Color(
+  red = c.red + (target.red - c.red) * amount,
+  green = c.green + (target.green - c.green) * amount,
+  blue = c.blue + (target.blue - c.blue) * amount,
+)
+
+/** Igual mediaOnAir() do remote web: URL residual após ocultar não é "no ar". */
+private fun mediaOnAir(s: RemoteState): Boolean {
+  val ov = s.overlay
+  return ov.visible && (ov.mode == "video" || ov.mode == "image") &&
+    ov.video.url.isNotBlank() && ov.video.sessionId.isNotBlank() &&
+    ov.video.status !in setOf("idle", "ended", "error")
+}
+
 private fun fmt(sec: Int): String {
   val s = kotlin.math.abs(sec)
   return "%d:%02d".format(s / 60, s % 60)
@@ -186,6 +209,7 @@ fun RemoteNativeScreen(
   val api = remember(host) { RemoteApi() }
   val scope = rememberCoroutineScope()
   var state by remember(host) { mutableStateOf(previewState) }
+  var lastStateJson by remember(host) { mutableStateOf<JSONObject?>(null) }
   var session by
     remember(host) {
       mutableStateOf(
@@ -345,7 +369,20 @@ fun RemoteNativeScreen(
       }
     }
     api.events(host).collect { json ->
-      if (json.optString("_event") == "video") return@collect
+      if (json.optString("_event") == "video") {
+        // Telemetria: funde posição/volume no state atual (transporte vivo).
+        val cur = lastStateJson
+        val tel = json.optJSONObject("video")
+        if (cur != null && tel != null) {
+          val v = cur.optJSONObject("overlay")?.optJSONObject("video")
+          if (v != null && tel.optString("sessionId").let { it.isEmpty() || it == v.optString("sessionId") }) {
+            tel.keys().forEach { k -> v.put(k, tel.opt(k)) }
+            state = RemoteState.parse(cur)
+          }
+        }
+        return@collect
+      }
+      lastStateJson = json
       state = RemoteState.parse(json)
     }
   }
@@ -371,7 +408,41 @@ fun RemoteNativeScreen(
     }
   }
 
-  val ext = LocalMeetingPanelColors.current
+  val baseExt = LocalMeetingPanelColors.current
+  // Paleta viva da publicação/semana (servidor), igual applyMeetingTheme do
+  // painel: --teal vira month-accent, linha/borda month-line(-soft), título
+  // month-title. Transição animada ao trocar de semana/congregação.
+  val pub = state?.meeting?.theme
+  val dark = baseExt.isDark
+  fun pubColor(hex: String?, fallback: Color, darkBlend: Float): Color {
+    val c = hexColor(hex.orEmpty(), fallback)
+    return if (dark) blend(c, Color.White, darkBlend) else c
+  }
+  val monthAccentTarget = pubColor(pub?.accent, baseExt.monthAccent, 0.27f)
+  val monthLineTarget = pubColor(pub?.line, baseExt.monthLine, 0.27f)
+  val monthTitleTarget = pubColor(pub?.title, baseExt.monthTitle, 0.46f)
+  val monthAccent by animateColorAsState(monthAccentTarget, tween(STANDARD, easing = Ease), label = "monthAccent")
+  val monthLine by animateColorAsState(monthLineTarget, tween(STANDARD, easing = Ease), label = "monthLine")
+  val monthTitle by animateColorAsState(monthTitleTarget, tween(STANDARD, easing = Ease), label = "monthTitle")
+  val accentSoft = pubColor(pub?.accentSoft, baseExt.monthLineSoft, 0f)
+    .let { if (dark) blend(it, Color(0xFF202526), 0.48f) else it }
+  val lineSoft = pubColor(pub?.lineSoft, baseExt.monthLineSoft, 0f)
+    .let { if (dark) blend(it, Color(0xFF202526), 0.5f) else it }
+  val ext = baseExt.copy(
+    tealAccent = monthAccent, treasures = if (dark) monthAccent else monthAccent,
+    hairline = lineSoft, monthTitle = monthTitle, monthLine = monthLine,
+    monthAccent = monthAccent, monthLineSoft = lineSoft,
+    monthSoft = pubColor(pub?.soft, baseExt.monthSoft, 0f),
+  )
+  val baseScheme = MaterialTheme.colorScheme
+  val dynScheme = baseScheme.copy(
+    primary = monthAccent,
+    onPrimary = if (monthAccent.luminance() > 0.55f) Color(0xFF292929) else Color.White,
+    primaryContainer = accentSoft, onPrimaryContainer = monthTitle,
+    outline = lineSoft,
+  )
+  CompositionLocalProvider(LocalMeetingPanelColors provides ext) {
+  MaterialTheme(colorScheme = dynScheme) {
   BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
   val isTablet = maxWidth >= 600.dp
   Row(Modifier.fillMaxSize()) {
@@ -415,6 +486,7 @@ fun RemoteNativeScreen(
         Text(
           state?.meeting?.label?.ifBlank { "Meeting Panel" } ?: "Meeting Panel",
           style = MaterialTheme.typography.titleMedium,
+          color = ext.monthTitle,
           fontWeight = FontWeight.Bold,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -598,6 +670,8 @@ fun RemoteNativeScreen(
   }
   }
   }
+  }
+  }
 }
 
 private typealias Poster = (String, JSONObject, String?) -> Unit
@@ -644,7 +718,7 @@ private fun guidedStep(s: RemoteState): GuidedStep {
   val partOnAir = ov.visible && ov.mode == "part"
   val timerOn = ov.visible && ov.mode == "timer"
   val coverOn = ov.visible && ov.mode == "cover"
-  val mediaOn = ov.video.url.isNotBlank()
+  val mediaOn = mediaOnAir(s)
   if (s.meeting == null || program.isEmpty()) {
     return GuidedStep("week", "Escolher semana", "Nenhuma reunião carregada", enabled = false)
   }
@@ -748,8 +822,8 @@ private fun runGuided(s: RemoteState, post: Poster) {
             "action" to "play",
             "id" to song.id,
             "sourceId" to song.sourceId.ifBlank { song.id },
-            "poster" to song.poster,
-            "duration" to song.durationSeconds,
+            "url" to song.url.ifBlank { song.videoUrl }, "title" to song.title,
+            "poster" to song.poster, "duration" to song.durationSeconds, "sectionKey" to "song",
           ),
           song.title,
         )
@@ -797,7 +871,7 @@ private fun HomeTab(s: RemoteState, canOperate: Boolean, post: Poster, goTab: (N
           )
           Text(
             when {
-              ov.video.url.isNotBlank() -> ov.video.title.ifBlank { "Mídia no ar" }
+              mediaOnAir(s) -> ov.video.title.ifBlank { "Mídia no ar" }
               !ov.visible -> "Nada no ar"
               ov.mode == "cover" ->
                 when (ov.coverDisplay) {
@@ -853,20 +927,31 @@ private fun HomeTab(s: RemoteState, canOperate: Boolean, post: Poster, goTab: (N
       }
       item {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          val timerActive = ov.visible && ov.mode == "timer"
+          val qrActive = ov.visible && ov.mode == "qr"
           OutlinedButton(
             onClick = { post("/api/action", sceneBody("timer"), "Temporizador no ar") },
             shape = RoundedCornerShape(PanelRadius.button),
+            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+              containerColor = if (timerActive) ext.wine else Color.Transparent,
+              contentColor = if (timerActive) Color.White else MaterialTheme.colorScheme.onSurface),
             modifier = Modifier.weight(1.5f).heightIn(min = 48.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
           ) { Text("Temporizador", maxLines = 1, fontSize = 13.sp) }
           OutlinedButton(
             onClick = { post("/api/action", sceneBody("qr"), "QR no ar") },
             shape = RoundedCornerShape(PanelRadius.button),
+            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+              containerColor = if (qrActive) ext.monthLine else Color.Transparent,
+              contentColor = if (qrActive) Color.White else MaterialTheme.colorScheme.onSurface),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
           ) { Text("QR") }
           OutlinedButton(
             onClick = { post("/api/action", sceneBody("hide"), "Ocultado") },
             shape = RoundedCornerShape(PanelRadius.button),
+            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+              containerColor = if (!ov.visible) Color(0xFF6F6B66) else Color.Transparent,
+              contentColor = if (!ov.visible) Color.White else MaterialTheme.colorScheme.onSurface),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
           ) { Text("Ocultar") }
         }
@@ -1366,16 +1451,32 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
   val haptics = LocalHapticFeedback.current
   var selectedKey by remember { mutableStateOf<String?>(null) }
   var details by remember { mutableStateOf<RemoteMediaItem?>(null) }
-  val items = remember(s) { s.mergedMediaItems() }
+  var query by remember { mutableStateOf("") }
+  val allItems = remember(s) { s.mergedMediaItems() }
+  val items = remember(allItems, query) {
+    if (query.isBlank()) allItems
+    else allItems.filter { (it.title + " " + it.name + " " + it.partTitle).contains(query, true) }
+  }
   val songs = s.meeting?.songs.orEmpty() + s.meeting?.watchtowerSongs.orEmpty()
   val video = s.overlay.video
+  val anyOnAir = mediaOnAir(s)
   val selected =
     items.firstOrNull { it.key == selectedKey }
       ?: items.firstOrNull {
-        video.url.isNotBlank() && (video.sourceId == it.sourceId || video.sourceId == it.id)
+        anyOnAir && (video.sourceId == it.sourceId || video.sourceId == it.id)
       }
       ?: items.firstOrNull()
   Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    OutlinedTextField(
+      value = query, onValueChange = { query = it },
+      label = { Text("Buscar mídia") }, singleLine = true,
+      leadingIcon = { Icon(Icons.Rounded.Search, null) },
+      modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    )
+    if (query.isNotBlank() && items.isEmpty()) {
+      Text("Nenhuma mídia encontrada.", Modifier.padding(vertical = 8.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     SectionTitle("Cânticos")
     LazyColumn(
       Modifier.weight(0.42f),
@@ -1408,8 +1509,8 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
                       "action" to "play",
                       "id" to song.id,
                       "sourceId" to song.sourceId.ifBlank { song.id },
-                      "poster" to song.poster,
-                      "duration" to song.durationSeconds,
+                      "url" to song.url.ifBlank { song.videoUrl }, "title" to song.title,
+                      "poster" to song.poster, "duration" to song.durationSeconds, "sectionKey" to "song",
                     ),
                     song.title,
                   )
@@ -1431,11 +1532,10 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
     ) {
       items(items, key = { it.key }) { item ->
         val onAir =
-          video.url.isNotBlank() &&
-            (video.sourceId == item.sourceId || video.sourceId == item.id)
+          anyOnAir && (video.sourceId == item.sourceId || video.sourceId == item.id)
         Card(
           shape = RoundedCornerShape(PanelRadius.card),
-          colors = CardDefaults.cardColors(containerColor = if (selectedKey == item.key && !onAir) ext.tealAccent.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surface), border = when { onAir -> BorderStroke(2.dp, ext.tealAccent); selectedKey == item.key -> BorderStroke(2.dp, ext.tealAccent.copy(alpha = 0.55f)); else -> BorderStroke(1.dp, ext.hairline) },
+          colors = CardDefaults.cardColors(containerColor = if (selectedKey == item.key && !onAir) ext.ministry.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surface), border = when { onAir -> BorderStroke(2.dp, ext.tealAccent); selectedKey == item.key -> BorderStroke(2.dp, ext.ministry); else -> BorderStroke(1.dp, ext.hairline) },
           modifier =
             Modifier.combinedClickable(
               onClick = { selectedKey = item.key },
@@ -1474,7 +1574,7 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
         }
       }
     }
-    if (video.url.isNotBlank()) {
+    if (anyOnAir) {
       Card(shape = RoundedCornerShape(PanelRadius.card), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Column(Modifier.padding(12.dp)) {
           Text(video.title.ifBlank { "Mídia no ar" }, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -1483,12 +1583,39 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
             style = MaterialTheme.typography.bodySmall,
           )
           if (video.durationSeconds > 0) {
+            var seekPos by remember(video.sessionId) { mutableStateOf<Float?>(null) }
+            Text("Posição", style = MaterialTheme.typography.labelMedium)
             Slider(
-              value = (video.currentTimeSeconds / video.durationSeconds).toFloat().coerceIn(0f, 1f),
-              onValueChange = {},
-              onValueChangeFinished = {},
-              enabled = false,
+              value = seekPos ?: (video.currentTimeSeconds / video.durationSeconds).toFloat().coerceIn(0f, 1f),
+              onValueChange = { seekPos = it },
+              onValueChangeFinished = {
+                if (canOperate) seekPos?.let { frac ->
+                  post("/api/video", JSONObject().putAll("action" to "seek",
+                    "position" to frac * video.durationSeconds,
+                    "sessionId" to video.sessionId), null)
+                }
+                seekPos = null
+              },
+              enabled = canOperate,
             )
+            var vol by remember(video.sessionId) { mutableStateOf<Float?>(null) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(Icons.Rounded.VolumeUp, "Volume")
+              Slider(
+                value = vol ?: video.volume.toFloat().coerceIn(0f, 100f),
+                onValueChange = { vol = it },
+                onValueChangeFinished = {
+                  if (canOperate) vol?.let { v ->
+                    post("/api/video", JSONObject().putAll("action" to "volume",
+                      "volume" to v.toInt(), "sessionId" to video.sessionId), null)
+                  }
+                  vol = null
+                },
+                valueRange = 0f..100f, enabled = canOperate,
+                modifier = Modifier.weight(1f),
+              )
+              Text("${(vol ?: video.volume.toFloat()).toInt()}%")
+            }
           }
           if (canOperate) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1557,7 +1684,7 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
     // Preview fiel ao remote: visual 16:9, título, meta; toque duplo exibe/atualiza.
     selected?.let { sel ->
       val selOnAir =
-        video.url.isNotBlank() && (video.sourceId == sel.sourceId || video.sourceId == sel.id)
+        anyOnAir && (video.sourceId == sel.sourceId || video.sourceId == sel.id)
       Card(
         shape = RoundedCornerShape(PanelRadius.card),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -1568,8 +1695,9 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
             onDoubleClick = {
               if (canOperate && !selOnAir) {
                 post("/api/video", JSONObject().putAll("action" to "play", "id" to sel.id,
-                  "sourceId" to sel.sourceId.ifBlank { sel.id }, "poster" to sel.poster,
-                  "duration" to sel.durationSeconds), sel.title)
+                  "sourceId" to sel.sourceId.ifBlank { sel.id }, "url" to sel.playUrl,
+                  "title" to sel.title.ifBlank { sel.name }, "poster" to sel.poster,
+                  "duration" to sel.durationSeconds, "type" to sel.type, "sectionKey" to "media"), sel.title)
               }
             },
           ),
@@ -1607,12 +1735,21 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
     }
     if (canOperate && selected != null) {
       val onAir =
-        video.url.isNotBlank() &&
-          (video.sourceId == selected.sourceId || video.sourceId == selected.id)
-      Row(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
+        anyOnAir && (video.sourceId == selected.sourceId || video.sourceId == selected.id)
+      Column(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val selIdx = items.indexOf(selected)
+        OutlinedButton(
+          onClick = { items.getOrNull(selIdx - 1)?.let { selectedKey = it.key } },
+          enabled = selIdx > 0, shape = RoundedCornerShape(PanelRadius.button),
+          modifier = Modifier.heightIn(min = 48.dp),
+        ) { Icon(Icons.Rounded.SkipPrevious, "Mídia anterior") }
+        OutlinedButton(
+          onClick = { items.getOrNull(selIdx + 1)?.let { selectedKey = it.key } },
+          enabled = selIdx in 0 until items.lastIndex, shape = RoundedCornerShape(PanelRadius.button),
+          modifier = Modifier.heightIn(min = 48.dp),
+        ) { Icon(Icons.Rounded.SkipNext, "Próxima mídia") }
         Button(
           onClick = {
             if (onAir) {
@@ -1624,8 +1761,9 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
                   "action" to "play",
                   "id" to selected.id,
                   "sourceId" to selected.sourceId.ifBlank { selected.id },
-                  "poster" to selected.poster,
-                  "duration" to selected.durationSeconds,
+                  "url" to selected.playUrl, "title" to selected.title.ifBlank { selected.name },
+                  "poster" to selected.poster, "duration" to selected.durationSeconds,
+                  "type" to selected.type, "sectionKey" to "media",
                 ),
                 selected.title,
               )
@@ -1633,16 +1771,16 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
           },
           shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-        ) { Text(if (onAir) "Ocultar" else if (video.url.isNotBlank()) "Atualizar" else "Exibir") }
+        ) { Text(if (onAir) "Ocultar" else if (anyOnAir) "Atualizar" else "Exibir", maxLines = 1) }
+      }
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(
           onClick = {
             post(
               "/api/video",
               JSONObject().putAll(
                 "action" to "setTitle",
-                "visible" to !(onAir && video.showTitle),
-                "id" to selected.id,
-                "sourceId" to selected.sourceId.ifBlank { selected.id },
+                "visible" to !(onAir && video.showTitle), "sessionId" to video.sessionId,
               ),
               null,
             )
@@ -1655,6 +1793,7 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
           shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.heightIn(min = 48.dp),
         ) { Text("Detalhes") }
+      }
       }
     }
   }
@@ -1686,8 +1825,9 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
                   "action" to "play",
                   "id" to item.id,
                   "sourceId" to item.sourceId.ifBlank { item.id },
-                  "poster" to item.poster,
-                  "duration" to item.durationSeconds,
+                  "url" to item.playUrl, "title" to item.title.ifBlank { item.name },
+                  "poster" to item.poster, "duration" to item.durationSeconds,
+                  "type" to item.type, "sectionKey" to "media",
                 ),
                 item.title,
               )
@@ -1695,16 +1835,14 @@ private fun MediaTab(s: RemoteState, canOperate: Boolean, host: String, isTablet
             },
             shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-          ) { Text(if (video.url.isNotBlank()) "Atualizar no OBS" else "Exibir no OBS") }
+          ) { Text(if (anyOnAir) "Atualizar no OBS" else "Exibir no OBS") }
           OutlinedButton(
             onClick = {
               post(
                 "/api/video",
                 JSONObject().putAll(
                   "action" to "setTitle",
-                  "visible" to true,
-                  "id" to item.id,
-                  "sourceId" to item.sourceId.ifBlank { item.id },
+                  "visible" to true, "sessionId" to video.sessionId,
                 ),
                 null,
               )
@@ -1725,13 +1863,27 @@ private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
   var details by remember { mutableStateOf<RemotePart?>(null) }
-  val program = s.meeting?.program.orEmpty()
+  var query by remember { mutableStateOf("") }
+  val programAll = s.meeting?.program.orEmpty()
+  val program = remember(programAll, query) {
+    if (query.isBlank()) programAll
+    else programAll.filter { (it.title + " " + it.section + " " + it.number).contains(query, true) }
+  }
   val selected =
-    program.firstOrNull { it.id == s.overlay.selectedPartId }
-      ?: program.firstOrNull { it.id == s.overlay.activePartId }
-      ?: program.firstOrNull()
+    programAll.firstOrNull { it.id == s.overlay.selectedPartId }
+      ?: programAll.firstOrNull { it.id == s.overlay.activePartId }
+      ?: programAll.firstOrNull()
   val partOnAir = s.overlay.visible && s.overlay.mode == "part"
   Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    OutlinedTextField(
+      value = query, onValueChange = { query = it },
+      label = { Text("Buscar parte") }, singleLine = true,
+      leadingIcon = { Icon(Icons.Rounded.Search, null) },
+      modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+    )
+    if (query.isNotBlank() && program.isEmpty()) {
+      Text("Nenhuma parte encontrada.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       program.groupBy { it.section.ifBlank { "Programa" } }.forEach { (section, parts) ->
         item { SectionTitle(section) }
@@ -1744,7 +1896,7 @@ private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
             border =
               when {
                 isActive -> BorderStroke(2.dp, ext.tealAccent)
-                isSelected -> BorderStroke(1.dp, ext.tealAccent.copy(alpha = 0.55f))
+                isSelected -> BorderStroke(2.dp, ext.ministry)
                 else -> BorderStroke(1.dp, ext.hairline)
               },
             modifier =
@@ -1797,10 +1949,10 @@ private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        val idx = program.indexOf(selected)
+        val idx = programAll.indexOf(selected)
         OutlinedButton(
           onClick = {
-            program.getOrNull(idx - 1)?.let {
+            programAll.getOrNull(idx - 1)?.let {
               post("/api/action", JSONObject().putAll("action" to "select", "partId" to it.id), null)
             }
           },
@@ -1829,11 +1981,11 @@ private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
         }
         OutlinedButton(
           onClick = {
-            program.getOrNull(idx + 1)?.let {
+            programAll.getOrNull(idx + 1)?.let {
               post("/api/action", JSONObject().putAll("action" to "select", "partId" to it.id), null)
             }
           },
-          enabled = idx in 0 until program.lastIndex,
+          enabled = idx in 0 until programAll.lastIndex,
           shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.heightIn(min = 48.dp),
         ) { Text("Próxima") }
@@ -1873,6 +2025,7 @@ private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
   }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun MoreTab(
   s: RemoteState,
@@ -1937,7 +2090,7 @@ private fun MoreTab(
             Row(
               Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 .combinedClickable(enabled = session?.canOperate == true && !active) {
-                  if (s.overlay.visible || s.overlay.video.url.isNotBlank()) confirmSwitch = profile
+                  if (s.overlay.visible || mediaOnAir(s)) confirmSwitch = profile
                   else post("/api/profiles/switch", JSONObject().put("id", profile.id),
                     "Congregação: ${profile.congregationName.ifBlank { profile.name }}")
                 }
@@ -1989,6 +2142,90 @@ private fun MoreTab(
           },
           dismissButton = { TextButton(onClick = { confirmSwitch = null }) { Text("Cancelar") } },
         )
+      }
+    }
+
+    item { SectionTitle("Antes de começar") }
+    item {
+      var open by remember { mutableStateOf(false) }
+      var report by remember { mutableStateOf<JSONObject?>(null) }
+      var loading by remember { mutableStateOf(false) }
+      var failed by remember { mutableStateOf(false) }
+      val scope = rememberCoroutineScope()
+      fun load() {
+        loading = true; failed = false
+        scope.launch {
+          RemoteApi().fetchJson(host, "/api/preflight")
+            .onSuccess { report = it }
+            .onFailure { failed = true }
+          loading = false
+        }
+      }
+      OutlinedButton(
+        onClick = { open = true; load() },
+        shape = RoundedCornerShape(PanelRadius.button),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+      ) { Text("Checklist pré-reunião") }
+      if (open) {
+        ModalBottomSheet(onDismissRequest = { open = false }) {
+          Column(
+            Modifier.padding(16.dp).navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text("ANTES DE COMEÇAR", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            Text("Checklist pré-reunião", style = MaterialTheme.typography.titleLarge)
+            when {
+              loading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Verificando…")
+              }
+              failed -> Text("Não foi possível verificar agora.")
+              report != null -> {
+                val entries = mutableListOf<Pair<String, JSONObject>>()
+                listOf("checks" to "", "items" to "Prontidão por item").forEach { (key, heading) ->
+                  val arr = report?.optJSONArray(key)
+                  if (arr != null) for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let { entries += heading to it }
+                  }
+                }
+                val pending = entries.count { it.second.optString("status") in setOf("warning", "error") }
+                Text(if (pending == 0) "Tudo pronto nos itens verificáveis."
+                  else "$pending ${if (pending == 1) "item" else "itens"} para verificar antes de começar.")
+                if (entries.isEmpty()) Text("Nenhuma verificação disponível agora.")
+                var lastHeading = ""
+                entries.forEach { (heading, entry) ->
+                  if (heading.isNotBlank() && heading != lastHeading) {
+                    lastHeading = heading; SectionTitle(heading)
+                  }
+                  val status = entry.optString("status", "unknown")
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).clip(RoundedCornerShape(50)).background(
+                      when (status) {
+                        "ok" -> LocalMeetingPanelColors.current.tealAccent
+                        "warning" -> LocalMeetingPanelColors.current.ministry
+                        "error" -> LocalMeetingPanelColors.current.wine
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                      }))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                      Text(entry.optString("label").ifBlank { entry.optString("title", "Verificação") },
+                        fontWeight = FontWeight.SemiBold)
+                      val detail = entry.optString("detail")
+                      if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(when (status) {
+                      "ok" -> "Pronto"; "warning" -> "Atenção"; "error" -> "Corrigir"
+                      else -> "Não verificável"
+                    }, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                  }
+                }
+              }
+            }
+            Button(onClick = { load() }, enabled = !loading,
+              shape = RoundedCornerShape(PanelRadius.button),
+              modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Verificar de novo") }
+          }
+        }
       }
     }
     item { LowerCard(s, session?.canOperate == true, post) }

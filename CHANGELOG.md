@@ -28,6 +28,10 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
   seguem só no PC). Self-update Estável/Teste/Alpha com SHA-256.
   Compilado e testado local (55 testes); prova final é o CI do
   commit e o teste no celular.
+- Paleta viva da publicação/semana também no /remote e no app
+  Android nativo (mesmas cores que atualizam no painel, claro e
+  escuro), busca em mídias/partes no app e checklist pré-reunião
+  nativo (`/api/preflight`).
 - Android enxuto sem quebrar função: ML Kit de QR volta via Play
   Services (modelo fora do APK, módulo pedido na tela do QR com
   aviso se indisponível — nunca quebra em silêncio), recursos só
