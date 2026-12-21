@@ -1070,7 +1070,10 @@ fun RemoteNativeScreen(
 
             // Barra "No ar" persistente na zona do polegar (acima da barra de abas).
             // Em celulares, ocultamos nas abas Mídia/Partes quando há barra de operação fixa p/ evitar 3 barras empilhadas.
-            if (currentState != null && !pairing && error == null) {
+            if (
+              currentState != null && !pairing && error == null &&
+                (isTablet || (tab != NativeTab.MEDIA && tab != NativeTab.PARTS))
+            ) {
               PersistentNoAirBar(
                 state = currentState,
                 canOperate = canOperate,

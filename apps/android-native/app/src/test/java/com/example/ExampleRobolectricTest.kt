@@ -176,6 +176,9 @@ class ExampleRobolectricTest {
     // varia com métricas de fonte/densidade do Robolectric; o assert de
     // exibição continua o mesmo depois de trazer o nó para a viewport.
     composeTestRule.onNodeWithTag("scan_qr_button").performScrollTo().assertIsDisplayed()
+    // Endereço manual é revelação progressiva: abrir antes de digitar.
+    composeTestRule.onNodeWithTag("manual_address_toggle").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
     composeTestRule
       .onNodeWithTag("target_input")
       .performScrollTo()

@@ -4,6 +4,10 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Correção CI #163: barra "No ar" some nas abas Mídias/Partes no
+  celular (evita 3 barras empilhadas; tablet mantém) e teste de
+  endereço inválido abre a revelação progressiva do endereço manual.
+
 - Bloco 11: quem opera pelo celular pode usar `/api/settings`
   (só allowlist de chaves ao vivo: QR personalizado, capa, próxima
   deixa, timeline), `/api/program` (editar partes) e
