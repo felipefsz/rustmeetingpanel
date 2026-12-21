@@ -565,6 +565,14 @@ pub(crate) fn save_local_image(
     if bytes.len() > 8_388_608 {
         return Err("A imagem selecionada deve ter no máximo 8 MB.".into());
     }
+    // Same cache quota as URL imports (bloco 11 critic): a paired
+    // operate phone repeating program image saves must not fill the
+    // disk outside cacheMaxGb.
+    if !remote_import_quota_ok(root, state) {
+        return Err(
+            "A imagem excede o limite de tamanho do cache. Libere espaço e tente novamente.".into(),
+        );
+    }
     if image_signature_ext(&bytes[..bytes.len().min(512)]) != Some(expected) {
         return Err("A assinatura do arquivo não corresponde a uma imagem.".into());
     }

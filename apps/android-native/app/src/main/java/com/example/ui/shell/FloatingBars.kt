@@ -5,11 +5,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,11 +34,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -47,25 +49,42 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.example.R
+import com.example.ui.theme.GlassHighlightDark
 import com.example.ui.theme.LocalMeetingPanelColors
+import com.example.ui.theme.OnOverlayLight
+import com.example.ui.theme.OverlayBorderDark
+import com.example.ui.theme.OverlayScrimDark
+import com.example.ui.theme.bestOnColor
+import com.example.ui.theme.contrastRatio
+import com.example.ui.theme.ensureContrast
 import kotlin.math.roundToInt
 
 /**
- * Barras flutuantes (bloco 7): anatomia Astryx (TopBar/TabBar, raio pill,
- * hairline, thumb de seleção) + sensação do app Muse (pílula glass
- * flutuando sobre o conteúdo, sem barra opaca colada na borda) + voltar
- * redondo flutuante estilo Instagram. Glass honesto: superfície
- * translúcida + hairline + sombra (sem blur de fundo, que o Compose não
- * tem estável sem lib nova); "reduzir transparência" volta ao sólido.
- * Paleta viva do painel preservada; alvos ≥48dp; TalkBack com papel.
+ * Sistema unificado de barras flutuantes glass (HIG Liquid Glass × Astryx × One UI):
+ * - Borda dupla sutil: hairline externa + reflexo especular vertical suave no topo.
+ * - Altura intrínseca (nunca fixa): cresce sob fonte grande (1,3×+) sem cortar rótulos.
+ * - TalkBack natural: Role.Tab + estado selecionado + rótulo mesclado.
  */
 @Composable
-private fun glassColor(reduceTransparency: Boolean): Color {
+internal fun glassSurfaceColor(reduceTransparency: Boolean): Color {
   val surface = MaterialTheme.colorScheme.surface
-  return if (reduceTransparency) surface else surface.copy(alpha = 0.92f)
+  return if (reduceTransparency) surface else surface.copy(alpha = 0.96f)
 }
 
-/** Voltar redondo flutuante (Instagram): círculo glass de 48dp. */
+@Composable
+internal fun glassBorder(onDark: Boolean = false): BorderStroke {
+  val ext = LocalMeetingPanelColors.current
+  val base = if (onDark) OverlayBorderDark else ext.hairline
+  val top = if (onDark) GlassHighlightDark else ext.glassHighlight
+  return BorderStroke(
+    width = 1.dp,
+    brush = Brush.verticalGradient(listOf(top, base.copy(alpha = 0.9f))),
+  )
+}
+
+/** Voltar redondo flutuante (HIG / Instagram): círculo glass de 48dp. */
 @Composable
 fun FloatingBackButton(
   onClick: () -> Unit,
@@ -74,7 +93,6 @@ fun FloatingBackButton(
   reduceTransparency: Boolean = false,
   onDark: Boolean = false,
 ) {
-  val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
   Surface(
     modifier =
@@ -88,20 +106,24 @@ fun FloatingBackButton(
         .semantics { this.contentDescription = contentDescription }
         .testTag("floating_back"),
     shape = CircleShape,
-    color = if (onDark) Color(0xCC171A1B) else glassColor(reduceTransparency),
-    contentColor = if (onDark) Color(0xFFF4F1EA) else MaterialTheme.colorScheme.onSurface,
-    border = BorderStroke(1.dp, if (onDark) Color(0xFF485150) else ext.hairline),
-    shadowElevation = 6.dp,
+    color = if (onDark) OverlayScrimDark else glassSurfaceColor(reduceTransparency),
+    contentColor = if (onDark) OnOverlayLight else MaterialTheme.colorScheme.onSurface,
+    border = glassBorder(onDark = onDark),
+    shadowElevation = 5.dp,
   ) {
     Box(contentAlignment = Alignment.Center) {
-      Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(22.dp))
+      Icon(
+        Icons.AutoMirrored.Rounded.ArrowBack,
+        contentDescription = null,
+        modifier = Modifier.size(21.dp),
+      )
     }
   }
 }
 
 /**
- * Top bar transparente/flutuante: sem fundo de barra; voltar redondo +
- * pílula glass com título/subtítulo (+ trailing opcional, ex. selo vivo).
+ * Top bar flutuante: voltar redondo + pílula glass com título/subtítulo e slot
+ * opcional de ação à direita.
  */
 @Composable
 fun FloatingTopBar(
@@ -114,7 +136,6 @@ fun FloatingTopBar(
   titleColor: Color = Color.Unspecified,
   trailing: @Composable (() -> Unit)? = null,
 ) {
-  val ext = LocalMeetingPanelColors.current
   Row(
     modifier.fillMaxWidth().testTag("floating_top_bar"),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -123,20 +144,19 @@ fun FloatingTopBar(
     if (onBack != null) {
       FloatingBackButton(
         onBack,
-        backContentDescription
-          ?: androidx.compose.ui.res.stringResource(com.example.R.string.nav_back_cd),
+        backContentDescription ?: stringResource(R.string.nav_back_cd),
         reduceTransparency = reduceTransparency,
       )
     }
     Surface(
       modifier = Modifier.weight(1f),
       shape = RoundedCornerShape(999.dp),
-      color = glassColor(reduceTransparency),
-      border = BorderStroke(1.dp, ext.hairline),
-      shadowElevation = 6.dp,
+      color = glassSurfaceColor(reduceTransparency),
+      border = glassBorder(),
+      shadowElevation = 5.dp,
     ) {
       Row(
-        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 48.dp),
+        Modifier.padding(horizontal = 16.dp, vertical = 5.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
@@ -144,8 +164,9 @@ fun FloatingTopBar(
           Text(
             title,
             style = MaterialTheme.typography.titleMedium,
-            color = if (titleColor == Color.Unspecified) MaterialTheme.colorScheme.onSurface else titleColor,
-            fontWeight = FontWeight.Bold,
+            color =
+              if (titleColor == Color.Unspecified) MaterialTheme.colorScheme.onSurface
+              else titleColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
@@ -165,11 +186,17 @@ fun FloatingTopBar(
   }
 }
 
-data class FloatingTabItem(val label: String, val icon: ImageVector)
+data class FloatingTabItem(
+  val label: String,
+  val icon: ImageVector,
+  val showBadge: Boolean = false,
+  val accessibilityOverride: String? = null,
+  val testTag: String? = null,
+)
 
 /**
- * Bottom bar pílula flutuante glass com thumb animado (spring sem bounce,
- * régua teal do painel no topo do thumb). Rótulos sempre visíveis.
+ * Bottom bar pílula flutuante glass unificada com thumb cápsula animado sem
+ * bounce e altura intrínseca (nunca corta rótulos em fonte grande).
  */
 @Composable
 fun FloatingTabBar(
@@ -178,82 +205,124 @@ fun FloatingTabBar(
   onSelect: (Int) -> Unit,
   modifier: Modifier = Modifier,
   reduceTransparency: Boolean = false,
+  barTestTag: String = "floating_tab_bar",
 ) {
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
+  val solidSurface = MaterialTheme.colorScheme.surface
+  val containerColor = glassSurfaceColor(reduceTransparency)
+  val thumbBg = MaterialTheme.colorScheme.primaryContainer
+  val thumbFg =
+    ensureContrast(MaterialTheme.colorScheme.onPrimaryContainer, thumbBg, 4.5f).let { cand ->
+      if (contrastRatio(cand, thumbBg) >= 4.5f) cand else bestOnColor(thumbBg)
+    }
+  val idleFg = ensureContrast(MaterialTheme.colorScheme.onSurfaceVariant, solidSurface, 4.5f)
   val thumbFraction by
     animateFloatAsState(
-      targetValue = selectedIndex.coerceIn(0, items.lastIndex).toFloat(),
+      targetValue = selectedIndex.coerceIn(0, items.lastIndex.coerceAtLeast(0)).toFloat(),
       animationSpec =
         spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
       label = "floatingThumb",
     )
   Surface(
-    modifier = modifier.testTag("floating_tab_bar"),
+    modifier = modifier.consumeTouches().testTag(barTestTag),
     shape = RoundedCornerShape(999.dp),
-    color = glassColor(reduceTransparency),
+    color = containerColor,
     contentColor = MaterialTheme.colorScheme.onSurface,
-    border = BorderStroke(1.dp, ext.hairline),
-    shadowElevation = 12.dp,
+    border = glassBorder(),
+    shadowElevation = 8.dp,
   ) {
     BoxWithConstraints(
-      Modifier.fillMaxWidth().height(68.dp).padding(6.dp)
+      Modifier.fillMaxWidth().padding(5.dp)
     ) {
-      val tabWidth = maxWidth / items.size
-      Box(
-        Modifier
-          .offset { IntOffset((tabWidth.toPx() * thumbFraction).roundToInt(), 0) }
-          .width(tabWidth)
-          .fillMaxHeight()
-          .clip(RoundedCornerShape(999.dp))
-          .background(MaterialTheme.colorScheme.primaryContainer),
-        contentAlignment = Alignment.TopCenter,
-      ) {
-        Box(
-          Modifier.padding(top = 2.dp).width(24.dp).height(2.dp)
-            .clip(RoundedCornerShape(999.dp)).background(ext.tealAccent)
-        )
-      }
-      Row(
-        Modifier.fillMaxWidth().fillMaxHeight().selectableGroup(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        items.forEachIndexed { index, item ->
-          val selected = index == selectedIndex
-          Column(
+      val tabWidth = maxWidth / items.size.coerceAtLeast(1)
+      Box(Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+        Box(Modifier.matchParentSize()) {
+          Box(
             Modifier
-              .weight(1f)
-              .heightIn(min = 52.dp)
+              .offset { IntOffset((tabWidth.toPx() * thumbFraction).roundToInt(), 0) }
+              .width(tabWidth)
               .fillMaxHeight()
               .clip(RoundedCornerShape(999.dp))
-              .selectable(selected = selected, role = Role.Tab) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onSelect(index)
-              }
-              .semantics { contentDescription = item.label }
-              .testTag("floating_tab_$index"),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+              .background(MaterialTheme.colorScheme.primaryContainer)
+              .border(1.dp, ext.tealAccent.copy(alpha = 0.35f), RoundedCornerShape(999.dp)),
           ) {
-            Icon(
-              item.icon, contentDescription = null, modifier = Modifier.size(22.dp),
-              tint = if (selected) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-              item.label, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-              color = if (selected) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+            Box(
+              Modifier
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 16.dp)
+                .fillMaxWidth()
+                .height(2.5.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(ext.tealAccent)
             )
           }
         }
+        Row(
+          Modifier.fillMaxWidth().selectableGroup(),
+          horizontalArrangement = Arrangement.SpaceEvenly,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          items.forEachIndexed { index, item ->
+            val selected = index == selectedIndex
+            val a11yMod =
+              if (item.accessibilityOverride != null) {
+                Modifier.semantics(mergeDescendants = true) {
+                  contentDescription = item.accessibilityOverride
+                }
+              } else {
+                Modifier.semantics(mergeDescendants = true) {}
+              }
+            Column(
+              Modifier
+                .weight(1f)
+                .heightIn(min = 56.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .selectable(selected = selected, role = Role.Tab) {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  onSelect(index)
+                }
+                .then(a11yMod)
+                .padding(vertical = 4.dp, horizontal = 2.dp)
+                .testTag(item.testTag ?: "floating_tab_$index"),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.Center,
+            ) {
+            Box(contentAlignment = Alignment.TopEnd) {
+              Icon(
+                item.icon,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+                tint = if (selected) thumbFg else idleFg,
+              )
+              if (item.showBadge) {
+                Box(
+                  Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(ext.ministry)
+                    .border(1.5.dp, containerColor, CircleShape)
+                )
+              }
+            }
+            Text(
+              item.label,
+              fontSize = 11.5.sp,
+              lineHeight = 14.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+              color = if (selected) thumbFg else idleFg,
+            )
+          }
+        }
+      }
       }
     }
   }
 }
 
-/** Rail de tablet: mesma pílula glass, vertical, thumb deslizando. */
+/** Rail vertical de tablet: mesma pílula glass com thumb animado verticalmente. */
 @Composable
 fun FloatingRail(
   items: List<FloatingTabItem>,
@@ -264,58 +333,199 @@ fun FloatingRail(
 ) {
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
+  val solidSurface = MaterialTheme.colorScheme.surface
+  val containerColor = glassSurfaceColor(reduceTransparency)
+  val thumbBg = MaterialTheme.colorScheme.primaryContainer
+  val thumbFg =
+    ensureContrast(MaterialTheme.colorScheme.onPrimaryContainer, thumbBg, 4.5f).let { cand ->
+      if (contrastRatio(cand, thumbBg) >= 4.5f) cand else bestOnColor(thumbBg)
+    }
+  val idleFg = ensureContrast(MaterialTheme.colorScheme.onSurfaceVariant, solidSurface, 4.5f)
   val thumbFraction by
     animateFloatAsState(
-      targetValue = selectedIndex.coerceIn(0, items.lastIndex).toFloat(),
+      targetValue = selectedIndex.coerceIn(0, items.lastIndex.coerceAtLeast(0)).toFloat(),
       animationSpec =
         spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
       label = "floatingRailThumb",
     )
   Surface(
-    modifier = modifier.testTag("floating_rail"),
-    shape = RoundedCornerShape(999.dp),
-    color = glassColor(reduceTransparency),
+    modifier = modifier.consumeTouches().testTag("floating_rail"),
+    shape = RoundedCornerShape(32.dp),
+    color = containerColor,
     contentColor = MaterialTheme.colorScheme.onSurface,
-    border = BorderStroke(1.dp, ext.hairline),
-    shadowElevation = 12.dp,
+    border = glassBorder(),
+    shadowElevation = 8.dp,
   ) {
-    Box(Modifier.width(76.dp).padding(6.dp)) {
+    Box(Modifier.width(80.dp).padding(6.dp)) {
       val itemHeight = 64.dp
       Box(
         Modifier
           .offset { IntOffset(0, (itemHeight.toPx() * thumbFraction).roundToInt()) }
           .fillMaxWidth()
           .height(itemHeight)
-          .clip(RoundedCornerShape(999.dp))
-          .background(MaterialTheme.colorScheme.primaryContainer),
-      )
+          .clip(RoundedCornerShape(24.dp))
+          .background(MaterialTheme.colorScheme.primaryContainer)
+          .border(1.dp, ext.tealAccent.copy(alpha = 0.35f), RoundedCornerShape(24.dp)),
+      ) {
+        Box(
+          Modifier
+            .align(Alignment.CenterStart)
+            .padding(vertical = 16.dp)
+            .width(2.5.dp)
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(999.dp))
+            .background(ext.tealAccent)
+        )
+      }
       Column(Modifier.selectableGroup()) {
         items.forEachIndexed { index, item ->
           val selected = index == selectedIndex
-          Column(
+          val a11yMod =
+            if (item.accessibilityOverride != null) {
+              Modifier.semantics(mergeDescendants = true) {
+                contentDescription = item.accessibilityOverride
+              }
+            } else {
+              Modifier.semantics(mergeDescendants = true) {}
+            }
+          Box(
             Modifier
               .fillMaxWidth()
               .height(itemHeight)
-              .clip(RoundedCornerShape(999.dp))
+              .clip(RoundedCornerShape(24.dp))
               .selectable(selected = selected, role = Role.Tab) {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onSelect(index)
               }
-              .semantics { contentDescription = item.label }
-              .testTag("floating_rail_$index"),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+              .then(a11yMod)
+              .padding(vertical = 8.dp, horizontal = 4.dp)
+              .testTag(item.testTag ?: "floating_rail_$index"),
+            contentAlignment = Alignment.Center,
           ) {
-            Icon(
-              item.icon, contentDescription = null, modifier = Modifier.size(22.dp),
-              tint = if (selected) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-              item.label, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-              color = if (selected) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.Center,
+            ) {
+              Box(contentAlignment = Alignment.TopEnd) {
+                Icon(
+                  item.icon,
+                  contentDescription = null,
+                  modifier = Modifier.size(22.dp),
+                  tint = if (selected) thumbFg else idleFg,
+                )
+                if (item.showBadge) {
+                  Box(
+                    Modifier
+                      .size(8.dp)
+                      .clip(CircleShape)
+                      .background(ext.ministry)
+                      .border(1.5.dp, containerColor, CircleShape)
+                  )
+                }
+              }
+              Text(
+                item.label,
+                fontSize = 11.5.sp,
+                lineHeight = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) thumbFg else idleFg,
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Controle segmentado 1:1 com `mobile-kit.css` (`.theme-seg`): trilho `surfaceSoft`,
+ * borda `hairline`, indicador deslizante `surface` com borda `tealAccent` e elevação
+ * sutil. Usa `matchParentSize()` para não desalinhar com fonte grande.
+ */
+@Composable
+fun PanelSegmentedControl(
+  labels: List<String>,
+  selectedIndex: Int,
+  onSelect: (Int) -> Unit,
+  modifier: Modifier = Modifier,
+  itemTestTags: List<String> = emptyList(),
+  cornerRadius: androidx.compose.ui.unit.Dp = 12.dp,
+  enabled: Boolean = true,
+) {
+  if (labels.isEmpty()) return
+  val ext = LocalMeetingPanelColors.current
+  val haptics = LocalHapticFeedback.current
+  val safeIndex = selectedIndex.coerceIn(0, labels.lastIndex)
+  val thumbFraction by
+    animateFloatAsState(
+      targetValue = safeIndex.toFloat(),
+      animationSpec =
+        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+      label = "segmentedThumb",
+    )
+  val innerRadius = (cornerRadius - 3.dp).coerceAtLeast(6.dp)
+  val activeBg = MaterialTheme.colorScheme.surface
+  val activeFg = ensureContrast(MaterialTheme.colorScheme.onSurface, activeBg, 4.5f)
+  val idleFg = ensureContrast(MaterialTheme.colorScheme.onSurfaceVariant, ext.surfaceSoft, 4.5f)
+  Surface(
+    modifier = modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(cornerRadius),
+    color = if (enabled) ext.surfaceSoft else ext.surfaceSoft.copy(alpha = 0.6f),
+    border = BorderStroke(1.dp, ext.hairline),
+  ) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(4.dp)) {
+      val segmentWidth = maxWidth / labels.size
+      Box(Modifier.fillMaxWidth()) {
+        Box(Modifier.matchParentSize().zIndex(0f)) {
+          Box(
+            modifier = Modifier
+              .offset { IntOffset((segmentWidth.toPx() * thumbFraction).roundToInt(), 0) }
+              .width(segmentWidth)
+              .fillMaxHeight()
+              .clip(RoundedCornerShape(innerRadius))
+              .background(if (enabled) activeBg else activeBg.copy(alpha = 0.7f))
+              .border(
+                1.dp,
+                if (enabled) ext.tealAccent else ext.hairline,
+                RoundedCornerShape(innerRadius),
+              ),
+          )
+        }
+        Row(Modifier.fillMaxWidth().zIndex(1f).selectableGroup()) {
+          labels.forEachIndexed { index, label ->
+            val selected = index == safeIndex
+            val tag = itemTestTags.getOrNull(index)
+            val labelColor =
+              when {
+                !enabled -> (if (selected) activeFg else idleFg).copy(alpha = 0.55f)
+                selected -> activeFg
+                else -> idleFg
+              }
+            Box(
+              modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(innerRadius))
+                .selectable(selected = selected, enabled = enabled, role = Role.Tab) {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  onSelect(index)
+                }
+                .padding(horizontal = 8.dp, vertical = 10.dp)
+                .then(if (tag != null) Modifier.testTag(tag) else Modifier),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                color = labelColor,
+              )
+            }
           }
         }
       }

@@ -81,15 +81,15 @@ fn display_from(body: &Value, base: Value) -> Value {
 fn study_from(body: &Value, mut study: Value) -> Value {
     if let Some(incoming) = body.get("study") {
         if let Some(v) = text(incoming, "book") {
-            study["book"] = json!(v);
+            study["book"] = json!(clip(&v, 300));
         }
         if let Some(v) = text(incoming, "context") {
             // Strip leading numbering like "1 2 " (PowerShell regex ^\s*(?:\d+\s*)+).
             let stripped = v.trim_start_matches(|c: char| c.is_ascii_digit() || c.is_whitespace());
-            study["subject"] = json!(stripped.trim());
+            study["subject"] = json!(clip(stripped.trim(), 300));
         }
         if let Some(v) = text(incoming, "title") {
-            study["title"] = json!(v);
+            study["title"] = json!(clip(&v, 300));
         }
     }
     study
@@ -149,6 +149,9 @@ pub async fn program(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
     // Validate before mutating (PowerShell rolls back on throw).
     match action.as_str() {
         "add" => {
+            if parts.len() >= 200 {
+                return error("Limite de partes da reunião atingido.");
+            }
             if text(&body, "title").unwrap_or_default().is_empty() {
                 return error("Informe o título da parte.");
             }

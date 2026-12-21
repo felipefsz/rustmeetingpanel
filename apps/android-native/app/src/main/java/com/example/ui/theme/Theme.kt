@@ -2,8 +2,11 @@ package com.example.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -26,6 +29,7 @@ data class MeetingPanelColors(
   val online: Color,
   val amber: Color,
   val isDark: Boolean,
+  val glassHighlight: Color,
   // Paleta viva da publicação (defaults = panel.css :root; servidor atualiza)
   val monthTitle: Color = Color(0xFF4F2B0F),
   val monthLine: Color = Color(0xFF577375),
@@ -47,6 +51,7 @@ private val LightExtendedColors =
     online = OnlineGreen,
     amber = ConnectingAmber,
     isDark = false,
+    glassHighlight = GlassHighlightLight,
   )
 
 private val DarkExtendedColors =
@@ -62,6 +67,7 @@ private val DarkExtendedColors =
     online = OnlineGreenDark,
     amber = ConnectingAmber,
     isDark = true,
+    glassHighlight = GlassHighlightDark,
   )
 
 val LocalMeetingPanelColors = staticCompositionLocalOf { LightExtendedColors }
@@ -69,7 +75,7 @@ val LocalMeetingPanelColors = staticCompositionLocalOf { LightExtendedColors }
 private val LightColorScheme =
   lightColorScheme(
     primary = TealPrimaryLight,
-    onPrimary = Color.White,
+    onPrimary = OnOverlayLight,
     primaryContainer = TealSoftLight,
     onPrimaryContainer = TealPrimaryLight,
     secondary = MinistryGold,
@@ -77,7 +83,9 @@ private val LightColorScheme =
     secondaryContainer = GoldSoftLight,
     onSecondaryContainer = InkLight,
     tertiary = LifeWine,
-    onTertiary = Color.White,
+    onTertiary = OnOverlayLight,
+    tertiaryContainer = WineSoftLight,
+    onTertiaryContainer = LifeWine,
     background = PaperLight,
     onBackground = InkLight,
     surface = SurfaceLight,
@@ -86,12 +94,15 @@ private val LightColorScheme =
     surfaceContainerLowest = SurfaceLight,
     surfaceContainerLow = SurfaceLight,
     surfaceContainer = SurfaceSoftLight,
-    surfaceContainerHigh = SurfaceSoftLight,
-    surfaceContainerHighest = PaperLight,
+    surfaceContainerHigh = PaperLight,
+    surfaceContainerHighest = HairlineLight,
     onSurfaceVariant = MutedLight,
     outline = HairlineLight,
+    outlineVariant = ScrimBorderLight,
+    inverseSurface = InkLight,
+    inverseOnSurface = PaperLight,
     error = LifeWine,
-    onError = Color.White,
+    onError = OnOverlayLight,
     errorContainer = WineSoftLight,
     onErrorContainer = LifeWine,
   )
@@ -99,15 +110,17 @@ private val LightColorScheme =
 private val DarkColorScheme =
   darkColorScheme(
     primary = TealPrimaryDark,
-    onPrimary = Color.White,
+    onPrimary = OnOverlayLight,
     primaryContainer = TealSoftDark,
     onPrimaryContainer = TealAccentDark,
-    secondary = MinistryGold,
+    secondary = MinistryGoldDark,
     onSecondary = OnGold,
     secondaryContainer = GoldSoftDark,
     onSecondaryContainer = InkDark,
-    tertiary = LifeWine,
-    onTertiary = Color.White,
+    tertiary = LifeWineDark,
+    onTertiary = OnWineDark,
+    tertiaryContainer = WineSoftDark,
+    onTertiaryContainer = InkDark,
     background = PaperDark,
     onBackground = InkDark,
     surface = SurfaceDark,
@@ -117,27 +130,28 @@ private val DarkColorScheme =
     surfaceContainerLow = SurfaceDark,
     surfaceContainer = SurfaceSoftDark,
     surfaceContainerHigh = SurfaceSoftDark,
-    surfaceContainerHighest = SurfaceSoftDark,
+    surfaceContainerHighest = HairlineDark,
     onSurfaceVariant = MutedDark,
     outline = HairlineDark,
-    // --danger-text dark do mobile-kit: color-mix(in oklch, wine 45%, #fff)
-    error = Color(0xFFCE9F9D),
-    onError = Color(0xFF2B0B09),
+    outlineVariant = GlassHighlightDark,
+    inverseSurface = InkDark,
+    inverseOnSurface = PaperDark,
+    error = LifeWineDark,
+    onError = OnWineDark,
     errorContainer = WineSoftDark,
-    onErrorContainer = Color(0xFFCE9F9D),
+    onErrorContainer = LifeWineDark,
   )
 
-// Raios do painel (DESIGN.md / ui-kit.css): editorial 2, controle 4,
-// flutuante 8, diálogo 12, pílula 999. O Android usava 4/8/12/12 (Material
-// genérico) — cards e botões mais redondos que o painel. A barra glass do
-// shell é a exceção pílula (sensação Meta/One UI), não a regra.
+// Escala editorial refinada (precisão /painel + suavidade tátil HIG/One UI):
+// cartões aconchegantes sem aspecto infantil; botões proporcionais; pílulas só
+// em barras flutuantes, chips e controles segmentados.
 val MeetingPanelShapes =
   Shapes(
-    extraSmall = RoundedCornerShape(2.dp),
-    small = RoundedCornerShape(4.dp),
-    medium = RoundedCornerShape(8.dp),
-    large = RoundedCornerShape(12.dp),
-    extraLarge = RoundedCornerShape(12.dp),
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(24.dp),
   )
 
 @Composable
@@ -153,7 +167,48 @@ fun MeetingPanelTheme(
       colorScheme = colorScheme,
       typography = MeetingPanelTypography,
       shapes = MeetingPanelShapes,
-      content = content,
+    ) {
+      CompositionLocalProvider(
+        LocalContentColor provides colorScheme.onBackground,
+        content = content,
+      )
+    }
+  }
+}
+
+@Composable
+fun panelSwitchColors(): SwitchColors {
+  val ext = LocalMeetingPanelColors.current
+  return if (ext.isDark) {
+    SwitchDefaults.colors(
+      checkedThumbColor = bestOnColor(ext.tealAccent),
+      checkedTrackColor = ext.tealAccent,
+      checkedBorderColor = ext.tealAccent,
+      uncheckedThumbColor = InkDark,
+      uncheckedTrackColor = SurfaceSoftDark,
+      uncheckedBorderColor = MutedDark,
+      disabledCheckedThumbColor = PaperDark,
+      disabledCheckedTrackColor = ext.tealAccent.copy(alpha = 0.45f),
+      disabledCheckedBorderColor = ext.tealAccent.copy(alpha = 0.45f),
+      disabledUncheckedThumbColor = MutedDark.copy(alpha = 0.6f),
+      disabledUncheckedTrackColor = SurfaceSoftDark.copy(alpha = 0.55f),
+      disabledUncheckedBorderColor = HairlineDark,
+    )
+  } else {
+    SwitchDefaults.colors(
+      checkedThumbColor = Color.White,
+      checkedTrackColor = TealPrimaryLight,
+      checkedBorderColor = TealPrimaryLight,
+      uncheckedThumbColor = MutedLight,
+      uncheckedTrackColor = PaperLight,
+      uncheckedBorderColor = MutedLight,
+      disabledCheckedThumbColor = Color.White.copy(alpha = 0.85f),
+      disabledCheckedTrackColor = TealPrimaryLight.copy(alpha = 0.4f),
+      disabledCheckedBorderColor = TealPrimaryLight.copy(alpha = 0.4f),
+      disabledUncheckedThumbColor = MutedLight.copy(alpha = 0.5f),
+      disabledUncheckedTrackColor = PaperLight.copy(alpha = 0.7f),
+      disabledUncheckedBorderColor = HairlineLight,
     )
   }
 }
+

@@ -72,7 +72,8 @@ fn network_check(facts: &NetworkFacts) -> (&'static str, String, &'static str, u
     if facts.lan_enabled_setting && !facts.lan_bound {
         return (
             "warning",
-            "Rede local ligada nas configurações, mas só vale após reiniciar o Meeting Panel.".into(),
+            "Rede local ligada nas configurações, mas só vale após reiniciar o Meeting Panel."
+                .into(),
             "checkNetworkRestart",
             0,
             false,
@@ -175,7 +176,12 @@ fn cache_file_exists(root: &std::path::Path, url: &str) -> bool {
 
 /// Checklist over a state snapshot; the only I/O is stat-ing the cache
 /// files the items claim to have downloaded.
-fn build_report(state: &Value, root: &std::path::Path, network: &NetworkFacts, live: &LiveFacts) -> Value {
+fn build_report(
+    state: &Value,
+    root: &std::path::Path,
+    network: &NetworkFacts,
+    live: &LiveFacts,
+) -> Value {
     let meeting = &state["meeting"];
     let has_meeting = meeting.is_object();
     let program = items(&meeting["program"]);
@@ -211,17 +217,39 @@ fn build_report(state: &Value, root: &std::path::Path, network: &NetworkFacts, l
     let (obs_status, obs_detail, obs_detail_key) = if !live.obs_enabled {
         ("unknown", "Controle do OBS desligado (opcional) — ligue nas configurações se for trocar cenas pelo painel.".to_string(), "checkObsDisabled")
     } else if live.obs_connected {
-        ("ok", if live.obs_scene.trim().is_empty() {
-            "OBS conectado pelo WebSocket.".to_string()
-        } else {
-            format!("OBS conectado pelo WebSocket — cena atual: {}.", live.obs_scene.trim())
-        }, if live.obs_scene.trim().is_empty() { "checkObsConnectedNoScene" } else { "checkObsConnected" })
+        (
+            "ok",
+            if live.obs_scene.trim().is_empty() {
+                "OBS conectado pelo WebSocket.".to_string()
+            } else {
+                format!(
+                    "OBS conectado pelo WebSocket — cena atual: {}.",
+                    live.obs_scene.trim()
+                )
+            },
+            if live.obs_scene.trim().is_empty() {
+                "checkObsConnectedNoScene"
+            } else {
+                "checkObsConnected"
+            },
+        )
     } else {
-        ("warning", if live.obs_error.trim().is_empty() {
-            "Controle do OBS ligado, mas não conectado — abra o OBS e confira o servidor WebSocket.".to_string()
-        } else {
-            format!("Controle do OBS ligado, mas não conectado: {}", live.obs_error.trim())
-        }, if live.obs_error.trim().is_empty() { "checkObsDisconnectedNoError" } else { "checkObsDisconnected" })
+        (
+            "warning",
+            if live.obs_error.trim().is_empty() {
+                "Controle do OBS ligado, mas não conectado — abra o OBS e confira o servidor WebSocket.".to_string()
+            } else {
+                format!(
+                    "Controle do OBS ligado, mas não conectado: {}",
+                    live.obs_error.trim()
+                )
+            },
+            if live.obs_error.trim().is_empty() {
+                "checkObsDisconnectedNoError"
+            } else {
+                "checkObsDisconnected"
+            },
+        )
     };
     // >1 overlay (OBS + browser tab, say): audio still has ONE owner
     // (first elected, events.rs) — the extra is silent, not doubled,
@@ -229,9 +257,18 @@ fn build_report(state: &Value, root: &std::path::Path, network: &NetworkFacts, l
     let (overlay_status, overlay_detail, overlay_detail_key) = if live.overlay_clients > 1 {
         ("warning", format!("{} overlays conectados — o som sai só pelo primeiro; feche o overlay aberto no navegador.", live.overlay_clients), "checkOverlayDuplicate")
     } else if live.overlay_clients == 1 {
-        ("ok", "Overlay conectado (1 cliente) — o som da mídia sai pelo overlay.".to_string(), "checkOverlayConnected")
+        (
+            "ok",
+            "Overlay conectado (1 cliente) — o som da mídia sai pelo overlay.".to_string(),
+            "checkOverlayConnected",
+        )
     } else {
-        ("warning", "Overlay não conectado — abra a fonte do OBS; sem ele, o som da mídia sai pelo painel.".to_string(), "checkOverlayAbsent")
+        (
+            "warning",
+            "Overlay não conectado — abra a fonte do OBS; sem ele, o som da mídia sai pelo painel."
+                .to_string(),
+            "checkOverlayAbsent",
+        )
     };
     let checks = json!([
         {
@@ -386,7 +423,11 @@ fn build_report(state: &Value, root: &std::path::Path, network: &NetworkFacts, l
                 } else if local {
                     ("ok", "Cópia local pronta", "checkItemLocal")
                 } else {
-                    ("warning", "Só online — sem cópia local", "checkItemOnlineOnly")
+                    (
+                        "warning",
+                        "Só online — sem cópia local",
+                        "checkItemOnlineOnly",
+                    )
                 };
             json!({
                 "id": text(&item["id"]),
@@ -478,7 +519,12 @@ mod tests {
             json!({"meeting": {}}),
             json!({"meeting": {"week": 51, "year": 2026, "program": []}}),
         ] {
-            let report = build_report(&state, &temp_root(&[]), &NetworkFacts::default(), &LiveFacts::default());
+            let report = build_report(
+                &state,
+                &temp_root(&[]),
+                &NetworkFacts::default(),
+                &LiveFacts::default(),
+            );
             assert_eq!(check(&report, "meeting")["status"], "error");
             let detail = check(&report, "meeting")["detail"].as_str().unwrap();
             assert!(
@@ -507,8 +553,17 @@ mod tests {
             "overlay": {"speakers": [{"name": "Ana"}, {"name": " "}]},
             "activity": {"onlineStatus": "online"}});
         // Overlay connected: the only pendings are media ones below.
-        let live = LiveFacts { overlay_clients: 1, audio_owner: "overlay".into(), ..Default::default() };
-        let report = build_report(&state, &temp_root(&["m1.mp4"]), &NetworkFacts::default(), &live);
+        let live = LiveFacts {
+            overlay_clients: 1,
+            audio_owner: "overlay".into(),
+            ..Default::default()
+        };
+        let report = build_report(
+            &state,
+            &temp_root(&["m1.mp4"]),
+            &NetworkFacts::default(),
+            &live,
+        );
         assert_eq!(check(&report, "meeting")["detail"], "Semana 51/2026 pronta");
         assert_eq!(check(&report, "cache")["status"], "warning"); // 1 missing
         let statuses: Vec<&str> = report["items"]
@@ -524,7 +579,15 @@ mod tests {
         let mut ready = state.clone();
         ready["meeting"]["mediaLibrary"] =
             json!([{"id": "m1", "title": "Vídeo", "available": true, "url": "/cache/m1.mp4"}]);
-        assert_eq!(pending(&build_report(&ready, &temp_root(&["m1.mp4"]), &NetworkFacts::default(), &live)), 0);
+        assert_eq!(
+            pending(&build_report(
+                &ready,
+                &temp_root(&["m1.mp4"]),
+                &NetworkFacts::default(),
+                &live
+            )),
+            0
+        );
 
         // Downloaded at the max quality that exists (720p song, 1080p
         // chosen): url stays online but the local copy is ready.
@@ -534,7 +597,12 @@ mod tests {
              "url": "https://cdn/song_720p.mp4", "downloaded": true,
              "localUrl": "/cache/shared/media/song_720p.mp4",
              "playbackUrl": "/cache/shared/media/song_720p.mp4"}]);
-        let report = build_report(&capped, &temp_root(&["shared/media/song_720p.mp4"]), &NetworkFacts::default(), &live);
+        let report = build_report(
+            &capped,
+            &temp_root(&["shared/media/song_720p.mp4"]),
+            &NetworkFacts::default(),
+            &live,
+        );
         assert_eq!(report["items"][0]["status"], "ok");
         assert_eq!(pending(&report), 0);
 
@@ -567,7 +635,12 @@ mod tests {
         // Validated local copy is ready, never "attention".
         let mut cached = ready.clone();
         cached["activity"]["onlineStatus"] = json!("cached");
-        let report = build_report(&cached, &temp_root(&["m1.mp4"]), &NetworkFacts::default(), &live);
+        let report = build_report(
+            &cached,
+            &temp_root(&["m1.mp4"]),
+            &NetworkFacts::default(),
+            &live,
+        );
         assert_eq!(check(&report, "source")["status"], "ok");
         assert_eq!(pending(&report), 0);
 
@@ -597,25 +670,39 @@ mod tests {
         assert!(!suspected);
         // Paired but absent for an hour on a bound LAN: isolation is
         // the likely cause, with hotspot/USB alternatives spelled out.
-        let absent = NetworkFacts { now_unix: 1_000_000 + 3600, ..base.clone() };
+        let absent = NetworkFacts {
+            now_unix: 1_000_000 + 3600,
+            ..base.clone()
+        };
         let (status, detail, _, _, suspected) = network_check(&absent);
         assert_eq!(status, "warning");
         assert!(suspected);
         assert!(detail.contains("hotspot do Windows"), "{detail}");
         assert!(detail.contains("USB"), "{detail}");
         // No paired phone at all: warn before the meeting, not during.
-        let none = NetworkFacts { paired_devices: 0, last_seen_unix: None, ..absent.clone() };
+        let none = NetworkFacts {
+            paired_devices: 0,
+            last_seen_unix: None,
+            ..absent.clone()
+        };
         let (status, _, _, _, suspected) = network_check(&none);
         assert_eq!(status, "warning");
         assert!(suspected);
         // LAN on in settings but not bound yet: restart, not isolation.
-        let pending = NetworkFacts { lan_bound: false, lan_ip: None, ..none.clone() };
+        let pending = NetworkFacts {
+            lan_bound: false,
+            lan_ip: None,
+            ..none.clone()
+        };
         let (status, detail, _, _, suspected) = network_check(&pending);
         assert_eq!(status, "warning");
         assert!(!suspected);
         assert!(detail.contains("reiniciar"), "{detail}");
         // Bound but no LAN address: hard error, plain cause.
-        let no_ip = NetworkFacts { lan_ip: None, ..base.clone() };
+        let no_ip = NetworkFacts {
+            lan_ip: None,
+            ..base.clone()
+        };
         let (status, _, _, _, _) = network_check(&no_ip);
         assert_eq!(status, "error");
         // LAN off entirely: unknown, never pending for PC-only use.
@@ -626,7 +713,10 @@ mod tests {
         let report = build_report(&json!({}), &temp_root(&[]), &absent, &LiveFacts::default());
         assert_eq!(check(&report, "network")["status"], "warning");
         assert_eq!(report["network"]["isolationSuspected"], true);
-        assert_eq!(report["network"]["alternatives"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            report["network"]["alternatives"].as_array().unwrap().len(),
+            3
+        );
     }
 
     #[test]
@@ -644,23 +734,54 @@ mod tests {
             "activity": {"onlineStatus": "cached"}});
         let network_variants = [
             NetworkFacts::default(),
-            NetworkFacts { lan_enabled_setting: true, ..Default::default() },
-            NetworkFacts { lan_enabled_setting: true, lan_bound: true, ..Default::default() },
-            NetworkFacts { lan_enabled_setting: true, lan_bound: true,
-                lan_ip: Some("192.168.0.10".into()), ..Default::default() },
-            NetworkFacts { lan_enabled_setting: true, lan_bound: true,
-                lan_ip: Some("192.168.0.10".into()), paired_devices: 1,
-                last_seen_unix: Some(1_000_000), now_unix: 1_000_300 },
-            NetworkFacts { lan_enabled_setting: true, lan_bound: true,
-                lan_ip: Some("192.168.0.10".into()), paired_devices: 1,
-                last_seen_unix: Some(1_000_000), now_unix: 1_003_600 },
+            NetworkFacts {
+                lan_enabled_setting: true,
+                ..Default::default()
+            },
+            NetworkFacts {
+                lan_enabled_setting: true,
+                lan_bound: true,
+                ..Default::default()
+            },
+            NetworkFacts {
+                lan_enabled_setting: true,
+                lan_bound: true,
+                lan_ip: Some("192.168.0.10".into()),
+                ..Default::default()
+            },
+            NetworkFacts {
+                lan_enabled_setting: true,
+                lan_bound: true,
+                lan_ip: Some("192.168.0.10".into()),
+                paired_devices: 1,
+                last_seen_unix: Some(1_000_000),
+                now_unix: 1_000_300,
+            },
+            NetworkFacts {
+                lan_enabled_setting: true,
+                lan_bound: true,
+                lan_ip: Some("192.168.0.10".into()),
+                paired_devices: 1,
+                last_seen_unix: Some(1_000_000),
+                now_unix: 1_003_600,
+            },
         ];
         let live_variants = [
             LiveFacts::default(),
-            LiveFacts { obs_enabled: true, ..Default::default() },
-            LiveFacts { obs_enabled: true, obs_connected: true,
-                overlay_clients: 1, ..Default::default() },
-            LiveFacts { overlay_clients: 2, ..Default::default() },
+            LiveFacts {
+                obs_enabled: true,
+                ..Default::default()
+            },
+            LiveFacts {
+                obs_enabled: true,
+                obs_connected: true,
+                overlay_clients: 1,
+                ..Default::default()
+            },
+            LiveFacts {
+                overlay_clients: 2,
+                ..Default::default()
+            },
         ];
         let mut keys = std::collections::BTreeSet::new();
         for state in [json!({}), json!({"meeting": {"program": []}}), ready] {
@@ -686,12 +807,19 @@ mod tests {
             }
         }
         // Params the catalog strings interpolate.
-        let report = build_report(&json!({
+        let report = build_report(
+            &json!({
             "meeting": {"week": 51, "year": 2026, "program": [{"id": "p1"}]}}),
-            &temp_root(&[]), &network_variants[4], &LiveFacts::default());
+            &temp_root(&[]),
+            &network_variants[4],
+            &LiveFacts::default(),
+        );
         assert_eq!(check(&report, "meeting")["detailParams"]["week"], "51");
         assert_eq!(check(&report, "meeting")["detailParams"]["year"], "2026");
-        assert_eq!(check(&report, "network")["detailKey"], "checkNetworkPhoneSeen");
+        assert_eq!(
+            check(&report, "network")["detailKey"],
+            "checkNetworkPhoneSeen"
+        );
         assert_eq!(check(&report, "network")["detailParams"]["minutes"], 5);
 
         for catalog in [
@@ -701,7 +829,9 @@ mod tests {
             let catalog: Value = serde_json::from_str(catalog).unwrap();
             for key in &keys {
                 assert!(
-                    catalog["keys"][key].as_str().is_some_and(|v| !v.trim().is_empty()),
+                    catalog["keys"][key]
+                        .as_str()
+                        .is_some_and(|v| !v.trim().is_empty()),
                     "chave {key} ausente/vazia em {}",
                     catalog["code"]
                 );
@@ -715,7 +845,12 @@ mod tests {
         let root = temp_root(&[]);
         // OBS control off: a choice, never pending. Overlay absent: warn,
         // and the audio owner is the panel until an overlay connects.
-        let report = build_report(&state, &root, &NetworkFacts::default(), &LiveFacts::default());
+        let report = build_report(
+            &state,
+            &root,
+            &NetworkFacts::default(),
+            &LiveFacts::default(),
+        );
         assert_eq!(check(&report, "obs")["status"], "unknown");
         assert_eq!(check(&report, "obs")["detailKey"], "checkObsDisabled");
         assert_eq!(check(&report, "overlay")["status"], "warning");
@@ -723,31 +858,55 @@ mod tests {
         assert_eq!(report["live"]["audioOwner"], "panel");
         // Enabled but disconnected: warning with the real error.
         let live = LiveFacts {
-            obs_enabled: true, obs_connected: false,
-            obs_error: "conexão recusada".into(), ..Default::default()
+            obs_enabled: true,
+            obs_connected: false,
+            obs_error: "conexão recusada".into(),
+            ..Default::default()
         };
         let report = build_report(&state, &root, &NetworkFacts::default(), &live);
         assert_eq!(check(&report, "obs")["status"], "warning");
-        assert!(check(&report, "obs")["detail"].as_str().unwrap().contains("conexão recusada"));
+        assert!(check(&report, "obs")["detail"]
+            .as_str()
+            .unwrap()
+            .contains("conexão recusada"));
         // Connected OBS + one overlay: both ok, sound owned by the overlay.
         let live = LiveFacts {
-            obs_enabled: true, obs_connected: true, obs_scene: "Reunião".into(),
-            overlay_clients: 1, audio_owner: "overlay".into(), ..Default::default()
+            obs_enabled: true,
+            obs_connected: true,
+            obs_scene: "Reunião".into(),
+            overlay_clients: 1,
+            audio_owner: "overlay".into(),
+            ..Default::default()
         };
         let report = build_report(&state, &root, &NetworkFacts::default(), &live);
         assert_eq!(check(&report, "obs")["status"], "ok");
-        assert!(check(&report, "obs")["detail"].as_str().unwrap().contains("Reunião"));
+        assert!(check(&report, "obs")["detail"]
+            .as_str()
+            .unwrap()
+            .contains("Reunião"));
         assert_eq!(check(&report, "overlay")["status"], "ok");
-        assert_eq!(check(&report, "overlay")["detailKey"], "checkOverlayConnected");
+        assert_eq!(
+            check(&report, "overlay")["detailKey"],
+            "checkOverlayConnected"
+        );
         assert_eq!(report["live"]["audioOwner"], "overlay");
         // Duplicate overlay (OBS + browser tab): warning, sound still
         // only from the first — election itself is untouched.
-        let live = LiveFacts { overlay_clients: 2, ..live };
+        let live = LiveFacts {
+            overlay_clients: 2,
+            ..live
+        };
         let report = build_report(&state, &root, &NetworkFacts::default(), &live);
         assert_eq!(check(&report, "overlay")["status"], "warning");
-        assert_eq!(check(&report, "overlay")["detailKey"], "checkOverlayDuplicate");
+        assert_eq!(
+            check(&report, "overlay")["detailKey"],
+            "checkOverlayDuplicate"
+        );
         assert_eq!(check(&report, "overlay")["detailParams"]["count"], 2);
-        assert!(check(&report, "overlay")["detail"].as_str().unwrap().contains("feche o overlay"));
+        assert!(check(&report, "overlay")["detail"]
+            .as_str()
+            .unwrap()
+            .contains("feche o overlay"));
         assert_eq!(report["live"]["audioOwner"], "overlay");
     }
 }

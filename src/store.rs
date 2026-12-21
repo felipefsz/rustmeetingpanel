@@ -238,8 +238,7 @@ pub fn refresh_timer_fields(state: &mut Value) {
     if timer["status"] != "running" {
         return;
     }
-    let Some(started) = crate::clock::parse_iso(timer["startedAt"].as_str().unwrap_or(""))
-    else {
+    let Some(started) = crate::clock::parse_iso(timer["startedAt"].as_str().unwrap_or("")) else {
         return;
     };
     let elapsed_ms = crate::clock::steady_now()
@@ -1200,8 +1199,7 @@ impl Store {
         if !force {
             let revision = state["revision"].as_i64().unwrap_or(0);
             let current = self.published.borrow();
-            if current.revision == revision
-                && current.video_fingerprint == video_fingerprint(state)
+            if current.revision == revision && current.video_fingerprint == video_fingerprint(state)
             {
                 return;
             }
@@ -1322,8 +1320,7 @@ impl Store {
                 .pending
                 .as_ref()
                 .map(|pending| pending["revision"].as_i64().unwrap_or(0));
-            if revision < queue.persisted_revision
-                || queued.is_some_and(|queued| revision < queued)
+            if revision < queue.persisted_revision || queued.is_some_and(|queued| revision < queued)
             {
                 return;
             }
@@ -1389,11 +1386,7 @@ impl Store {
 /// retry failures with backoff. The previous `state.json` becomes
 /// `state.json.bak` before each rename, so a corrupt/torn main file
 /// always has the last good write beside it (load falls back to it).
-async fn persist_writer(
-    path: PathBuf,
-    queue: Arc<Mutex<PersistQueue>>,
-    notify: Arc<Notify>,
-) {
+async fn persist_writer(path: PathBuf, queue: Arc<Mutex<PersistQueue>>, notify: Arc<Notify>) {
     loop {
         // Wait for work. Register the waiter BEFORE checking the
         // queue: notify_waiters() stores no permit, so a producer
@@ -1961,7 +1954,9 @@ mod tests {
     async fn corrupt_state_falls_back_to_bak() {
         let dir = std::env::temp_dir().join(format!("mp-store-corrupt-{}", std::process::id()));
         let _ = tokio::fs::remove_dir_all(&dir).await;
-        tokio::fs::create_dir_all(dir.join("storage")).await.unwrap();
+        tokio::fs::create_dir_all(dir.join("storage"))
+            .await
+            .unwrap();
         tokio::fs::write(dir.join("storage/state.json"), "{quebrado")
             .await
             .unwrap();

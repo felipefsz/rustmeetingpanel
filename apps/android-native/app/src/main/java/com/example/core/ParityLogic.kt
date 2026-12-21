@@ -201,6 +201,55 @@ fun scheduledCountdownSeconds(nowEpochMs: Long, targetEpochMs: Long): Int? {
   return if (diff <= 0) null else maxOf(1, (diff / 1000).toInt())
 }
 
+/** Controles válidos para cada displayMode (timer | stopwatch | clock), espelho do painel. */
+data class TimerModeCapabilities(
+  val isClock: Boolean,
+  val isStopwatch: Boolean,
+  val isCountdown: Boolean,
+  val showTransport: Boolean,
+  val showPresetsAndManual: Boolean,
+  val showScheduleButton: Boolean,
+  val showAutoCoverToggle: Boolean,
+  val showProgress: Boolean,
+)
+
+fun timerModeCapabilities(displayMode: String): TimerModeCapabilities =
+  when (displayMode) {
+    "clock" ->
+      TimerModeCapabilities(
+        isClock = true,
+        isStopwatch = false,
+        isCountdown = false,
+        showTransport = false,
+        showPresetsAndManual = false,
+        showScheduleButton = false,
+        showAutoCoverToggle = false,
+        showProgress = false,
+      )
+    "stopwatch" ->
+      TimerModeCapabilities(
+        isClock = false,
+        isStopwatch = true,
+        isCountdown = false,
+        showTransport = true,
+        showPresetsAndManual = true,
+        showScheduleButton = false,
+        showAutoCoverToggle = false,
+        showProgress = false,
+      )
+    else ->
+      TimerModeCapabilities(
+        isClock = false,
+        isStopwatch = false,
+        isCountdown = true,
+        showTransport = true,
+        showPresetsAndManual = true,
+        showScheduleButton = true,
+        showAutoCoverToggle = true,
+        showProgress = true,
+      )
+  }
+
 // ---- Desfazer (undo) --------------------------------------------------------
 
 data class OverlaySnapshot(

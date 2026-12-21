@@ -42,10 +42,8 @@ import com.example.ui.ConnectionScreen
 import com.example.ui.ProvideAppLanguage
 import com.example.ui.OnboardingScreen
 import com.example.ui.QrScannerScreen
-// RemoteNativeScreen: tela nativa da outra frente (ainda será criada em
-// com.example.ui). Assinatura combinada:
-//   RemoteNativeScreen(targetUrl, host, isPairing, onChangePc, onScanNewQr)
 import com.example.ui.RemoteNativeScreen
+import com.example.ui.remote.buildPreviewRemoteState
 import com.example.ui.theme.MeetingPanelTheme
 import com.example.ui.update.UpdateBanner
 import com.example.ui.update.UpdateSheet
@@ -199,6 +197,7 @@ class MainActivity : FragmentActivity() {
                   onToggleBiometricLock = viewModel::setBiometricLockEnabled,
                   languageChoice = uiState.languageChoice ?: "system",
                   onSelectLanguage = viewModel::setLanguageChoice,
+                  onPreviewClick = viewModel::openPreviewSession,
                 )
                 if (
                   canShowUpdateBanner(
@@ -243,7 +242,33 @@ class MainActivity : FragmentActivity() {
                   isPairing = route.isPairing,
                   onChangePc = viewModel::returnToConnect,
                   onScanNewQr = viewModel::openQrScanner,
+                  themeChoice = uiState.themeChoice,
+                  onSelectTheme = viewModel::setThemeChoice,
                   languageChoice = uiState.languageChoice ?: "system",
+                  onSelectLanguage = viewModel::setLanguageChoice,
+                )
+              }
+            }
+
+            ShellRoute.PreviewSession -> {
+              BackHandler { viewModel.returnToConnect() }
+              val previewLang = uiState.languageChoice ?: "system"
+              val isEnglish =
+                previewLang == "en" ||
+                  (previewLang == "system" &&
+                    resources.configuration.locales.get(0).language.startsWith("en"))
+              val previewState = remember(isEnglish) { buildPreviewRemoteState(isEnglish) }
+              key(isEnglish) {
+                RemoteNativeScreen(
+                  targetUrl = "",
+                  host = getString(R.string.preview_host_label),
+                  isPairing = false,
+                  onChangePc = viewModel::returnToConnect,
+                  onScanNewQr = viewModel::openQrScanner,
+                  previewState = previewState,
+                  themeChoice = uiState.themeChoice,
+                  onSelectTheme = viewModel::setThemeChoice,
+                  languageChoice = previewLang,
                   onSelectLanguage = viewModel::setLanguageChoice,
                 )
               }

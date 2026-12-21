@@ -67,6 +67,34 @@ data class RemoteProfile(
   val raw: JSONObject,
 )
 
+data class RemotePartDisplay(
+  val title: Boolean = true,
+  val duration: Boolean = true,
+  val detail: Boolean = true,
+  val image: Boolean = true,
+  val qr: Boolean = false,
+  val study: Boolean = true,
+)
+
+data class RemoteStudyMaterial(
+  val book: String = "",
+  val chapter: String = "",
+  val subject: String = "",
+  val title: String = "",
+  val documentId: String = "",
+  val imagePath: String = "",
+)
+
+data class RemotePartStudy(
+  val book: String = "",
+  val chapter: String = "",
+  val subject: String = "",
+  val title: String = "",
+  val documentId: String = "",
+  val imagePath: String = "",
+  val materials: List<RemoteStudyMaterial> = emptyList(),
+)
+
 data class RemotePart(
   val id: String,
   val number: Int,
@@ -78,11 +106,26 @@ data class RemotePart(
   val durationSeconds: Int,
   val detail: String,
   val imagePath: String,
+  val imageSourceUrl: String = "",
   val videoUrl: String,
   val videoPoster: String,
   val editorialOrder: Double,
+  val display: RemotePartDisplay = RemotePartDisplay(),
+  val study: RemotePartStudy = RemotePartStudy(),
+  val resourceCustom: Boolean = false,
+  val resourceLabel: String = "",
+  val resourceTitle: String = "",
+  val resourceSubtitle: String = "",
+  val resourceUrl: String = "",
+  val resourceCaption: String = "",
   val raw: JSONObject,
-)
+) {
+  val hasVisualImage: Boolean
+    get() = imagePath.isNotBlank() || study.imagePath.isNotBlank()
+
+  val hasStudyContent: Boolean
+    get() = study.title.isNotBlank() || study.book.isNotBlank() || study.subject.isNotBlank()
+}
 
 data class RemoteSong(
   val id: String,
@@ -200,6 +243,16 @@ data class RemoteVideo(
     get() = url.isNotEmpty()
 }
 
+data class RemoteResource(
+  val label: String = "",
+  val title: String = "",
+  val subtitle: String = "",
+  val url: String = "",
+  val caption: String = "",
+) {
+  val hasUrl: Boolean get() = url.trim().isNotEmpty()
+}
+
 data class RemoteOverlay(
   val visible: Boolean,
   /** "cover" | "part" | "video" | "timer" | "speaker" | "resource" | "yeartext" | ... */
@@ -207,8 +260,10 @@ data class RemoteOverlay(
   val coverDisplay: String,
   val selectedPartId: String,
   val activePartId: String,
+  val studyMaterialIndex: Int = 0,
   val speakers: List<RemoteSpeaker>,
   val activeSpeakerIndices: List<Int>,
+  val resource: RemoteResource = RemoteResource(),
   val resourceTitle: String,
   val video: RemoteVideo,
   val raw: JSONObject,
@@ -274,6 +329,15 @@ data class RemoteTimer(
     get() = status == "running"
 }
 
+data class QrCustomItem(
+  val id: String,
+  val label: String = "",
+  val title: String = "",
+  val subtitle: String = "",
+  val url: String = "",
+  val caption: String = "",
+)
+
 /** Só o que o remote usa; o resto fica em [RemoteState.raw]. View: defaults. */
 data class RemoteSettings(
   val sourceLanguage: String,
@@ -302,11 +366,27 @@ data class RemoteSettings(
   // Bloco 7: layout LT, ritmo e horário da reunião (programado).
   val lowerThirdLongName: String = "shrink",
   val timelineAutomatic: Boolean = true,
+  val timelineAutoPrepare: Boolean = true,
+  val timelineAutoStartOnHide: Boolean = true,
   val timelinePacingToleranceSeconds: Int = 30,
   val timelinePacingWarningSeconds: Int = 120,
   val timelineUnknownPolicy: String = "exclude",
   val meetingTimeSource: String = "",
   val meetingTimeManual: String = "",
+  // Paridade 1:1 com painel/QR/reunião
+  val meetingMode: String = "auto",
+  val coverSourceMidweek: String = "publication",
+  val coverSourceWeekend: String = "publication",
+  val autoCoverDelaySeconds: Int = 5,
+  val qrPanelEnabled: Boolean = true,
+  val qrInPartEnabled: Boolean = true,
+  val qrSelectionMode: String = "all",
+  val qrDisplayMode: String = "detailed",
+  val qrCustomItems: List<QrCustomItem> = emptyList(),
+  val qrPartIds: List<String> = emptyList(),
+  val partQrIds: List<String> = emptyList(),
+  val partImageHiddenIds: List<String> = emptyList(),
+  val partStudyDetailsIds: List<String> = emptyList(),
 )
 
 data class RemoteState(
@@ -422,6 +502,8 @@ data class RemoteState(
         publicationTitle = publication.str("title"),
         program =
           m.objects("program").mapIndexed { index, p ->
+            val d = p.obj("display")
+            val st = p.obj("study")
             RemotePart(
               id = p.str("id"),
               number = p.int("number", index + 1),
@@ -431,10 +513,43 @@ data class RemoteState(
               durationLabel = p.str("duration").ifEmpty { p.str("time") },
               durationSeconds = parseDurationSeconds(p.opt("duration") ?: p.opt("time")),
               detail = p.str("detail"),
-              imagePath = p.str("imagePath"),
+              imagePath = p.str("imagePath").ifEmpty { p.str("image") },
+              imageSourceUrl = p.str("imageSourceUrl"),
               videoUrl = p.str("videoUrl"),
               videoPoster = p.str("videoPoster"),
               editorialOrder = p.double("editorialOrder", index.toDouble()),
+              display = RemotePartDisplay(
+                title = d.bool("title", default = true),
+                duration = d.bool("duration", default = true),
+                detail = d.bool("detail", default = true),
+                image = d.bool("image", default = true),
+                qr = d.bool("qr", default = true),
+                study = d.bool("study", default = true),
+              ),
+              study = RemotePartStudy(
+                book = st.str("book"),
+                chapter = st.str("chapter"),
+                subject = st.str("subject"),
+                title = st.str("title"),
+                documentId = st.str("documentId"),
+                imagePath = st.str("imagePath"),
+                materials = st.objects("materials").map { mat ->
+                  RemoteStudyMaterial(
+                    book = mat.str("book"),
+                    chapter = mat.str("chapter"),
+                    subject = mat.str("subject"),
+                    title = mat.str("title"),
+                    documentId = mat.str("documentId"),
+                    imagePath = mat.str("imagePath"),
+                  )
+                },
+              ),
+              resourceCustom = p.bool("resourceCustom"),
+              resourceLabel = p.str("resourceLabel"),
+              resourceTitle = p.str("resourceTitle"),
+              resourceSubtitle = p.str("resourceSubtitle"),
+              resourceUrl = p.str("resourceUrl"),
+              resourceCaption = p.str("resourceCaption"),
               raw = p,
             )
           },
@@ -502,12 +617,14 @@ data class RemoteState(
 
     private fun parseOverlay(o: JSONObject): RemoteOverlay {
       val v = o.obj("video")
+      val r = o.obj("resource")
       return RemoteOverlay(
         visible = o.bool("visible"),
         mode = o.str("mode", "cover"),
         coverDisplay = o.str("coverDisplay"),
         selectedPartId = o.str("selectedPartId"),
         activePartId = o.str("activePartId"),
+        studyMaterialIndex = o.int("studyMaterialIndex", 0).coerceAtLeast(0),
         speakers =
           o.objects("speakers").map { s ->
             RemoteSpeaker(
@@ -518,7 +635,14 @@ data class RemoteState(
             )
           },
         activeSpeakerIndices = o.intList("activeSpeakerIndices"),
-        resourceTitle = o.obj("resource").str("title"),
+        resource = RemoteResource(
+          label = r.str("label"),
+          title = r.str("title"),
+          subtitle = r.str("subtitle"),
+          url = r.str("url"),
+          caption = r.str("caption"),
+        ),
+        resourceTitle = r.str("title"),
         video =
           RemoteVideo(
             url = v.str("url"),
@@ -623,11 +747,35 @@ data class RemoteState(
         circuitVisitWeek = s.str("circuitVisitWeek"),
         lowerThirdLongName = s.str("lowerThirdLongName", "shrink"),
         timelineAutomatic = s.bool("timelineAutomatic", default = true),
+        timelineAutoPrepare = s.bool("timelineAutoPrepare", default = true),
+        timelineAutoStartOnHide = s.bool("timelineAutoStartOnHide", default = true),
         timelinePacingToleranceSeconds = s.int("timelinePacingToleranceSeconds", 30),
         timelinePacingWarningSeconds = s.int("timelinePacingWarningSeconds", 120),
         timelineUnknownPolicy = s.str("timelineUnknownPolicy", "exclude"),
         meetingTimeSource = s.str("meetingTimeSource"),
         meetingTimeManual = s.str("meetingTimeManual"),
+        meetingMode = s.str("meetingMode", "auto").ifEmpty { "auto" },
+        coverSourceMidweek = s.str("coverSourceMidweek", "publication").ifEmpty { "publication" },
+        coverSourceWeekend = s.str("coverSourceWeekend", "publication").ifEmpty { "publication" },
+        autoCoverDelaySeconds = s.int("autoCoverDelaySeconds", 5),
+        qrPanelEnabled = s.bool("qrPanelEnabled", default = true),
+        qrInPartEnabled = s.bool("qrInPartEnabled", default = true),
+        qrSelectionMode = s.str("qrSelectionMode", "all").ifEmpty { "all" },
+        qrDisplayMode = s.str("qrDisplayMode", "detailed").ifEmpty { "detailed" },
+        qrCustomItems = s.objects("qrCustomItems").map { item ->
+          QrCustomItem(
+            id = item.str("id"),
+            label = item.str("label"),
+            title = item.str("title"),
+            subtitle = item.str("subtitle"),
+            url = item.str("url"),
+            caption = item.str("caption"),
+          )
+        }.filter { it.title.isNotEmpty() && it.url.isNotEmpty() },
+        qrPartIds = s.stringList("qrPartIds"),
+        partQrIds = s.stringList("partQrIds"),
+        partImageHiddenIds = s.stringList("partImageHiddenIds"),
+        partStudyDetailsIds = s.stringList("partStudyDetailsIds"),
         raw = s,
       )
   }

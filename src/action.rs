@@ -165,8 +165,7 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
             let index = speaker_index(body)?;
             // Blank slot never airs; hiding never stops the video —
             // only a card entering the air takes the scene.
-            let (active, newly_aired) =
-                crate::ops::speaker_air_indices(state, None, Some(index));
+            let (active, newly_aired) = crate::ops::speaker_air_indices(state, None, Some(index));
             if newly_aired {
                 stop_video(state);
             }

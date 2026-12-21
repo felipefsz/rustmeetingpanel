@@ -10,9 +10,11 @@
 //!   device session (cookie or bearer, see pairing.rs).
 //! - Role "view" is read-only on an allowlist; role "operate" adds the
 //!   operation POSTs (timer/action/video/speaker/notification).
-//! - Pairing admin, shutdown, self-update, uploads, settings, program
-//!   edits, refresh, the app status page and the OBS overlay are
-//!   localhost-only even for "operate" devices.
+//! - Pairing admin, shutdown, self-update, uploads, refresh, the app
+//!   status page and the OBS overlay are localhost-only even for
+//!   "operate" devices. Settings/program/meeting-type are operate
+//!   (Andrey, bloco 11), settings narrowed to a key allowlist in
+//!   update.rs so system keys (LAN, OBS, autostart, update) stay PC.
 //! - Remote POSTs also need a CSRF signal a cross-site form cannot send:
 //!   JSON content type (preflighted, and we send no CORS headers), the
 //!   X-MeetingPanel-Action header, and a same-host Origin when present.
@@ -56,6 +58,12 @@ pub enum SnapshotAccess {
 /// of trusting the role frozen at connect time. Never logged/served.
 #[derive(Debug, Clone)]
 pub struct SessionToken(pub String);
+
+/// True when the request came from a paired remote device (never
+/// loopback). Handlers with a narrower remote scope (settings key
+/// allowlist) read this; loopback keeps the full surface.
+#[derive(Debug, Clone, Copy)]
+pub struct RemoteClient(pub bool);
 
 pub fn snapshot_access(client_is_loopback: bool, role: Option<&str>) -> SnapshotAccess {
     if client_is_loopback || role == Some("operate") {
@@ -174,7 +182,6 @@ fn is_localhost_only(method: &str, path: &str) -> bool {
         | "/api/app/status"
         | "/api/app/focus"
         | "/api/autostart"
-        | "/api/settings"
         | "/api/profiles"
         | "/api/history"
         | "/api/backup"
@@ -188,8 +195,6 @@ fn is_localhost_only(method: &str, path: &str) -> bool {
         | "/api/media/upload"
         | "/api/video/upload"
         | "/api/catalog/refresh"
-        | "/api/program"
-        | "/api/meeting-type"
         | "/api/obs/password"
         | "/app.html"
         | "/overlay.html"
@@ -220,9 +225,11 @@ fn is_view_api(path: &str) -> bool {
 /// meeting, "operate" is the modify permission (Andrey, v2.7.0): it may
 /// edit meeting content from the phone — media library entries
 /// (save/delete/restore), the weekend opening song and the loaded week
-/// — almost 1:1 with the panel. System surface stays localhost-only:
-/// settings, profile management (switching is operate, below), uploads,
-/// backup, update, shutdown, rehearsal.
+/// — almost 1:1 with the panel. Bloco 11 (Andrey): settings (key
+/// allowlist in update.rs), program edits and meeting-type are
+/// operate too. System surface stays localhost-only: profile
+/// management (switching is operate, below), uploads, backup,
+/// update, shutdown, rehearsal.
 fn is_operate_api(path: &str) -> bool {
     matches!(
         path,
@@ -238,6 +245,9 @@ fn is_operate_api(path: &str) -> bool {
             // Só a troca: criar/editar/excluir/exportar segue só no PC
             // (/api/profiles continua localhost-only).
             | "/api/profiles/switch"
+            | "/api/settings"
+            | "/api/program"
+            | "/api/meeting-type"
     )
 }
 
@@ -248,7 +258,12 @@ fn needs_local_csrf(method: &str, path: &str) -> bool {
     is_localhost_only(method, path)
         || matches!(
             path,
-            "/api/media" | "/api/weekend-opening-song" | "/api/refresh"
+            "/api/media"
+                | "/api/weekend-opening-song"
+                | "/api/refresh"
+                | "/api/settings"
+                | "/api/program"
+                | "/api/meeting-type"
         )
 }
 
@@ -499,6 +514,9 @@ mod tests {
             "/api/weekend-opening-song",
             "/api/refresh",
             "/api/profiles/switch",
+            "/api/settings",
+            "/api/program",
+            "/api/meeting-type",
         ] {
             assert_eq!(
                 authorize(&remote("POST", path, Some("operate"))),
@@ -515,9 +533,7 @@ mod tests {
             ("GET", "/api/update/check"),
             ("POST", "/api/media/upload"),
             ("POST", "/api/video/upload"),
-            ("POST", "/api/settings"),
             ("POST", "/api/import-playlist/commit"),
-            ("POST", "/api/program"),
             ("POST", "/api/profiles"),
             ("GET", "/api/congregations"),
             ("GET", "/api/backup"),
@@ -558,6 +574,9 @@ mod tests {
             "/api/weekend-opening-song",
             "/api/refresh",
             "/api/speaker",
+            "/api/settings",
+            "/api/program",
+            "/api/meeting-type",
         ] {
             assert_eq!(
                 authorize(&remote("POST", path, Some("view"))),
@@ -598,6 +617,7 @@ mod tests {
             ("POST", "/api/video/upload"),
             ("POST", "/api/import-playlist/upload"),
             ("POST", "/api/program"),
+            ("POST", "/api/meeting-type"),
             ("POST", "/api/refresh"),
             ("POST", "/api/shutdown"),
             ("POST", "/api/update/apply"),

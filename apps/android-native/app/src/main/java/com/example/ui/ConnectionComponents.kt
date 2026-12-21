@@ -72,7 +72,9 @@ import com.example.ConnectionTestState
 import com.example.R
 import com.example.StepStatus
 import com.example.data.SavedPc
+import com.example.ui.shell.glassBorder
 import com.example.ui.theme.LocalMeetingPanelColors
+import com.example.ui.theme.PanelRadius
 import java.text.DateFormat
 import java.util.Date
 
@@ -89,9 +91,10 @@ fun QuickReconnectCard(
 
   Surface(
     modifier = Modifier.fillMaxWidth().testTag("quick_reconnect_card"),
-    shape = MaterialTheme.shapes.medium,
+    shape = RoundedCornerShape(PanelRadius.card),
     color = MaterialTheme.colorScheme.primaryContainer,
-    border = BorderStroke(1.dp, ext.tealAccent.copy(alpha = 0.35f)),
+    border = BorderStroke(1.dp, ext.tealAccent.copy(alpha = 0.28f)),
+    shadowElevation = 2.dp,
   ) {
     Column(
       modifier = Modifier.padding(16.dp),
@@ -187,9 +190,10 @@ fun ConnectionTestCard(
 
   Surface(
     modifier = Modifier.fillMaxWidth().testTag("connection_test_card"),
-    shape = MaterialTheme.shapes.medium,
+    shape = RoundedCornerShape(PanelRadius.card),
     color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.dp, ext.hairline),
+    border = glassBorder(),
+    shadowElevation = 2.dp,
   ) {
     Column(
       modifier = Modifier.padding(16.dp),
@@ -357,9 +361,10 @@ fun RolesAndSecurityCard() {
 
   Surface(
     modifier = Modifier.fillMaxWidth(),
-    shape = MaterialTheme.shapes.medium,
+    shape = RoundedCornerShape(PanelRadius.card),
     color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.dp, ext.hairline),
+    border = glassBorder(),
+    shadowElevation = 2.dp,
   ) {
     Column {
       Row(
@@ -405,7 +410,7 @@ fun RolesAndSecurityCard() {
               imageVector = Icons.Rounded.TouchApp,
               contentDescription = null,
               tint = ext.treasures,
-              modifier = Modifier.size(18.dp).padding(top = 2.dp),
+              modifier = Modifier.padding(top = 2.dp).size(18.dp),
             )
             Column {
               Text(
@@ -429,7 +434,7 @@ fun RolesAndSecurityCard() {
               imageVector = Icons.Rounded.Visibility,
               contentDescription = null,
               tint = ext.ministry,
-              modifier = Modifier.size(18.dp).padding(top = 2.dp),
+              modifier = Modifier.padding(top = 2.dp).size(18.dp),
             )
             Column {
               Text(
@@ -460,7 +465,7 @@ fun RolesAndSecurityCard() {
                 imageVector = Icons.Rounded.WarningAmber,
                 contentDescription = null,
                 tint = ext.wine,
-                modifier = Modifier.size(18.dp).padding(top = 1.dp),
+                modifier = Modifier.padding(top = 1.dp).size(18.dp),
               )
               Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -499,16 +504,14 @@ fun SavedPcsSection(
 
   Surface(
     modifier = Modifier.fillMaxWidth(),
-    shape = MaterialTheme.shapes.medium,
+    shape = RoundedCornerShape(PanelRadius.card),
     color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.dp, ext.hairline),
+    border = glassBorder(),
+    shadowElevation = 2.dp,
   ) {
-    Column(
-      modifier = Modifier.padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    Column(modifier = Modifier.padding(top = 12.dp, bottom = 6.dp)) {
       Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
@@ -532,19 +535,23 @@ fun SavedPcsSection(
         }
       }
 
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        savedPcs.forEach { pc ->
-          SavedPcRow(
-            pc = pc,
-            reachable = reachability[pc.host],
-            sessionValid = sessionValidity[pc.host],
-            showIp = showIp,
-            enabled = enabled,
-            onConnect = { onSavedPcClick(pc.host) },
-            onEditAlias = { editingPc = pc },
-            onUnpair = { onUnpairPcClick(pc.host) },
+      savedPcs.forEachIndexed { idx, pc ->
+        if (idx > 0) {
+          HorizontalDivider(
+            color = ext.hairline.copy(alpha = 0.65f),
+            modifier = Modifier.padding(start = 38.dp, end = 16.dp),
           )
         }
+        SavedPcRow(
+          pc = pc,
+          reachable = reachability[pc.host],
+          sessionValid = sessionValidity[pc.host],
+          showIp = showIp,
+          enabled = enabled,
+          onConnect = { onSavedPcClick(pc.host) },
+          onEditAlias = { editingPc = pc },
+          onUnpair = { onUnpairPcClick(pc.host) },
+        )
       }
     }
   }
@@ -591,21 +598,15 @@ private fun SavedPcRow(
 
   val displayTitle = pc.alias.ifBlank { pc.host }
 
-  Surface(
-    shape = MaterialTheme.shapes.small,
-    color = ext.surfaceSoft,
-    border = BorderStroke(1.dp, ext.hairline),
+  Column(
     modifier =
       Modifier
         .fillMaxWidth()
-        .clip(MaterialTheme.shapes.small)
         .clickable(enabled = enabled, onClick = onConnect)
+        .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
         .testTag("saved_pc_${pc.host}"),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
-    Column(
-      modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 6.dp),
-      verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -712,7 +713,6 @@ private fun SavedPcRow(
         }
       }
     }
-  }
 }
 
 @Composable
@@ -775,9 +775,10 @@ fun SecurityAndSystemCard(
 
   Surface(
     modifier = Modifier.fillMaxWidth().testTag("security_and_system_card"),
-    shape = MaterialTheme.shapes.medium,
+    shape = RoundedCornerShape(PanelRadius.card),
     color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.dp, ext.hairline),
+    border = glassBorder(),
+    shadowElevation = 2.dp,
   ) {
     Column(
       modifier = Modifier.padding(16.dp),
@@ -804,12 +805,24 @@ fun SecurityAndSystemCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        Icon(
-          imageVector = Icons.Rounded.Fingerprint,
-          contentDescription = null,
-          tint = if (biometricLockEnabled) ext.tealAccent else ext.muted,
-          modifier = Modifier.size(22.dp),
-        )
+        Box(
+          modifier =
+            Modifier
+              .size(38.dp)
+              .clip(RoundedCornerShape(10.dp))
+              .background(
+                if (biometricLockEnabled) ext.tealAccent.copy(alpha = 0.14f)
+                else ext.surfaceSoft
+              ),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Fingerprint,
+            contentDescription = null,
+            tint = if (biometricLockEnabled) ext.tealAccent else ext.muted,
+            modifier = Modifier.size(21.dp),
+          )
+        }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Text(
             text = stringResource(R.string.biometric_lock_title),
@@ -822,7 +835,11 @@ fun SecurityAndSystemCard(
             color = ext.muted,
           )
         }
-        Switch(checked = biometricLockEnabled, onCheckedChange = null)
+        Switch(
+          checked = biometricLockEnabled,
+          onCheckedChange = null,
+          colors = com.example.ui.theme.panelSwitchColors(),
+        )
       }
 
       if (biometricUnavailableShown || !biometricSupported) {

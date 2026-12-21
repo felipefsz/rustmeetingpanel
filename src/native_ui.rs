@@ -5078,7 +5078,11 @@ impl Worker {
                         let url = text_of(&data, "url");
                         let browser_url = {
                             let b = text_of(&data, "browserUrl");
-                            if b.trim().is_empty() { url.clone() } else { b }
+                            if b.trim().is_empty() {
+                                url.clone()
+                            } else {
+                                b
+                            }
                         };
                         if url.trim().is_empty() {
                             let message = tr(
@@ -6789,7 +6793,8 @@ mod tests {
 
     #[test]
     fn qr_matrix_has_quiet_zone_and_finder() {
-        let (total, modules) = qr_modules("meetingpanel://pair?host=192.168.0.10&token=abc123").unwrap();
+        let (total, modules) =
+            qr_modules("meetingpanel://pair?host=192.168.0.10&token=abc123").unwrap();
         assert!(total >= 29);
         assert_eq!(modules.len(), total * total);
         // Zona de silêncio limpa e canto do finder escuro.

@@ -703,8 +703,10 @@ mod tests {
     fn prune_devices_drops_expired_and_caps_oldest() {
         let now = 1_000_000;
         let mut devices: Vec<Value> = (0..40)
-            .map(|i| json!({"id": i.to_string(), "role": "view",
-                "sessionExpiresAt": now + 1000, "lastSeenUnix": now - 40 + i}))
+            .map(|i| {
+                json!({"id": i.to_string(), "role": "view",
+                "sessionExpiresAt": now + 1000, "lastSeenUnix": now - 40 + i})
+            })
             .collect();
         devices.push(json!({"id": "expired", "role": "view",
             "sessionExpiresAt": now - 1, "lastSeenUnix": now}));

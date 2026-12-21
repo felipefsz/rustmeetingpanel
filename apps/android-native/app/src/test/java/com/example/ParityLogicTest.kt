@@ -178,4 +178,27 @@ class ParityLogicTest {
     )
     assertTrue(undoSteps(cur, cur).isEmpty())
   }
+
+  @Test
+  fun timerModeCapabilitiesMatchClockStopwatchAndTimer() {
+    val clock = com.example.core.timerModeCapabilities("clock")
+    assertTrue(clock.isClock)
+    assertEquals(false, clock.showTransport)
+    assertEquals(false, clock.showPresetsAndManual)
+    assertEquals(false, clock.showAutoCoverToggle)
+    assertEquals(false, clock.showProgress)
+
+    val stopwatch = com.example.core.timerModeCapabilities("stopwatch")
+    assertTrue(stopwatch.isStopwatch)
+    assertTrue(stopwatch.showTransport)
+    assertTrue(stopwatch.showPresetsAndManual)
+    assertEquals(false, stopwatch.showAutoCoverToggle)
+
+    val timer = com.example.core.timerModeCapabilities("timer")
+    assertTrue(timer.showTransport)
+    assertTrue(timer.showPresetsAndManual)
+    assertTrue(timer.showScheduleButton)
+    assertTrue(timer.showAutoCoverToggle)
+    assertTrue(timer.showProgress)
+  }
 }

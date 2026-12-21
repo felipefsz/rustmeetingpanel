@@ -270,8 +270,7 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                         .unwrap_or(0));
                 })
                 .await;
-            return Json(json!({"ok": true, "revision": state["revision"]}))
-                .into_response();
+            return Json(json!({"ok": true, "revision": state["revision"]})).into_response();
         }
         if action == "error" {
             // Idempotent inside the lock: repeats of the same session's

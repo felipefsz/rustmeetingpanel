@@ -541,8 +541,14 @@ mod tests {
         // A local panel is eligible for preview-audio election; a LAN
         // panel claim is not.
         assert_eq!(
-            overlay_eligible(Some("panel"), Some("client-123"), Some(loopback), true, false)
-                .as_deref(),
+            overlay_eligible(
+                Some("panel"),
+                Some("client-123"),
+                Some(loopback),
+                true,
+                false
+            )
+            .as_deref(),
             Some("client-123")
         );
         assert!(

@@ -2,19 +2,37 @@ package com.example.ui
 
 import android.app.StatusBarManager
 import android.os.Build
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -22,34 +40,45 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,7 +87,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -66,23 +95,35 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.example.HomeTab
 import com.example.MainUiState
 import com.example.R
 import com.example.system.BiometricGate
 import com.example.system.SalaoTileService
+import com.example.ui.shell.glassBorder
 import com.example.ui.theme.LocalMeetingPanelColors
+import com.example.ui.theme.PanelMotion
+import com.example.ui.theme.PanelRadius
+import kotlin.math.roundToInt
 
+/**
+ * Tela inicial / de conexão minimalista e focada (HIG × Things × /painel × One UI):
+ * - Um único ponto focal acima da dobra: reconectar ao PC online ou escanear QR.
+ * - Endereço manual revelado sob demanda (aberto automaticamente se houver texto ou erro).
+ * - Idioma, biometria, atalho rápido, diagnóstico e guia de papéis ficam organizados
+ *   no menu de Configurações (bottom sheet), sem poluir a tela principal.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConnectionScreen(
   uiState: MainUiState,
@@ -105,6 +146,7 @@ fun ConnectionScreen(
   onToggleBiometricLock: (Boolean) -> Unit = {},
   languageChoice: String = "system",
   onSelectLanguage: (String) -> Unit = {},
+  onPreviewClick: () -> Unit = {},
 ) {
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
@@ -115,6 +157,7 @@ fun ConnectionScreen(
   val biometricSupported = remember(context) { BiometricGate.canAuthenticate(context) }
   var biometricUnavailableShown by remember { mutableStateOf(false) }
   var tileFeedbackRes by remember { mutableStateOf<Int?>(null) }
+  var showSettingsSheet by remember { mutableStateOf(false) }
 
   val isInvalidInputError =
     uiState.feedback?.isError == true && uiState.feedback.messageRes == R.string.err_invalid_target
@@ -145,7 +188,15 @@ fun ConnectionScreen(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
+        .background(
+          Brush.verticalGradient(
+            listOf(
+              ext.treasures.copy(alpha = if (ext.isDark) 0.08f else 0.04f),
+              MaterialTheme.colorScheme.background,
+              MaterialTheme.colorScheme.background,
+            )
+          )
+        )
         .windowInsetsPadding(WindowInsets.safeDrawing)
         .imePadding(),
     contentAlignment = Alignment.TopCenter,
@@ -153,23 +204,25 @@ fun ConnectionScreen(
     Column(
       modifier =
         Modifier
-          .widthIn(max = if (isTwoPane) 1040.dp else 520.dp)
+          .widthIn(max = if (isTwoPane) 1000.dp else 500.dp)
           .fillMaxWidth()
           .verticalScroll(scrollState)
-          .padding(horizontal = 18.dp, vertical = 20.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
+          .padding(horizontal = 20.dp, vertical = 18.dp),
+      verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-      // Cabeçalho com marca, pílula ao vivo de Wi-Fi e botão ? (Como parear)
       BrandHeaderBar(
         hasWifi = uiState.hasWifi,
+        onSettingsClick = {
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          showSettingsSheet = true
+        },
         onHelpClick = {
           haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
           onHelpClick()
         },
       )
 
-      // Idioma do app (antes do pareamento também): pílula glass, aplica na hora.
-      LanguageSelector(languageChoice, onSelectLanguage)
+      ProjectSignatureBar()
 
       if (!isTwoPane) {
         HomeTabSwitcher(
@@ -184,12 +237,12 @@ fun ConnectionScreen(
       if (isTwoPane) {
         Row(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(20.dp),
+          horizontalArrangement = Arrangement.spacedBy(24.dp),
           verticalAlignment = Alignment.Top,
         ) {
           Column(
             modifier = Modifier.weight(1.05f),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
           ) {
             ConnectionPrimaryColumn(
               uiState = uiState,
@@ -206,17 +259,12 @@ fun ConnectionScreen(
               onRenamePc = onRenamePc,
               onUnpairPcClick = onUnpairPcClick,
               onToggleShowIp = onToggleShowIp,
-              biometricSupported = biometricSupported,
-              biometricUnavailableShown = biometricUnavailableShown,
-              tileFeedbackRes = tileFeedbackRes,
-              onToggleBiometricLock = handleBiometricToggle,
-              onPinQuickTileClick = handlePinTile,
             )
           }
 
           Column(
             modifier = Modifier.weight(0.95f),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
           ) {
             PreflightPane(
               state = uiState.preflightState,
@@ -224,53 +272,192 @@ fun ConnectionScreen(
               onRefreshClick = onRefreshPreflightClick,
               onScanQrClick = onScanQrClick,
             )
-            ConnectionTestCard(
-              state = uiState.connectionTest,
-              enabled = !uiState.isConnecting,
-              onRunTest = onRunConnectionTestClick,
-              onScanQrClick = onScanQrClick,
-            )
           }
         }
-      } else if (uiState.activeHomeTab == HomeTab.PREFLIGHT) {
-        PreflightPane(
-          state = uiState.preflightState,
-          aliasForHost = uiState::aliasOrHost,
-          onRefreshClick = onRefreshPreflightClick,
-          onScanQrClick = onScanQrClick,
-        )
       } else {
-        ConnectionPrimaryColumn(
-          uiState = uiState,
-          isInvalidInputError = isInvalidInputError,
-          clipboardTextProvider = { clipboardManager.getText()?.text },
-          onTargetChange = onTargetChange,
-          onScanQrClick = onScanQrClick,
-          onPasteLinkClick = onPasteLinkClick,
-          onDiscoverLanClick = onDiscoverLanClick,
-          onDiscoveredHostClick = onDiscoveredHostClick,
-          onConnectClick = onConnectClick,
-          onQuickReconnectClick = onQuickReconnectClick,
-          onSavedPcClick = onSavedPcClick,
-          onRenamePc = onRenamePc,
-          onUnpairPcClick = onUnpairPcClick,
-          onToggleShowIp = onToggleShowIp,
-          biometricSupported = biometricSupported,
-          biometricUnavailableShown = biometricUnavailableShown,
-          tileFeedbackRes = tileFeedbackRes,
-          onToggleBiometricLock = handleBiometricToggle,
-          onPinQuickTileClick = handlePinTile,
-          connectionTestBlock = {
-            ConnectionTestCard(
-              state = uiState.connectionTest,
-              enabled = !uiState.isConnecting,
-              onRunTest = onRunConnectionTestClick,
-              onScanQrClick = onScanQrClick,
-            )
+        AnimatedContent(
+          targetState = uiState.activeHomeTab,
+          transitionSpec = {
+            (fadeIn(tween(PanelMotion.STANDARD_MS, easing = PanelMotion.ease)) +
+              slideInVertically(tween(PanelMotion.STANDARD_MS, easing = PanelMotion.ease)) { it / 28 })
+              .togetherWith(fadeOut(tween(PanelMotion.QUICK_MS, easing = PanelMotion.ease)))
           },
+          label = "homeTab",
+        ) { activeTab ->
+          Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            if (activeTab == HomeTab.PREFLIGHT) {
+              PreflightPane(
+                state = uiState.preflightState,
+                aliasForHost = uiState::aliasOrHost,
+                onRefreshClick = onRefreshPreflightClick,
+                onScanQrClick = onScanQrClick,
+              )
+            } else {
+              ConnectionPrimaryColumn(
+                uiState = uiState,
+                isInvalidInputError = isInvalidInputError,
+                clipboardTextProvider = { clipboardManager.getText()?.text },
+                onTargetChange = onTargetChange,
+                onScanQrClick = onScanQrClick,
+                onPasteLinkClick = onPasteLinkClick,
+                onDiscoverLanClick = onDiscoverLanClick,
+                onDiscoveredHostClick = onDiscoveredHostClick,
+                onConnectClick = onConnectClick,
+                onQuickReconnectClick = onQuickReconnectClick,
+                onSavedPcClick = onSavedPcClick,
+                onRenamePc = onRenamePc,
+                onUnpairPcClick = onUnpairPcClick,
+                onToggleShowIp = onToggleShowIp,
+              )
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(12.dp))
+    }
+  }
+
+  if (showSettingsSheet) {
+    HomeSettingsSheet(
+      uiState = uiState,
+      biometricSupported = biometricSupported,
+      biometricUnavailableShown = biometricUnavailableShown,
+      tileFeedbackRes = tileFeedbackRes,
+      languageChoice = languageChoice,
+      onSelectLanguage = onSelectLanguage,
+      onToggleBiometricLock = handleBiometricToggle,
+      onPinQuickTileClick = handlePinTile,
+      onRunConnectionTestClick = onRunConnectionTestClick,
+      onScanQrClick = {
+        showSettingsSheet = false
+        onScanQrClick()
+      },
+      onHelpClick = {
+        showSettingsSheet = false
+        onHelpClick()
+      },
+      onPreviewClick = {
+        showSettingsSheet = false
+        onPreviewClick()
+      },
+      onDismiss = { showSettingsSheet = false },
+    )
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeSettingsSheet(
+  uiState: MainUiState,
+  biometricSupported: Boolean,
+  biometricUnavailableShown: Boolean,
+  tileFeedbackRes: Int?,
+  languageChoice: String,
+  onSelectLanguage: (String) -> Unit,
+  onToggleBiometricLock: (Boolean) -> Unit,
+  onPinQuickTileClick: () -> Unit,
+  onRunConnectionTestClick: () -> Unit,
+  onScanQrClick: () -> Unit,
+  onHelpClick: () -> Unit,
+  onPreviewClick: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val ext = LocalMeetingPanelColors.current
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.background,
+    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+  ) {
+    Column(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .imePadding()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 20.dp)
+          .padding(bottom = 28.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+      Text(
+        text = stringResource(R.string.settings_sheet_title),
+        style = MaterialTheme.typography.headlineSmall,
+        color = MaterialTheme.colorScheme.onBackground,
+      )
+
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = stringResource(R.string.settings_section_language).uppercase(),
+          style = MaterialTheme.typography.labelSmall,
+          color = ext.muted,
+          modifier = Modifier.padding(start = 4.dp),
+        )
+        LanguageSelector(languageChoice, onSelectLanguage)
+      }
+
+      SecurityAndSystemCard(
+        biometricLockEnabled = uiState.biometricLockEnabled,
+        biometricSupported = biometricSupported,
+        canPinQuickTile = SalaoTileService.canRequestPinTile(),
+        tileFeedbackRes = tileFeedbackRes,
+        biometricUnavailableShown = biometricUnavailableShown,
+        onToggleBiometricLock = onToggleBiometricLock,
+        onPinQuickTileClick = onPinQuickTileClick,
+      )
+
+      ConnectionTestCard(
+        state = uiState.connectionTest,
+        enabled = !uiState.isConnecting,
+        onRunTest = onRunConnectionTestClick,
+        onScanQrClick = onScanQrClick,
+      )
+
+      RolesAndSecurityCard()
+
+      OutlinedButton(
+        onClick = onHelpClick,
+        shape = RoundedCornerShape(PanelRadius.button),
+        border = BorderStroke(1.dp, ext.hairline),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+      ) {
+        Icon(Icons.AutoMirrored.Rounded.HelpOutline, null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(R.string.settings_reopen_guide))
+      }
+
+      TextButton(
+        onClick = onPreviewClick,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("open_preview_button"),
+      ) {
+        Icon(
+          Icons.Rounded.Visibility,
+          contentDescription = null,
+          tint = ext.muted,
+          modifier = Modifier.size(17.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+          text = stringResource(R.string.preview_open_button),
+          color = ext.muted,
+          style = MaterialTheme.typography.labelLarge,
         )
       }
     }
+  }
+}
+
+@Composable
+internal fun ProjectSignatureBar(modifier: Modifier = Modifier) {
+  val ext = LocalMeetingPanelColors.current
+  Row(
+    modifier = modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    Box(Modifier.weight(1.35f).height(3.dp).clip(CircleShape).background(ext.treasures))
+    Box(Modifier.weight(1f).height(3.dp).clip(CircleShape).background(ext.ministry))
+    Box(Modifier.weight(1.1f).height(3.dp).clip(CircleShape).background(ext.wine))
   }
 }
 
@@ -280,76 +467,75 @@ private fun HomeTabSwitcher(
   onSelectTab: (HomeTab) -> Unit,
 ) {
   val ext = LocalMeetingPanelColors.current
+  val tabs =
+    listOf(
+      Triple(HomeTab.CONNECTION, R.string.nav_tab_connection, Icons.Rounded.Link to "nav_tab_connection"),
+      Triple(HomeTab.PREFLIGHT, R.string.nav_tab_preflight, Icons.Rounded.Checklist to "nav_tab_preflight"),
+    )
+  val selectedIndex = tabs.indexOfFirst { it.first == activeTab }.coerceAtLeast(0)
+  val thumbFraction by
+    animateFloatAsState(
+      targetValue = selectedIndex.toFloat(),
+      animationSpec =
+        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+      label = "homeSegmentedThumb",
+    )
+
   Surface(
     modifier = Modifier.fillMaxWidth(),
-    shape = MaterialTheme.shapes.small,
-    color = MaterialTheme.colorScheme.surface,
+    shape = RoundedCornerShape(PanelRadius.pill),
+    color = ext.surfaceSoft,
     border = BorderStroke(1.dp, ext.hairline),
+    shadowElevation = 1.dp,
   ) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(4.dp),
-      horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-      HomeTabItem(
-        label = stringResource(R.string.nav_tab_connection),
-        icon = Icons.Rounded.Link,
-        selected = activeTab == HomeTab.CONNECTION,
-        testTag = "nav_tab_connection",
-        onClick = { onSelectTab(HomeTab.CONNECTION) },
-        modifier = Modifier.weight(1f),
-      )
-      HomeTabItem(
-        label = stringResource(R.string.nav_tab_preflight),
-        icon = Icons.Rounded.Checklist,
-        selected = activeTab == HomeTab.PREFLIGHT,
-        testTag = "nav_tab_preflight",
-        onClick = { onSelectTab(HomeTab.PREFLIGHT) },
-        modifier = Modifier.weight(1f),
-      )
-    }
-  }
-}
-
-@Composable
-private fun HomeTabItem(
-  label: String,
-  icon: ImageVector,
-  selected: Boolean,
-  testTag: String,
-  onClick: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val ext = LocalMeetingPanelColors.current
-  Surface(
-    shape = MaterialTheme.shapes.small,
-    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-    modifier =
-      modifier
-        .height(48.dp)
-        .minimumInteractiveComponentSize()
-        .clip(MaterialTheme.shapes.small)
-        .clickable(onClick = onClick)
-        .testTag(testTag),
-  ) {
-    Row(
-      modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.Center,
-    ) {
-      Icon(
-        imageVector = icon,
-        contentDescription = null,
-        tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else ext.muted,
-        modifier = Modifier.size(18.dp),
-      )
-      Spacer(modifier = Modifier.width(6.dp))
-      Text(
-        text = label,
-        style = MaterialTheme.typography.labelLarge,
-        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else ext.muted,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
+      val segmentWidth = maxWidth / tabs.size
+      Box(modifier = Modifier.fillMaxWidth()) {
+        Box(modifier = Modifier.matchParentSize().zIndex(0f)) {
+          Box(
+            modifier = Modifier
+              .offset { IntOffset((segmentWidth.toPx() * thumbFraction).roundToInt(), 0) }
+              .width(segmentWidth)
+              .fillMaxHeight()
+              .clip(RoundedCornerShape(PanelRadius.pill))
+              .background(MaterialTheme.colorScheme.surface)
+              .border(1.dp, ext.tealAccent, RoundedCornerShape(PanelRadius.pill)),
+          )
+        }
+        Row(modifier = Modifier.fillMaxWidth().zIndex(1f).selectableGroup()) {
+        tabs.forEach { (tab, labelRes, iconTag) ->
+          val selected = tab == activeTab
+          Row(
+            modifier =
+              Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(PanelRadius.pill))
+                .selectable(selected = selected, role = Role.Tab) { onSelectTab(tab) }
+                .padding(horizontal = 12.dp)
+                .testTag(iconTag.second),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+          ) {
+            Icon(
+              imageVector = iconTag.first,
+              contentDescription = null,
+              tint = if (selected) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = stringResource(labelRes),
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+              color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+      }
+      }
     }
   }
 }
@@ -370,17 +556,12 @@ private fun ConnectionPrimaryColumn(
   onRenamePc: (host: String, alias: String) -> Unit,
   onUnpairPcClick: (String) -> Unit,
   onToggleShowIp: () -> Unit,
-  biometricSupported: Boolean,
-  biometricUnavailableShown: Boolean,
-  tileFeedbackRes: Int?,
-  onToggleBiometricLock: (Boolean) -> Unit,
-  onPinQuickTileClick: () -> Unit,
-  connectionTestBlock: (@Composable () -> Unit)? = null,
 ) {
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
+  var manualExpanded by remember { mutableStateOf(false) }
+  val showManual = manualExpanded || uiState.targetInput.isNotBlank() || isInvalidInputError
 
-  // Atalho rápido para reconectar ao último PC online
   uiState.quickReconnectPc?.let { quickPc ->
     QuickReconnectCard(
       pc = quickPc,
@@ -390,32 +571,19 @@ private fun ConnectionPrimaryColumn(
     )
   }
 
-  // Cartão principal de pareamento e conexão
+  // Cartão principal calmo: foco imediato em Escanear QR; resto sob demanda
   Surface(
     modifier = Modifier.fillMaxWidth(),
-    shape = MaterialTheme.shapes.medium,
+    shape = RoundedCornerShape(PanelRadius.card),
     color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.dp, ext.hairline),
+    border = glassBorder(),
     shadowElevation = 2.dp,
   ) {
     Column(
-      modifier = Modifier.padding(18.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      modifier = Modifier.padding(20.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-      StepLine(
-        number = stringResource(R.string.step_1_bold),
-        text = stringResource(R.string.step_1_text),
-      )
-      StepLine(
-        number = stringResource(R.string.step_2_bold),
-        text = stringResource(R.string.step_2_text),
-      )
-      StepLine(
-        number = stringResource(R.string.step_3_bold),
-        text = stringResource(R.string.step_3_text),
-      )
-
-      // Ação principal: QR nativo 100% no aparelho
+      val hasQuickReconnect = uiState.quickReconnectPc != null
       Button(
         onClick = {
           haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -425,29 +593,45 @@ private fun ConnectionPrimaryColumn(
         modifier =
           Modifier
             .fillMaxWidth()
-            .height(52.dp)
-            .minimumInteractiveComponentSize()
+            .heightIn(min = if (hasQuickReconnect) 52.dp else 58.dp)
             .testTag("scan_qr_button"),
-        shape = MaterialTheme.shapes.small,
+        shape = RoundedCornerShape(PanelRadius.button),
+        border = if (hasQuickReconnect) BorderStroke(1.dp, ext.tealAccent.copy(alpha = 0.35f)) else null,
+        elevation =
+          ButtonDefaults.buttonElevation(
+            defaultElevation = if (hasQuickReconnect) 0.dp else 2.dp,
+            pressedElevation = 0.dp,
+          ),
         colors =
           ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor =
+              if (hasQuickReconnect) MaterialTheme.colorScheme.primaryContainer
+              else MaterialTheme.colorScheme.primary,
+            contentColor =
+              if (hasQuickReconnect) MaterialTheme.colorScheme.onPrimaryContainer
+              else MaterialTheme.colorScheme.onPrimary,
           ),
       ) {
         Icon(
           imageVector = Icons.Rounded.QrCodeScanner,
           contentDescription = null,
-          modifier = Modifier.size(20.dp),
+          modifier = Modifier.size(22.dp),
         )
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(10.dp))
         Text(
           text = stringResource(R.string.scan_qr_button),
-          style = MaterialTheme.typography.labelLarge,
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.weight(1f, fill = false),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Icon(
+          imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
         )
       }
 
-      // Linha de atalhos: Colar link + Procurar PC na rede (sob demanda)
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -461,9 +645,10 @@ private fun ConnectionPrimaryColumn(
           modifier =
             Modifier
               .weight(1f)
-              .minimumInteractiveComponentSize()
+              .heightIn(min = 48.dp)
               .testTag("paste_link_button"),
-          shape = MaterialTheme.shapes.small,
+          shape = RoundedCornerShape(PanelRadius.button),
+          border = BorderStroke(1.dp, ext.hairline),
         ) {
           Icon(
             imageVector = Icons.Rounded.ContentPaste,
@@ -487,9 +672,10 @@ private fun ConnectionPrimaryColumn(
           modifier =
             Modifier
               .weight(1f)
-              .minimumInteractiveComponentSize()
+              .heightIn(min = 48.dp)
               .testTag("discover_lan_button"),
-          shape = MaterialTheme.shapes.small,
+          shape = RoundedCornerShape(PanelRadius.button),
+          border = BorderStroke(1.dp, ext.hairline),
         ) {
           if (uiState.isDiscoveringLan) {
             CircularProgressIndicator(
@@ -519,7 +705,6 @@ private fun ConnectionPrimaryColumn(
         }
       }
 
-      // Resultado da busca sob demanda na sub-rede /24
       if (uiState.hasScannedLanOnce || uiState.discoveredHosts.isNotEmpty()) {
         DiscoveredLanSection(
           isDiscovering = uiState.isDiscoveringLan,
@@ -531,98 +716,124 @@ private fun ConnectionPrimaryColumn(
         )
       }
 
-      HorizontalDivider(color = ext.hairline)
+      HorizontalDivider(color = ext.hairline.copy(alpha = 0.65f))
 
-      // Campo manual: exemplo somente como placeholder; erro exibido apenas ao Conectar
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-          text = stringResource(R.string.target_label),
-          style = MaterialTheme.typography.titleSmall,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-        OutlinedTextField(
-          value = uiState.targetInput,
-          onValueChange = onTargetChange,
-          singleLine = true,
-          enabled = !uiState.isConnecting,
-          isError = isInvalidInputError,
-          placeholder = {
-            Text(
-              text = stringResource(R.string.target_placeholder),
-              color = ext.muted,
-            )
-          },
-          trailingIcon = {
-            if (uiState.targetInput.isNotEmpty() && !uiState.isConnecting) {
-              IconButton(
-                onClick = { onTargetChange("") },
-                modifier =
-                  Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("clear_target_button"),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.Clear,
-                  contentDescription = stringResource(R.string.clear_input_cd),
-                )
-              }
-            }
-          },
-          keyboardOptions =
-            KeyboardOptions(
-              keyboardType = KeyboardType.Uri,
-              imeAction = ImeAction.Go,
-              autoCorrectEnabled = false,
-            ),
-          keyboardActions = KeyboardActions(onGo = { onConnectClick() }),
-          shape = MaterialTheme.shapes.small,
-          colors =
-            OutlinedTextFieldDefaults.colors(
-              focusedBorderColor = ext.tealAccent,
-              unfocusedBorderColor = ext.hairline,
-              errorBorderColor = ext.wine,
-              focusedContainerColor = MaterialTheme.colorScheme.background,
-              unfocusedContainerColor = MaterialTheme.colorScheme.background,
-            ),
-          modifier = Modifier.fillMaxWidth().testTag("target_input"),
-        )
-      }
-
-      Button(
-        onClick = {
-          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-          onConnectClick()
-        },
-        enabled = !uiState.isConnecting,
+      // Revelação progressiva: endereço manual só aparece quando o operador precisa
+      Row(
         modifier =
           Modifier
             .fillMaxWidth()
-            .height(52.dp)
-            .minimumInteractiveComponentSize()
-            .testTag("connect_button"),
-        shape = MaterialTheme.shapes.small,
-        colors =
-          ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-          ),
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(PanelRadius.button))
+            .clickable {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              manualExpanded = !showManual
+            }
+            .padding(horizontal = 4.dp)
+            .testTag("manual_address_toggle"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        if (uiState.isConnecting) {
-          CircularProgressIndicator(
-            modifier = Modifier.size(18.dp),
-            strokeWidth = 2.dp,
-            color = MaterialTheme.colorScheme.onPrimary,
+        Text(
+          text = stringResource(R.string.manual_address_toggle),
+          style = MaterialTheme.typography.titleSmall,
+          color = ext.muted,
+          modifier = Modifier.weight(1f),
+        )
+        Icon(
+          imageVector = if (showManual) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+          contentDescription = null,
+          tint = ext.muted,
+        )
+      }
+
+      AnimatedVisibility(
+        visible = showManual,
+        enter = expandVertically(tween(PanelMotion.STANDARD_MS, easing = PanelMotion.ease)) + fadeIn(),
+        exit = shrinkVertically(tween(PanelMotion.QUICK_MS, easing = PanelMotion.ease)) + fadeOut(),
+      ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          OutlinedTextField(
+            value = uiState.targetInput,
+            onValueChange = onTargetChange,
+            singleLine = true,
+            enabled = !uiState.isConnecting,
+            isError = isInvalidInputError,
+            placeholder = {
+              Text(
+                text = stringResource(R.string.target_placeholder),
+                color = ext.muted,
+              )
+            },
+            trailingIcon = {
+              if (uiState.targetInput.isNotEmpty() && !uiState.isConnecting) {
+                IconButton(
+                  onClick = { onTargetChange("") },
+                  modifier =
+                    Modifier
+                      .minimumInteractiveComponentSize()
+                      .testTag("clear_target_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Clear,
+                    contentDescription = stringResource(R.string.clear_input_cd),
+                  )
+                }
+              }
+            },
+            keyboardOptions =
+              KeyboardOptions(
+                keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Go,
+                autoCorrectEnabled = false,
+              ),
+            keyboardActions = KeyboardActions(onGo = { onConnectClick() }),
+            shape = RoundedCornerShape(PanelRadius.button),
+            colors =
+              OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = ext.tealAccent,
+                unfocusedBorderColor = ext.hairline,
+                errorBorderColor = ext.wine,
+                focusedContainerColor = MaterialTheme.colorScheme.background,
+                unfocusedContainerColor = MaterialTheme.colorScheme.background,
+              ),
+            modifier = Modifier.fillMaxWidth().testTag("target_input"),
           )
-          Spacer(modifier = Modifier.width(8.dp))
-          Text(
-            text = stringResource(R.string.connecting_button),
-            style = MaterialTheme.typography.labelLarge,
-          )
-        } else {
-          Text(
-            text = stringResource(R.string.connect_button),
-            style = MaterialTheme.typography.labelLarge,
-          )
+
+          OutlinedButton(
+            onClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              onConnectClick()
+            },
+            enabled = !uiState.isConnecting,
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("connect_button"),
+            shape = RoundedCornerShape(PanelRadius.button),
+            border = BorderStroke(1.dp, ext.tealAccent.copy(alpha = 0.55f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = ext.tealAccent),
+          ) {
+            if (uiState.isConnecting) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = ext.tealAccent,
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(
+                text = stringResource(R.string.connecting_button),
+                style = MaterialTheme.typography.labelLarge,
+              )
+            } else {
+              Text(
+                text = stringResource(R.string.connect_button),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+          }
         }
       }
 
@@ -642,9 +853,6 @@ private fun ConnectionPrimaryColumn(
     }
   }
 
-  connectionTestBlock?.invoke()
-
-  // Computadores salvos com apelido, semana ativa, exibição opcional do IP e Desparear
   if (uiState.savedPcs.isNotEmpty()) {
     SavedPcsSection(
       savedPcs = uiState.savedPcs,
@@ -658,96 +866,102 @@ private fun ConnectionPrimaryColumn(
       onUnpairPcClick = onUnpairPcClick,
     )
   }
-
-  // Mesa de som: trava biométrica opt-in + atalho nas Configurações Rápidas
-  SecurityAndSystemCard(
-    biometricLockEnabled = uiState.biometricLockEnabled,
-    biometricSupported = biometricSupported,
-    canPinQuickTile = SalaoTileService.canRequestPinTile(),
-    tileFeedbackRes = tileFeedbackRes,
-    biometricUnavailableShown = biometricUnavailableShown,
-    onToggleBiometricLock = onToggleBiometricLock,
-    onPinQuickTileClick = onPinQuickTileClick,
-  )
-
-  // Guia expansível de papéis Operar / Só ver e aviso HTTP LAN
-  RolesAndSecurityCard()
 }
 
 @Composable
 private fun BrandHeaderBar(
   hasWifi: Boolean,
+  onSettingsClick: () -> Unit,
   onHelpClick: () -> Unit,
 ) {
   val ext = LocalMeetingPanelColors.current
-  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
+  Row(
+    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = MaterialTheme.colorScheme.surface,
+      border = glassBorder(),
+      shadowElevation = 2.dp,
+      modifier = Modifier.size(46.dp),
     ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.weight(1f),
-      ) {
-        PanelLogoMark(heightDp = 34)
-        Column {
-          Text(
-            text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-          )
-          Text(
-            text = stringResource(R.string.app_subtitle),
-            style = MaterialTheme.typography.bodyMedium,
-            color = ext.muted,
-          )
-        }
-      }
-
-      IconButton(
-        onClick = onHelpClick,
-        modifier =
-          Modifier
-            .minimumInteractiveComponentSize()
-            .testTag("help_onboarding_button"),
-      ) {
-        Icon(
-          imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
-          contentDescription = stringResource(R.string.help_how_to_pair),
-          tint = ext.tealAccent,
-        )
+      Box(contentAlignment = Alignment.Center) {
+        PanelLogoMark(heightDp = 28)
       }
     }
 
-    // Pílula ao vivo de status do Wi-Fi
-    Surface(
-      shape = RoundedCornerShape(999.dp),
-      color = if (hasWifi) MaterialTheme.colorScheme.surface else ext.wineSoft,
-      border =
-        BorderStroke(
-          1.dp,
-          if (hasWifi) ext.hairline else ext.wine.copy(alpha = 0.45f),
-        ),
-      modifier = Modifier.testTag("wifi_status_pill"),
-    ) {
+    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+      Text(
+        text = stringResource(R.string.app_name),
+        style = MaterialTheme.typography.headlineSmall,
+        color = MaterialTheme.colorScheme.onBackground,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
       Row(
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier.testTag("wifi_status_pill"),
       ) {
         Icon(
           imageVector = if (hasWifi) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
           contentDescription = null,
           tint = if (hasWifi) ext.online else ext.wine,
-          modifier = Modifier.size(15.dp),
+          modifier = Modifier.size(13.dp),
         )
         Text(
           text =
             stringResource(if (hasWifi) R.string.wifi_status_active else R.string.wifi_status_offline),
           style = MaterialTheme.typography.labelMedium,
-          color = if (hasWifi) MaterialTheme.colorScheme.onSurface else ext.wine,
+          color = if (hasWifi) ext.muted else ext.wine,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+
+    Surface(
+      shape = CircleShape,
+      color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+      border = glassBorder(),
+      shadowElevation = 2.dp,
+      modifier =
+        Modifier
+          .size(48.dp)
+          .clip(CircleShape)
+          .clickable(onClick = onSettingsClick)
+          .testTag("home_settings_button"),
+    ) {
+      Box(contentAlignment = Alignment.Center) {
+        Icon(
+          imageVector = Icons.Rounded.Settings,
+          contentDescription = stringResource(R.string.settings_button_cd),
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.size(21.dp),
+        )
+      }
+    }
+
+    Surface(
+      shape = CircleShape,
+      color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+      border = glassBorder(),
+      shadowElevation = 2.dp,
+      modifier =
+        Modifier
+          .size(48.dp)
+          .clip(CircleShape)
+          .clickable(onClick = onHelpClick)
+          .testTag("help_onboarding_button"),
+    ) {
+      Box(contentAlignment = Alignment.Center) {
+        Icon(
+          imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+          contentDescription = stringResource(R.string.help_how_to_pair),
+          tint = ext.tealAccent,
+          modifier = Modifier.size(21.dp),
         )
       }
     }
@@ -761,97 +975,58 @@ private fun DiscoveredLanSection(
   onSelectHost: (String) -> Unit,
 ) {
   val ext = LocalMeetingPanelColors.current
-  Surface(
+  Column(
     modifier = Modifier.fillMaxWidth().testTag("discovered_lan_section"),
-    shape = MaterialTheme.shapes.small,
-    color = ext.surfaceSoft,
-    border = BorderStroke(1.dp, ext.hairline),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    Column(
-      modifier = Modifier.padding(12.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      if (hosts.isNotEmpty()) {
-        Text(
-          text = stringResource(R.string.discover_lan_results_title).uppercase(),
-          style = MaterialTheme.typography.labelSmall,
-          color = ext.muted,
-        )
-        Text(
-          text = stringResource(R.string.discover_lan_use_hint),
-          style = MaterialTheme.typography.bodySmall,
-          color = ext.muted,
-        )
-        hosts.forEach { ip ->
-          Surface(
-            shape = MaterialTheme.shapes.small,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, ext.hairline),
+    if (hosts.isNotEmpty()) {
+      Text(
+        text = stringResource(R.string.discover_lan_results_title).uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        color = ext.muted,
+      )
+      hosts.forEachIndexed { idx, ip ->
+        if (idx > 0) {
+          HorizontalDivider(color = ext.hairline.copy(alpha = 0.65f))
+        }
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .heightIn(min = 48.dp)
+              .clip(RoundedCornerShape(PanelRadius.control))
+              .clickable { onSelectHost(ip) }
+              .padding(horizontal = 6.dp, vertical = 8.dp)
+              .testTag("discovered_pc_$ip"),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Box(
             modifier =
               Modifier
-                .fillMaxWidth()
-                .clip(MaterialTheme.shapes.small)
-                .minimumInteractiveComponentSize()
-                .clickable { onSelectHost(ip) }
-                .testTag("discovered_pc_$ip"),
-          ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              Box(
-                modifier =
-                  Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(ext.online)
-              )
-              Text(
-                text = ip,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-              )
-              Text(
-                text = stringResource(R.string.pc_status_online),
-                style = MaterialTheme.typography.labelSmall,
-                color = ext.online,
-              )
-            }
-          }
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(ext.online)
+          )
+          Text(
+            text = ip,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+          )
+          Text(
+            text = stringResource(R.string.pc_status_online),
+            style = MaterialTheme.typography.labelSmall,
+            color = ext.online,
+          )
         }
-      } else if (!isDiscovering) {
-        Text(
-          text = stringResource(R.string.discover_lan_none),
-          style = MaterialTheme.typography.bodySmall,
-          color = ext.muted,
-        )
       }
+    } else if (!isDiscovering) {
+      Text(
+        text = stringResource(R.string.discover_lan_none),
+        style = MaterialTheme.typography.bodySmall,
+        color = ext.muted,
+      )
     }
   }
-}
-
-@Composable
-private fun StepLine(
-  number: String,
-  text: String,
-) {
-  val ext = LocalMeetingPanelColors.current
-  Text(
-    text =
-      buildAnnotatedString {
-        withStyle(
-          SpanStyle(
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-        ) {
-          append(number)
-          append(" ")
-        }
-        withStyle(SpanStyle(color = ext.muted)) { append(text) }
-      },
-    style = MaterialTheme.typography.bodyMedium,
-  )
 }

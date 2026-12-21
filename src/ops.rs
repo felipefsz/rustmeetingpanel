@@ -177,8 +177,10 @@ fn timer_adjust(timer: &mut Value, mode: &str, v: i64, now: &jiff::ZonedDateTime
 /// it clears any stale explicit flag instead.
 fn pre_meeting_explicit_applies(state: &Value) -> bool {
     let timeline = &state["operation"]["timeline"];
-    matches!(timeline["phase"].as_str(), None | Some("" | "idle" | "complete"))
-        || timeline["activeItemId"].as_str() == Some("pre-meeting-timer")
+    matches!(
+        timeline["phase"].as_str(),
+        None | Some("" | "idle" | "complete")
+    ) || timeline["activeItemId"].as_str() == Some("pre-meeting-timer")
 }
 
 pub async fn timer(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoResponse {
@@ -346,9 +348,9 @@ fn trunc_text(value: &Value, max: usize) -> String {
 /// card on the TV: it never goes on air.
 pub fn speaker_slot_has_text(state: &Value, index: i64) -> bool {
     let slot = &state["overlay"]["speakers"][index as usize];
-    ["name", "description"].iter().any(|field| {
-        slot[field].as_str().is_some_and(|v| !v.trim().is_empty())
-    })
+    ["name", "description"]
+        .iter()
+        .any(|field| slot[field].as_str().is_some_and(|v| !v.trim().is_empty()))
 }
 
 /// Resulting on-air lower thirds for a toggle/set, blank slots
@@ -700,9 +702,7 @@ pub async fn timer_tick(app: Arc<AppState>) {
         interval.tick().await;
         let session_id = guid();
         app.store
-            .update_tick(|state| {
-                tick_once(state, crate::clock::steady_now(), &session_id)
-            })
+            .update_tick(|state| tick_once(state, crate::clock::steady_now(), &session_id))
             .await;
     }
 }
@@ -730,7 +730,10 @@ mod tests {
             if state["timer"]["autoCover"].is_null() {
                 state["timer"].as_object_mut().unwrap().remove("autoCover");
             }
-            assert_ne!(tick_once(&mut state, crate::clock::now(), "s"), crate::store::TickOutcome::None);
+            assert_ne!(
+                tick_once(&mut state, crate::clock::now(), "s"),
+                crate::store::TickOutcome::None
+            );
             assert_eq!(state["overlay"]["visible"], true);
             assert_eq!(state["overlay"]["mode"], "cover");
             assert_eq!(state["timer"]["status"], "idle");
@@ -738,31 +741,51 @@ mod tests {
         // Image on air during the wait: auto-cover must not steal it.
         let mut state = waiting_state(json!(true));
         state["overlay"] = json!({"visible": true, "mode": "image", "activeSpeakerIndices": []});
-        assert_ne!(tick_once(&mut state, crate::clock::now(), "s"), crate::store::TickOutcome::None);
+        assert_ne!(
+            tick_once(&mut state, crate::clock::now(), "s"),
+            crate::store::TickOutcome::None
+        );
         assert_eq!(state["overlay"]["mode"], "image");
         assert_eq!(state["overlay"]["visible"], true);
         assert_eq!(state["timer"]["status"], "idle");
         let mut state = waiting_state(json!(false));
-        assert_ne!(tick_once(&mut state, crate::clock::now(), "s"), crate::store::TickOutcome::None);
+        assert_ne!(
+            tick_once(&mut state, crate::clock::now(), "s"),
+            crate::store::TickOutcome::None
+        );
         assert_eq!(state["overlay"]["visible"], false);
         // Legacy waiting without zeroAt waits the delay, never jumps.
         let mut state = waiting_state(json!(true));
         state["timer"]["zeroAt"] = json!("");
-        assert_ne!(tick_once(&mut state, crate::clock::now(), "s"), crate::store::TickOutcome::None);
+        assert_ne!(
+            tick_once(&mut state, crate::clock::now(), "s"),
+            crate::store::TickOutcome::None
+        );
         assert_eq!(state["overlay"]["visible"], false);
         assert_eq!(state["timer"]["status"], "waiting");
         assert!(!state["timer"]["zeroAt"].as_str().unwrap_or("").is_empty());
     }
     #[test]
     fn explicit_card_only_counts_before_the_meeting() {
-        let mk = |phase: &str, active: &str| json!({"operation": {"timeline":
-            {"phase": phase, "activeItemId": active}}});
+        let mk = |phase: &str, active: &str| {
+            json!({"operation": {"timeline":
+            {"phase": phase, "activeItemId": active}}})
+        };
         assert!(pre_meeting_explicit_applies(&mk("idle", "")));
         assert!(pre_meeting_explicit_applies(&mk("complete", "")));
-        assert!(pre_meeting_explicit_applies(&mk("running", "pre-meeting-timer")));
+        assert!(pre_meeting_explicit_applies(&mk(
+            "running",
+            "pre-meeting-timer"
+        )));
         assert!(!pre_meeting_explicit_applies(&mk("running", "p1")));
-        assert!(!pre_meeting_explicit_applies(&mk("ready", "closing-comments")));
-        assert!(!pre_meeting_explicit_applies(&mk("media", "official-song:0:49")));
+        assert!(!pre_meeting_explicit_applies(&mk(
+            "ready",
+            "closing-comments"
+        )));
+        assert!(!pre_meeting_explicit_applies(&mk(
+            "media",
+            "official-song:0:49"
+        )));
     }
 
     #[test]

@@ -25,14 +25,21 @@ fn parse_navigation(url: &str, port: u16) -> Navigation {
     if url == "about:blank" {
         return Navigation::Internal;
     }
-    if url.chars().any(|c| c.is_control() || c.is_whitespace() || c == '\\') {
+    if url
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
+    {
         return Navigation::Block;
     }
-    let Some((scheme, rest)) = url.split_once("://") else { return Navigation::Block };
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return Navigation::Block;
+    };
     if !scheme.eq_ignore_ascii_case("http") {
         return Navigation::Block;
     }
-    let Some((authority, path)) = rest.split_once('/') else { return Navigation::Block };
+    let Some((authority, path)) = rest.split_once('/') else {
+        return Navigation::Block;
+    };
     if authority.contains('@') {
         return Navigation::Block;
     }
@@ -90,7 +97,10 @@ fn health_ok(port: u16) -> bool {
         std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(300))
     {
         let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(500)));
-        if stream.write_all(b"GET /api/health HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").is_ok() {
+        if stream
+            .write_all(b"GET /api/health HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
+            .is_ok()
+        {
             let mut body = String::new();
             let _ = stream.read_to_string(&mut body);
             return body.contains("\"appId\":\"meetingpanel\"");
@@ -103,7 +113,8 @@ fn health_ok(port: u16) -> bool {
 #[cfg(windows)]
 fn port_busy_marker() -> Option<(std::time::SystemTime, String)> {
     let dirs = [
-        std::env::current_exe().ok()
+        std::env::current_exe()
+            .ok()
             .and_then(|exe| exe.parent().map(|dir| dir.to_path_buf())),
         std::env::var_os("LOCALAPPDATA")
             .map(|base| std::path::PathBuf::from(base).join("meetingpanel")),
@@ -231,8 +242,11 @@ pub fn run(port: u16, autostart_launch: bool) {
                         .enumerate()
                     {
                         if rr(15.0, *sy, *w, 6.0, 3.0) {
-                            px = [[0x2a, 0x6b, 0x77, 255], [0xab, 0x78, 0x00, 255],
-                                  [0x94, 0x29, 0x24, 255]][i];
+                            px = [
+                                [0x2a, 0x6b, 0x77, 255],
+                                [0xab, 0x78, 0x00, 255],
+                                [0x94, 0x29, 0x24, 255],
+                            ][i];
                         }
                     }
                     for (a, c) in acc.iter_mut().zip(px) {
@@ -273,9 +287,14 @@ pub fn run(port: u16, autostart_launch: bool) {
         // Single left click restores (menu is on right click); double
         // click kept for muscle memory.
         let restore = matches!(event, TrayIconEvent::DoubleClick { .. })
-            || matches!(event, TrayIconEvent::Click {
-                button: MouseButton::Left, button_state: MouseButtonState::Up, ..
-            });
+            || matches!(
+                event,
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                }
+            );
         if restore {
             let _ = proxy.send_event(TrayMsg::Restore);
         }
@@ -300,10 +319,14 @@ pub fn run(port: u16, autostart_launch: bool) {
             let mut warned = false;
             loop {
                 let marker = port_busy_marker();
-                let marker_is_new = marker.as_ref()
+                let marker_is_new = marker
+                    .as_ref()
                     .is_some_and(|(mtime, _)| Some(*mtime) != baseline);
                 match health_decision(
-                    health_ok(port), marker_is_new, started.elapsed().as_secs(), warned,
+                    health_ok(port),
+                    marker_is_new,
+                    started.elapsed().as_secs(),
+                    warned,
                 ) {
                     Health::Ready => {
                         let _ = proxy.send_event(TrayMsg::ServerReady);
@@ -343,7 +366,10 @@ pub fn run(port: u16, autostart_launch: bool) {
         let html = format!(
             "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">\
              <style>body{{font:16px/1.55 system-ui,sans-serif;margin:32px;color:#292929;background:#f6f5f2}}             @media(prefers-color-scheme:dark){{body{{color:#f0efe9;background:#171a1b}}}}             h1{{font-size:20px}}p{{color:inherit;opacity:.85}}</style></head><body>             <h1>O Meeting Panel não conseguiu iniciar</h1><p>{escaped}</p>             <p>Feche esta janela para sair. O registro fica em storage/meetingpanel.log.</p>             </body></html>");
-        let webview = wry::WebViewBuilder::new().with_html(html).build(&window).ok()?;
+        let webview = wry::WebViewBuilder::new()
+            .with_html(html)
+            .build(&window)
+            .ok()?;
         window.set_focus();
         Some((window, webview))
     }
@@ -364,7 +390,8 @@ pub fn run(port: u16, autostart_launch: bool) {
                 eprintln!("meetingpanel: servidor demorando para responder; continuando a tentar…");
                 if let Some(tray) = &_tray {
                     let _ = tray.set_tooltip(Some(
-                        "Meeting Panel — iniciando, demorando mais que o normal…"));
+                        "Meeting Panel — iniciando, demorando mais que o normal…",
+                    ));
                 }
             }
             Event::UserEvent(TrayMsg::ServerFailed(reason)) => {
@@ -382,21 +409,20 @@ pub fn run(port: u16, autostart_launch: bool) {
                     std::process::exit(2);
                 }
             }
-            Event::UserEvent(TrayMsg::Restore) => {
-                match &app_window {
-                    Some((window, _)) => restore(window),
-                    None if fatal_reason.is_some() => {
-                        app_window = open_error_window(target, fatal_reason.as_deref().unwrap_or(""));
-                    }
-                    None if server_ready => app_window = open_window(target, port),
-                    None => want_window = true,
+            Event::UserEvent(TrayMsg::Restore) => match &app_window {
+                Some((window, _)) => restore(window),
+                None if fatal_reason.is_some() => {
+                    app_window = open_error_window(target, fatal_reason.as_deref().unwrap_or(""));
                 }
-            }
+                None if server_ready => app_window = open_window(target, port),
+                None => want_window = true,
+            },
             Event::UserEvent(TrayMsg::Menu(id)) => match id.as_str() {
                 "app" => match &app_window {
                     Some((window, _)) => restore(window),
                     None if fatal_reason.is_some() => {
-                        app_window = open_error_window(target, fatal_reason.as_deref().unwrap_or(""));
+                        app_window =
+                            open_error_window(target, fatal_reason.as_deref().unwrap_or(""));
                     }
                     None if server_ready => app_window = open_window(target, port),
                     None => want_window = true,
@@ -413,8 +439,13 @@ pub fn run(port: u16, autostart_launch: bool) {
             },
             // Destroy window + webview; the server keeps running in
             // the tray. No tray = no way back, so closing quits.
-            Event::WindowEvent { event: WindowEvent::CloseRequested, window_id, .. }
-                if app_window.as_ref().is_some_and(|(w, _)| w.id() == window_id) =>
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                window_id,
+                ..
+            } if app_window
+                .as_ref()
+                .is_some_and(|(w, _)| w.id() == window_id) =>
             {
                 app_window = None;
                 if fatal_reason.is_some() {
@@ -436,9 +467,9 @@ pub fn run(port: u16, autostart_launch: bool) {
 fn request_shutdown(port: u16) {
     use std::io::{Read, Write};
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-    if let Ok(mut stream) = std::net::TcpStream::connect_timeout(
-        &addr, std::time::Duration::from_millis(500),
-    ) {
+    if let Ok(mut stream) =
+        std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(500))
+    {
         let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
         let _ = stream.write_all(
             b"POST /api/shutdown HTTP/1.0\r\nHost: 127.0.0.1\r\n\
@@ -467,11 +498,18 @@ mod tests {
     fn navigation_allowlist_is_strict() {
         let port = 9387;
         assert_eq!(parse_navigation("about:blank", port), Navigation::Internal);
-        assert_eq!(parse_navigation("http://127.0.0.1:9387/app", port), Navigation::Internal);
-        assert_eq!(parse_navigation("http://localhost:9387/panel", port),
-                   Navigation::Browser("/panel"));
-        assert_eq!(parse_navigation("http://[::1]:9387/overlay", port),
-                   Navigation::Browser("/overlay"));
+        assert_eq!(
+            parse_navigation("http://127.0.0.1:9387/app", port),
+            Navigation::Internal
+        );
+        assert_eq!(
+            parse_navigation("http://localhost:9387/panel", port),
+            Navigation::Browser("/panel")
+        );
+        assert_eq!(
+            parse_navigation("http://[::1]:9387/overlay", port),
+            Navigation::Browser("/overlay")
+        );
         for blocked in [
             "https://127.0.0.1:9387/panel",
             "http://127.0.0.1:9999/panel",
@@ -485,7 +523,11 @@ mod tests {
             "ms-msdt:/id PCWDiagnostic",
             "http://127.0.0.1:9387\\@evil.com/panel",
         ] {
-            assert_eq!(parse_navigation(blocked, port), Navigation::Block, "{blocked}");
+            assert_eq!(
+                parse_navigation(blocked, port),
+                Navigation::Block,
+                "{blocked}"
+            );
         }
     }
 }

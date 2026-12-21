@@ -67,6 +67,13 @@ headers CORS. Aparelhos pareados podem ser revogados na janela do app.
   imagem/fonte): sidecars JSON, downloads `.part` e qualquer outro
   arquivo da árvore de cache respondem 404, inclusive para aparelhos
   pareados. SVG do cache vai com `Content-Security-Policy: sandbox`.
+- Quem opera pelo celular pode salvar QR personalizado, ajustes ao
+  vivo, editar partes e trocar o tipo de reunião
+  (`/api/settings`, `/api/program`, `/api/meeting-type`, bloco 11),
+  sempre com sessão pareada + sinal CSRF; em `/api/settings` só uma
+  allowlist de chaves de exibição/QR/timeline é aceita de aparelho
+  remoto — rede local, OBS, inicialização, atualização, cache,
+  idioma e redefinição continuam só neste PC. Só-ver segue barrado.
 - Aparelho só-ver recebe snapshot reduzido do estado (sem settings, perfis
   alheios, guid da congregação ou diagnósticos) em `/api/state`, SSE e
   `/api/calendar`; revogar o aparelho ou expirar a sessão encerra o stream

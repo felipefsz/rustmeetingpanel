@@ -176,4 +176,94 @@ class OperateLogicTest {
     // Seleção pós-save segue sourceId da cópia.
     assertEquals(official.key, findSavedMedia(items, official, "https://x")!!.key)
   }
+
+  @Test
+  fun mediaTypeFilterSeparatesVideosAndImages() {
+    val s = state(
+      """{"meeting":{"type":"midweek","program":[],
+        "mediaLibrary":[
+          {"id":"img-1","title":"Foto 1","type":"image","url":"/cache/1.jpg"},
+          {"id":"vid-1","title":"Vídeo 1","type":"video","url":"/cache/1.mp4"}
+        ]},
+        "mediaItems":[{"id":"img-2","title":"Foto 2","type":"image","url":"/cache/2.jpg"}],
+        "overlay":{},"timer":{},"operation":{},"settings":{}}""")
+    val all = s.mergedMediaItems()
+    assertEquals(3, com.example.core.filterMediaByType(all, com.example.core.MediaTypeFilter.ALL).size)
+    assertEquals(listOf("vid-1"), com.example.core.filterMediaByType(all, com.example.core.MediaTypeFilter.VIDEO).map { it.id })
+    assertEquals(listOf("img-1", "img-2"), com.example.core.filterMediaByType(all, com.example.core.MediaTypeFilter.IMAGE).map { it.id })
+  }
+
+  @Test
+  fun partDisplayTogglesAndProgramCrudBodies() {
+    val s = state(
+      """{"meeting":{"type":"midweek","program":[
+        {"id":"p1","title":"1. Tesouros","imagePath":"/cache/p1.jpg",
+         "display":{"title":true,"duration":true,"detail":true,"image":true,"qr":true,"study":true},
+         "study":{"book":"Apostila","title":"Tema","documentId":"123456"}},
+        {"id":"p2","title":"2. Ministério"}
+      ]},
+      "overlay":{},"timer":{},"operation":{},
+      "settings":{"partQrIds":["p1"],"partImageHiddenIds":["p2"],"partStudyDetailsIds":["p1"]}}""")
+    val p1 = s.meeting!!.program[0]
+    val p2 = s.meeting!!.program[1]
+    assertTrue(com.example.core.partIsImageActive(s, p1))
+    assertFalse(com.example.core.partIsImageActive(s, p2))
+    assertTrue(com.example.core.partIsQrActive(s, p1))
+    assertTrue(com.example.core.partIsStudyActive(s, p1))
+    assertFalse(com.example.core.partIsStudyActive(s, p2))
+
+    val toggle = com.example.core.partDisplayToggleBody(p1, image = false, study = true, qr = true)
+    assertEquals("update", toggle.getString("action"))
+    assertEquals("p1", toggle.getString("id"))
+    assertFalse(toggle.getJSONObject("display").getBoolean("image"))
+    assertTrue(toggle.getJSONObject("display").getBoolean("qr"))
+    assertTrue(toggle.getJSONObject("display").getBoolean("study"))
+
+    val add = com.example.core.partProgramAddBody(
+      section = "Nossa Vida Cristã",
+      title = "Necessidades locais",
+      duration = "15 min",
+      detail = "Anúncio",
+      imageUrl = "https://example.org/img.png",
+      display = com.example.core.RemotePartDisplay(qr = true),
+      qrTitle = "Site",
+      qrUrl = "https://www.jw.org",
+    )
+    assertEquals("add", add.getString("action"))
+    assertEquals("Necessidades locais", add.getString("title"))
+    assertTrue(add.getJSONObject("qr").getBoolean("custom"))
+    assertEquals("delete", com.example.core.partProgramDeleteBody("p1").getString("action"))
+  }
+
+  @Test
+  fun qrResourcesResolveRecognizedAndCustomAndRespectSimpleMode() {
+    val s = state(
+      """{"language":"pt","meeting":{"type":"midweek","program":[
+        {"id":"p1","title":"1. Estudo","study":{"book":"Livro","chapter":"Cap. 1","documentId":"123456"}},
+        {"id":"p2","title":"2. Custom","resourceCustom":true,"resourceTitle":"Link","resourceUrl":"https://jw.org/a"}
+      ]},
+      "overlay":{},"timer":{},"operation":{},
+      "settings":{"qrSelectionMode":"all","qrCustomItems":[
+        {"id":"c1","label":"Aviso","title":"Formulário","subtitle":"Congregação","url":"https://example.org/f","caption":"Acesse"}
+      ]}}""")
+    val all = com.example.core.availableQrResources(s)
+    assertEquals(3, all.size)
+    assertTrue(all[0].url.contains("docid=123456"))
+    assertTrue(all[0].url.contains("wtlocale=T"))
+    assertEquals("https://jw.org/a", all[1].url)
+    assertTrue(all[2].isCustom)
+
+    val simplePayload = com.example.core.overlayResourceBody(all[2], simpleDisplay = true, selectedPartId = "")
+    val res = simplePayload.getJSONObject("overlay").getJSONObject("resource")
+    assertEquals("Formulário", res.getString("title"))
+    assertEquals("", res.getString("subtitle"))
+    assertEquals("https://example.org/f", res.getString("url"))
+
+    val selectedOnly = s.copy(settings = s.settings.copy(qrSelectionMode = "selected", qrPartIds = listOf("p2")))
+    val filtered = com.example.core.availableQrResources(selectedOnly)
+    assertEquals(listOf("p2", "c1"), filtered.map { it.id })
+
+    assertEquals("weekend", com.example.core.meetingTypeBody("weekend").getString("mode"))
+    assertEquals("auto", com.example.core.meetingTypeBody("unknown").getString("mode"))
+  }
 }

@@ -4,6 +4,22 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 11: quem opera pelo celular pode usar `/api/settings`
+  (só allowlist de chaves ao vivo: QR personalizado, capa, próxima
+  deixa, timeline), `/api/program` (editar partes) e
+  `/api/meeting-type`; só-ver continua barrado, CSRF/auth mantidos e
+  chaves de sistema (LAN, OBS, autostart, update, cache, idioma,
+  reset) seguem só no PC.
+
+- Android bloco 10: porte das melhorias do Google AI Studio sobre a
+  nossa base (modularização das telas, contraste WCAG automático da
+  paleta viva, timer fiel por modo com numerais tabulares, lower no
+  Início com prévia, gerenciador de QR com prévia gráfica, filtros de
+  mídia, 705 textos PT/EN, fontes Noto do sistema), corrigindo os erros
+  dele: assinatura estável mantida, ML Kit via Play Services (APK
+  ~3,2 MB, não 24 MB), Rust atual intacto, exclusão de QR com
+  confirmação e barra "No ar" persistente em todas as abas.
+
 - Android bloco 9: UI/UX mais painel/Android (botões, animações,
   espaçamento, nada tampando conteúdo), ícone adaptativo maior na
   safe zone (Samsung/One UI) e assinatura de teste estável: build

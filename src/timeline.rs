@@ -1840,9 +1840,7 @@ pub fn apply_song_preparation(state: &mut Value, now: Zoned) -> bool {
         .as_i64()
         .unwrap_or(0)
         .max(0) as f64;
-    if effective_video_position(&video, &now)
-        < video["duration"].as_f64().unwrap_or(0.0) - lead
-    {
+    if effective_video_position(&video, &now) < video["duration"].as_f64().unwrap_or(0.0) - lead {
         return false;
     }
     ensure_timeline(state);

@@ -67,7 +67,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.shell.glassBorder
 import com.example.ui.theme.LocalMeetingPanelColors
+import com.example.ui.theme.PanelRadius
 import kotlinx.coroutines.launch
 
 @Composable
@@ -92,7 +94,15 @@ fun OnboardingScreen(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
+        .background(
+          Brush.verticalGradient(
+            listOf(
+              ext.treasures.copy(alpha = if (ext.isDark) 0.08f else 0.04f),
+              MaterialTheme.colorScheme.background,
+              MaterialTheme.colorScheme.background,
+            )
+          )
+        )
         .statusBarsPadding()
         .navigationBarsPadding(),
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -131,11 +141,15 @@ fun OnboardingScreen(
       ) {
         Text(
           text = stringResource(if (reopenedFromHelp) R.string.onboarding_close else R.string.onboarding_skip),
-          fontWeight = FontWeight.Bold,
+          fontWeight = FontWeight.SemiBold,
           color = ext.tealAccent,
         )
       }
     }
+
+    ProjectSignatureBar(
+      modifier = Modifier.widthIn(max = 520.dp).padding(horizontal = 20.dp, vertical = 2.dp)
+    )
 
     HorizontalPager(
       state = pagerState,
@@ -231,10 +245,10 @@ fun OnboardingScreen(
         },
         modifier =
           Modifier
-            .height(48.dp)
+            .height(50.dp)
             .minimumInteractiveComponentSize()
             .testTag("onboarding_next_button"),
-        shape = MaterialTheme.shapes.small,
+        shape = RoundedCornerShape(999.dp),
         colors =
           ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
@@ -265,9 +279,9 @@ private fun SlideOneLanSetup() {
 
   Surface(
     modifier = Modifier.fillMaxWidth(),
-    shape = MaterialTheme.shapes.medium,
+    shape = RoundedCornerShape(PanelRadius.card),
     color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.dp, ext.hairline),
+    border = glassBorder(),
     shadowElevation = 2.dp,
   ) {
     Column(
@@ -413,9 +427,9 @@ private fun SlideTwoQrAndRemotePreview() {
   // Cartão editorial estático ilustrando os elementos principais do /remote (sem duplicar lógica)
   Surface(
     modifier = Modifier.fillMaxWidth(),
-    shape = MaterialTheme.shapes.medium,
+    shape = RoundedCornerShape(PanelRadius.card),
     color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.dp, ext.hairline),
+    border = glassBorder(),
     shadowElevation = 2.dp,
   ) {
     Column(
@@ -555,80 +569,81 @@ private fun SlideThreeRolesAndTrust() {
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Surface(
       modifier = Modifier.fillMaxWidth(),
-      shape = MaterialTheme.shapes.medium,
+      shape = RoundedCornerShape(PanelRadius.card),
       color = MaterialTheme.colorScheme.surface,
-      border = BorderStroke(1.dp, ext.hairline),
+      border = glassBorder(),
+      shadowElevation = 2.dp,
     ) {
-      Row(
-        modifier = Modifier.padding(14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Box(
-          modifier =
-            Modifier
-              .width(6.dp)
-              .height(44.dp)
-              .clip(CircleShape)
-              .background(ext.treasures)
-        )
-        Icon(
-          imageVector = Icons.Rounded.TouchApp,
-          contentDescription = null,
-          tint = ext.treasures,
-          modifier = Modifier.size(22.dp),
-        )
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          Text(
-            text = stringResource(R.string.role_operate_title),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-          Text(
-            text = stringResource(R.string.role_operate_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = ext.muted,
-          )
+      Column {
+        Row(
+          modifier = Modifier.padding(16.dp),
+          horizontalArrangement = Arrangement.spacedBy(14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Box(
+            modifier =
+              Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(ext.treasures.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.TouchApp,
+              contentDescription = null,
+              tint = ext.treasures,
+              modifier = Modifier.size(21.dp),
+            )
+          }
+          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+              text = stringResource(R.string.role_operate_title),
+              style = MaterialTheme.typography.titleSmall,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+              text = stringResource(R.string.role_operate_body),
+              style = MaterialTheme.typography.bodyMedium,
+              color = ext.muted,
+            )
+          }
         }
-      }
-    }
-
-    Surface(
-      modifier = Modifier.fillMaxWidth(),
-      shape = MaterialTheme.shapes.medium,
-      color = MaterialTheme.colorScheme.surface,
-      border = BorderStroke(1.dp, ext.hairline),
-    ) {
-      Row(
-        modifier = Modifier.padding(14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Box(
-          modifier =
-            Modifier
-              .width(6.dp)
-              .height(44.dp)
-              .clip(CircleShape)
-              .background(ext.ministry)
+        HorizontalDivider(
+          color = ext.hairline.copy(alpha = 0.7f),
+          modifier = Modifier.padding(start = 70.dp),
         )
-        Icon(
-          imageVector = Icons.Rounded.Visibility,
-          contentDescription = null,
-          tint = ext.ministry,
-          modifier = Modifier.size(22.dp),
-        )
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          Text(
-            text = stringResource(R.string.role_view_title),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-          Text(
-            text = stringResource(R.string.role_view_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = ext.muted,
-          )
+        Row(
+          modifier = Modifier.padding(16.dp),
+          horizontalArrangement = Arrangement.spacedBy(14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Box(
+            modifier =
+              Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(ext.ministry.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Visibility,
+              contentDescription = null,
+              tint = ext.ministry,
+              modifier = Modifier.size(21.dp),
+            )
+          }
+          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+              text = stringResource(R.string.role_view_title),
+              style = MaterialTheme.typography.titleSmall,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+              text = stringResource(R.string.role_view_body),
+              style = MaterialTheme.typography.bodyMedium,
+              color = ext.muted,
+            )
+          }
         }
       }
     }
@@ -701,7 +716,7 @@ private fun SlideCopyBlock(
     )
     Text(
       text = title,
-      style = MaterialTheme.typography.headlineSmall,
+      style = MaterialTheme.typography.headlineMedium,
       color = MaterialTheme.colorScheme.onBackground,
     )
     Text(

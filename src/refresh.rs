@@ -3090,17 +3090,56 @@ mod tests {
             })
         };
         // Mid-meeting, different week: confirm.
-        assert!(week_load_needs_live_confirm(&mk("running", false), 2026, 37, false));
-        assert!(week_load_needs_live_confirm(&mk("media", false), 2026, 37, false));
-        assert!(week_load_needs_live_confirm(&mk("idle", true), 2026, 37, false));
+        assert!(week_load_needs_live_confirm(
+            &mk("running", false),
+            2026,
+            37,
+            false
+        ));
+        assert!(week_load_needs_live_confirm(
+            &mk("media", false),
+            2026,
+            37,
+            false
+        ));
+        assert!(week_load_needs_live_confirm(
+            &mk("idle", true),
+            2026,
+            37,
+            false
+        ));
         // Confirmed, same week, or nothing under way: pass.
-        assert!(!week_load_needs_live_confirm(&mk("running", false), 2026, 37, true));
-        assert!(!week_load_needs_live_confirm(&mk("running", false), 2026, 36, false));
-        assert!(!week_load_needs_live_confirm(&mk("idle", false), 2026, 37, false));
-        assert!(!week_load_needs_live_confirm(&mk("complete", false), 2026, 37, false));
+        assert!(!week_load_needs_live_confirm(
+            &mk("running", false),
+            2026,
+            37,
+            true
+        ));
+        assert!(!week_load_needs_live_confirm(
+            &mk("running", false),
+            2026,
+            36,
+            false
+        ));
+        assert!(!week_load_needs_live_confirm(
+            &mk("idle", false),
+            2026,
+            37,
+            false
+        ));
+        assert!(!week_load_needs_live_confirm(
+            &mk("complete", false),
+            2026,
+            37,
+            false
+        ));
         // No meeting loaded yet: pass.
         assert!(!week_load_needs_live_confirm(
-            &serde_json::json!({}), 2026, 37, false));
+            &serde_json::json!({}),
+            2026,
+            37,
+            false
+        ));
     }
 
     #[test]

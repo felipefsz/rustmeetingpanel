@@ -38,6 +38,8 @@ sealed interface ShellRoute {
     val host: String,
     val isPairing: Boolean,
   ) : ShellRoute
+
+  data object PreviewSession : ShellRoute
 }
 
 enum class HomeTab {
@@ -233,6 +235,11 @@ class MainViewModel(
 
   fun openOnboardingFromHelp() {
     _uiState.update { it.copy(route = ShellRoute.Onboarding(reopenedFromHelp = true)) }
+  }
+
+  fun openPreviewSession() {
+    discoverJob?.cancel()
+    _uiState.update { it.copy(route = ShellRoute.PreviewSession, isDiscoveringLan = false) }
   }
 
   fun completeOnboarding() {

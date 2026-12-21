@@ -288,3 +288,342 @@ fun findSavedMedia(
   items.firstOrNull { edited != null && edited.sourceId.isNotEmpty() && it.sourceId == edited.sourceId }
     ?: items.firstOrNull { edited != null && edited.id.isNotEmpty() && it.id == edited.id }
     ?: items.lastOrNull { it.playUrl == savedUrl }
+
+// ---- Filtro por tipo de mídia (Todas | Vídeos | Imagens) -----------------
+
+enum class MediaTypeFilter { ALL, VIDEO, IMAGE }
+
+fun filterMediaByType(
+  items: List<RemoteMediaItem>,
+  filter: MediaTypeFilter,
+): List<RemoteMediaItem> =
+  when (filter) {
+    MediaTypeFilter.ALL -> items
+    MediaTypeFilter.VIDEO -> items.filter { !it.isImage }
+    MediaTypeFilter.IMAGE -> items.filter { it.isImage }
+  }
+
+// ---- Partes: exibição rápida + editor (add/update/delete) ----------------
+
+fun partIsImageActive(s: RemoteState, part: RemotePart?): Boolean {
+  if (part == null || !part.hasVisualImage) return false
+  return part.display.image && part.id !in s.settings.partImageHiddenIds
+}
+
+fun partIsStudyActive(s: RemoteState, part: RemotePart?): Boolean {
+  if (part == null || !part.hasStudyContent) return false
+  return part.display.study && part.id in s.settings.partStudyDetailsIds
+}
+
+fun partIsQrActive(s: RemoteState, part: RemotePart?): Boolean {
+  if (part == null || !s.settings.qrInPartEnabled) return false
+  val written = if (s.language.lowercase().startsWith("en")) "E" else "T"
+  val res = resourceForPart(part, written) ?: return false
+  return res.url.isNotBlank() && part.display.qr && part.id in s.settings.partQrIds
+}
+
+fun partDisplayToggleBody(
+  part: RemotePart,
+  title: Boolean = part.display.title,
+  duration: Boolean = part.display.duration,
+  detail: Boolean = part.display.detail,
+  image: Boolean = part.display.image,
+  qr: Boolean = part.display.qr,
+  study: Boolean = part.display.study,
+): JSONObject =
+  JSONObject().apply {
+    put("action", "update")
+    put("id", part.id)
+    put("section", part.section)
+    put("title", part.title)
+    put("duration", part.durationLabel)
+    put("detail", part.detail)
+    put(
+      "display",
+      JSONObject()
+        .put("title", title)
+        .put("duration", duration)
+        .put("detail", detail)
+        .put("image", image)
+        .put("qr", qr)
+        .put("study", study),
+    )
+  }
+
+fun partProgramAddBody(
+  section: String,
+  title: String,
+  duration: String,
+  detail: String,
+  imageUrl: String = "",
+  display: RemotePartDisplay = RemotePartDisplay(),
+  studyBook: String = "",
+  studyContext: String = "",
+  studyTitle: String = "",
+  qrTitle: String = "",
+  qrUrl: String = "",
+  qrSubtitle: String = "",
+  qrCaption: String = "",
+): JSONObject =
+  JSONObject().apply {
+    put("action", "add")
+    put("section", section.trim().ifEmpty { "PROGRAMA" })
+    put("title", title.trim())
+    put("duration", duration.trim())
+    put("detail", detail.trim())
+    if (imageUrl.trim().isNotEmpty()) put("imageUrl", imageUrl.trim())
+    put(
+      "display",
+      JSONObject()
+        .put("title", display.title)
+        .put("duration", display.duration)
+        .put("detail", display.detail)
+        .put("image", display.image)
+        .put("qr", display.qr)
+        .put("study", display.study),
+    )
+    if (studyBook.isNotBlank() || studyContext.isNotBlank() || studyTitle.isNotBlank()) {
+      put(
+        "study",
+        JSONObject()
+          .put("book", studyBook.trim())
+          .put("context", studyContext.trim())
+          .put("title", studyTitle.trim()),
+      )
+    }
+    if (qrUrl.isNotBlank() || qrTitle.isNotBlank()) {
+      put(
+        "qr",
+        JSONObject()
+          .put("title", qrTitle.trim())
+          .put("url", qrUrl.trim())
+          .put("subtitle", qrSubtitle.trim())
+          .put("caption", qrCaption.trim())
+          .put("custom", qrUrl.trim().isNotEmpty()),
+      )
+    }
+  }
+
+fun partProgramUpdateBody(
+  id: String,
+  section: String,
+  title: String,
+  duration: String,
+  detail: String,
+  imageUrl: String = "",
+  display: RemotePartDisplay = RemotePartDisplay(),
+  studyBook: String = "",
+  studyContext: String = "",
+  studyTitle: String = "",
+  qrTitle: String = "",
+  qrUrl: String = "",
+  qrSubtitle: String = "",
+  qrCaption: String = "",
+  qrCustom: Boolean = false,
+): JSONObject =
+  JSONObject().apply {
+    put("action", "update")
+    put("id", id)
+    put("section", section.trim().ifEmpty { "PROGRAMA" })
+    put("title", title.trim())
+    put("duration", duration.trim())
+    put("detail", detail.trim())
+    if (imageUrl.trim().isNotEmpty()) put("imageUrl", imageUrl.trim())
+    put(
+      "display",
+      JSONObject()
+        .put("title", display.title)
+        .put("duration", display.duration)
+        .put("detail", display.detail)
+        .put("image", display.image)
+        .put("qr", display.qr)
+        .put("study", display.study),
+    )
+    put(
+      "study",
+      JSONObject()
+        .put("book", studyBook.trim())
+        .put("context", studyContext.trim())
+        .put("title", studyTitle.trim()),
+    )
+    put(
+      "qr",
+      JSONObject()
+        .put("title", qrTitle.trim())
+        .put("url", qrUrl.trim())
+        .put("subtitle", qrSubtitle.trim())
+        .put("caption", qrCaption.trim())
+        .put("custom", qrCustom || qrUrl.trim().isNotEmpty()),
+    )
+  }
+
+fun partProgramDeleteBody(id: String): JSONObject =
+  JSONObject().put("action", "delete").put("id", id)
+
+// ---- QR standalone + recursos da semana -----------------------------------
+
+data class QrResourceOption(
+  val id: String,
+  val partId: String = "",
+  val materialIndex: Int = 0,
+  val label: String = "",
+  val title: String,
+  val subtitle: String = "",
+  val url: String,
+  val caption: String = "",
+  val isCustom: Boolean = false,
+)
+
+fun resourceForPart(part: RemotePart, writtenLocale: String = "T"): QrResourceOption? {
+  val rawUrl = part.resourceUrl.trim()
+  if (rawUrl.startsWith("http://", ignoreCase = true) || rawUrl.startsWith("https://", ignoreCase = true)) {
+    return QrResourceOption(
+      id = part.id,
+      partId = part.id,
+      materialIndex = 0,
+      label = part.resourceLabel.ifBlank { "Material para leitura" },
+      title = part.resourceTitle.ifBlank { part.title },
+      subtitle = part.resourceSubtitle,
+      url = rawUrl,
+      caption = part.resourceCaption.ifBlank { "Leia no site" },
+      isCustom = part.resourceCustom,
+    )
+  }
+  val docId = part.study.documentId.trim()
+  if (docId.isNotEmpty() && docId.all { it.isDigit() }) {
+    val sub = listOf(part.study.chapter, part.study.subject, part.study.title)
+      .filter { it.isNotBlank() }
+      .joinToString(" · ")
+    return QrResourceOption(
+      id = part.id,
+      partId = part.id,
+      materialIndex = 0,
+      label = "Material para leitura",
+      title = part.study.book.ifBlank { part.title },
+      subtitle = sub,
+      url = "https://www.jw.org/finder?srcid=jwlshare&wtlocale=$writtenLocale&prefer=lang&docid=$docId",
+      caption = "Leia no site",
+      isCustom = false,
+    )
+  }
+  return null
+}
+
+fun resourcesForPart(part: RemotePart, writtenLocale: String = "T"): List<QrResourceOption> {
+  val materials = part.study.materials.mapIndexedNotNull { idx, mat ->
+    val docId = mat.documentId.trim()
+    if (docId.isEmpty() || !docId.all { it.isDigit() }) return@mapIndexedNotNull null
+    val sub = listOf(mat.chapter, mat.subject, mat.title)
+      .filter { it.isNotBlank() }
+      .joinToString(" · ")
+    QrResourceOption(
+      id = if (idx == 0) part.id else "${part.id}::study-$idx",
+      partId = part.id,
+      materialIndex = idx,
+      label = "Material para leitura",
+      title = mat.book.ifBlank { part.study.book }.ifBlank { part.title },
+      subtitle = sub,
+      url = "https://www.jw.org/finder?srcid=jwlshare&wtlocale=$writtenLocale&prefer=lang&docid=$docId",
+      caption = "Leia no site",
+      isCustom = false,
+    )
+  }
+  if (materials.isNotEmpty()) return materials
+  return listOfNotNull(resourceForPart(part, writtenLocale))
+}
+
+fun recognizedResources(s: RemoteState): List<QrResourceOption> {
+  val lang = s.language.ifBlank { s.settings.sourceLanguage }.lowercase()
+  val written = if (lang.startsWith("en")) "E" else "T"
+  return s.meeting?.program.orEmpty().flatMap { resourcesForPart(it, written) }
+}
+
+fun availableQrResources(s: RemoteState): List<QrResourceOption> {
+  val rec = recognizedResources(s)
+  val custom = s.settings.qrCustomItems.map { item ->
+    QrResourceOption(
+      id = item.id,
+      label = item.label.ifBlank { "Material para leitura" },
+      title = item.title,
+      subtitle = item.subtitle,
+      url = item.url,
+      caption = item.caption.ifBlank { "Leia no site" },
+      isCustom = true,
+    )
+  }
+  val filtered = if (s.settings.qrSelectionMode == "selected") {
+    val selectedIds = s.settings.qrPartIds.toSet()
+    rec.filter { it.id in selectedIds || (it.partId.isNotEmpty() && it.partId in selectedIds) }
+  } else {
+    rec
+  }
+  return filtered + custom
+}
+
+fun overlayResourceBody(
+  resource: QrResourceOption?,
+  simpleDisplay: Boolean = false,
+  selectedPartId: String = "",
+): JSONObject =
+  JSONObject().put(
+    "overlay",
+    JSONObject().apply {
+      if (resource != null && resource.partId.isNotEmpty() && resource.partId == selectedPartId) {
+        put("studyMaterialIndex", resource.materialIndex.coerceAtLeast(0))
+      }
+      put(
+        "resource",
+        if (resource == null) {
+          JSONObject()
+            .put("label", "")
+            .put("title", "")
+            .put("subtitle", "")
+            .put("url", "")
+            .put("caption", "")
+        } else {
+          JSONObject()
+            .put("label", if (simpleDisplay) "" else resource.label)
+            .put("title", resource.title)
+            .put("subtitle", if (simpleDisplay) "" else resource.subtitle)
+            .put("url", resource.url)
+            .put("caption", if (simpleDisplay) "" else resource.caption)
+        },
+      )
+    },
+  )
+
+fun qrCustomItemsSettingsBody(items: List<QrCustomItem>): JSONObject =
+  JSONObject().put(
+    "settings",
+    JSONObject().put(
+      "qrCustomItems",
+      org.json.JSONArray().apply {
+        items.forEach { item ->
+          put(
+            JSONObject()
+              .put("id", item.id)
+              .put("label", item.label)
+              .put("title", item.title)
+              .put("subtitle", item.subtitle)
+              .put("url", item.url)
+              .put("caption", item.caption),
+          )
+        }
+      },
+    ),
+  )
+
+// ---- Ajustes ao vivo do painel + tipo de reunião --------------------------
+
+fun liveSettingsBody(block: JSONObject.() -> Unit): JSONObject =
+  JSONObject().put("settings", JSONObject().apply(block))
+
+fun meetingTypeBody(mode: String): JSONObject =
+  JSONObject().put(
+    "mode",
+    when (mode) {
+      "midweek", "weekend" -> mode
+      else -> "auto"
+    },
+  )
+

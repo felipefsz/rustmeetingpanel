@@ -1,0 +1,672 @@
+package com.example.ui.remote
+
+import android.content.Context
+import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.List
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Timeline
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import com.example.ui.shell.glassBorder
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.core.RemoteState
+import com.example.ui.str
+import com.example.ui.theme.LocalMeetingPanelColors
+import com.example.ui.theme.MeetingPanelColors
+import com.example.ui.theme.PanelMotion
+import com.example.ui.theme.PanelRadius
+import com.example.ui.theme.bestOnColor
+import com.example.ui.theme.ensureContrast
+import kotlin.math.abs
+import org.json.JSONObject
+
+internal val Ease = PanelMotion.ease
+internal const val QUICK = PanelMotion.QUICK_MS
+internal const val STANDARD = PanelMotion.STANDARD_MS
+
+internal typealias Poster = (String, JSONObject, String?) -> Unit
+
+internal enum class NativeTab(@StringRes val labelRes: Int, val icon: ImageVector) {
+  HOME(R.string.shell_tab_home, Icons.Rounded.Home),
+  TIMELINE(R.string.tab_timeline, Icons.Rounded.Timeline),
+  MEDIA(R.string.shell_segment_media, Icons.Rounded.Image),
+  PARTS(R.string.shell_tab_parts, Icons.Rounded.List),
+  MORE(R.string.shell_tab_more, Icons.Rounded.MoreHoriz),
+}
+
+internal fun sectionColor(key: String, ext: MeetingPanelColors): Color =
+  when {
+    key.contains("minist", true) || key.contains("ministry", true) -> ext.ministry
+    key.contains("life", true) || key.contains("vida", true) || key.contains("living", true) -> ext.wine
+    key.contains("song", true) || key.contains("cantico", true) || key.contains("cântico", true) -> ext.ministry
+    else -> ext.treasures
+  }
+
+internal fun songLabel(context: Context, number: Int, title: String): String {
+  val clean = title.replace(Regex("^Cântico\\s+$number\\.?\\s*"), "").trim()
+  return if (clean.isBlank()) context.str(R.string.song_label_plain, number)
+  else context.str(R.string.song_label_titled, number, clean)
+}
+
+internal fun phaseLabel(context: Context, phase: String): String =
+  when (phase) {
+    "running" -> context.str(R.string.phase_running)
+    "waiting" -> context.str(R.string.phase_waiting)
+    "complete" -> context.str(R.string.phase_complete)
+    "idle" -> context.str(R.string.phase_idle)
+    "media" -> context.str(R.string.phase_media)
+    else -> phase
+  }
+
+internal fun hexColor(hex: String, fallback: Color): Color =
+  runCatching { Color(android.graphics.Color.parseColor(hex.trim())) }.getOrDefault(fallback)
+
+internal fun blend(c: Color, target: Color, amount: Float): Color = Color(
+  red = c.red + (target.red - c.red) * amount,
+  green = c.green + (target.green - c.green) * amount,
+  blue = c.blue + (target.blue - c.blue) * amount,
+)
+
+/** Igual mediaOnAir() do remote web: URL residual após ocultar não é no ar. */
+internal fun mediaOnAir(s: RemoteState): Boolean {
+  val ov = s.overlay
+  return ov.visible && (ov.mode == "video" || ov.mode == "image") &&
+    ov.video.url.isNotBlank() && ov.video.sessionId.isNotBlank() &&
+    ov.video.status !in setOf("idle", "ended", "error")
+}
+
+internal fun fmt(sec: Int): String {
+  val s = abs(sec)
+  return "%d:%02d".format(s / 60, s % 60)
+}
+
+internal fun JSONObject.putAll(vararg pairs: Pair<String, Any?>): JSONObject {
+  pairs.forEach { (k, v) -> if (v != null) put(k, v) }
+  return this
+}
+
+internal fun sceneBody(kind: String, partId: String? = null, coverDisplay: String? = null) =
+  JSONObject().putAll("action" to kind, "partId" to partId, "coverDisplay" to coverDisplay)
+
+internal fun onAirSummary(context: Context, s: RemoteState): String {
+  val ov = s.overlay
+  return when {
+    mediaOnAir(s) -> ov.video.title.ifBlank { context.str(R.string.phase_media) }
+    !ov.visible -> context.str(R.string.seal_nothing_on_air)
+    ov.mode == "cover" ->
+      when (ov.coverDisplay) {
+        "yeartext" -> context.str(R.string.home_yeartext)
+        "cover" -> context.str(R.string.home_cover)
+        else -> context.str(R.string.home_cover_yeartext)
+      }
+    ov.mode == "part" ->
+      s.meeting?.program?.firstOrNull { it.id == ov.activePartId }?.title
+        ?: context.str(R.string.part_on_air_plain)
+    ov.mode == "timer" -> context.str(R.string.home_timer)
+    ov.mode == "qr" -> context.str(R.string.home_qr)
+    ov.activeSpeakerIndices.isNotEmpty() -> context.str(R.string.lt_single_on_air)
+    else -> ov.resourceTitle.ifBlank { context.str(R.string.seal_on_air) }
+  }
+}
+
+/** Selo 1:1 com `/remote` (`.seal`): pílula `surface`, borda `hairline`, ponto colorido com halo. */
+@Composable
+internal fun Seal(label: String, active: Boolean) {
+  val ext = LocalMeetingPanelColors.current
+  val dotColor by animateColorAsState(
+    if (active) ext.online else ext.wine,
+    tween(QUICK, easing = Ease),
+    label = "sealDot",
+  )
+  val borderColor by animateColorAsState(
+    if (active) ext.hairline else ext.wine.copy(alpha = 0.45f),
+    tween(QUICK, easing = Ease),
+    label = "sealBorder",
+  )
+  val fg = if (active) ext.tealAccent else ext.wine
+  val stateWord =
+    stringResource(if (active) R.string.seal_active_cd else R.string.seal_inactive_cd)
+  Surface(
+    shape = RoundedCornerShape(PanelRadius.pill),
+    color = if (active) MaterialTheme.colorScheme.surface else ext.wineSoft,
+    contentColor = fg,
+    border = BorderStroke(1.dp, borderColor),
+    shadowElevation = 0.dp,
+    modifier = Modifier.semantics(mergeDescendants = true) {
+      contentDescription = "$label, $stateWord"
+    },
+  ) {
+    Row(
+      Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Box(
+        modifier = Modifier
+          .size(12.dp)
+          .clip(CircleShape)
+          .background(dotColor.copy(alpha = 0.22f)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Box(
+          Modifier
+            .size(7.dp)
+            .clip(CircleShape)
+            .background(dotColor)
+        )
+      }
+      Text(
+        label,
+        fontSize = 12.sp,
+        lineHeight = 14.sp,
+        fontWeight = FontWeight.Bold,
+        color = fg,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+  }
+}
+
+@Composable
+internal fun SectionTitle(text: String) {
+  val ext = LocalMeetingPanelColors.current
+  Row(
+    Modifier.padding(top = 14.dp, bottom = 6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Box(
+      Modifier.width(18.dp).height(3.dp).clip(RoundedCornerShape(PanelRadius.pill))
+        .background(ext.tealAccent)
+    )
+    Text(
+      text.uppercase(),
+      style = MaterialTheme.typography.labelMedium,
+      fontWeight = FontWeight.Bold,
+      letterSpacing = 0.8.sp,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+  }
+}
+
+@Composable
+internal fun PrimaryAction(label: String, sub: String, enabled: Boolean, onClick: () -> Unit) {
+  val haptics = LocalHapticFeedback.current
+  androidx.compose.material3.Button(
+    onClick = {
+      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+      onClick()
+    },
+    enabled = enabled,
+    shape = RoundedCornerShape(PanelRadius.button),
+    elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp, pressedElevation = 0.dp),
+    modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp).testTag("primary_guided_action"),
+  ) {
+    Column(Modifier.weight(1f)) {
+      Text(
+        label,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      if (sub.isNotBlank()) {
+        Text(
+          sub,
+          style = MaterialTheme.typography.bodySmall,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+    Spacer(Modifier.width(8.dp))
+    Icon(Icons.Rounded.PlayArrow, null)
+  }
+}
+
+/**
+ * Barra "No ar" persistente na zona do polegar (acima da barra flutuante de abas):
+ * - Exibe estado ao vivo com pulso sutil, item/mídia ativa e tempo tabular (`tnum`).
+ * - Ações rápidas com 1 toque para Operar: Pausar/Retomar timer/vídeo e Ocultar.
+ * - Botão Desfazer integrado com contraste AA sempre que houver etapa reversível.
+ * - No papel Só ver, mostra apenas acompanhamento seguro sem botões que falham.
+ */
+@Composable
+internal fun PersistentNoAirBar(
+  state: RemoteState,
+  canOperate: Boolean,
+  liveClockText: String,
+  canUndo: Boolean,
+  reduceTransparency: Boolean,
+  onTogglePause: () -> Unit,
+  onHideLive: () -> Unit,
+  onUndo: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val context = LocalContext.current
+  val ext = LocalMeetingPanelColors.current
+  val haptics = LocalHapticFeedback.current
+  val hasMedia = mediaOnAir(state)
+  val isLive = state.overlay.visible || hasMedia || state.overlay.activeSpeakerIndices.isNotEmpty()
+  val summary = onAirSummary(context, state)
+  val isTimerRunning = state.timer.isRunning
+  val isVideoPlaying = hasMedia && state.overlay.video.playing
+  val showPauseToggle = canOperate && (hasMedia || state.overlay.mode == "timer" || state.timer.isRunning)
+  val isPlayingSomething = if (hasMedia) isVideoPlaying else isTimerRunning
+
+  val surfaceColor =
+    if (reduceTransparency) {
+      if (isLive) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant
+    } else {
+      (if (isLive) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant)
+        .copy(alpha = 0.96f)
+    }
+  val borderColor = if (isLive) ext.tealAccent else ext.hairline
+
+  val pulseAlpha by
+    if (isLive) {
+      val transition = rememberInfiniteTransition(label = "livePulse")
+      transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.42f,
+        animationSpec = infiniteRepeatable(tween(900, easing = Ease), RepeatMode.Reverse),
+        label = "pulseAlpha",
+      )
+    } else {
+      androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    }
+
+  val barBorder =
+    if (isLive) BorderStroke(1.5.dp, borderColor)
+    else BorderStroke(1.dp, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(ext.glassHighlight, ext.hairline)))
+  Surface(
+    shape = RoundedCornerShape(22.dp),
+    color = surfaceColor,
+    contentColor = MaterialTheme.colorScheme.onSurface,
+    border = barBorder,
+    shadowElevation = 8.dp,
+    modifier = modifier.fillMaxWidth().testTag("persistent_no_air_bar"),
+  ) {
+    Row(
+      Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 52.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Box(
+        Modifier
+          .size(10.dp)
+          .alpha(if (isLive) pulseAlpha else 1f)
+          .clip(CircleShape)
+          .background(if (isLive) ext.tealAccent else ext.muted)
+      )
+      Column(
+        Modifier
+          .weight(1f)
+          .padding(horizontal = 2.dp)
+          .semantics { liveRegion = LiveRegionMode.Polite },
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text(
+            stringResource(if (isLive) R.string.no_air_bar_live else R.string.no_air_bar_idle),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+            maxLines = 1,
+            color = if (isLive) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          if (liveClockText.isNotBlank()) {
+            Text(
+              liveClockText,
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              color = MaterialTheme.colorScheme.onSurface,
+              style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            )
+          }
+        }
+        Text(
+          summary,
+          style = MaterialTheme.typography.bodyMedium,
+          fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Normal,
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        AnimatedVisibility(visible = canUndo && canOperate, enter = fadeIn(), exit = fadeOut()) {
+          val undoBg = MaterialTheme.colorScheme.primaryContainer
+          FilledTonalIconButton(
+            onClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+              onUndo()
+            },
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+              containerColor = undoBg,
+              contentColor = bestOnColor(undoBg),
+            ),
+            modifier = Modifier.size(48.dp).testTag("no_air_undo_button"),
+          ) {
+            Icon(
+              Icons.AutoMirrored.Rounded.Undo,
+              contentDescription = stringResource(R.string.no_air_bar_undo),
+            )
+          }
+        }
+        if (showPauseToggle) {
+          val pauseBg = MaterialTheme.colorScheme.primary
+          FilledTonalIconButton(
+            onClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              onTogglePause()
+            },
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+              containerColor = pauseBg,
+              contentColor = bestOnColor(pauseBg),
+            ),
+            modifier = Modifier.size(48.dp).testTag("no_air_pause_button"),
+          ) {
+            Icon(
+              if (isPlayingSomething) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+              contentDescription = stringResource(
+                if (isPlayingSomething) R.string.no_air_bar_pause_cd else R.string.no_air_bar_resume_cd
+              ),
+            )
+          }
+        }
+        if (canOperate && isLive) {
+          FilledTonalIconButton(
+            onClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+              onHideLive()
+            },
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+              containerColor = ext.wineSoft,
+              contentColor = ensureContrast(ext.wine, ext.wineSoft, 4.5f),
+            ),
+            modifier = Modifier.size(48.dp).testTag("no_air_hide_button"),
+          ) {
+            Icon(
+              Icons.Rounded.VisibilityOff,
+              contentDescription = stringResource(R.string.no_air_bar_hide_cd),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+internal data class GuidedStep(
+  val kind: String,
+  val label: String,
+  val sub: String,
+  val enabled: Boolean = true,
+)
+
+/** Mesmo fluxo guiado do painel/remote web (guidedStepFor). */
+internal fun guidedStep(context: Context, s: RemoteState): GuidedStep {
+  val ov = s.overlay
+  val tl = s.timeline
+  val program = s.meeting?.program.orEmpty()
+  val selected = program.firstOrNull { it.id == ov.selectedPartId } ?: program.firstOrNull()
+  val partOnAir = ov.visible && ov.mode == "part"
+  val timerOn = ov.visible && ov.mode == "timer"
+  val coverOn = ov.visible && ov.mode == "cover"
+  val mediaOn = mediaOnAir(s)
+  if (s.meeting == null || program.isEmpty()) {
+    return GuidedStep("week", context.str(R.string.guided_choose_week), context.str(R.string.guided_no_meeting))
+  }
+  if (partOnAir) {
+    if (selected != null && selected.id != ov.activePartId) {
+      return GuidedStep("updatePart", context.str(R.string.guided_update_part), context.str(R.string.guided_selected, selected.title))
+    }
+    val idx = program.indexOfFirst { it.id == ov.activePartId }
+    val after = program.getOrNull(idx + 1)
+    return GuidedStep("hidePart", context.str(R.string.guided_hide_part), after?.let { context.str(R.string.guided_next, it.title) } ?: context.str(R.string.guided_end_program))
+  }
+  if (tl.phase == "complete") return GuidedStep("done", context.str(R.string.guided_meeting_done), context.str(R.string.guided_timeline_closed), false)
+  val hasTimerStep =
+    s.settings.timelineTimerStepEnabled && tl.schedule.any { it.id == "pre-meeting-timer" }
+  val openingSong = s.meeting.openingSong ?: s.meeting.songs.firstOrNull()
+  val mediaStep =
+    GuidedStep("media", context.str(R.string.guided_start_media), openingSong?.title ?: context.str(R.string.guided_no_song))
+  if (tl.phase == "idle") {
+    if (hasTimerStep) {
+      if (s.timer.isRunning) return mediaStep
+      return if (timerOn) GuidedStep("startTimer", context.str(R.string.guided_start_timer), context.str(R.string.guided_pre_meeting_count))
+      else GuidedStep("showTimer", context.str(R.string.guided_show_timer), context.str(R.string.guided_before_opening_song))
+    }
+    return if (coverOn) mediaStep else GuidedStep("cover", context.str(R.string.guided_show_cover), mediaStep.sub)
+  }
+  if (tl.activeItemId == "pre-meeting-timer") {
+    return if (tl.phase == "running") mediaStep
+    else GuidedStep("startTimer", context.str(R.string.guided_start_timer), context.str(R.string.guided_pre_meeting_count))
+  }
+  if (tl.phase == "waiting" && tl.schedule.firstOrNull { it.id == tl.activeItemId }?.kind == "song") {
+    return if (coverOn) mediaStep else GuidedStep("cover", context.str(R.string.guided_show_cover), mediaStep.sub)
+  }
+  if (tl.activeItemId == "opening-comments" && tl.phase != "running") {
+    return GuidedStep("opening", context.str(R.string.guided_opening_comments_start), context.str(R.string.guided_one_minute))
+  }
+  val closingIdx = tl.schedule.indexOfFirst { it.id == "closing-comments" }
+  val fromStudy =
+    closingIdx > 0 && tl.schedule[closingIdx - 1].id == tl.activeItemId && tl.phase == "running"
+  val closingUnlocked =
+    closingIdx > 0 &&
+      (tl.completedItemIds.contains(tl.schedule[closingIdx - 1].id) || fromStudy ||
+        tl.activeItemId == "closing-comments" || tl.expectedItemId == "closing-comments")
+  if (closingUnlocked && !(tl.activeItemId == "closing-comments" && tl.phase == "running")) {
+    return GuidedStep(
+      "closing",
+      if (fromStudy) context.str(R.string.guided_advance_closing) else context.str(R.string.guided_closing_comments_start),
+      context.str(R.string.guided_after_bible_study),
+    )
+  }
+  val expected = tl.schedule.firstOrNull { it.id == tl.expectedItemId }
+  val active = tl.schedule.firstOrNull { it.id == tl.activeItemId }
+  val songItem =
+    when {
+      expected?.kind == "song" -> expected
+      active?.kind == "song" && tl.phase != "media" -> active
+      else -> null
+    }
+  if (songItem != null && !mediaOn) {
+    val song =
+      s.meeting.songs.firstOrNull { it.number == songItem.number }
+        ?: s.meeting.watchtowerSongs.firstOrNull { it.number == songItem.number }
+    return GuidedStep("song", context.str(R.string.guided_show_media), song?.title ?: context.str(R.string.guided_no_song))
+  }
+  return GuidedStep(
+    "part",
+    context.str(R.string.guided_show_next_part),
+    selected?.title ?: context.str(R.string.guided_none_end),
+    enabled = selected != null,
+  )
+}
+
+internal fun runGuided(context: Context, s: RemoteState, post: Poster) {
+  val step = guidedStep(context, s)
+  if (!step.enabled) return
+  val program = s.meeting?.program.orEmpty()
+  val selected = program.firstOrNull { it.id == s.overlay.selectedPartId } ?: program.firstOrNull()
+  when (step.kind) {
+    "showTimer" -> post("/api/action", sceneBody("timer"), context.str(R.string.notice_timer_on_air))
+    "cover" -> post("/api/action", sceneBody("cover"), context.str(R.string.notice_cover_on_air))
+    "startTimer" -> {
+      val seconds =
+        if (s.timer.preMeetingExplicit && s.timer.durationSeconds > 0) s.timer.durationSeconds
+        else s.settings.timelineOpeningSeconds.coerceAtLeast(1)
+      post("/api/timer", JSONObject().putAll("action" to "setDuration", "value" to seconds), null)
+      post("/api/timer", JSONObject().put("action", "start"), context.str(R.string.notice_timer_counting))
+    }
+    "media", "song" -> {
+      val seg =
+        s.timeline.schedule.firstOrNull { it.id == s.timeline.expectedItemId && it.kind == "song" }
+          ?: s.timeline.schedule.firstOrNull { it.id == s.timeline.activeItemId && it.kind == "song" }
+      val song =
+        if (seg != null)
+          s.meeting?.songs?.firstOrNull { it.number == seg.number && it.occurrence == seg.occurrence }
+            ?: s.meeting?.watchtowerSongs?.firstOrNull { it.number == seg.number }
+            ?: s.meeting?.songs?.firstOrNull { it.number == seg.number }
+        else s.meeting?.openingSong ?: s.meeting?.songs?.firstOrNull()
+      if (song != null) {
+        post(
+          "/api/video",
+          JSONObject().putAll(
+            "action" to "play",
+            "id" to song.id,
+            "sourceId" to song.sourceId.ifBlank { song.id },
+            "url" to song.url.ifBlank { song.videoUrl },
+            "title" to song.title,
+            "poster" to song.poster,
+            "duration" to song.durationSeconds,
+            "sectionKey" to "song",
+          ),
+          song.title,
+        )
+      }
+    }
+    "opening" ->
+      post("/api/action", JSONObject().put("action", "timelineOpeningStart"), context.str(R.string.notice_opening_comments))
+    "closing" ->
+      post("/api/action", JSONObject().put("action", "timelineClosingStart"), context.str(R.string.notice_closing_comments))
+    "updatePart", "part" ->
+      selected?.let { post("/api/action", sceneBody("part", it.id), context.str(R.string.notice_part_on_air, it.title)) }
+    "hidePart" -> {
+      post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
+      val idx = program.indexOfFirst { it.id == s.overlay.activePartId }
+      program.getOrNull(idx + 1)?.let {
+        post("/api/action", JSONObject().putAll("action" to "select", "partId" to it.id), null)
+      }
+    }
+  }
+}
+
+@Composable
+internal fun EmptyStateCard(
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  title: String,
+  body: String,
+  actionLabel: String? = null,
+  onAction: (() -> Unit)? = null,
+  modifier: Modifier = Modifier,
+) {
+  val ext = LocalMeetingPanelColors.current
+  Card(
+    shape = RoundedCornerShape(PanelRadius.card),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    border = glassBorder(),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    modifier = modifier.fillMaxWidth(),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(24.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = ext.tealAccent,
+        modifier = Modifier.size(36.dp),
+      )
+      Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+      )
+      Text(
+        text = body,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+      )
+      if (actionLabel != null && onAction != null) {
+        Spacer(Modifier.height(4.dp))
+        Button(
+          onClick = onAction,
+          shape = RoundedCornerShape(PanelRadius.button),
+          modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+          Text(actionLabel)
+        }
+      }
+    }
+  }
+}
+

@@ -16,13 +16,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -131,6 +134,15 @@ class RemoteApi(
 
   private val _connection = MutableStateFlow(RemoteConnection.DOWN)
   val connection: StateFlow<RemoteConnection> = _connection.asStateFlow()
+
+  private val activeEventsCall = AtomicReference<Call?>(null)
+  private val reconnectSignal = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+  /** Interrompe o backoff ou socket SSE atual e força nova tentativa imediata. */
+  fun forceReconnect() {
+    activeEventsCall.get()?.cancel()
+    reconnectSignal.tryEmit(Unit)
+  }
 
   // Ritmos do fallback/reconnect (remote.html); vars internas p/ teste rápido.
   internal var pollIntervalMs: Long = 3_000
@@ -268,7 +280,7 @@ class RemoteApi(
       awaitClose { }
       return@channelFlow
     }
-    val activeCall = AtomicReference<Call?>()
+    val activeCall = activeEventsCall
     val lastRevision = AtomicLong(Long.MIN_VALUE)
     val pollingJob = AtomicReference<Job?>(null)
 
@@ -359,8 +371,13 @@ class RemoteApi(
           _connection.value = RemoteConnection.DOWN
         }
         startPolling()
-        delay(withJitter(backoff))
-        if (!received.get()) backoff = min(backoff * 2, maxBackoffMs)
+        val reconnectedNow = withTimeoutOrNull(withJitter(backoff)) {
+          reconnectSignal.first()
+        } != null
+        backoff =
+          if (reconnectedNow) initialBackoffMs
+          else if (!received.get()) min(backoff * 2, maxBackoffMs)
+          else backoff
       }
     }
 

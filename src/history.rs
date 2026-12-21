@@ -151,8 +151,7 @@ pub fn archive_if_complete(state: &mut Value, today: &str) -> bool {
         .map(|list| {
             list.iter()
                 .filter(|item| {
-                    item["kind"].as_str() != Some("placeholder")
-                        && item["countsInPacing"] != false
+                    item["kind"].as_str() != Some("placeholder") && item["countsInPacing"] != false
                 })
                 .map(|item| {
                     let item_id = item["id"].as_str().unwrap_or("");

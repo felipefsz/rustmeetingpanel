@@ -1,0 +1,1216 @@
+package com.example.ui.remote
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Title
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.core.MediaTypeFilter
+import com.example.core.RemoteMediaItem
+import com.example.core.RemoteState
+import com.example.core.filterMediaByType
+import com.example.core.findSavedMedia
+import com.example.core.mediaCanDelete
+import com.example.core.mediaDeleteBody
+import com.example.core.meetingIsWeekend
+import com.example.network.AndroidSessionCookieStore
+import com.example.network.TargetResolver
+import com.example.ui.MediaEditorSheet
+import com.example.ui.MediaOverviewSheet
+import com.example.ui.MediaSceneButton
+import com.example.ui.MediaStatePill
+import com.example.ui.OpeningSongRow
+import com.example.ui.OperatePoster
+import com.example.ui.shell.PanelSegmentedControl
+import com.example.ui.shell.glassBorder
+import com.example.ui.str
+import com.example.ui.theme.LocalMeetingPanelColors
+import com.example.ui.theme.MediaStageBg
+import com.example.ui.theme.PanelRadius
+import com.example.ui.theme.bestOnColor
+import com.example.ui.theme.ensureContrast
+import com.example.ui.userMessage
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+private sealed interface LiveMediaConfirm {
+  data class Hide(val currentTitle: String) : LiveMediaConfirm
+  data class Swap(val currentTitle: String, val item: RemoteMediaItem) : LiveMediaConfirm
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+internal fun MediaTab(
+  s: RemoteState,
+  canOperate: Boolean,
+  host: String,
+  isTablet: Boolean = false,
+  bottomPadding: Dp = 16.dp,
+  canUndo: Boolean = false,
+  onUndo: () -> Unit = {},
+  post: Poster,
+  operatePost: OperatePoster,
+  onNotice: (String) -> Unit,
+  onOpenSong: () -> Unit,
+) {
+  val context = LocalContext.current
+  val ext = LocalMeetingPanelColors.current
+  val haptics = LocalHapticFeedback.current
+  var selectedKey by remember { mutableStateOf<String?>(null) }
+  var details by remember { mutableStateOf<RemoteMediaItem?>(null) }
+  var editorTarget by remember { mutableStateOf<RemoteMediaItem?>(null) }
+  var showEditor by remember { mutableStateOf(false) }
+  var showOverview by remember { mutableStateOf(false) }
+  var deleteTarget by remember { mutableStateOf<RemoteMediaItem?>(null) }
+  var deleting by remember { mutableStateOf(false) }
+  var liveConfirm by remember { mutableStateOf<LiveMediaConfirm?>(null) }
+  val scope = rememberCoroutineScope()
+  var query by remember { mutableStateOf("") }
+  var typeFilter by remember { mutableStateOf(MediaTypeFilter.ALL) }
+  val allItems = remember(s) { s.mergedMediaItems() }
+  val itemsByType = remember(allItems, typeFilter) { filterMediaByType(allItems, typeFilter) }
+  val items = remember(itemsByType, query) {
+    if (query.isBlank()) itemsByType
+    else itemsByType.filter { (it.title + " " + it.name + " " + it.partTitle).contains(query, true) }
+  }
+  val songs = s.meeting?.songs.orEmpty() + s.meeting?.watchtowerSongs.orEmpty()
+  val video = s.overlay.video
+  val anyOnAir = mediaOnAir(s)
+  val selected =
+    items.firstOrNull { it.key == selectedKey }
+      ?: items.firstOrNull {
+        anyOnAir && (video.sourceId == it.sourceId || video.sourceId == it.id)
+      }
+      ?: items.firstOrNull()
+
+  fun playItem(item: RemoteMediaItem) {
+    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    post(
+      "/api/video",
+      JSONObject().putAll(
+        "action" to "play",
+        "id" to item.id,
+        "sourceId" to item.sourceId.ifBlank { item.id },
+        "url" to item.playUrl,
+        "title" to item.title.ifBlank { item.name },
+        "poster" to item.poster,
+        "duration" to item.durationSeconds,
+        "type" to item.type,
+        "sectionKey" to "media",
+      ),
+      item.title.ifBlank { item.name },
+    )
+  }
+
+  // Paridade 1:1 com /remote (video.rs inicia showTitle=false em action="play").
+  var pendingShowTitleForKey by remember { mutableStateOf<String?>(null) }
+  LaunchedEffect(pendingShowTitleForKey) {
+    if (pendingShowTitleForKey != null) {
+      delay(6_000)
+      pendingShowTitleForKey = null
+    }
+  }
+  LaunchedEffect(pendingShowTitleForKey, anyOnAir, video.sourceId, video.sessionId) {
+    val targetKey = pendingShowTitleForKey ?: return@LaunchedEffect
+    val target = allItems.firstOrNull { it.key == targetKey } ?: return@LaunchedEffect
+    val isNowOnAir = anyOnAir && (video.sourceId == target.sourceId || video.sourceId == target.id)
+    if (isNowOnAir && video.sessionId.isNotBlank()) {
+      pendingShowTitleForKey = null
+      post(
+        "/api/video",
+        JSONObject().putAll(
+          "action" to "setTitle",
+          "visible" to true,
+          "sessionId" to video.sessionId,
+        ),
+        context.str(R.string.media_title_visible),
+      )
+    }
+  }
+
+  fun toggleMediaTitle(item: RemoteMediaItem) {
+    if (!item.isImage || !item.available) return
+    val itemOnAir = anyOnAir && (video.sourceId == item.sourceId || video.sourceId == item.id)
+    val visible = !(itemOnAir && video.showTitle)
+    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    if (!itemOnAir) {
+      pendingShowTitleForKey = item.key
+      playItem(item)
+    } else {
+      post(
+        "/api/video",
+        JSONObject().putAll(
+          "action" to "setTitle",
+          "visible" to visible,
+          "sessionId" to video.sessionId,
+        ),
+        if (visible) context.str(R.string.media_title_visible)
+        else context.str(R.string.media_state_title_hidden),
+      )
+    }
+  }
+
+  fun stepMediaSelection(offset: Int) {
+    if (items.size < 2) return
+    val baseIdx = items.indexOfFirst { it.key == selected?.key }.coerceAtLeast(0)
+    val next = items[(baseIdx + offset + items.size) % items.size]
+    selectedKey = next.key
+    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    if (anyOnAir) {
+      onNotice(context.str(R.string.media_selected_swap_toast, next.title.ifBlank { next.name }))
+    }
+  }
+
+  val mediaItemCard: @Composable (RemoteMediaItem, Modifier) -> Unit = { item, cardModifier ->
+    val onAir = anyOnAir && (video.sourceId == item.sourceId || video.sourceId == item.id)
+    val isSel = selectedKey == item.key && !onAir
+    val cardBg =
+      when {
+        onAir -> MaterialTheme.colorScheme.primaryContainer
+        isSel -> MaterialTheme.colorScheme.secondaryContainer
+        else -> MaterialTheme.colorScheme.surface
+      }
+    val cardFg =
+      if (onAir || isSel) bestOnColor(cardBg)
+      else MaterialTheme.colorScheme.onSurface
+    val cardSubFg =
+      if (onAir || isSel) ensureContrast(MaterialTheme.colorScheme.onSurfaceVariant, cardBg, 4.5f)
+      else MaterialTheme.colorScheme.onSurfaceVariant
+    val stateLabel =
+      when {
+        onAir && video.showTitle ->
+          "${context.str(R.string.a11y_state_on_air)}, ${context.str(R.string.a11y_state_title_visible)}"
+        onAir -> context.str(R.string.a11y_state_on_air)
+        isSel -> context.str(R.string.a11y_state_selected)
+        else -> null
+      }
+    Card(
+      shape = RoundedCornerShape(PanelRadius.card),
+      colors = CardDefaults.cardColors(containerColor = cardBg, contentColor = cardFg),
+      border =
+        when {
+          onAir -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+          isSel -> BorderStroke(1.5.dp, ext.ministry)
+          else -> glassBorder()
+        },
+      elevation = CardDefaults.cardElevation(defaultElevation = if (onAir) 2.dp else 1.dp),
+      modifier =
+        cardModifier
+          .semantics { if (stateLabel != null) stateDescription = stateLabel }
+          .combinedClickable(
+            onClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              selectedKey = item.key
+            },
+            onLongClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+              details = item
+            },
+          ),
+    ) {
+      Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+          Modifier.fillMaxWidth().height(72.dp)
+            .clip(RoundedCornerShape(PanelRadius.floating))
+            .background(MediaStageBg)
+        ) { MediaPreviewImage(host, item) }
+        Text(
+          item.title.ifBlank { item.name },
+          fontWeight = FontWeight.Bold,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          color = cardFg,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+          val pillBg = if (onAir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+          val pillFg = bestOnColor(pillBg)
+          Surface(
+            shape = RoundedCornerShape(PanelRadius.pill),
+            color = pillBg,
+            contentColor = pillFg,
+          ) {
+            Text(
+              when {
+                onAir -> context.str(R.string.seal_on_air)
+                item.available -> context.str(R.string.media_local)
+                else -> context.str(R.string.media_online)
+              },
+              Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+              color = pillFg,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+          if (item.durationSeconds > 0) {
+            Text(
+              fmt(item.durationSeconds),
+              fontSize = 11.sp,
+              color = cardSubFg,
+              style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            )
+          }
+        }
+      }
+    }
+  }
+
+  val mediaGrid: @Composable (Modifier) -> Unit = { mod ->
+    LazyVerticalGrid(
+      columns = GridCells.Adaptive(if (isTablet) 180.dp else 150.dp),
+      modifier = mod,
+      contentPadding = PaddingValues(bottom = 8.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      items(items, key = { it.key }) { item ->
+        mediaItemCard(item, Modifier.fillMaxWidth())
+      }
+    }
+  }
+
+  val mediaDetailBody: @Composable () -> Unit = {
+    if (anyOnAir) {
+      Card(
+        shape = RoundedCornerShape(PanelRadius.card),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, ext.tealAccent),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+      ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text(video.title.ifBlank { context.str(R.string.phase_media) }, fontWeight = FontWeight.Bold, maxLines = 1)
+          Text(
+            "${fmt(video.currentTimeSeconds.toInt())} / ${fmt(video.durationSeconds.toInt())}",
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+          )
+          if (video.durationSeconds > 0) {
+            var seekPos by remember(video.sessionId) { mutableStateOf<Float?>(null) }
+            Text(context.str(R.string.media_position), style = MaterialTheme.typography.labelMedium)
+            Slider(
+              value = seekPos ?: (video.currentTimeSeconds / video.durationSeconds).toFloat().coerceIn(0f, 1f),
+              onValueChange = { seekPos = it },
+              onValueChangeFinished = {
+                if (canOperate) seekPos?.let { frac ->
+                  post(
+                    "/api/video",
+                    JSONObject().putAll(
+                      "action" to "seek",
+                      "position" to frac * video.durationSeconds,
+                      "sessionId" to video.sessionId,
+                    ),
+                    null,
+                  )
+                }
+                seekPos = null
+              },
+              enabled = canOperate,
+            )
+            var vol by remember(video.sessionId) { mutableStateOf<Float?>(null) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(Icons.Rounded.VolumeUp, stringResource(R.string.media_volume_cd))
+              Slider(
+                value = vol ?: video.volume.toFloat().coerceIn(0f, 100f),
+                onValueChange = { vol = it },
+                onValueChangeFinished = {
+                  if (canOperate) vol?.let { v ->
+                    post(
+                      "/api/video",
+                      JSONObject().putAll(
+                        "action" to "volume",
+                        "volume" to v.toInt(),
+                        "sessionId" to video.sessionId,
+                      ),
+                      null,
+                    )
+                  }
+                  vol = null
+                },
+                valueRange = 0f..100f,
+                enabled = canOperate,
+                modifier = Modifier.weight(1f),
+              )
+              Text(
+                "${(vol ?: video.volume.toFloat()).toInt()}%",
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+              )
+            }
+          }
+          if (canOperate) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              OutlinedButton(
+                onClick = {
+                  post(
+                    "/api/video",
+                    JSONObject().putAll(
+                      "action" to "seek",
+                      "position" to (video.currentTimeSeconds - 10).coerceAtLeast(0.0),
+                      "sessionId" to video.sessionId,
+                    ),
+                    null,
+                  )
+                },
+                shape = RoundedCornerShape(PanelRadius.button),
+                contentPadding = PaddingValues(horizontal = 6.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+              ) { Text("−10s", maxLines = 1) }
+              Button(
+                onClick = {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  post(
+                    "/api/video",
+                    JSONObject().putAll(
+                      "action" to if (video.playing) "pause" else "resume",
+                      "sessionId" to video.sessionId,
+                    ),
+                    null,
+                  )
+                },
+                shape = RoundedCornerShape(PanelRadius.button),
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                modifier = Modifier.weight(1.1f).heightIn(min = 48.dp),
+              ) {
+                Icon(
+                  if (video.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                  contentDescription = stringResource(
+                    if (video.playing) R.string.no_air_bar_pause_cd else R.string.no_air_bar_resume_cd
+                  ),
+                )
+              }
+              OutlinedButton(
+                onClick = {
+                  post(
+                    "/api/video",
+                    JSONObject().putAll(
+                      "action" to "seek",
+                      "position" to video.currentTimeSeconds + 15,
+                      "sessionId" to video.sessionId,
+                    ),
+                    null,
+                  )
+                },
+                shape = RoundedCornerShape(PanelRadius.button),
+                contentPadding = PaddingValues(horizontal = 6.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+              ) { Text("+15s", maxLines = 1) }
+              OutlinedButton(
+                onClick = {
+                  liveConfirm = LiveMediaConfirm.Hide(video.title.ifBlank { context.str(R.string.phase_media) })
+                },
+                shape = RoundedCornerShape(PanelRadius.button),
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                modifier = Modifier.weight(0.9f).heightIn(min = 48.dp),
+              ) { Icon(Icons.Rounded.Stop, context.str(R.string.media_stop_cd)) }
+            }
+          }
+        }
+      }
+    }
+    selected?.let { sel ->
+      val selOnAir = anyOnAir && (video.sourceId == sel.sourceId || video.sourceId == sel.id)
+      Card(
+        shape = RoundedCornerShape(PanelRadius.card),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = glassBorder(),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+          .animateContentSize(tween(STANDARD, easing = Ease))
+          .combinedClickable(
+            onClick = {},
+            onDoubleClick = {
+              if (canOperate && !selOnAir) {
+                if (anyOnAir) {
+                  liveConfirm = LiveMediaConfirm.Swap(
+                    video.title.ifBlank { context.str(R.string.phase_media) },
+                    sel,
+                  )
+                } else {
+                  playItem(sel)
+                }
+              }
+            },
+          ),
+      ) {
+        Column {
+          Box(
+            Modifier.fillMaxWidth()
+              .height(if (isTablet) 220.dp else 132.dp)
+              .background(MediaStageBg)
+              .pointerInput(items.size, sel.key) {
+                if (items.size < 2) return@pointerInput
+                var totalDrag = 0f
+                detectHorizontalDragGestures(
+                  onDragStart = { totalDrag = 0f },
+                  onHorizontalDrag = { _, dragAmount -> totalDrag += dragAmount },
+                  onDragEnd = {
+                    if (totalDrag <= -64f) stepMediaSelection(1)
+                    else if (totalDrag >= 64f) stepMediaSelection(-1)
+                    totalDrag = 0f
+                  },
+                )
+              },
+          ) {
+            Crossfade(sel.key, animationSpec = tween(STANDARD, easing = Ease), label = "preview") { _ ->
+              MediaPreviewImage(host, sel)
+            }
+            if (selOnAir) {
+              val badgeBg = MaterialTheme.colorScheme.primary
+              val badgeFg = bestOnColor(badgeBg)
+              Surface(
+                shape = RoundedCornerShape(PanelRadius.pill),
+                color = badgeBg,
+                contentColor = badgeFg,
+                modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
+              ) {
+                Text(
+                  context.str(R.string.seal_on_air),
+                  Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                  color = badgeFg,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 12.sp,
+                )
+              }
+            }
+          }
+          Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+              sel.title.ifBlank { sel.name },
+              fontWeight = FontWeight.Bold,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              listOfNotNull(
+                if (sel.isImage) context.str(R.string.media_image) else context.str(R.string.media_video),
+                sel.partTitle.ifBlank { null },
+                if (sel.durationSeconds > 0) fmt(sel.durationSeconds) else null,
+                if (sel.available) context.str(R.string.media_local) else context.str(R.string.media_online),
+                if (selOnAir) context.str(R.string.media_on_air_suffix) else null,
+              ).joinToString(" · "),
+              style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+    }
+    if (canOperate && selected != null) {
+      val onAir = anyOnAir && (video.sourceId == selected.sourceId || video.sourceId == selected.id)
+      val titleOn = onAir && video.showTitle
+      val selIdx = items.indexOfFirst { it.key == selected.key }
+      Column(
+        Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Row(
+          Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          MediaStatePill(
+            label = if (anyOnAir) context.str(R.string.seal_on_air) else context.str(R.string.media_state_hidden),
+            active = anyOnAir,
+            modifier = Modifier.weight(1f),
+          )
+          MediaStatePill(
+            label = if (titleOn) context.str(R.string.media_title_visible) else context.str(R.string.media_state_title_hidden),
+            active = titleOn,
+            modifier = Modifier.weight(1f),
+          )
+        }
+        Row(
+          Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Surface(
+            shape = RoundedCornerShape(PanelRadius.button),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, ext.hairline),
+            modifier = Modifier.weight(1f),
+          ) {
+            Row(
+              Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              IconButton(
+                onClick = { stepMediaSelection(-1) },
+                enabled = items.size > 1,
+                modifier = Modifier.testTag("media_prev_button"),
+              ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, context.str(R.string.media_prev)) }
+              Text(
+                if (items.isNotEmpty() && selIdx >= 0) "${selIdx + 1} / ${items.size}" else "—",
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+              )
+              IconButton(
+                onClick = { stepMediaSelection(1) },
+                enabled = items.size > 1,
+                modifier = Modifier.testTag("media_next_button"),
+              ) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, context.str(R.string.media_next)) }
+            }
+          }
+          OutlinedButton(
+            onClick = { details = selected },
+            shape = RoundedCornerShape(PanelRadius.button),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("media_details_button"),
+          ) {
+            Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(context.str(R.string.common_details), maxLines = 1)
+          }
+        }
+      }
+    }
+  }
+
+  // Barra fixa de cenas ("Exibir" + "Exibir título"), sempre visível como .media-show-bar no /remote.
+  val mediaShowBar: @Composable () -> Unit = {
+    if (canOperate && selected != null) {
+      val onAir = anyOnAir && (video.sourceId == selected.sourceId || video.sourceId == selected.id)
+      val titleOn = onAir && video.showTitle
+      val canToggleTitle = selected.isImage && selected.available
+      Column(
+        Modifier.fillMaxWidth().padding(bottom = bottomPadding),
+      ) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(ext.hairline))
+        Row(
+          Modifier.fillMaxWidth().padding(top = 8.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          AnimatedVisibility(
+            visible = !isTablet && canUndo,
+            enter = fadeIn(tween(QUICK, easing = Ease)),
+            exit = fadeOut(tween(QUICK, easing = Ease)),
+          ) {
+            val undoBg = MaterialTheme.colorScheme.secondaryContainer
+            val undoFg = bestOnColor(undoBg)
+            FilledTonalIconButton(
+              onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onUndo()
+              },
+              colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = undoBg,
+                contentColor = undoFg,
+              ),
+              modifier = Modifier.size(48.dp).testTag("media_undo_button"),
+            ) {
+              Icon(
+                Icons.AutoMirrored.Rounded.Undo,
+                contentDescription = stringResource(R.string.undo_action),
+              )
+            }
+          }
+          MediaSceneButton(
+            label = when {
+              onAir -> context.str(R.string.seal_on_air)
+              anyOnAir -> context.str(R.string.media_update)
+              else -> context.str(R.string.media_show_action)
+            },
+            hint = when {
+              onAir -> context.str(R.string.media_show_hint_hide)
+              anyOnAir -> context.str(R.string.media_show_hint_swap)
+              else -> context.str(R.string.media_show_hint_selected)
+            },
+            icon = Icons.Rounded.PlayArrow,
+            active = onAir,
+            enabled = true,
+            onClick = {
+              when {
+                onAir -> liveConfirm = LiveMediaConfirm.Hide(video.title.ifBlank { context.str(R.string.phase_media) })
+                anyOnAir -> liveConfirm = LiveMediaConfirm.Swap(video.title.ifBlank { context.str(R.string.phase_media) }, selected)
+                else -> playItem(selected)
+              }
+            },
+            modifier = Modifier.weight(1f),
+            testTag = "media_show_button",
+          )
+          MediaSceneButton(
+            label = if (titleOn) context.str(R.string.media_title_visible) else context.str(R.string.media_show_title),
+            hint = when {
+              !selected.isImage -> context.str(R.string.media_title_images_only)
+              !selected.available -> context.str(R.string.media_unavailable)
+              titleOn -> context.str(R.string.media_title_tap_hide)
+              else -> context.str(R.string.media_state_title_hidden)
+            },
+            icon = Icons.Rounded.Title,
+            active = titleOn,
+            enabled = canToggleTitle,
+            onClick = { toggleMediaTitle(selected) },
+            modifier = Modifier.weight(1f),
+            testTag = "media_title_button",
+          )
+        }
+      }
+    }
+  }
+
+  val searchAndHeaderBlock: @Composable () -> Unit = {
+    OutlinedTextField(
+      value = query,
+      onValueChange = { query = it },
+      label = { Text(context.str(R.string.media_search)) },
+      singleLine = true,
+      shape = RoundedCornerShape(PanelRadius.button),
+      leadingIcon = { Icon(Icons.Rounded.Search, null) },
+      trailingIcon =
+        if (query.isNotEmpty()) {
+          {
+            IconButton(onClick = { query = "" }) {
+              Icon(Icons.Rounded.Close, stringResource(R.string.media_clear_search_cd))
+            }
+          }
+        } else null,
+      modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    )
+    if (allItems.isNotEmpty() && items.isEmpty()) {
+      Text(
+        context.str(R.string.media_none_found),
+        Modifier.padding(vertical = 8.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+    if (meetingIsWeekend(s)) {
+      Spacer(Modifier.height(8.dp))
+      OpeningSongRow(s, onOpenSong)
+    }
+  }
+
+  val songCard: @Composable (com.example.core.RemoteSong) -> Unit = { song ->
+    Card(
+      shape = RoundedCornerShape(PanelRadius.card),
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+      border = glassBorder(),
+      elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Row(
+        Modifier.padding(12.dp).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Box(
+          modifier = Modifier
+            .size(38.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            Icons.Rounded.MusicNote,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.size(20.dp),
+          )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+          Text(
+            songLabel(context, song.number, song.title),
+            modifier = Modifier.fillMaxWidth(),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+          )
+          if (song.durationSeconds > 0) {
+            Text(
+              fmt(song.durationSeconds),
+              style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            )
+          }
+        }
+        if (canOperate) {
+          Button(
+            onClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+              post(
+                "/api/video",
+                JSONObject().putAll(
+                  "action" to "play",
+                  "id" to song.id,
+                  "sourceId" to song.sourceId.ifBlank { song.id },
+                  "url" to song.url.ifBlank { song.videoUrl },
+                  "title" to song.title,
+                  "poster" to song.poster,
+                  "duration" to song.durationSeconds,
+                  "sectionKey" to "song",
+                ),
+                song.title,
+              )
+            },
+            shape = RoundedCornerShape(PanelRadius.button),
+            modifier = Modifier.heightIn(min = 48.dp),
+          ) { Text(context.str(R.string.media_play)) }
+        }
+      }
+    }
+  }
+
+  val mediaActionsHeader: @Composable () -> Unit = {
+    val filterOptions = listOf(
+      MediaTypeFilter.ALL to R.string.media_filter_all,
+      MediaTypeFilter.VIDEO to R.string.media_filter_videos,
+      MediaTypeFilter.IMAGE to R.string.media_filter_images,
+    )
+    PanelSegmentedControl(
+      labels = filterOptions.map { stringResource(it.second) },
+      selectedIndex = filterOptions.indexOfFirst { it.first == typeFilter }.coerceAtLeast(0),
+      onSelect = { idx -> typeFilter = filterOptions[idx].first },
+      itemTestTags = listOf("media_filter_all", "media_filter_videos", "media_filter_images"),
+      modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Box(Modifier.weight(1f)) { SectionTitle(context.str(R.string.media_show)) }
+      Text(
+        stringResource(R.string.media_items_count, items.size),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+    Row(
+      Modifier.fillMaxWidth().padding(bottom = 8.dp),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      if (canOperate) {
+        OutlinedButton(
+          onClick = { editorTarget = null; showEditor = true },
+          shape = RoundedCornerShape(PanelRadius.button),
+          modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+          contentPadding = PaddingValues(horizontal = 4.dp),
+        ) { Text(context.str(R.string.common_add), fontSize = 13.sp, maxLines = 1) }
+        OutlinedButton(
+          onClick = { editorTarget = selected; showEditor = true },
+          enabled = selected != null,
+          shape = RoundedCornerShape(PanelRadius.button),
+          modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+          contentPadding = PaddingValues(horizontal = 4.dp),
+        ) { Text(context.str(R.string.common_edit), fontSize = 13.sp, maxLines = 1) }
+        OutlinedButton(
+          onClick = { deleteTarget = selected },
+          enabled = mediaCanDelete(selected),
+          shape = RoundedCornerShape(PanelRadius.button),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = ext.wine),
+          modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+          contentPadding = PaddingValues(horizontal = 4.dp),
+        ) { Text(context.str(R.string.common_delete), fontSize = 13.sp, maxLines = 1) }
+      }
+      OutlinedButton(
+        onClick = { showOverview = true },
+        shape = RoundedCornerShape(PanelRadius.button),
+        modifier = Modifier.weight(1.2f).heightIn(min = 48.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp),
+      ) { Text(context.str(R.string.media_overview), fontSize = 13.sp, maxLines = 1) }
+    }
+    if (canOperate && selected?.official == true) {
+      Text(
+        context.str(R.string.media_official_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(bottom = 8.dp),
+      )
+    }
+  }
+
+  Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    if (isTablet) {
+      searchAndHeaderBlock()
+      SectionTitle(context.str(R.string.media_songs))
+      LazyColumn(
+        Modifier.heightIn(max = 220.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        itemsIndexed(
+          songs,
+          key = { idx, song -> "song:$idx:${song.id}:${song.number}:${song.occurrence}" },
+        ) { _, song -> songCard(song) }
+      }
+      mediaActionsHeader()
+      Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (allItems.isEmpty()) {
+          Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
+            EmptyStateCard(
+              icon = Icons.Rounded.Image,
+              title = context.str(R.string.empty_media_title),
+              body = context.str(R.string.empty_media_body),
+              actionLabel = if (canOperate) context.str(R.string.empty_media_cta) else null,
+              onAction = if (canOperate) ({ editorTarget = null; showEditor = true }) else null,
+              modifier = Modifier.testTag("empty_media_card"),
+            )
+          }
+        } else {
+          mediaGrid(Modifier.weight(1f).fillMaxSize())
+        }
+        Column(Modifier.width(400.dp).fillMaxSize()) {
+          Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            mediaDetailBody()
+          }
+          mediaShowBar()
+        }
+      }
+    } else {
+      val rows = remember(items) { items.chunked(2) }
+      LazyColumn(
+        Modifier.weight(1f).fillMaxWidth(),
+        contentPadding = PaddingValues(bottom = if (canOperate && selected != null) 12.dp else bottomPadding),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        item(key = "media_search_head") { searchAndHeaderBlock() }
+        item(key = "media_songs_title") { SectionTitle(context.str(R.string.media_songs)) }
+        itemsIndexed(
+          songs,
+          key = { idx, song -> "song:$idx:${song.id}:${song.number}:${song.occurrence}" },
+        ) { _, song -> songCard(song) }
+        item(key = "media_actions_head") { mediaActionsHeader() }
+        if (allItems.isEmpty()) {
+          item(key = "media_empty_state") {
+            EmptyStateCard(
+              icon = Icons.Rounded.Image,
+              title = context.str(R.string.empty_media_title),
+              body = context.str(R.string.empty_media_body),
+              actionLabel = if (canOperate) context.str(R.string.empty_media_cta) else null,
+              onAction = if (canOperate) ({ editorTarget = null; showEditor = true }) else null,
+              modifier = Modifier.testTag("empty_media_card"),
+            )
+          }
+        } else {
+          if (selected != null || anyOnAir) {
+            item(key = "media_detail_body") { mediaDetailBody() }
+          }
+          items(rows, key = { row -> "row:" + row.joinToString("|") { it.key } }) { pair ->
+            Row(
+              Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              pair.forEach { item ->
+                mediaItemCard(item, Modifier.weight(1f))
+              }
+              if (pair.size == 1) {
+                Spacer(Modifier.weight(1f))
+              }
+            }
+          }
+        }
+      }
+      mediaShowBar()
+    }
+  }
+
+  details?.let { item ->
+    ModalBottomSheet(
+      onDismissRequest = { details = null },
+      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+      Column(
+        Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+          .padding(horizontal = 16.dp).padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Text(
+          if (item.isImage) context.str(R.string.media_image_eyebrow) else context.str(R.string.media_eyebrow),
+          style = MaterialTheme.typography.labelMedium,
+          fontWeight = FontWeight.Bold,
+        )
+        Box(
+          Modifier.fillMaxWidth().height(180.dp)
+            .clip(RoundedCornerShape(PanelRadius.card))
+            .background(MediaStageBg)
+        ) { MediaPreviewImage(host, item) }
+        Text(item.title.ifBlank { item.name }, style = MaterialTheme.typography.titleLarge)
+        if (item.partTitle.isNotBlank()) Text(item.partTitle)
+        Text(if (item.available) context.str(R.string.media_local_copy_ready) else context.str(R.string.media_online_only))
+        if (item.durationSeconds > 0) Text(context.str(R.string.media_duration, fmt(item.durationSeconds)))
+        if (canOperate) {
+          val itemOnAir = anyOnAir && (video.sourceId == item.sourceId || video.sourceId == item.id)
+          val itemTitleOn = itemOnAir && video.showTitle
+          val itemCanTitle = item.isImage && item.available
+          Button(
+            onClick = {
+              details = null
+              when {
+                itemOnAir -> liveConfirm = LiveMediaConfirm.Hide(video.title.ifBlank { context.str(R.string.phase_media) })
+                anyOnAir -> liveConfirm = LiveMediaConfirm.Swap(video.title.ifBlank { context.str(R.string.phase_media) }, item)
+                else -> playItem(item)
+              }
+            },
+            shape = RoundedCornerShape(PanelRadius.button),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+          ) {
+            Text(
+              when {
+                itemOnAir -> context.str(R.string.media_on_air_hide)
+                anyOnAir -> context.str(R.string.media_update_obs)
+                else -> context.str(R.string.media_show_obs)
+              }
+            )
+          }
+          OutlinedButton(
+            onClick = {
+              selectedKey = item.key
+              toggleMediaTitle(item)
+              details = null
+            },
+            enabled = itemCanTitle,
+            shape = RoundedCornerShape(PanelRadius.button),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+          ) {
+            Text(
+              when {
+                !item.isImage -> context.str(R.string.media_title_images_only)
+                itemTitleOn -> context.str(R.string.media_title_visible)
+                else -> context.str(R.string.media_show_title)
+              }
+            )
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+              onClick = { editorTarget = item; details = null; showEditor = true },
+              shape = RoundedCornerShape(PanelRadius.button),
+              modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            ) { Text(context.str(R.string.common_edit)) }
+            OutlinedButton(
+              onClick = { deleteTarget = item; details = null },
+              enabled = mediaCanDelete(item),
+              shape = RoundedCornerShape(PanelRadius.button),
+              colors = ButtonDefaults.outlinedButtonColors(contentColor = ext.wine),
+              modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            ) { Text(context.str(R.string.common_delete)) }
+          }
+        }
+      }
+    }
+  }
+
+  if (showEditor && canOperate) {
+    MediaEditorSheet(
+      edited = editorTarget,
+      post = operatePost,
+      onSaved = { edited, url ->
+        onNotice(context.str(R.string.media_saved))
+        findSavedMedia(allItems, edited, url)?.let { selectedKey = it.key }
+          ?: run { selectedKey = edited?.sourceId?.ifBlank { null } ?: selectedKey }
+      },
+      onDismiss = { showEditor = false },
+      previewContent = { draft -> MediaPreviewImage(host, draft) },
+    )
+  }
+
+  if (showOverview) {
+    MediaOverviewSheet(
+      items = allItems,
+      selectedKey = selected?.key,
+      canOperate = canOperate,
+      anyOnAir = anyOnAir,
+      titleVisibleOnAir = anyOnAir && video.showTitle,
+      isOnAir = { item -> anyOnAir && (video.sourceId == item.sourceId || video.sourceId == item.id) },
+      onSelect = { item ->
+        selectedKey = item.key
+        if (anyOnAir && video.sourceId != item.sourceId && video.sourceId != item.id) {
+          onNotice(context.str(R.string.media_selected_swap_toast, item.title.ifBlank { item.name }))
+        }
+      },
+      onShow = { item ->
+        selectedKey = item.key
+        if (anyOnAir && (video.sourceId == item.sourceId || video.sourceId == item.id)) {
+          liveConfirm = LiveMediaConfirm.Hide(video.title.ifBlank { context.str(R.string.phase_media) })
+        } else if (anyOnAir) {
+          liveConfirm = LiveMediaConfirm.Swap(video.title.ifBlank { context.str(R.string.phase_media) }, item)
+        } else {
+          playItem(item)
+        }
+      },
+      onToggleTitle = { item ->
+        selectedKey = item.key
+        toggleMediaTitle(item)
+      },
+      onDetails = { details = it; showOverview = false },
+      previewContent = { item -> MediaPreviewImage(host, item) },
+      onDismiss = { showOverview = false },
+    )
+  }
+
+  liveConfirm?.let { pending ->
+    when (pending) {
+      is LiveMediaConfirm.Hide ->
+        AlertDialog(
+          onDismissRequest = { liveConfirm = null },
+          title = { Text(stringResource(R.string.media_hide_confirm_title)) },
+          text = { Text(stringResource(R.string.media_hide_confirm_body, pending.currentTitle)) },
+          confirmButton = {
+            TextButton(
+              onClick = {
+                liveConfirm = null
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                post("/api/video", JSONObject().put("action", "stop"), context.str(R.string.media_hidden))
+              }
+            ) { Text(context.str(R.string.home_hide), color = ext.wine) }
+          },
+          dismissButton = {
+            TextButton(onClick = { liveConfirm = null }) { Text(context.str(R.string.common_cancel)) }
+          },
+        )
+      is LiveMediaConfirm.Swap ->
+        AlertDialog(
+          onDismissRequest = { liveConfirm = null },
+          title = { Text(stringResource(R.string.media_swap_confirm_title)) },
+          text = {
+            Text(
+              stringResource(
+                R.string.media_swap_confirm_body,
+                pending.currentTitle,
+                pending.item.title.ifBlank { pending.item.name },
+              )
+            )
+          },
+          confirmButton = {
+            TextButton(
+              onClick = {
+                liveConfirm = null
+                playItem(pending.item)
+              }
+            ) { Text(context.str(R.string.media_update)) }
+          },
+          dismissButton = {
+            TextButton(onClick = { liveConfirm = null }) { Text(context.str(R.string.common_cancel)) }
+          },
+        )
+    }
+  }
+
+  deleteTarget?.let { item ->
+    AlertDialog(
+      onDismissRequest = { if (!deleting) deleteTarget = null },
+      title = { Text(context.str(R.string.media_delete_q)) },
+      text = {
+        Text(
+          context.str(R.string.media_delete_body, item.title.ifBlank { item.name }) +
+            if (item.sourceId.isNotBlank()) context.str(R.string.media_delete_official_note)
+            else ""
+        )
+      },
+      confirmButton = {
+        TextButton(
+          enabled = !deleting,
+          onClick = {
+            deleting = true
+            scope.launch {
+              operatePost("/api/media", mediaDeleteBody(item), 30_000)
+                .onSuccess {
+                  deleting = false; deleteTarget = null; selectedKey = null
+                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                  onNotice(context.str(R.string.media_deleted))
+                }
+                .onFailure {
+                  deleting = false
+                  onNotice(it.userMessage(context, R.string.media_delete_failed))
+                }
+            }
+          },
+        ) {
+          Text(
+            if (deleting) stringResource(R.string.media_deleting)
+            else context.str(R.string.common_delete),
+            color = ext.wine,
+          )
+        }
+      },
+      dismissButton = {
+        TextButton(enabled = !deleting, onClick = { deleteTarget = null }) {
+          Text(context.str(R.string.common_cancel))
+        }
+      },
+    )
+  }
+}

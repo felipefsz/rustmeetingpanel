@@ -32,7 +32,10 @@ fn logo_pixel(gx: f32, gy: f32) -> Option<[u8; 4]> {
     if in_rr(gx, gy, (25.0, 50.0, 14.0, 4.0, 2.0)) {
         return Some(PAPER);
     }
-    for (i, (y, w)) in [(17.0, 34.0), (27.0, 24.0), (37.0, 29.0)].iter().enumerate() {
+    for (i, (y, w)) in [(17.0, 34.0), (27.0, 24.0), (37.0, 29.0)]
+        .iter()
+        .enumerate()
+    {
         if in_rr(gx, gy, (15.0, *y, *w, 6.0, 3.0)) {
             return Some(BARS[i]);
         }
@@ -90,12 +93,7 @@ fn render(size: u32, maskable: bool) -> Vec<u8> {
     let mut png = Vec::new();
     let encoder = image::codecs::png::PngEncoder::new(&mut png);
     use image::ImageEncoder;
-    let _ = encoder.write_image(
-        img.as_raw(),
-        size,
-        size,
-        image::ExtendedColorType::Rgba8,
-    );
+    let _ = encoder.write_image(img.as_raw(), size, size, image::ExtendedColorType::Rgba8);
     png
 }
 
@@ -202,11 +200,15 @@ mod tests {
         // 192 "any": inset .08, grid scale .84/64. Stripe 1 center is
         // grid (32, 20) -> px (96, 65); screen-only grid (10, 13) is
         // paper; the corner stays transparent, maskable corner is BG.
-        let img = image::load_from_memory(&render(192, false)).expect("decode").to_rgba8();
+        let img = image::load_from_memory(&render(192, false))
+            .expect("decode")
+            .to_rgba8();
         assert_eq!(img.get_pixel(96, 65).0, [0x2a, 0x6b, 0x77, 255]);
         assert_eq!(img.get_pixel(40, 48).0, [0xf6, 0xf5, 0xf2, 255]);
         assert_eq!(img.get_pixel(0, 0).0[3], 0);
-        let mask = image::load_from_memory(&render(512, true)).expect("decode").to_rgba8();
+        let mask = image::load_from_memory(&render(512, true))
+            .expect("decode")
+            .to_rgba8();
         assert_eq!(mask.get_pixel(0, 0).0, [0x17, 0x15, 0x12, 255]);
         assert_eq!(mask.get_pixel(256, 256).0[3], 255);
     }

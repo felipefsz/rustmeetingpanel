@@ -127,80 +127,19 @@ fun LanguageSelector(
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
   val selectedIndex = AppLanguage.choices.indexOf(AppLanguage.normalize(choice)).coerceAtLeast(0)
-  val thumbFraction by
-    animateFloatAsState(
-      targetValue = selectedIndex.toFloat(),
-      animationSpec =
-        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-      label = "languageThumb",
-    )
   val labels =
     listOf(
       stringResource(R.string.language_system),
       stringResource(R.string.language_portuguese),
       stringResource(R.string.language_english),
     )
-  Surface(
-    modifier = modifier.fillMaxWidth().testTag("language_selector"),
-    shape = RoundedCornerShape(999.dp),
-    color =
-      if (reduceTransparency) MaterialTheme.colorScheme.surface
-      else MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-    border = BorderStroke(1.dp, ext.hairline),
-    shadowElevation = 4.dp,
-  ) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(4.dp)) {
-      // maxWidth já é a largura interna (sem o padding): thumb = 1 segmento.
-      val segmentWidth = maxWidth / AppLanguage.choices.size
-      Box(
-        Modifier
-          .offset { IntOffset((segmentWidth.toPx() * thumbFraction).roundToInt(), 0) }
-          .height(48.dp)
-          .width(segmentWidth)
-          .clip(RoundedCornerShape(999.dp))
-          .background(MaterialTheme.colorScheme.primaryContainer),
-        contentAlignment = Alignment.TopCenter,
-      ) {
-        Box(
-          Modifier
-            .padding(top = 2.dp)
-            .height(2.dp)
-            .fillMaxWidth(0.4f)
-            .clip(RoundedCornerShape(999.dp))
-            .background(ext.tealAccent)
-        )
-      }
-      Row(Modifier.fillMaxWidth().selectableGroup()) {
-        AppLanguage.choices.forEachIndexed { index, value ->
-          val selected = index == selectedIndex
-          Box(
-            modifier =
-              Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .selectable(selected = selected, role = Role.Tab) {
-                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                  onSelect(value)
-                }
-                .padding(horizontal = 8.dp, vertical = 10.dp)
-                .testTag("language_$value"),
-            contentAlignment = Alignment.Center,
-          ) {
-            Text(
-              text = labels[index],
-              style = MaterialTheme.typography.labelLarge,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-              color =
-                if (selected) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-        }
-      }
-    }
-  }
+  com.example.ui.shell.PanelSegmentedControl(
+    labels = labels,
+    selectedIndex = selectedIndex,
+    onSelect = { index -> onSelect(AppLanguage.choices[index]) },
+    itemTestTags = AppLanguage.choices.map { "language_$it" },
+    modifier = modifier.testTag("language_selector"),
+  )
 }
 
 /** Locale efetivo do contexto localizado (datas do core). */

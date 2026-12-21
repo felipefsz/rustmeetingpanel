@@ -35,13 +35,11 @@ object PanelMotion {
 
 /** Raios DESIGN.md: editorial/controle/flutuante/diálogo/pílula. */
 object PanelRadius {
-  val editorial = 2.dp
-  val control = 4.dp
-  val floating = 8.dp
-  val dialog = 12.dp
+  val editorial = 4.dp
+  val control = 8.dp
+  val floating = 12.dp
+  val dialog = 18.dp
   val pill = 999.dp
-  // Card = diálogo (12), botão = flutuante/elemento (8): escala do painel
-  // 2/4/8/12/999, sem raio fora dela (bloco 6).
-  val card = 12.dp
-  val button = 8.dp
+  val card = 16.dp
+  val button = 12.dp
 }

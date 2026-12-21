@@ -1,0 +1,484 @@
+package com.example.ui.remote
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
+import com.example.R
+import com.example.core.RemoteSession
+import com.example.core.RemoteState
+import com.example.core.liveSettingsBody
+import com.example.core.meetingTypeBody
+import com.example.ui.LanguageSelector
+import com.example.ui.shell.PanelSegmentedControl
+import com.example.ui.shell.glassBorder
+import com.example.ui.str
+import com.example.ui.theme.LocalMeetingPanelColors
+import com.example.ui.theme.PanelRadius
+
+/**
+ * Folha unificada de Configurações e Informações (preferências do celular +
+ * ajustes ao vivo do painel + dados da conexão).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RemoteSettingsInfoSheet(
+  host: String,
+  state: RemoteState?,
+  session: RemoteSession?,
+  connectionLabel: String,
+  isPreview: Boolean,
+  canOperate: Boolean = false,
+  post: Poster = { _, _, _ -> },
+  themeChoice: String,
+  onSelectTheme: (String) -> Unit,
+  languageChoice: String,
+  onSelectLanguage: (String) -> Unit,
+  liveNotifEnabled: Boolean,
+  onToggleLiveNotif: (Boolean) -> Unit,
+  reduceTransparency: Boolean,
+  onToggleReduceTransparency: (Boolean) -> Unit,
+  keepScreenOn: Boolean = false,
+  onToggleKeepScreenOn: (Boolean) -> Unit = {},
+  onScanNewQr: () -> Unit,
+  onChangePc: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val context = LocalContext.current
+  val ext = LocalMeetingPanelColors.current
+  val st = state?.settings
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+  ) {
+    Column(
+      Modifier
+        .fillMaxWidth()
+        .imePadding()
+        .verticalScroll(rememberScrollState())
+        .padding(horizontal = 16.dp)
+        .padding(bottom = 24.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(Modifier.weight(1f)) {
+          Text(
+            stringResource(R.string.remote_settings_eyebrow),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = ext.tealAccent,
+          )
+          Text(
+            stringResource(R.string.remote_settings_title),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+        IconButton(
+          onClick = onDismiss,
+          modifier = Modifier.testTag("remote_settings_close_button"),
+        ) {
+          Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.common_cancel))
+        }
+      }
+
+      SectionTitle(stringResource(R.string.remote_settings_controls_section))
+      Card(
+        shape = RoundedCornerShape(PanelRadius.card),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = glassBorder(),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(stringResource(R.string.more_theme_title), fontWeight = FontWeight.SemiBold)
+          val themeOptions =
+            listOf(
+              "system" to R.string.more_theme_system,
+              "light" to R.string.more_theme_light,
+              "dark" to R.string.more_theme_dark,
+            )
+          PanelSegmentedControl(
+            labels = themeOptions.map { stringResource(it.second) },
+            selectedIndex = themeOptions.indexOfFirst { it.first == themeChoice }.coerceAtLeast(0),
+            onSelect = { index -> onSelectTheme(themeOptions[index].first) },
+            itemTestTags = themeOptions.map { "remote_settings_theme_${it.first}" },
+          )
+          HorizontalDivider(color = ext.hairline)
+          Text(context.str(R.string.language_title), fontWeight = FontWeight.SemiBold)
+          Text(
+            context.str(R.string.language_body),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          LanguageSelector(
+            languageChoice,
+            onSelectLanguage,
+            reduceTransparency = reduceTransparency,
+          )
+          HorizontalDivider(color = ext.hairline)
+          MergedSwitchRow(
+            title = context.str(R.string.more_live_timer_title),
+            body = context.str(R.string.more_live_timer_body),
+            checked = liveNotifEnabled,
+            onCheckedChange = onToggleLiveNotif,
+            testTag = "remote_settings_live_notif_switch",
+          )
+          HorizontalDivider(color = ext.hairline)
+          MergedSwitchRow(
+            title = context.str(R.string.more_reduce_transparency),
+            body = context.str(R.string.more_reduce_transparency_body),
+            checked = reduceTransparency,
+            onCheckedChange = onToggleReduceTransparency,
+            testTag = "remote_settings_reduce_transparency_switch",
+          )
+          HorizontalDivider(color = ext.hairline)
+          MergedSwitchRow(
+            title = context.str(R.string.keep_screen_on_title),
+            body = context.str(R.string.keep_screen_on_body),
+            checked = keepScreenOn,
+            onCheckedChange = onToggleKeepScreenOn,
+            testTag = "remote_settings_keep_screen_on_switch",
+          )
+        }
+      }
+
+      if (st != null) {
+        SectionTitle(stringResource(R.string.settings_panel_live_section))
+        Card(
+          shape = RoundedCornerShape(PanelRadius.card),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          border = glassBorder(),
+          modifier = Modifier.fillMaxWidth().testTag("settings_panel_live_section"),
+        ) {
+          Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (!canOperate) {
+              Text(
+                stringResource(R.string.settings_view_only_panel_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              HorizontalDivider(color = ext.hairline)
+            }
+
+            // Tipo de reunião
+            Text(stringResource(R.string.meeting_type_label), fontWeight = FontWeight.SemiBold)
+            val meetingModes = listOf(
+              "auto" to R.string.meeting_type_auto,
+              "midweek" to R.string.meeting_type_midweek,
+              "weekend" to R.string.meeting_type_weekend,
+            )
+            PanelSegmentedControl(
+              labels = meetingModes.map { stringResource(it.second) },
+              selectedIndex = meetingModes.indexOfFirst { it.first == st.meetingMode }.coerceAtLeast(0),
+              onSelect = { idx ->
+                val mode = meetingModes[idx].first
+                post("/api/meeting-type", meetingTypeBody(mode), context.str(meetingModes[idx].second))
+              },
+              itemTestTags = listOf("settings_meeting_auto", "settings_meeting_midweek", "settings_meeting_weekend"),
+              enabled = canOperate,
+            )
+
+            // Capas (Meio de semana / Fim de semana)
+            val coverModes = listOf(
+              "publication" to R.string.settings_cover_publication,
+              "banner" to R.string.settings_cover_banner,
+            )
+            Text(stringResource(R.string.settings_cover_midweek), fontWeight = FontWeight.SemiBold)
+            PanelSegmentedControl(
+              labels = coverModes.map { stringResource(it.second) },
+              selectedIndex = coverModes.indexOfFirst { it.first == st.coverSourceMidweek }.coerceAtLeast(0),
+              onSelect = { idx ->
+                post("/api/settings", liveSettingsBody { put("coverSourceMidweek", coverModes[idx].first) }, null)
+              },
+              itemTestTags = listOf("settings_cover_midweek_pub", "settings_cover_midweek_banner"),
+              enabled = canOperate,
+            )
+            Text(stringResource(R.string.settings_cover_weekend), fontWeight = FontWeight.SemiBold)
+            PanelSegmentedControl(
+              labels = coverModes.map { stringResource(it.second) },
+              selectedIndex = coverModes.indexOfFirst { it.first == st.coverSourceWeekend }.coerceAtLeast(0),
+              onSelect = { idx ->
+                post("/api/settings", liveSettingsBody { put("coverSourceWeekend", coverModes[idx].first) }, null)
+              },
+              itemTestTags = listOf("settings_cover_weekend_pub", "settings_cover_weekend_banner"),
+              enabled = canOperate,
+            )
+
+            // Próxima deixa
+            Text(stringResource(R.string.settings_next_cue), fontWeight = FontWeight.SemiBold)
+            val cueModes = listOf(
+              "preview" to R.string.settings_next_cue_preview,
+              "air" to R.string.settings_next_cue_air,
+            )
+            PanelSegmentedControl(
+              labels = cueModes.map { stringResource(it.second) },
+              selectedIndex = cueModes.indexOfFirst { it.first == st.nextCueBehavior }.coerceAtLeast(0),
+              onSelect = { idx ->
+                post("/api/settings", liveSettingsBody { put("nextCueBehavior", cueModes[idx].first) }, null)
+              },
+              itemTestTags = listOf("settings_next_cue_preview", "settings_next_cue_air"),
+              enabled = canOperate,
+            )
+
+            // Atraso da auto-capa (s)
+            Row(
+              Modifier.fillMaxWidth().heightIn(min = 48.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Text(
+                stringResource(R.string.settings_auto_cover_delay),
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+              )
+              FilledTonalIconButton(
+                onClick = {
+                  val next = (st.autoCoverDelaySeconds - 1).coerceIn(0, 60)
+                  post("/api/settings", liveSettingsBody { put("autoCoverDelaySeconds", next) }, null)
+                },
+                enabled = canOperate && st.autoCoverDelaySeconds > 0,
+                modifier = Modifier.size(48.dp).testTag("settings_auto_cover_minus"),
+              ) {
+                Icon(Icons.Rounded.Remove, contentDescription = "-1s")
+              }
+              Text(
+                "${st.autoCoverDelaySeconds}s",
+                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Bold,
+              )
+              FilledTonalIconButton(
+                onClick = {
+                  val next = (st.autoCoverDelaySeconds + 1).coerceIn(0, 60)
+                  post("/api/settings", liveSettingsBody { put("autoCoverDelaySeconds", next) }, null)
+                },
+                enabled = canOperate && st.autoCoverDelaySeconds < 60,
+                modifier = Modifier.size(48.dp).testTag("settings_auto_cover_plus"),
+              ) {
+                Icon(Icons.Rounded.Add, contentDescription = "+1s")
+              }
+            }
+
+            HorizontalDivider(color = ext.hairline)
+
+            // QR settings
+            MergedSwitchRow(
+              title = stringResource(R.string.settings_qr_panel),
+              body = stringResource(R.string.qr_manager_title),
+              checked = st.qrPanelEnabled,
+              enabled = canOperate,
+              onCheckedChange = { v ->
+                post("/api/settings", liveSettingsBody { put("qrPanelEnabled", v) }, null)
+              },
+              testTag = "settings_qr_panel_switch",
+            )
+            MergedSwitchRow(
+              title = stringResource(R.string.settings_qr_in_part),
+              body = stringResource(R.string.part_toggle_qr),
+              checked = st.qrInPartEnabled,
+              enabled = canOperate,
+              onCheckedChange = { v ->
+                post("/api/settings", liveSettingsBody { put("qrInPartEnabled", v) }, null)
+              },
+              testTag = "settings_qr_in_part_switch",
+            )
+            Text(stringResource(R.string.settings_qr_selection_mode), fontWeight = FontWeight.SemiBold)
+            val qrSelModes = listOf(
+              "all" to R.string.settings_qr_mode_all,
+              "selected" to R.string.settings_qr_mode_selected,
+            )
+            PanelSegmentedControl(
+              labels = qrSelModes.map { stringResource(it.second) },
+              selectedIndex = qrSelModes.indexOfFirst { it.first == st.qrSelectionMode }.coerceAtLeast(0),
+              onSelect = { idx ->
+                post("/api/settings", liveSettingsBody { put("qrSelectionMode", qrSelModes[idx].first) }, null)
+              },
+              enabled = canOperate,
+            )
+            Text(stringResource(R.string.settings_qr_display_mode), fontWeight = FontWeight.SemiBold)
+            val qrDispModes = listOf(
+              "detailed" to R.string.settings_qr_display_detailed,
+              "simple" to R.string.settings_qr_display_simple,
+            )
+            PanelSegmentedControl(
+              labels = qrDispModes.map { stringResource(it.second) },
+              selectedIndex = qrDispModes.indexOfFirst { it.first == st.qrDisplayMode }.coerceAtLeast(0),
+              onSelect = { idx ->
+                post("/api/settings", liveSettingsBody { put("qrDisplayMode", qrDispModes[idx].first) }, null)
+              },
+              enabled = canOperate,
+            )
+
+            HorizontalDivider(color = ext.hairline)
+
+            // Timeline automation settings
+            MergedSwitchRow(
+              title = stringResource(R.string.settings_timeline_enabled),
+              body = stringResource(R.string.tab_timeline),
+              checked = st.timelineEnabled,
+              enabled = canOperate,
+              onCheckedChange = { v ->
+                post("/api/settings", liveSettingsBody { put("timelineEnabled", v) }, null)
+              },
+              testTag = "settings_timeline_enabled_switch",
+            )
+            MergedSwitchRow(
+              title = stringResource(R.string.settings_timeline_auto),
+              body = stringResource(R.string.pacing_on_time),
+              checked = st.timelineAutomatic,
+              enabled = canOperate,
+              onCheckedChange = { v ->
+                post("/api/settings", liveSettingsBody { put("timelineAutomatic", v) }, null)
+              },
+              testTag = "settings_timeline_auto_switch",
+            )
+            MergedSwitchRow(
+              title = stringResource(R.string.settings_timeline_prepare),
+              body = stringResource(R.string.parts_next),
+              checked = st.timelineAutoPrepare,
+              enabled = canOperate,
+              onCheckedChange = { v ->
+                post("/api/settings", liveSettingsBody { put("timelineAutoPrepare", v) }, null)
+              },
+              testTag = "settings_timeline_prepare_switch",
+            )
+            MergedSwitchRow(
+              title = stringResource(R.string.settings_timeline_auto_hide),
+              body = stringResource(R.string.home_cover),
+              checked = st.timelineAutoStartOnHide,
+              enabled = canOperate,
+              onCheckedChange = { v ->
+                post("/api/settings", liveSettingsBody { put("timelineAutoStartOnHide", v) }, null)
+              },
+              testTag = "settings_timeline_auto_hide_switch",
+            )
+          }
+        }
+      }
+
+      SectionTitle(stringResource(R.string.remote_settings_info_section))
+      Card(
+        shape = RoundedCornerShape(PanelRadius.card),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = glassBorder(),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        val infoRows =
+          listOf(
+            context.str(R.string.more_pc, host),
+            context.str(R.string.more_meeting, state?.meeting?.label.orEmpty()),
+            "${context.str(R.string.remote_settings_connection)}: $connectionLabel" +
+              if (isPreview) " (${context.str(R.string.seal_preview_mode)})" else "",
+            context.str(
+              R.string.more_role,
+              when {
+                session?.canOperate == true -> context.str(R.string.seal_operate)
+                session != null -> context.str(R.string.seal_view_only)
+                else -> "—"
+              },
+            ),
+            context.str(R.string.more_profile, state?.activeProfile?.name.orEmpty()),
+            "${context.str(R.string.remote_settings_version)}: ${BuildConfig.MP_VERSION_NAME}",
+          )
+        Column(Modifier.fillMaxWidth()) {
+          infoRows.forEachIndexed { idx, line ->
+            val label = line.substringBefore(":").trim()
+            val value = line.substringAfter(":", "").trim().ifBlank { "—" }
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f),
+              )
+            }
+            if (idx < infoRows.lastIndex) {
+              HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = ext.hairline,
+              )
+            }
+          }
+        }
+      }
+
+      SectionTitle(stringResource(R.string.remote_settings_actions_section))
+      OutlinedButton(
+        onClick = {
+          onDismiss()
+          onScanNewQr()
+        },
+        shape = RoundedCornerShape(PanelRadius.button),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("remote_settings_scan_qr"),
+      ) {
+        Icon(Icons.Rounded.QrCodeScanner, contentDescription = null)
+        Spacer(Modifier.width(8.dp))
+        Text(context.str(R.string.more_scan_other_pc))
+      }
+      OutlinedButton(
+        onClick = {
+          onDismiss()
+          onChangePc()
+        },
+        shape = RoundedCornerShape(PanelRadius.button),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("remote_settings_change_pc"),
+      ) {
+        Text(context.str(R.string.more_switch_pc))
+      }
+    }
+  }
+}
+

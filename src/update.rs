@@ -7,7 +7,7 @@
 use crate::AppState;
 use axum::{
     body::Bytes,
-    extract::State,
+    extract::{Extension, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -161,7 +161,39 @@ fn default_settings() -> Value {
     })
 }
 
-pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
+/// Settings keys a paired "operate" phone may change (bloco 11,
+/// Andrey): only the live-meeting display/QR/timeline keys the
+/// native app actually sends. System keys — lanEnabled, mdns,
+/// autostart, obs*, updateChannel, cache, sourceLanguage, reset —
+/// stay PC-only even though the route itself is operate now.
+const REMOTE_SETTINGS_KEYS: &[&str] = &[
+    "qrCustomItems",
+    "coverSourceMidweek",
+    "coverSourceWeekend",
+    "nextCueBehavior",
+    "autoCoverDelaySeconds",
+    "qrPanelEnabled",
+    "qrInPartEnabled",
+    "qrSelectionMode",
+    "qrDisplayMode",
+    "timelineEnabled",
+    "timelineAutomatic",
+    "timelineAutoPrepare",
+    "timelineAutoStartOnHide",
+];
+
+fn remote_settings_allowed(settings: &Value) -> bool {
+    settings.as_object().is_some_and(|obj| {
+        obj.keys()
+            .all(|k| REMOTE_SETTINGS_KEYS.contains(&k.as_str()))
+    })
+}
+
+pub async fn settings_post(
+    State(app): State<Arc<AppState>>,
+    Extension(remote): Extension<crate::auth::RemoteClient>,
+    raw: Bytes,
+) -> Response {
     let body = match parse(&raw) {
         Ok(v) => v,
         Err(r) => return r,
@@ -170,6 +202,15 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
         return error("O corpo da solicitação precisa conter settings.");
     }
     let settings = body["settings"].clone();
+    if remote.0 && (!remote_settings_allowed(&settings) || has(&body, "performanceMode")) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"ok": false,
+                "error": "Esta configuração só pode ser alterada no computador do servidor.",
+                "errorCode": "localhostOnly"})),
+        )
+            .into_response();
+    }
     if has(&settings, "reset")
         && !matches!(
             s(&settings["reset"]).as_str(),
@@ -508,15 +549,21 @@ pub async fn settings_post(State(app): State<Arc<AppState>>, raw: Bytes) -> Resp
         }
         crate::profiles::fold_settings_into_active(state);
     }).await;
-    // Remove-OldWeekCache after every settings save (cacheWeeks
-    // retention) — disk walk off the async worker.
-    let prune_root = app.root.clone();
-    let prune_state = state.clone();
-    let report = tokio::task::spawn_blocking(move || {
-        crate::weekcache::prune_for_state_report(&prune_root, &prune_state)
-    })
-    .await
-    .unwrap_or_default();
+    // Remove-OldWeekCache after every LOCAL settings save (cacheWeeks
+    // retention) — disk walk off the async worker. A remote operate
+    // save never triggers cache deletion (bloco 11 critic): pruning
+    // stays a PC-side effect, with its notification.
+    let report = if remote.0 {
+        Default::default()
+    } else {
+        let prune_root = app.root.clone();
+        let prune_state = state.clone();
+        tokio::task::spawn_blocking(move || {
+            crate::weekcache::prune_for_state_report(&prune_root, &prune_state)
+        })
+        .await
+        .unwrap_or_default()
+    };
     let state = if report.is_empty() {
         state
     } else {
@@ -831,5 +878,38 @@ mod tests {
         let mut state = json!({"overlay": {"speakers": [{"name": "A"}]}});
         ensure_speakers(&mut state);
         assert_eq!(state["overlay"]["speakers"][0]["name"], "A");
+    }
+}
+
+#[cfg(test)]
+mod remote_settings_tests {
+    use super::*;
+
+    #[test]
+    fn remote_settings_allowlist_is_minimal() {
+        assert!(remote_settings_allowed(
+            &json!({"qrCustomItems": [], "timelineEnabled": true})
+        ));
+        for key in [
+            "lanEnabled",
+            "mdnsEnabled",
+            "autostartEnabled",
+            "obsEnabled",
+            "obsHost",
+            "updateChannel",
+            "cacheMaxGb",
+            "sourceLanguage",
+            "reset",
+        ] {
+            assert!(
+                !remote_settings_allowed(&json!({key: true})),
+                "{key} segue só no PC"
+            );
+        }
+        assert!(!remote_settings_allowed(&json!([])));
+        // Misturar chave boa com proibida recusa o corpo inteiro.
+        assert!(!remote_settings_allowed(
+            &json!({"qrPanelEnabled": true, "lanEnabled": true})
+        ));
     }
 }

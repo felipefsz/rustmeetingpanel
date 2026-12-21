@@ -72,8 +72,8 @@ class UiUseTest {
     // Início: ação principal e acionamento visíveis, voltar acessível.
     rule.onNodeWithText("Atualizar parte", substring = true, useUnmergedTree = true).assertExists()
     rule.onNodeWithContentDescription("Voltar").assertExists()
-    // Timeline → Mídias (busca) → Partes → Mais → volta ao Início.
-    rule.onNodeWithText("Timeline").performClick(); rule.waitForIdle()
+    // Roteiro → Mídias (busca) → Partes → Mais → volta ao Início.
+    rule.onNodeWithText("Roteiro").performClick(); rule.waitForIdle()
     rule.onNodeWithText("Mídias").performClick(); rule.waitForIdle()
     rule.onNodeWithText("Buscar mídia").performTextInput("Israelitas"); rule.waitForIdle()
     assert(rule.onAllNodesWithText("Israelitas", substring = true).fetchSemanticsNodes().isNotEmpty())
@@ -87,7 +87,7 @@ class UiUseTest {
   fun largeFontHomeStillUsable() {
     content(fontScale = 1.3f)
     rule.onNodeWithText("Atualizar parte", substring = true, useUnmergedTree = true).assertExists()
-    rule.onNodeWithText("Timeline").assertIsDisplayed()
+    rule.onNodeWithText("Roteiro").assertIsDisplayed()
     shot("17-fonte-grande.png")
   }
 }

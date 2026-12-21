@@ -96,7 +96,14 @@ class LiveTimerService : Service() {
         val host = activeHost
         if (host.isNotEmpty() && canOperate) {
           val cmd = if (lastSnapshot?.isRunning == true) "pause" else "start"
-          scope.launch { sendTimerCommand(host, cmd) }
+          scope.launch { sendJsonCommand(host, "/api/timer", cmd) }
+        }
+        return START_NOT_STICKY
+      }
+      ACTION_HIDE_OVERLAY -> {
+        val host = activeHost
+        if (host.isNotEmpty() && canOperate) {
+          scope.launch { sendJsonCommand(host, "/api/action", "hide") }
         }
         return START_NOT_STICKY
       }
@@ -288,7 +295,7 @@ class LiveTimerService : Service() {
     }
   }
 
-  private fun sendTimerCommand(host: String, action: String) {
+  private fun sendJsonCommand(host: String, path: String, action: String) {
     val origin = "http://$host:${TargetResolver.SERVER_PORT}"
     val cookie = cookieStore.getCookieHeader(host).orEmpty()
     if (cookie.isBlank()) {
@@ -298,7 +305,7 @@ class LiveTimerService : Service() {
     val payload = """{"action":"$action"}""".toRequestBody("application/json; charset=utf-8".toMediaType())
     val req =
       Request.Builder()
-        .url("$origin/api/timer")
+        .url("$origin$path")
         .post(payload)
         .header("Content-Type", "application/json")
         .header("Origin", origin)
@@ -311,7 +318,7 @@ class LiveTimerService : Service() {
         when (resp.code) {
           401 -> stopSelf()
           403 -> {
-            // Rebaixa imediatamente para modo Só Ver e remove botão que falharia
+            // Rebaixa imediatamente para modo Só Ver e remove botões que falhariam
             canOperate = false
             updateNotification(lastSnapshot)
           }
@@ -410,7 +417,7 @@ class LiveTimerService : Service() {
         builder.setUsesChronometer(false)
       }
 
-      // Condição estrita: só exibe botão Pausar/Iniciar se o papel comprovadamente for "operate"
+      // Condição estrita: só exibe botões de ação se o papel comprovadamente for "operate"
       if (canOperate) {
         val toggleIntent =
           Intent(this, LiveTimerService::class.java).apply { action = ACTION_TOGGLE_TIMER }
@@ -424,6 +431,19 @@ class LiveTimerService : Service() {
         val actionLabel =
           getString(if (snapshot.isRunning) R.string.notif_action_pause else R.string.notif_action_start)
         builder.addAction(0, actionLabel, togglePendingIntent)
+
+        if (snapshot.activeOverlayLabel.isNotBlank()) {
+          val hideIntent =
+            Intent(this, LiveTimerService::class.java).apply { action = ACTION_HIDE_OVERLAY }
+          val hidePendingIntent =
+            PendingIntent.getService(
+              this,
+              REQ_HIDE,
+              hideIntent,
+              PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+          builder.addAction(0, getString(R.string.notif_action_hide), hidePendingIntent)
+        }
       }
     }
 
@@ -454,10 +474,12 @@ class LiveTimerService : Service() {
     private const val REQ_OPEN = 2001
     private const val REQ_TOGGLE = 2002
     private const val REQ_STOP = 2003
+    private const val REQ_HIDE = 2004
 
-    private const val ACTION_START = "com.example.action.LIVE_TIMER_START"
-    private const val ACTION_STOP = "com.example.action.LIVE_TIMER_STOP"
-    private const val ACTION_TOGGLE_TIMER = "com.example.action.LIVE_TIMER_TOGGLE"
+    internal const val ACTION_START = "com.example.action.LIVE_TIMER_START"
+    internal const val ACTION_STOP = "com.example.action.LIVE_TIMER_STOP"
+    internal const val ACTION_TOGGLE_TIMER = "com.example.action.LIVE_TIMER_TOGGLE"
+    internal const val ACTION_HIDE_OVERLAY = "com.example.action.LIVE_TIMER_HIDE_OVERLAY"
     private const val EXTRA_HOST = "extra_host"
     private const val EXTRA_ALIAS = "extra_alias"
 

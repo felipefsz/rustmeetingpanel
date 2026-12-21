@@ -309,7 +309,10 @@ impl FetchError {
         }
     }
     fn empty_stale(message: String, stable_version: Option<String>, stale: bool) -> Self {
-        Self { stale, ..Self::empty(message, stable_version) }
+        Self {
+            stale,
+            ..Self::empty(message, stable_version)
+        }
     }
     fn rate_limited(retry_after_secs: u64) -> Self {
         Self {
@@ -477,7 +480,10 @@ async fn fetch_json(root: &Path, url: &str, force: bool) -> Result<(Value, bool)
     let has_cache = !cached_body.is_null();
     // Clamp a future fetchedAt (clock moved backwards / hand-edited
     // cache): it must age from now, not freeze the entry as fresh.
-    let fetched_at = entry["fetchedAt"].as_u64().filter(|at| *at <= now).unwrap_or(0);
+    let fetched_at = entry["fetchedAt"]
+        .as_u64()
+        .filter(|at| *at <= now)
+        .unwrap_or(0);
     if !force && has_cache && fetched_at > 0 && now - fetched_at < UPDATE_CACHE_TTL_SECS {
         return Ok((cached_body, false));
     }
@@ -583,13 +589,15 @@ fn select_stable_release(list: &Value) -> Option<Offer> {
 
 async fn fetch_latest(root: &Path, force: bool) -> Result<(Offer, bool), FetchError> {
     let (list, stale) = fetch_json(root, RELEASES_LIST_URL, force).await?;
-    select_stable_release(&list).map(|offer| (offer, stale)).ok_or_else(|| {
-        FetchError::empty_stale(
-            "Nenhuma versão estável publicada no GitHub ainda.".into(),
-            None,
-            stale,
-        )
-    })
+    select_stable_release(&list)
+        .map(|offer| (offer, stale))
+        .ok_or_else(|| {
+            FetchError::empty_stale(
+                "Nenhuma versão estável publicada no GitHub ainda.".into(),
+                None,
+                stale,
+            )
+        })
 }
 
 /// Dev channel selection, pure for tests: ignore drafts and tags outside
@@ -744,7 +752,10 @@ async fn fetch_alpha(root: &Path, force: bool) -> Result<(Offer, bool), FetchErr
             run.id
         );
         let artifacts = match fetch_json(root, &url, force).await {
-            Ok((artifacts, artifacts_stale)) => { stale |= artifacts_stale; artifacts }
+            Ok((artifacts, artifacts_stale)) => {
+                stale |= artifacts_stale;
+                artifacts
+            }
             // Rate limited with nothing cached for this run: stop
             // instead of walking the remaining runs (the backoff in
             // fetch_json already prevents new requests, but the
@@ -938,9 +949,7 @@ fn sha_matches(a: Option<&str>, b: Option<&str>) -> bool {
 }
 
 fn sha_differs(a: Option<&str>, b: Option<&str>) -> bool {
-    a.is_some_and(|a| a.len() >= 7)
-        && b.is_some_and(|b| b.len() >= 7)
-        && !sha_matches(a, b)
+    a.is_some_and(|a| a.len() >= 7) && b.is_some_and(|b| b.len() >= 7) && !sha_matches(a, b)
 }
 
 fn alpha_offered(
@@ -951,9 +960,7 @@ fn alpha_offered(
 ) -> bool {
     match (run_id, installed_run) {
         (Some(run), Some(installed)) if run > installed => true,
-        (Some(run), Some(installed)) if run == installed => {
-            sha_differs(offer_sha, installed_sha)
-        }
+        (Some(run), Some(installed)) if run == installed => sha_differs(offer_sha, installed_sha),
         (Some(_), None) => !sha_matches(offer_sha, installed_sha),
         _ => false,
     }
@@ -1037,9 +1044,8 @@ pub async fn check(
     // the GitHub quota) and is debounced: repeated presses inside
     // 30s reuse the just-revalidated cache.
     static LAST_FORCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let force = params.get("force").is_some_and(|v| v == "1" || v == "true")
-        && csrf_ok(&headers)
-        && {
+    let force =
+        params.get("force").is_some_and(|v| v == "1" || v == "true") && csrf_ok(&headers) && {
             let now = now_epoch();
             let last = LAST_FORCE.load(Ordering::SeqCst);
             now.saturating_sub(last) >= 30
@@ -1891,14 +1897,24 @@ mod tests {
         // Same run, different commit (rebuilt): offered. Same run and
         // sha (short vs full): not. Older run, different sha: stale
         // answer, never a downgrade.
-        assert!(alpha_offered(Some(100), Some(100), Some("aaaaaaa1"), Some("bbbbbbb2")));
+        assert!(alpha_offered(
+            Some(100),
+            Some(100),
+            Some("aaaaaaa1"),
+            Some("bbbbbbb2")
+        ));
         assert!(!alpha_offered(
             Some(100),
             Some(100),
             Some("d8e5133bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
             Some("d8e5133"),
         ));
-        assert!(!alpha_offered(Some(99), Some(100), Some("aaaaaaa1"), Some("bbbbbbb2")));
+        assert!(!alpha_offered(
+            Some(99),
+            Some(100),
+            Some("aaaaaaa1"),
+            Some("bbbbbbb2")
+        ));
         let mut alpha = offer("alpha", "2.7.0");
         alpha.run_id = Some(101);
         assert!(update_offered(

@@ -54,13 +54,17 @@ loopback): remoto exige Host IP privado/loopback e sessão pareada, exceto
 song-catalog/preflight + estáticos/cache) e recebe **snapshot
 reduzido** em `/api/state` e no SSE (`store::view_projection`;
 loopback e `operate` recebem o completo); `operate` soma POST
-timer/action/video/speaker/notification com sinal CSRF.
+timer/action/video/speaker/notification/media/refresh/
+weekend-opening-song/profiles/switch/settings/program/meeting-type
+com sinal CSRF (bloco 11: settings remoto só aceita allowlist de
+chaves ao vivo em `update.rs` — LAN/OBS/autostart/update/cache/
+idioma/reset seguem só no PC, corpo misto é recusado inteiro).
 Localhost-only mesmo para operate (lista completa de `auth.rs`):
 pair/token, pair/devices (GET e DELETE), update/*, import-playlist*,
-shutdown, app/status, settings, profiles, backup, backup/restore,
+shutdown, app/status, profiles, backup, backup/restore,
 backup/undo, diagnostics, congregations, rehearsal, cache/prune,
-obs/scenes, obs/password, media, media/upload, video/upload, refresh,
-catalog/refresh, program, meeting-type, weekend-opening-song,
+obs/scenes, obs/password, media/upload, video/upload,
+catalog/refresh,
 POST `/api/state`, `/app` e `/overlay` (e formas `.html`).
 Loopback com Host de domínio é recusado (DNS rebinding) e mutação
 localhost-only vinda de loopback exige prova CSRF (header

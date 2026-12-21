@@ -16,47 +16,53 @@ mod ids;
 #[derive(rust_embed::RustEmbed)]
 #[folder = "src/web"]
 struct WebAssets;
+mod appstatus;
+mod auth;
+mod autostart;
+mod backup;
 mod calendar;
 mod clock;
 mod download;
 mod events;
+mod history;
 mod icons;
-mod pairing;
-mod sources;
-mod timeline;
+mod instance;
+mod keepawake;
 mod mdns;
 mod media;
 mod meeting_data;
-mod refresh;
-mod obs;
-mod ops;
-mod playlist;
-mod preflight;
-mod upload;
-mod program;
-mod profiles;
-mod history;
-mod update;
-mod appstatus;
-mod autostart;
-mod backup;
-mod auth;
-mod selfupdate;
-mod theme;
-mod tray;
-mod video;
-mod static_assets;
-mod store;
-mod weekcache;
-mod supervisor;
-mod instance;
-mod keepawake;
 #[cfg(feature = "native")]
 mod native_client;
 #[cfg(feature = "native")]
 mod native_ui;
+mod obs;
+mod ops;
+mod pairing;
+mod playlist;
+mod preflight;
+mod profiles;
+mod program;
+mod refresh;
+mod selfupdate;
+mod sources;
+mod static_assets;
+mod store;
+mod supervisor;
+mod theme;
+mod timeline;
+mod tray;
+mod update;
+mod upload;
+mod video;
+mod weekcache;
 
-use axum::{extract::{DefaultBodyLimit, Request, State}, http::StatusCode, response::{IntoResponse, Redirect}, routing::{get, post}, Json, Router};
+use axum::{
+    extract::{DefaultBodyLimit, Request, State},
+    http::StatusCode,
+    response::{IntoResponse, Redirect},
+    routing::{get, post},
+    Json, Router,
+};
 use serde_json::{json, Value};
 use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 use tower_http::services::ServeDir;
@@ -75,10 +81,21 @@ struct AppState {
 }
 
 impl AppState {
-    fn new(root: PathBuf, port: u16, lan_bound: bool, mdns_bound: bool, store: store::Store) -> Self {
+    fn new(
+        root: PathBuf,
+        port: u16,
+        lan_bound: bool,
+        mdns_bound: bool,
+        store: store::Store,
+    ) -> Self {
         let obs = obs::spawn(root.clone(), &store);
         Self {
-            root, port, lan_bound, mdns_bound, store, obs,
+            root,
+            port,
+            lan_bound,
+            mdns_bound,
+            store,
+            obs,
             started: std::time::Instant::now(),
             started_at: crate::clock::now_iso_secs(),
         }
@@ -120,12 +137,17 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
 pub(crate) fn error_code(message: &str) -> &'static str {
     let text = message.to_lowercase();
     let has = |needles: &[&str]| needles.iter().any(|n| text.contains(n));
-    if has(&["formatar uma cadeia", "índice (baseado em zero)", "lista de argumentos"]) {
+    if has(&[
+        "formatar uma cadeia",
+        "índice (baseado em zero)",
+        "lista de argumentos",
+    ]) {
         "weekReadFailed"
     } else if text.contains("semana iso inválida") {
         "invalidWeek"
     } else if (text.contains("servidor remoto retornou") && text.contains("404"))
-        || text.contains("não localizado") {
+        || text.contains("não localizado")
+    {
         "remoteNotFound"
     } else if text.contains("servidor remoto retornou") {
         "remoteError"
@@ -133,31 +155,50 @@ pub(crate) fn error_code(message: &str) -> &'static str {
         "sourceUnavailable"
     } else if has(&["não trouxe o programa", "formato da página"]) {
         "programNotFound"
-    } else if has(&["dados de outra semana"]) || (text.contains("reunião") && text.contains("não foi substituída")) {
+    } else if has(&["dados de outra semana"])
+        || (text.contains("reunião") && text.contains("não foi substituída"))
+    {
         "wrongWeek"
     } else if text.contains("link da miniatura") && text.contains("inválido") {
         "thumbnailInvalid"
     } else if text.contains("referência oficial não possui uma mídia reproduzível") {
         "officialMediaUnavailable"
-    } else if has(&["selecione uma mídia válida", "mídia selecionada não",
-                    "pertence a outra congregação"]) {
+    } else if has(&[
+        "selecione uma mídia válida",
+        "mídia selecionada não",
+        "pertence a outra congregação",
+    ]) {
         "mediaInvalid"
     } else if text.contains("comando de vídeo inválido") {
         "invalidVideoCommand"
     } else if text.contains("nenhum vídeo foi selecionado") {
         "noVideoSelected"
-    } else if has(&["deve ter até", "excede o limite de tamanho", "é muito grande",
-                    "deve ter no máximo"]) {
+    } else if has(&[
+        "deve ter até",
+        "excede o limite de tamanho",
+        "é muito grande",
+        "deve ter no máximo",
+    ]) {
         "mediaTooLarge"
-    } else if has(&["assinatura do arquivo", "não corresponde a uma imagem",
-                    "não corresponde ao tipo selecionado",
-                    "não corresponde a um vídeo válido", "arquivo enviado está vazio"]) {
+    } else if has(&[
+        "assinatura do arquivo",
+        "não corresponde a uma imagem",
+        "não corresponde ao tipo selecionado",
+        "não corresponde a um vídeo válido",
+        "arquivo enviado está vazio",
+    ]) {
         "mediaCorrupt"
-    } else if has(&["url da imagem deve usar https", "domínio da imagem não é permitido",
-                    "link https válido"]) {
+    } else if has(&[
+        "url da imagem deve usar https",
+        "domínio da imagem não é permitido",
+        "link https válido",
+    ]) {
         "mediaLinkInvalid"
-    } else if has(&["não foi possível baixar uma imagem", "mídia oficial não pôde ser recuperada",
-                    "arquivo oficial ausente"]) {
+    } else if has(&[
+        "não foi possível baixar uma imagem",
+        "mídia oficial não pôde ser recuperada",
+        "arquivo oficial ausente",
+    ]) {
         "mediaDownloadFailed"
     } else if has(&["use vídeo mp4", "use um arquivo mp4", "imagem deve ser jpg"]) {
         "mediaTypeUnsupported"
@@ -167,8 +208,16 @@ pub(crate) fn error_code(message: &str) -> &'static str {
         "obsAuthFailed"
     } else if text.contains("guardar a senha do obs") {
         "obsPasswordSaveFailed"
-    } else if text.contains("obs") && has(&["não respondeu", "inacessível", "encerrou a conexão",
-                    "recusou a conexão", "parou de responder", "não confirmou"]) {
+    } else if text.contains("obs")
+        && has(&[
+            "não respondeu",
+            "inacessível",
+            "encerrou a conexão",
+            "recusou a conexão",
+            "parou de responder",
+            "não confirmou",
+        ])
+    {
         "obsUnreachable"
     } else if text.contains("limite de perfis") {
         "profileLimit"
@@ -201,8 +250,8 @@ fn is_json_content_type(value: &str) -> bool {
 /// media kinds upload/download produce, plus the icon font) closes
 /// that without touching the per-profile scoping planned for 2.8.
 const CACHE_EXTENSIONS: &[&str] = &[
-    "mp4", "m4v", "webm", "ogv", "ogg", "mp3", "m4a", "aac", "wav", "jpg", "jpeg", "png",
-    "webp", "gif", "svg", "avif", "woff", "woff2",
+    "mp4", "m4v", "webm", "ogv", "ogg", "mp3", "m4a", "aac", "wav", "jpg", "jpeg", "png", "webp",
+    "gif", "svg", "avif", "woff", "woff2",
 ];
 
 fn cache_path_allowed(path: &str) -> bool {
@@ -229,7 +278,9 @@ fn cache_path_allowed(path: &str) -> bool {
 /// must get the sandbox CSP, not slip past a raw-suffix check.
 fn is_svg_path(path: &str) -> bool {
     let segment = path.rsplit('/').next().unwrap_or("");
-    percent_decode(segment).to_ascii_lowercase().ends_with(".svg")
+    percent_decode(segment)
+        .to_ascii_lowercase()
+        .ends_with(".svg")
 }
 
 fn percent_decode(value: &str) -> String {
@@ -312,7 +363,8 @@ fn api_route(path: &str) -> Option<&'static [&'static str]> {
     // SEC-10a: "{id}" routes match one non-empty trailing segment.
     API_ROUTES.iter().find_map(|(route, allowed)| {
         let matches = match route.strip_suffix("{id}") {
-            Some(prefix) => path.strip_prefix(prefix)
+            Some(prefix) => path
+                .strip_prefix(prefix)
                 .is_some_and(|rest| !rest.is_empty() && !rest.contains('/')),
             None => *route == path,
         };
@@ -322,11 +374,17 @@ fn api_route(path: &str) -> Option<&'static [&'static str]> {
 
 fn method_not_allowed(path: &str) -> Option<axum::response::Response> {
     let allowed = api_route(path)?;
-    Some((StatusCode::METHOD_NOT_ALLOWED, Json(json!({
-        "ok": false, "code": "methodNotAllowed", "errorCode": "methodNotAllowed",
-        "error": "O método HTTP não é permitido nesta rota.",
-        "allowedMethods": allowed,
-    }))).into_response())
+    Some(
+        (
+            StatusCode::METHOD_NOT_ALLOWED,
+            Json(json!({
+                "ok": false, "code": "methodNotAllowed", "errorCode": "methodNotAllowed",
+                "error": "O método HTTP não é permitido nesta rota.",
+                "allowedMethods": allowed,
+            })),
+        )
+            .into_response(),
+    )
 }
 
 /// The overlay's official icon font is an optional cache asset: refresh
@@ -341,7 +399,9 @@ fn method_not_allowed(path: &str) -> Option<axum::response::Response> {
 /// the WOFF header's length field (big-endian u32 at offset 8, header
 /// is 44 bytes) must equal the actual file size.
 async fn jw_icons_font(State(app): State<Arc<AppState>>) -> axum::response::Response {
-    let path = app.root.join("cache/shared/runtime/jw-icons-all-ad2eb6a.woff");
+    let path = app
+        .root
+        .join("cache/shared/runtime/jw-icons-all-ad2eb6a.woff");
     jw_icons_font_response(tokio::fs::read(&path).await.ok())
 }
 
@@ -353,10 +413,9 @@ fn woff_intact(bytes: &[u8]) -> bool {
 
 fn jw_icons_font_response(bytes: Option<Vec<u8>>) -> axum::response::Response {
     match bytes {
-        Some(bytes) if woff_intact(&bytes) => (
-            [(axum::http::header::CONTENT_TYPE, "font/woff")],
-            bytes,
-        ).into_response(),
+        Some(bytes) if woff_intact(&bytes) => {
+            ([(axum::http::header::CONTENT_TYPE, "font/woff")], bytes).into_response()
+        }
         _ => StatusCode::NO_CONTENT.into_response(),
     }
 }
@@ -382,16 +441,30 @@ async fn state(
     } else {
         format!("\"state-{revision}\"")
     };
-    let if_none_match = headers.get("if-none-match")
-        .and_then(|value| value.to_str().ok()).unwrap_or("");
+    let if_none_match = headers
+        .get("if-none-match")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
     if if_none_match == etag || if_none_match == "*" {
-        return (StatusCode::NOT_MODIFIED,
-            [(axum::http::header::ETAG, etag),
-             (axum::http::header::CONTENT_TYPE, "application/json; charset=utf-8".to_string())],
-            "").into_response();
+        return (
+            StatusCode::NOT_MODIFIED,
+            [
+                (axum::http::header::ETAG, etag),
+                (
+                    axum::http::header::CONTENT_TYPE,
+                    "application/json; charset=utf-8".to_string(),
+                ),
+            ],
+            "",
+        )
+            .into_response();
     }
     let snapshot = app.store.snapshot().await;
-    let mut body = if reduced { store::view_projection(&snapshot) } else { store::without_history(&snapshot) };
+    let mut body = if reduced {
+        store::view_projection(&snapshot)
+    } else {
+        store::without_history(&snapshot)
+    };
     store::refresh_timer_fields(&mut body);
     ([(axum::http::header::ETAG, etag)], Json(body)).into_response()
 }
@@ -533,9 +606,7 @@ fn main() {
     }
     if matches!(mode, LaunchMode::Native | LaunchMode::HeadlessSupervisor) {
         // Segunda abertura: foca a janela existente, não sobe outra.
-        if std::env::var_os("MEETINGPANEL_RESTART").is_none()
-            && instance::health(port).is_some()
-        {
+        if std::env::var_os("MEETINGPANEL_RESTART").is_none() && instance::health(port).is_some() {
             if !autostart {
                 instance::focus_existing(port);
             }
@@ -579,7 +650,9 @@ fn main() {
     if mode == LaunchMode::WebView {
         std::thread::spawn(move || {
             if std::panic::catch_unwind(move || run_server(port, autostart)).is_err() {
-                eprintln!("meetingpanel: o servidor parou com erro; veja storage/meetingpanel.log.");
+                eprintln!(
+                    "meetingpanel: o servidor parou com erro; veja storage/meetingpanel.log."
+                );
             }
             std::process::exit(1);
         });
@@ -600,7 +673,11 @@ fn run_server(port: u16, autostart: bool) {
 fn page_asset(name: &str, headers: &axum::http::HeaderMap) -> axum::response::Response {
     match WebAssets::get(name) {
         Some(page) => static_assets::respond(
-            page.data, "text/html; charset=utf-8", StatusCode::OK, headers),
+            page.data,
+            "text/html; charset=utf-8",
+            StatusCode::OK,
+            headers,
+        ),
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }
@@ -610,7 +687,11 @@ fn page_asset(name: &str, headers: &axum::http::HeaderMap) -> axum::response::Re
 /// (AppImage mount is read-only, .deb puts the binary in /usr/bin), so
 /// fall back to the per-user data folder instead of failing to save.
 fn choose_root(exe_dir: PathBuf, exe_dir_writable: bool, fallback: PathBuf) -> PathBuf {
-    if exe_dir_writable { exe_dir } else { fallback }
+    if exe_dir_writable {
+        exe_dir
+    } else {
+        fallback
+    }
 }
 
 fn dir_writable(dir: &std::path::Path) -> bool {
@@ -628,10 +709,10 @@ fn user_data_root() -> PathBuf {
     #[cfg(windows)]
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
     #[cfg(not(windows))]
-    let base = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from)
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
         .filter(|path| path.is_absolute())
-        .or_else(|| std::env::var_os("HOME")
-            .map(|home| PathBuf::from(home).join(".local/share")));
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")));
     base.map(|path| path.join("meetingpanel"))
         .unwrap_or_else(|| PathBuf::from("."))
 }
@@ -650,7 +731,9 @@ fn migrate_storage_if_needed(exe_dir: &std::path::Path, root: &std::path::Path) 
         if std::fs::create_dir_all(to).is_err() {
             return false;
         }
-        let Ok(entries) = std::fs::read_dir(from) else { return false };
+        let Ok(entries) = std::fs::read_dir(from) else {
+            return false;
+        };
         entries.flatten().all(|entry| {
             let dest = to.join(entry.file_name());
             if entry.path().is_dir() {
@@ -678,7 +761,11 @@ fn resolve_root() -> PathBuf {
     let root = choose_root(exe_dir.clone(), writable, user_data_root());
     let _ = std::fs::create_dir_all(&root);
     if migrate_storage_if_needed(&exe_dir, &root) {
-        eprintln!("meetingpanel: dados migrados de {} para {}", exe_dir.display(), root.display());
+        eprintln!(
+            "meetingpanel: dados migrados de {} para {}",
+            exe_dir.display(),
+            root.display()
+        );
     }
     root
 }
@@ -689,11 +776,14 @@ async fn serve(port: u16, autostart_launch: bool) {
     // one: clear it now, before the bind that may write a fresh one.
     let _ = std::fs::remove_file(root.join("storage/port-busy.txt"));
     install_log_hook(&root);
-    log_line(&root, &format!(
-        "start version={} os={} port={port}",
-        env!("CARGO_PKG_VERSION"),
-        std::env::consts::OS
-    ));
+    log_line(
+        &root,
+        &format!(
+            "start version={} os={} port={port}",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS
+        ),
+    );
     // Single instance (instance.rs): the OS file lock closes the
     // boot race and the different-port-same-storage hole the health
     // check alone missed. Held until this process exits.
@@ -703,17 +793,23 @@ async fn serve(port: u16, autostart_launch: bool) {
     // Real autostart state into the status cache; repairs only a stale
     // exe path, never creates/deletes the entry (autostart.rs).
     autostart::reconcile_at_boot(
-        store.snapshot().await["settings"]["autostartEnabled"].as_bool().unwrap_or(false),
+        store.snapshot().await["settings"]["autostartEnabled"]
+            .as_bool()
+            .unwrap_or(false),
     );
     // LAN is opt-in (settings.lanEnabled, toggled on the app page; takes
     // effect on restart). MEETINGPANEL_LAN=1/0 overrides for tests/dev.
     let lan_bound = match std::env::var("MEETINGPANEL_LAN").ok().as_deref() {
         Some("1") => true,
         Some("0") => false,
-        _ => store.snapshot().await["settings"]["lanEnabled"].as_bool().unwrap_or(false),
+        _ => store.snapshot().await["settings"]["lanEnabled"]
+            .as_bool()
+            .unwrap_or(false),
     };
     let mdns_bound = lan_bound
-        && store.snapshot().await["settings"]["mdnsEnabled"].as_bool().unwrap_or(false)
+        && store.snapshot().await["settings"]["mdnsEnabled"]
+            .as_bool()
+            .unwrap_or(false)
         && mdns::spawn(port, &root);
     // Pre-compress embedded assets off the request path: the first LAN
     // load used to pay ~125 ms of gzip on tokio workers. Dev checkouts
@@ -725,7 +821,13 @@ async fn serve(port: u16, autostart_launch: bool) {
             }
         }
     });
-    let app_state = Arc::new(AppState::new(root.clone(), port, lan_bound, mdns_bound, store));
+    let app_state = Arc::new(AppState::new(
+        root.clone(),
+        port,
+        lan_bound,
+        mdns_bound,
+        store,
+    ));
     let app = Router::new()
         .route("/", get(|| async { Redirect::permanent("/panel") }))
         .route("/remote", get(|headers: axum::http::HeaderMap| async move {
@@ -930,9 +1032,17 @@ async fn serve(port: u16, autostart_launch: bool) {
     } else {
         SocketAddr::from(([127, 0, 0, 1], port))
     };
-    log_line(&app_state.root, &format!(
-        "Meeting Panel (Rust) em http://127.0.0.1:{port}/panel{}",
-        if lan_bound { " (rede local ligada: aparelhos pareados podem entrar)" } else { "" }));
+    log_line(
+        &app_state.root,
+        &format!(
+            "Meeting Panel (Rust) em http://127.0.0.1:{port}/panel{}",
+            if lan_bound {
+                " (rede local ligada: aparelhos pareados podem entrar)"
+            } else {
+                ""
+            }
+        ),
+    );
     // Self-update restart: the old process exits ~600 ms after spawning us,
     // so retry the bind briefly instead of panicking on the busy port.
     let listener = {
@@ -952,8 +1062,7 @@ async fn serve(port: u16, autostart_launch: bool) {
                     let message = port_busy_message(port);
                     log_line(&app_state.root, &format!("{message} ({e})"));
                     eprintln!("meetingpanel: {message}");
-                    let _ = std::fs::write(
-                        app_state.root.join("storage/port-busy.txt"), &message);
+                    let _ = std::fs::write(app_state.root.join("storage/port-busy.txt"), &message);
                     std::process::exit(2);
                 }
             }
@@ -973,21 +1082,26 @@ async fn serve(port: u16, autostart_launch: bool) {
     // Bound and about to serve: if this boot came from a self-update, the
     // new version proved itself — clear the `.old.exe` rollback copy.
     selfupdate::cleanup_after_update();
-    axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.expect("serve");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await
+    .expect("serve");
 }
 
 /// SEC-10b: strict Origin/Referer authority check. Only http(s),
 /// no userinfo (a "@" would make the real host the part after it),
 /// authority compared whole (host:port, case-insensitive) to Host.
 fn origin_same_host(value: &str, host: &str) -> bool {
-    let Some(rest) = value.strip_prefix("http://").or_else(|| value.strip_prefix("https://"))
+    let Some(rest) = value
+        .strip_prefix("http://")
+        .or_else(|| value.strip_prefix("https://"))
     else {
         return false;
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    !authority.is_empty()
-        && !authority.contains('@')
-        && authority.eq_ignore_ascii_case(host.trim())
+    !authority.is_empty() && !authority.contains('@') && authority.eq_ignore_ascii_case(host.trim())
 }
 
 /// LAN access control (auth.rs): loopback keeps full access; remote
@@ -1039,8 +1153,12 @@ async fn auth_middleware(
         auth::Access::Allow => {
             // Snapshot consumers (/api/state, /api/events) read this to
             // decide full vs. reduced projection for the paired role.
-            request.extensions_mut()
+            request
+                .extensions_mut()
                 .insert(auth::snapshot_access(client_is_loopback, role.as_deref()));
+            request
+                .extensions_mut()
+                .insert(auth::RemoteClient(!client_is_loopback));
             if let Some(token) = session {
                 request.extensions_mut().insert(auth::SessionToken(token));
             }
@@ -1048,13 +1166,17 @@ async fn auth_middleware(
         }
         auth::Access::Redirect(location) => (
             StatusCode::FOUND,
-            [(axum::http::header::LOCATION, location),
-             (axum::http::header::CACHE_CONTROL, "no-store")],
-        ).into_response(),
+            [
+                (axum::http::header::LOCATION, location),
+                (axum::http::header::CACHE_CONTROL, "no-store"),
+            ],
+        )
+            .into_response(),
         auth::Access::Deny(status, code, message) => (
             StatusCode::from_u16(status).unwrap_or(StatusCode::FORBIDDEN),
             Json(json!({"ok": false, "error": message, "errorCode": code})),
-        ).into_response(),
+        )
+            .into_response(),
     }
 }
 
@@ -1079,9 +1201,9 @@ fn sweep_part_files(root: &std::path::Path) {
                 .file_name()
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n.contains(".part"))
-                && !path.parent().is_some_and(|parent| {
-                    parent.ends_with("cache/shared/media")
-                })
+                && !path
+                    .parent()
+                    .is_some_and(|parent| parent.ends_with("cache/shared/media"))
             {
                 let _ = std::fs::remove_file(&path);
             }
@@ -1102,9 +1224,16 @@ pub(crate) fn log_line(root: &std::path::Path, message: &str) {
         let _ = std::fs::rename(&path, dir.join("meetingpanel.log.1"));
     }
     use std::io::Write;
-    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true)
-        .open(&path) {
-        let _ = writeln!(file, "[{}] {message}", crate::clock::now().strftime("%Y-%m-%d %H:%M:%S"));
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let _ = writeln!(
+            file,
+            "[{}] {message}",
+            crate::clock::now().strftime("%Y-%m-%d %H:%M:%S")
+        );
     }
 }
 
@@ -1133,7 +1262,9 @@ pub(crate) fn open_browser(port: u16) {
 pub(crate) fn open_url(url: &str) {
     let url = url.to_string();
     #[cfg(windows)]
-    let _ = std::process::Command::new("cmd").args(["/C", "start", "", &url]).spawn();
+    let _ = std::process::Command::new("cmd")
+        .args(["/C", "start", "", &url])
+        .spawn();
     #[cfg(target_os = "macos")]
     let _ = std::process::Command::new("open").arg(&url).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -1145,17 +1276,22 @@ pub(crate) fn open_url(url: &str) {
 
 /// Cache-Control for /cache/* responses: cacheable only on 200.
 fn cache_control_for(status: StatusCode) -> &'static str {
-    if status == StatusCode::OK { "public, max-age=3600" } else { "no-store" }
+    if status == StatusCode::OK {
+        "public, max-age=3600"
+    } else {
+        "no-store"
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{launch_mode, LaunchMode, cache_control_for, cache_path_allowed, choose_root, error_code, is_svg_path,
-        is_json_content_type, jw_icons_font_response,
-        sweep_part_files,
-        migrate_storage_if_needed};
-    use std::path::PathBuf;
+    use super::{
+        cache_control_for, cache_path_allowed, choose_root, error_code, is_json_content_type,
+        is_svg_path, jw_icons_font_response, launch_mode, migrate_storage_if_needed,
+        sweep_part_files, LaunchMode,
+    };
     use axum::http::StatusCode;
+    use std::path::PathBuf;
 
     #[test]
     pub(crate) fn port_busy_message_is_plain() {
@@ -1179,7 +1315,10 @@ mod tests {
     #[test]
     fn api_route_table_covers_pair_device_delete() {
         // SEC-10a parity: DELETE /api/pair/devices/{id} is in the table.
-        assert_eq!(super::api_route("/api/pair/devices/abc123"), Some(&["DELETE"][..]));
+        assert_eq!(
+            super::api_route("/api/pair/devices/abc123"),
+            Some(&["DELETE"][..])
+        );
         assert_eq!(super::api_route("/api/pair/devices"), Some(&["GET"][..]));
         assert_eq!(super::api_route("/api/pair/devices/"), None);
         assert_eq!(super::api_route("/api/pair/devices/a/b"), None);
@@ -1188,13 +1327,31 @@ mod tests {
 
     #[test]
     fn origin_same_host_is_strict() {
-        assert!(super::origin_same_host("http://192.168.0.2:9387", "192.168.0.2:9387"));
-        assert!(super::origin_same_host("http://127.0.0.1:9387/panel", "127.0.0.1:9387"));
-        assert!(!super::origin_same_host("http://127.0.0.1:9387@evil.example", "127.0.0.1:9387"));
-        assert!(!super::origin_same_host("http://evil.example", "127.0.0.1:9387"));
+        assert!(super::origin_same_host(
+            "http://192.168.0.2:9387",
+            "192.168.0.2:9387"
+        ));
+        assert!(super::origin_same_host(
+            "http://127.0.0.1:9387/panel",
+            "127.0.0.1:9387"
+        ));
+        assert!(!super::origin_same_host(
+            "http://127.0.0.1:9387@evil.example",
+            "127.0.0.1:9387"
+        ));
+        assert!(!super::origin_same_host(
+            "http://evil.example",
+            "127.0.0.1:9387"
+        ));
         assert!(!super::origin_same_host("null", "127.0.0.1:9387"));
-        assert!(!super::origin_same_host("//127.0.0.1:9387", "127.0.0.1:9387"));
-        assert!(!super::origin_same_host("http://127.0.0.1:9387.evil.example", "127.0.0.1:9387"));
+        assert!(!super::origin_same_host(
+            "//127.0.0.1:9387",
+            "127.0.0.1:9387"
+        ));
+        assert!(!super::origin_same_host(
+            "http://127.0.0.1:9387.evil.example",
+            "127.0.0.1:9387"
+        ));
     }
 
     #[test]
@@ -1244,9 +1401,13 @@ mod tests {
     #[test]
     fn cache_control_only_on_200() {
         assert_eq!(cache_control_for(StatusCode::OK), "public, max-age=3600");
-        for status in [StatusCode::PARTIAL_CONTENT, StatusCode::NOT_FOUND,
-                       StatusCode::NOT_MODIFIED, StatusCode::NO_CONTENT,
-                       StatusCode::INTERNAL_SERVER_ERROR] {
+        for status in [
+            StatusCode::PARTIAL_CONTENT,
+            StatusCode::NOT_FOUND,
+            StatusCode::NOT_MODIFIED,
+            StatusCode::NO_CONTENT,
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ] {
             assert_eq!(cache_control_for(status), "no-store", "{status}");
         }
     }
@@ -1262,18 +1423,29 @@ mod tests {
         std::fs::write(media.join("abc-video.mp4"), b"done").unwrap();
         std::fs::write(external.join("upload.mp4.part"), b"orphan").unwrap();
         sweep_part_files(&root);
-        assert!(media.join("abc-video.mp4.part").is_file(), "resume .part kept");
+        assert!(
+            media.join("abc-video.mp4.part").is_file(),
+            "resume .part kept"
+        );
         assert!(media.join("abc-video.mp4").is_file());
-        assert!(!external.join("upload.mp4.part").exists(), "orphan .part swept");
+        assert!(
+            !external.join("upload.mp4.part").exists(),
+            "orphan .part swept"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn jw_icons_font_absent_or_corrupt_is_204_never_404() {
         // Clean/offline install: no cached font yet, overlay falls back.
-        assert_eq!(jw_icons_font_response(None).status(), StatusCode::NO_CONTENT);
-        assert_eq!(jw_icons_font_response(Some(b"<html>".to_vec())).status(),
-            StatusCode::NO_CONTENT);
+        assert_eq!(
+            jw_icons_font_response(None).status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            jw_icons_font_response(Some(b"<html>".to_vec())).status(),
+            StatusCode::NO_CONTENT
+        );
         // Minimal intact WOFF: 44-byte header, length field == file size.
         let mut font = vec![0u8; 44];
         font[..4].copy_from_slice(b"wOFF");
@@ -1285,22 +1457,31 @@ mod tests {
         // must not be served (and cached) as a valid font.
         let mut truncated = font.clone();
         truncated[8..12].copy_from_slice(&4096u32.to_be_bytes());
-        assert_eq!(jw_icons_font_response(Some(truncated)).status(),
-            StatusCode::NO_CONTENT);
+        assert_eq!(
+            jw_icons_font_response(Some(truncated)).status(),
+            StatusCode::NO_CONTENT
+        );
         // Length smaller than the file, and a header cut short: also 204.
         let mut padded = font.clone();
         padded.extend_from_slice(b"extra");
-        assert_eq!(jw_icons_font_response(Some(padded)).status(),
-            StatusCode::NO_CONTENT);
-        assert_eq!(jw_icons_font_response(Some(font[..20].to_vec())).status(),
-            StatusCode::NO_CONTENT);
+        assert_eq!(
+            jw_icons_font_response(Some(padded)).status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            jw_icons_font_response(Some(font[..20].to_vec())).status(),
+            StatusCode::NO_CONTENT
+        );
     }
 
     #[test]
     fn root_portable_when_writable_fallback_when_not() {
         let exe_dir = PathBuf::from("/opt/meetingpanel");
         let fallback = PathBuf::from("/home/user/.local/share/meetingpanel");
-        assert_eq!(choose_root(exe_dir.clone(), true, fallback.clone()), exe_dir);
+        assert_eq!(
+            choose_root(exe_dir.clone(), true, fallback.clone()),
+            exe_dir
+        );
         assert_eq!(choose_root(exe_dir, false, fallback.clone()), fallback);
     }
 
@@ -1316,43 +1497,91 @@ mod tests {
         // Second boot: fallback already has state, never overwrite.
         std::fs::write(root.join("storage/state.json"), "{\"keep\":1}").unwrap();
         assert!(!migrate_storage_if_needed(&exe, &root));
-        assert_eq!(std::fs::read_to_string(root.join("storage/state.json")).unwrap(), "{\"keep\":1}");
+        assert_eq!(
+            std::fs::read_to_string(root.join("storage/state.json")).unwrap(),
+            "{\"keep\":1}"
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
     fn error_code_maps_ps1_messages() {
         assert_eq!(error_code("Semana ISO inválida."), "invalidWeek");
-        assert_eq!(error_code("O servidor remoto retornou um erro: (404) Não Localizado."), "remoteNotFound");
-        assert_eq!(error_code("Nenhuma rota oficial respondeu."), "sourceUnavailable");
+        assert_eq!(
+            error_code("O servidor remoto retornou um erro: (404) Não Localizado."),
+            "remoteNotFound"
+        );
+        assert_eq!(
+            error_code("Nenhuma rota oficial respondeu."),
+            "sourceUnavailable"
+        );
         assert_eq!(error_code("Selecione uma mídia válida."), "mediaInvalid");
-        assert_eq!(error_code("Comando de vídeo inválido."), "invalidVideoCommand");
-        assert_eq!(error_code("Nenhum vídeo foi selecionado."), "noVideoSelected");
+        assert_eq!(
+            error_code("Comando de vídeo inválido."),
+            "invalidVideoCommand"
+        );
+        assert_eq!(
+            error_code("Nenhum vídeo foi selecionado."),
+            "noVideoSelected"
+        );
         assert_eq!(error_code("Outra coisa."), "");
         // Hard-media failures get stable codes so EN shows plain language,
         // not the generic server error (i18n media* keys).
         assert_eq!(error_code("A imagem deve ter até 128 MB."), "mediaTooLarge");
         assert_eq!(error_code("O arquivo deve ter até 2 GB."), "mediaTooLarge");
-        assert_eq!(error_code("A assinatura do arquivo não corresponde a uma imagem."), "mediaCorrupt");
+        assert_eq!(
+            error_code("A assinatura do arquivo não corresponde a uma imagem."),
+            "mediaCorrupt"
+        );
         assert_eq!(error_code("O arquivo enviado está vazio."), "mediaCorrupt");
-        assert_eq!(error_code("A URL da imagem deve usar HTTPS."), "mediaLinkInvalid");
-        assert_eq!(error_code("Não foi possível baixar uma imagem válida da URL informada."), "mediaDownloadFailed");
-        assert_eq!(error_code("Use vídeo MP4, M4V, WebM, Ogg ou imagem JPG, PNG, WebP."), "mediaTypeUnsupported");
+        assert_eq!(
+            error_code("A URL da imagem deve usar HTTPS."),
+            "mediaLinkInvalid"
+        );
+        assert_eq!(
+            error_code("Não foi possível baixar uma imagem válida da URL informada."),
+            "mediaDownloadFailed"
+        );
+        assert_eq!(
+            error_code("Use vídeo MP4, M4V, WebM, Ogg ou imagem JPG, PNG, WebP."),
+            "mediaTypeUnsupported"
+        );
     }
     #[test]
     fn launch_mode_native_is_default_webview_is_explicit_fallback() {
         let args = |flags: &[&str]| flags.iter().map(|f| f.to_string()).collect::<Vec<_>>();
         // Sem flag, com display: janela nativa (nunca WebView).
         assert_eq!(launch_mode(&args(&[]), false, true), LaunchMode::Native);
-        assert_eq!(launch_mode(&args(&["--autostart"]), false, true), LaunchMode::Native);
-        assert_eq!(launch_mode(&args(&["--native"]), false, false), LaunchMode::Native);
+        assert_eq!(
+            launch_mode(&args(&["--autostart"]), false, true),
+            LaunchMode::Native
+        );
+        assert_eq!(
+            launch_mode(&args(&["--native"]), false, false),
+            LaunchMode::Native
+        );
         // Fallbacks explícitos.
-        assert_eq!(launch_mode(&args(&["--webview"]), false, true), LaunchMode::WebView);
-        assert_eq!(launch_mode(&args(&["--server"]), false, true), LaunchMode::ServerOnly);
-        assert_eq!(launch_mode(&args(&["--supervisor"]), false, true), LaunchMode::HeadlessSupervisor);
+        assert_eq!(
+            launch_mode(&args(&["--webview"]), false, true),
+            LaunchMode::WebView
+        );
+        assert_eq!(
+            launch_mode(&args(&["--server"]), false, true),
+            LaunchMode::ServerOnly
+        );
+        assert_eq!(
+            launch_mode(&args(&["--supervisor"]), false, true),
+            LaunchMode::HeadlessSupervisor
+        );
         // Health-check/CI (NO_TRAY) e Linux sem display: só servidor.
         assert_eq!(launch_mode(&args(&[]), true, true), LaunchMode::ServerOnly);
-        assert_eq!(launch_mode(&args(&[]), false, false), LaunchMode::ServerOnly);
-        assert_eq!(launch_mode(&args(&["--server-child"]), false, true), LaunchMode::ServerChild);
+        assert_eq!(
+            launch_mode(&args(&[]), false, false),
+            LaunchMode::ServerOnly
+        );
+        assert_eq!(
+            launch_mode(&args(&["--server-child"]), false, true),
+            LaunchMode::ServerChild
+        );
     }
 }

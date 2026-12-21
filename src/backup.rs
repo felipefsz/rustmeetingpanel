@@ -135,7 +135,10 @@ pub(crate) fn write_auto_backup(
         path = dir.join(format!("auto-{stamp}-{reason}-{suffix}.json"));
         suffix += 1;
     }
-    let tmp = dir.join(format!(".{}.tmp", path.file_name().unwrap().to_string_lossy()));
+    let tmp = dir.join(format!(
+        ".{}.tmp",
+        path.file_name().unwrap().to_string_lossy()
+    ));
     std::fs::write(
         &tmp,
         serde_json::to_string_pretty(&backup).unwrap_or_default(),
@@ -170,8 +173,7 @@ pub fn spawn_auto_backup(app: Arc<AppState>) {
                 "daily"
             };
             let result =
-                tokio::task::spawn_blocking(move || write_auto_backup(&root, &state, reason))
-                    .await;
+                tokio::task::spawn_blocking(move || write_auto_backup(&root, &state, reason)).await;
             if let Ok(Err(error)) = result {
                 crate::log_line(
                     &app.root,
@@ -417,8 +419,10 @@ pub async fn restore(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
     // Settings through the validated settings path (reset stripped and
     // language pre-validated above, so this cannot fail halfway).
     let payload = json!({"settings": sanitized_settings(backup).unwrap_or_default()});
+    // Restore is localhost-only (auth.rs): explicit local, full settings.
     let response = crate::update::settings_post(
         State(app.clone()),
+        axum::extract::Extension(crate::auth::RemoteClient(false)),
         Bytes::from(serde_json::to_vec(&payload).unwrap_or_default()),
     )
     .await;
@@ -461,8 +465,7 @@ pub async fn diagnostics(State(app): State<Arc<AppState>>) -> Response {
         * 1024
         * 1024
         * 1024;
-    let auto_backup =
-        newest_auto_backup(&app.root).unwrap_or_else(|| "nenhum ainda".to_string());
+    let auto_backup = newest_auto_backup(&app.root).unwrap_or_else(|| "nenhum ainda".to_string());
     let text = format!(
         "Meeting Panel {}\nSistema: {}\nSemana ativa: {}-{:02}\nCache: {:.1} GB de {:.1} GB\nLAN: {}\nOBS: {}\nBackup automático: storage/backups/{auto_backup}\n",
         env!("CARGO_PKG_VERSION"),
@@ -582,11 +585,13 @@ mod tests {
             assert!(write_auto_backup(&root, &state(&format!("P{i}")), "daily").unwrap());
         }
         let files = auto_backups(&root);
-        assert_eq!(files.len(), AUTO_BACKUP_KEEP, "rotação mantém os mais novos");
-        let newest: Value = serde_json::from_str(
-            &std::fs::read_to_string(files.last().unwrap()).unwrap(),
-        )
-        .unwrap();
+        assert_eq!(
+            files.len(),
+            AUTO_BACKUP_KEEP,
+            "rotação mantém os mais novos"
+        );
+        let newest: Value =
+            serde_json::from_str(&std::fs::read_to_string(files.last().unwrap()).unwrap()).unwrap();
         assert!(valid_backup(&newest), "restaurável pelo caminho normal");
         assert_eq!(
             newest["profiles"][0]["name"],

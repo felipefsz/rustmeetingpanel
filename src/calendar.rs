@@ -699,15 +699,14 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
                     // Only a confirmed date is marked (see confirmed_events):
                     // ambiguous hub results mark nothing.
                     let group_known = !manual["circuitGroup"].as_str().unwrap_or("").is_empty();
-                    let assemblies_seen =
-                        events.iter().filter(|e| e["kind"] == "assembly").count();
+                    let assemblies_seen = events.iter().filter(|e| e["kind"] == "assembly").count();
                     let mut events = confirmed_events(events, group_known);
                     let assembly_ambiguous = !group_known
                         && assemblies_seen > 0
                         && !events.iter().any(|e| e["kind"] == "assembly");
                     events.sort_by(|a, b| a["date"].as_str().cmp(&b["date"].as_str()));
-                    hub_status["assembly"] = json!(
-                        if events.iter().any(|e| e["kind"] == "assembly") {
+                    hub_status["assembly"] =
+                        json!(if events.iter().any(|e| e["kind"] == "assembly") {
                             "found"
                         } else if assembly_ambiguous {
                             // A and B both exist: say so instead of a
@@ -715,8 +714,7 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
                             "ambiguousGroup"
                         } else {
                             "notFound"
-                        }
-                    );
+                        });
                     hub_status["convention"] =
                         json!(if events.iter().any(|e| e["kind"] == "convention") {
                             "found"

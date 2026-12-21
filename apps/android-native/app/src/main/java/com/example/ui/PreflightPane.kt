@@ -52,7 +52,10 @@ import com.example.network.CalendarInfo
 import com.example.network.PreflightCheckItem
 import com.example.network.PreflightMediaItem
 import com.example.network.PreflightReport
+import com.example.ui.shell.glassBorder
+import com.example.ui.theme.EditorialSerifFontFamily
 import com.example.ui.theme.LocalMeetingPanelColors
+import com.example.ui.theme.PanelRadius
 
 @Composable
 fun PreflightPane(
@@ -72,13 +75,14 @@ fun PreflightPane(
   ) {
     Surface(
       modifier = Modifier.fillMaxWidth(),
-      shape = MaterialTheme.shapes.medium,
+      shape = RoundedCornerShape(PanelRadius.card),
       color = MaterialTheme.colorScheme.surface,
-      border = BorderStroke(1.dp, ext.hairline),
+      border = glassBorder(),
+      shadowElevation = 2.dp,
     ) {
       Column(
-        modifier = Modifier.padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -265,52 +269,48 @@ private fun CalendarSummaryBlock(calendar: CalendarInfo?) {
       }
 
       if (calendar.yearText.isNotBlank()) {
-        Surface(
-          modifier = Modifier.fillMaxWidth(),
-          shape = MaterialTheme.shapes.small,
-          color = ext.surfaceSoft,
-          border = BorderStroke(1.dp, ext.hairline),
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-          ) {
-            Text(
-              text = stringResource(R.string.calendar_year_text_label).uppercase(),
-              style = MaterialTheme.typography.labelSmall,
-              color = ext.muted,
-            )
-            Text(
-              text = calendar.yearText,
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-          }
+          Text(
+            text = stringResource(R.string.calendar_year_text_label).uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = ext.tealAccent,
+          )
+          Text(
+            text = calendar.yearText,
+            style =
+              MaterialTheme.typography.bodyLarge.copy(
+                fontFamily = EditorialSerifFontFamily,
+                fontWeight = FontWeight.Medium,
+              ),
+            color = MaterialTheme.colorScheme.onSurface,
+          )
         }
       }
 
       if (calendar.dailyText.isNotBlank()) {
-        Surface(
-          modifier = Modifier.fillMaxWidth(),
-          shape = MaterialTheme.shapes.small,
-          color = ext.surfaceSoft,
-          border = BorderStroke(1.dp, ext.hairline),
+        if (calendar.yearText.isNotBlank()) {
+          HorizontalDivider(color = ext.hairline.copy(alpha = 0.65f))
+        }
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-          ) {
-            Text(
-              text = stringResource(R.string.calendar_daily_text_label).uppercase(),
-              style = MaterialTheme.typography.labelSmall,
-              color = ext.muted,
-            )
-            Text(
-              text = calendar.dailyText,
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-          }
+          Text(
+            text = stringResource(R.string.calendar_daily_text_label).uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = ext.muted,
+          )
+          Text(
+            text = calendar.dailyText,
+            style =
+              MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = EditorialSerifFontFamily,
+              ),
+            color = MaterialTheme.colorScheme.onSurface,
+          )
         }
       }
     }
@@ -356,7 +356,7 @@ private fun PreflightCheckRow(check: PreflightCheckItem) {
       imageVector = icon,
       contentDescription = null,
       tint = tint,
-      modifier = Modifier.size(18.dp).padding(top = 2.dp),
+      modifier = Modifier.padding(top = 2.dp).size(18.dp),
     )
     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(
@@ -406,41 +406,40 @@ private fun MediaSummaryBlock(items: List<PreflightMediaItem>) {
         color = ext.muted,
       )
     } else {
-      items.forEach { item ->
+      items.forEachIndexed { idx, item ->
         val (_, tint) = statusVisuals(item.status)
-        Surface(
-          modifier = Modifier.fillMaxWidth(),
-          shape = MaterialTheme.shapes.small,
-          color = ext.surfaceSoft,
-          border = BorderStroke(1.dp, ext.hairline),
+        if (idx > 0) {
+          HorizontalDivider(
+            color = ext.hairline.copy(alpha = 0.65f),
+            modifier = Modifier.padding(start = 18.dp),
+          )
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            Box(
-              modifier =
-                Modifier
-                  .size(8.dp)
-                  .clip(CircleShape)
-                  .background(tint)
+          Box(
+            modifier =
+              Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(tint)
+          )
+          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+              text = item.title.ifBlank { item.id },
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
             )
-            Column(modifier = Modifier.weight(1f)) {
+            if (item.detail.isNotBlank()) {
               Text(
-                text = item.title.ifBlank { item.id },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                text = item.detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = tint,
               )
-              if (item.detail.isNotBlank()) {
-                Text(
-                  text = item.detail,
-                  style = MaterialTheme.typography.bodySmall,
-                  color = tint,
-                )
-              }
             }
           }
         }

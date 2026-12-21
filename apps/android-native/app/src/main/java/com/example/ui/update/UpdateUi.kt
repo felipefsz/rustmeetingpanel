@@ -10,8 +10,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -128,10 +131,10 @@ fun UpdateBanner(
     border = BorderStroke(1.dp, ext.hairline),
     shadowElevation = 6.dp,
   ) {
-    Row(modifier = Modifier.heightIn(min = 56.dp)) {
-      Box(modifier = Modifier.width(4.dp).heightIn(min = 56.dp).background(ext.ministry))
+    Row(modifier = Modifier.height(IntrinsicSize.Min).heightIn(min = 56.dp)) {
+      Box(modifier = Modifier.width(4.dp).fillMaxHeight().background(ext.ministry))
       Column(
-        modifier = Modifier.weight(1f).padding(start = 12.dp, top = 10.dp, bottom = 10.dp),
+        modifier = Modifier.weight(1f).padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
       ) {
         Text(
@@ -155,19 +158,22 @@ fun UpdateBanner(
       }
       TextButton(
         onClick = onOpen,
+        contentPadding = PaddingValues(horizontal = 8.dp),
         modifier = Modifier.align(Alignment.CenterVertically).minimumInteractiveComponentSize(),
       ) {
-        Text(stringResource(R.string.update_banner_open))
+        Text(stringResource(R.string.update_banner_open), maxLines = 1)
       }
       TextButton(
         onClick = onDismiss,
+        contentPadding = PaddingValues(horizontal = 8.dp),
         modifier =
           Modifier
             .align(Alignment.CenterVertically)
+            .padding(end = 4.dp)
             .minimumInteractiveComponentSize()
             .testTag("update_banner_dismiss"),
       ) {
-        Text(stringResource(R.string.update_banner_later), color = ext.muted)
+        Text(stringResource(R.string.update_banner_later), color = ext.muted, maxLines = 1)
       }
     }
   }
@@ -196,10 +202,9 @@ fun UpdateSheet(
         Modifier
           .fillMaxWidth()
           .imePadding()
-          .navigationBarsPadding()
+          .verticalScroll(rememberScrollState())
           .padding(horizontal = 20.dp)
-          .padding(bottom = 20.dp)
-          .verticalScroll(rememberScrollState()),
+          .padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Text(
@@ -310,6 +315,26 @@ fun UpdateSheet(
       ) {
         Text(stringResource(R.string.update_banner_later))
       }
+      val context = LocalContext.current
+      TextButton(
+        onClick = {
+          runCatching {
+            context.startActivity(
+              Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://github.com/felipefsz/rustmeetingpanel/releases"),
+              )
+            )
+          }
+        },
+        modifier = Modifier
+          .fillMaxWidth()
+          .heightIn(min = 48.dp)
+          .minimumInteractiveComponentSize()
+          .testTag("update_open_github_button"),
+      ) {
+        Text(stringResource(R.string.update_open_github))
+      }
     }
   }
 }
@@ -355,44 +380,13 @@ fun UpdateSection(
       }
     }
 
-    // Canal: segmentado como o do painel (Estável/Teste/Alpha).
-    Surface(
-      shape = MaterialTheme.shapes.small,
-      color = ext.surfaceSoft,
-      border = BorderStroke(1.dp, ext.hairline),
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Row(modifier = Modifier.padding(4.dp).selectableGroup()) {
-        UpdateChannel.entries.forEach { channel ->
-          val selected = channel == state.channel
-          Box(
-            modifier =
-              Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
-                .clip(MaterialTheme.shapes.small)
-                .background(
-                  if (selected) MaterialTheme.colorScheme.primary
-                  else androidx.compose.ui.graphics.Color.Transparent
-                )
-                .selectable(selected = selected, role = Role.Tab) { onSelectChannel(channel) }
-                .padding(vertical = 10.dp)
-                .testTag("update_channel_${channel.id}"),
-            contentAlignment = Alignment.Center,
-          ) {
-            Text(
-              text = stringResource(channelLabelRes(channel)),
-              style = MaterialTheme.typography.labelLarge,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              color =
-                if (selected) MaterialTheme.colorScheme.onPrimary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-        }
-      }
-    }
+    // Canal: segmentado animado 1:1 com mobile-kit.css (Estável/Teste/Alpha).
+    com.example.ui.shell.PanelSegmentedControl(
+      labels = UpdateChannel.entries.map { stringResource(channelLabelRes(it)) },
+      selectedIndex = UpdateChannel.entries.indexOf(state.channel).coerceAtLeast(0),
+      onSelect = { index -> onSelectChannel(UpdateChannel.entries[index]) },
+      itemTestTags = UpdateChannel.entries.map { "update_channel_${it.id}" },
+    )
     Text(
       text =
         stringResource(
@@ -429,7 +423,11 @@ fun UpdateSection(
           color = ext.muted,
         )
       }
-      Switch(checked = state.wifiOnly, onCheckedChange = null)
+      Switch(
+        checked = state.wifiOnly,
+        onCheckedChange = null,
+        colors = com.example.ui.theme.panelSwitchColors(),
+      )
     }
 
     state.lastInstallResultRes?.let { resultRes ->

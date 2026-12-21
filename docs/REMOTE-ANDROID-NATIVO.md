@@ -115,6 +115,16 @@ Com APK: telas/gestos/permissões novos. Nada de OTA de código.
 4. Polimento: widget, tile, notificação ao vivo, TalkBack, tablet.
 5. iOS futuro via KMP/Compose Multiplatform — decisão dele.
 
+## Blocos 9–10
+
+Bloco 9: UI/UX, ícone One UI, assinatura de teste estável. Bloco 10:
+porte Google AI Studio corrigido (modularização, contraste WCAG,
+barra "No ar", QR gerado via ZXing, fontes Noto, filtros), APK
+release ~3,2 MB, ML Kit via Play Services e Rust atual mantidos.
+Pendente de decisão: ações novas que postam em rotas localhost-only
+(`/api/settings`, `/api/program`, `/api/meeting-type`) retornam 403
+no servidor real — liberar p/ operate no Rust ou virar só-leitura.
+
 ## Ideias extras (pra ele escolher, não implementadas)
 
 Modo só temporizador pro orador, vibração ao fim da parte, QR de

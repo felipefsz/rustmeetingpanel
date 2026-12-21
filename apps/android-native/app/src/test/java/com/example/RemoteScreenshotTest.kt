@@ -3,13 +3,13 @@ package com.example
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.performScrollToNode
 import com.example.core.RemoteState
 import com.example.ui.RemoteNativeScreen
 import com.example.ui.theme.MeetingPanelTheme
@@ -67,7 +67,7 @@ class RemoteScreenshotTest {
     shot("01-inicio.png")
     for ((label, file) in
       listOf(
-        "Timeline" to "02-timeline.png",
+        "Roteiro" to "02-timeline.png",
         "Mídias" to "03-midias.png",
         "Partes" to "04-partes.png",
         "Mais" to "05-mais.png",
@@ -160,21 +160,19 @@ class RemoteScreenshotTest {
   @Test
   fun captureBloco7() {
     content(STATE)
-    composeTestRule.onNodeWithText("Timeline").performClick()
+    composeTestRule.onNodeWithText("Roteiro").performClick()
     composeTestRule.waitForIdle()
     shotTo("11-ritmo-pending.png")
     composeTestRule.onNodeWithText("Início").performClick()
     composeTestRule.waitForIdle()
-    repeat(4) {
-      composeTestRule.onRoot().performTouchInput {
-        swipe(start = center, end = androidx.compose.ui.geometry.Offset(center.x, center.y - 700f), durationMillis = 300)
-      }
-      composeTestRule.waitForIdle()
-    }
+    composeTestRule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("lt_quick_strip"))
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("lt_quick_configure_button").performClick()
+    composeTestRule.waitForIdle()
     shotTo("12-lower-lote-layout.png")
   }
 
-  /** Bloco 8: idioma EN aplicado no lugar (ProvideAppLanguage) + seletor. */
+  /** Bloco 8: idioma EN aplicado no lugar (ProvideAppLanguage) + seletor na folha de Configurações. */
   @Test
   fun captureBloco8EnglishAndLanguage() {
     composeTestRule.setContent {
@@ -196,16 +194,8 @@ class RemoteScreenshotTest {
     shotTo("13-inicio-en.png")
     composeTestRule.onNodeWithText("More").performClick()
     composeTestRule.waitForIdle()
-    repeat(1) {
-      composeTestRule.onRoot().performTouchInput {
-        swipe(
-          start = center,
-          end = androidx.compose.ui.geometry.Offset(center.x, center.y - 240f),
-          durationMillis = 300,
-        )
-      }
-      composeTestRule.waitForIdle()
-    }
+    composeTestRule.onNodeWithTag("more_open_settings_button").performClick()
+    composeTestRule.waitForIdle()
     shotTo("14-mais-idioma-en.png")
   }
 
