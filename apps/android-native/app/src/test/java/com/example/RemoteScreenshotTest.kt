@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.example.core.RemoteState
@@ -72,6 +73,85 @@ class RemoteScreenshotTest {
       composeTestRule.waitForIdle()
       shot(file)
     }
+  }
+
+  private fun shotTo(name: String) {
+    val outDir = File(
+      System.getenv("MP_SHOTS_DIR")
+        ?: (System.getProperty("user.home") + "/workspace/meetingpanel-work/shots-android-native"))
+    outDir.mkdirs()
+    // Sheet/dialog vive em janela própria: compõe activity + diálogo.
+    val view = composeTestRule.activity.window.decorView
+    val bitmap = Bitmap.createBitmap(
+      view.width.coerceAtLeast(1), view.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    view.draw(canvas)
+    val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+    if (dialog != null && dialog.isShowing) {
+      dialog.window?.decorView?.draw(canvas)
+    }
+    FileOutputStream(File(outDir, name)).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+  }
+
+  private fun content(state: String) {
+    composeTestRule.setContent {
+      MeetingPanelTheme {
+        RemoteNativeScreen(
+          targetUrl = "http://192.168.0.10:9387/remote",
+          host = "192.168.0.10:9387",
+          isPairing = false,
+          onChangePc = {},
+          onScanNewQr = {},
+          previewState = RemoteState.parse(state),
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+  }
+
+  @Test
+  fun captureWeekSheet() {
+    content(STATE)
+    // Week-bar (2ª ocorrência do rótulo: cabeçalho é a 1ª).
+    composeTestRule.onAllNodesWithText("14–20 de dezembro", substring = true)[1].performClick()
+    composeTestRule.waitForIdle()
+    shotTo("06-semana.png")
+  }
+
+  @Test
+  fun captureMediaTools() {
+    content(STATE)
+    composeTestRule.onNodeWithText("Mídias").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Visão geral").performClick()
+    composeTestRule.waitForIdle()
+    shotTo("07-visao-geral.png")
+  }
+
+  @Test
+  fun captureMediaEditor() {
+    content(STATE)
+    composeTestRule.onNodeWithText("Mídias").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Adicionar").performClick()
+    composeTestRule.waitForIdle()
+    shotTo("08-adicionar-midia.png")
+  }
+
+  @Test
+  fun captureWeekendOpeningSong() {
+    val weekend = STATE
+      .replace("\"type\":\"midweek\"", "\"type\":\"weekend\"")
+      .replace("\"watchtower\":null",
+        "\"watchtower\":{\"songs\":[{\"number\":10,\"title\":\"Cântico 10. Louvemos a Jeová\",\"duration\":180}," +
+          "{\"number\":22,\"title\":\"Cântico 22. Que venha o reino de Deus!\",\"duration\":200}]}")
+    content(weekend)
+    composeTestRule.onNodeWithText("Mídias").performClick()
+    composeTestRule.waitForIdle()
+    shotTo("09-fim-de-semana-midias.png")
+    composeTestRule.onNodeWithText("CÂNTICO INICIAL").performClick()
+    composeTestRule.waitForIdle()
+    shotTo("10-cantico-inicial.png")
   }
 
   companion object {

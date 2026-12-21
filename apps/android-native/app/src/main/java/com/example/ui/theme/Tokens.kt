@@ -40,6 +40,8 @@ object PanelRadius {
   val floating = 8.dp
   val dialog = 12.dp
   val pill = 999.dp
-  val card = 16.dp
-  val button = 12.dp
+  // Card = diálogo (12), botão = flutuante/elemento (8): escala do painel
+  // 2/4/8/12/999, sem raio fora dela (bloco 6).
+  val card = 12.dp
+  val button = 8.dp
 }

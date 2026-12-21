@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.example.core.RemoteState
@@ -50,7 +51,10 @@ class RemoteTabletScreenshotTest {
       val view = composeTestRule.activity.window.decorView
       val bitmap =
         Bitmap.createBitmap(view.width.coerceAtLeast(1), view.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-      view.draw(Canvas(bitmap))
+      val canvas = Canvas(bitmap)
+      view.draw(canvas)
+      val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+      if (dialog != null && dialog.isShowing) dialog.window?.decorView?.draw(canvas)
       FileOutputStream(File(outDir, name)).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
     shot("tablet-01-inicio.png")
@@ -60,5 +64,10 @@ class RemoteTabletScreenshotTest {
     composeTestRule.onNodeWithText("Mais").performClick()
     composeTestRule.waitForIdle()
     shot("tablet-03-mais.png")
+    composeTestRule.onNodeWithText("Início").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onAllNodesWithText("14–20 de dezembro", substring = true)[1].performClick()
+    composeTestRule.waitForIdle()
+    shot("tablet-04-semana.png")
   }
 }

@@ -231,9 +231,14 @@ class RemoteApi(
    * `/api/speaker`, ...). Sucesso = 2xx com status+corpo; falha =
    * [RemoteApiException] com status, `errorCode` e mensagem do servidor.
    */
-  suspend fun post(host: String, path: String, body: JSONObject): Result<RemoteResponse> =
+  suspend fun post(
+    host: String,
+    path: String,
+    body: JSONObject,
+    timeoutMs: Long = 15_000,
+  ): Result<RemoteResponse> =
     runCatching {
-      val (response, _) = execute(host, path, body)
+      val (response, _) = execute(host, path, body, timeoutMs = timeoutMs)
       if (response.status !in 200..299) {
         throw errorFrom(response.status, response.body ?: JSONObject())
       }
@@ -375,6 +380,7 @@ class RemoteApi(
     path: String,
     body: JSONObject?,
     sendCookie: Boolean = true,
+    timeoutMs: Long = 15_000,
   ): Pair<RemoteResponse, List<String>> =
     withContext(Dispatchers.IO) {
       val builder = requestBuilder(host, path)
@@ -391,10 +397,12 @@ class RemoteApi(
             .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
         }
+      // Ações lentas no PC (salvar mídia baixa imagem, cântico resolve na
+      // fonte oficial) pedem timeout maior, como o remote web (30–90 s).
       val client =
         baseClient.newBuilder()
-          .readTimeout(10, TimeUnit.SECONDS)
-          .callTimeout(15, TimeUnit.SECONDS)
+          .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+          .callTimeout(timeoutMs + 5_000, TimeUnit.MILLISECONDS)
           .build()
       client.newCall(request).execute().use { response ->
         val text = runCatching { response.body?.string() }.getOrNull()

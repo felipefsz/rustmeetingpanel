@@ -288,6 +288,11 @@ data class RemoteSettings(
   val closingCommentsSeconds: Int,
   val videoQuality: String,
   val officialFirst: Boolean,
+  /** Datas atípicas manuais (marcas do seletor de semana; só leitura aqui). */
+  val memorialDate: String = "",
+  val conventionDate: String = "",
+  val assemblyDate: String = "",
+  val circuitVisitWeek: String = "",
   val raw: JSONObject,
 )
 
@@ -595,6 +600,10 @@ data class RemoteState(
         closingCommentsSeconds = s.int("closingCommentsSeconds", 180),
         videoQuality = s.str("videoQuality", "720p"),
         officialFirst = s.obj("sourceOptions").bool("officialFirst", default = true),
+        memorialDate = s.str("memorialDate"),
+        conventionDate = s.str("conventionDate"),
+        assemblyDate = s.str("assemblyDate"),
+        circuitVisitWeek = s.str("circuitVisitWeek"),
         raw = s,
       )
   }

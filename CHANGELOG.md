@@ -28,6 +28,11 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
   seguem só no PC). Self-update Estável/Teste/Alpha com SHA-256.
   Compilado e testado local (55 testes); prova final é o CI do
   commit e o teste no celular.
+- Android operar 1:1 com o /remote: escolher semana/data com
+  semanas atípicas marcadas e confirmações, cântico inicial do fim
+  de semana, mídia adicionar/editar/excluir (oficial vira cópia,
+  excluir a cópia volta o original), visão geral agrupada com busca,
+  selos no cabeçalho, nav glass e tablet master-detail em Mídias.
 - Paleta viva da publicação/semana também no /remote e no app
   Android nativo (mesmas cores que atualizam no painel, claro e
   escuro), busca em mídias/partes no app e checklist pré-reunião

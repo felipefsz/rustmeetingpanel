@@ -28,11 +28,20 @@ sensação nativa Meta/One UI (barra flutuante, sheets, gestos do sistema).
 
 ## O que falta (não cabe nas fases 0–2 — fase 3/4 do plano)
 
-Funcional nativo (hoje vem do /remote web atrás do shell, funcional mas
-não nativo): Início (cronômetro, capa/texto do ano, selos), Partes (lista,
-selecionar≠atualizar, detalhes), Mídias (grade, busca, título, seek/volume),
-Lower thirds (slots, distribuição, exibição conjunta), timeline/ritmo,
-escolher semana, busca, prévia do overlay. Também faltam no nativo:
+Bloco 6 (2026-12-20, operar 1:1 com o /remote): escolher semana/data com
+semanas atípicas marcadas (assembleia/congresso/Celebração confirmam,
+visita só marca; reunião ao vivo confirma + `confirmLive`, 409 do servidor
+reabre a confirmação), cântico inicial do fim de semana (informado vence
+o 1º da Sentinela; limpar volta à programação), mídia
+adicionar/editar/excluir (editar oficial cria cópia com contexto
+preservado; oficial não se exclui; excluir a cópia volta o original) +
+visão geral agrupada com busca. Backend não precisou mudar: operate já
+podia `/api/refresh`, `/api/weekend-opening-song`, `/api/media`
+(`auth.rs`); settings/upload/update seguem só-PC. Cabeçalho com selos
+(papel/conexão/no ar), nav thumb glass (pílula translúcida), raios
+2/4/8/12/999 (card 12, botão 8), tablet master-detail em Mídias.
+
+Também faltam no nativo:
 tema/idioma/fonte por aparelho (hoje na view web "Lower"), EN nas strings
 nativas (painel é PT/EN), rail em tablet, widget, notificação ao vivo
 completa, TalkBack auditado, blur real na barra (ver libs abaixo).
