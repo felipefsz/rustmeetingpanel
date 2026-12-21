@@ -197,7 +197,7 @@ fun FloatingTabBar(
     shadowElevation = 12.dp,
   ) {
     BoxWithConstraints(
-      Modifier.fillMaxWidth().height(64.dp).padding(6.dp)
+      Modifier.fillMaxWidth().height(68.dp).padding(6.dp)
     ) {
       val tabWidth = maxWidth / items.size
       Box(

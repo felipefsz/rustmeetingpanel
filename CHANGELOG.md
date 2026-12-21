@@ -4,6 +4,12 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Android bloco 9: UI/UX mais painel/Android (botões, animações,
+  espaçamento, nada tampando conteúdo), ícone adaptativo maior na
+  safe zone (Samsung/One UI) e assinatura de teste estável: build
+  novo atualiza por cima sem desinstalar (transição: desinstala uma
+  última vez; chave definitiva segue a do Andrey).
+
 - Android bloco 8: app nativo todo em português e inglês (strings
   completas PT/EN, seletor de idioma no app seguindo o painel).
   Correção: leitor de QR não fecha mais o app ao abrir.

@@ -6,6 +6,8 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Safe zone One UI: arte maior, centrada (54,54), sem encostar na máscara. -->
+    <group android:scaleX="1.16" android:scaleY="1.16" android:pivotX="54" android:pivotY="54">
     <!-- Tela paper (#F6F5F2) -->
     <path
         android:fillColor="#F6F5F2"
@@ -26,4 +28,5 @@
     <path
         android:fillColor="#F6F5F2"
         android:pathData="M47.4,77.76 H60.6 A2.64,2.64 0 0 1 63.24,80.4 V80.4 A2.64,2.64 0 0 1 60.6,83.04 H47.4 A2.64,2.64 0 0 1 44.76,80.4 V80.4 A2.64,2.64 0 0 1 47.4,77.76 Z" />
+    </group>
 </vector>

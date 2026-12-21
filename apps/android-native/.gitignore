@@ -21,3 +21,6 @@ debug.keystore
 *.jks
 *.keystore
 keystore.properties
+
+# Exceção: chave de TESTE estável (pública, só p/ atualizar por cima)
+!test-signing.keystore

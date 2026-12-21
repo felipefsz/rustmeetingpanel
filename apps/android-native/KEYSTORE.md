@@ -2,8 +2,10 @@
 
 O self-update só instala APK assinado com a **mesma chave** da instalação
 atual. A chave é sua, fica **fora do repo**, com backup. Perder a chave =
-todo mundo reinstala o app do zero (pareamento refeito). Nenhuma chave foi
-gerada nem guardada no repositório por agente — este é o seu passo.
+todo mundo reinstala o app do zero (pareamento refeito). A chave definitiva é o seu passo. Exceção única: `test-signing.keystore.b64`
+(chave de TESTE pública em base64, senha `android`) versionada só pra build de teste
+atualizar por cima sem desinstalar — qualquer um assina com ela, nunca
+usar como oficial/Alpha.
 
 ## 1. Decidir o `applicationId` antes de distribuir
 
@@ -37,10 +39,11 @@ keytool -list -v -keystore "$HOME\meetingpanel-upload.jks" -alias upload
 
 Copie `keystore.properties.example` para `keystore.properties` nesta pasta
 (ignorado pelo Git) e preencha caminho/senhas. Sem isso (e sem os secrets
-no CI), `assembleRelease` sai assinado com a **chave debug padrão** do
-Android: instalável pra testar, artifact
-`meetingpanel-android-debug-signed`, mas **não** é o canal
-Alpha/oficial. Com secrets, a chave definitiva vence automaticamente.
+no CI), `assembleRelease` sai assinado com a **chave de teste estável**
+`test-signing.keystore.b64` (mesma em todo CI/local): atualiza por cima sem
+desinstalar, artifact `meetingpanel-android-debug-signed`, mas **não** é o
+canal Alpha/oficial. Na transição da chave antiga pra esta, desinstala uma
+última vez. Com secrets, a chave definitiva vence automaticamente.
 
 ## 4. CI (GitHub Actions) — contrato que o app espera
 

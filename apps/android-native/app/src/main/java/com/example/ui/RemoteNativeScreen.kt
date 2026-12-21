@@ -33,11 +33,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -89,10 +91,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -260,9 +266,9 @@ fun RemoteNativeScreen(
   var pendingPosts by remember { mutableIntStateOf(0) }
   var undoPrev by remember { mutableStateOf<OverlaySnapshot?>(null) }
   var calendarJson by remember(host) { mutableStateOf<JSONObject?>(null) }
-  var scheduledZeroAtMs by remember { mutableLongStateOf(0L) }
+  var scheduledZeroAtMs by rememberSaveable { mutableLongStateOf(0L) }
   val undoDoneLabel = stringResource(R.string.undo_done)
-  var tab by remember { mutableStateOf(NativeTab.HOME) }
+  var tab by rememberSaveable { mutableStateOf(NativeTab.HOME) }
   val connection by api.connection.collectAsState()
   val canOperate = session?.canOperate == true
   val effectiveConnection =
@@ -554,7 +560,8 @@ fun RemoteNativeScreen(
   CompositionLocalProvider(LocalMeetingPanelColors provides ext) {
   MaterialTheme(colorScheme = dynScheme) {
   BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-  val isTablet = maxWidth >= 600.dp
+  val isTablet = maxWidth >= 600.dp && maxHeight >= 480.dp
+  val compactHeight = maxHeight < 480.dp
   Row(Modifier.fillMaxSize()) {
   if (isTablet) {
     // Tablet/paisagem: rail pílula glass flutuante (thumb animado).
@@ -572,7 +579,7 @@ fun RemoteNativeScreen(
     }
   }
   Column(
-    Modifier.weight(1f).fillMaxSize().statusBarsPadding()
+    Modifier.weight(1f).fillMaxSize().statusBarsPadding().imePadding()
   ) {
     // Top bar transparente/flutuante (Astryx/Muse): voltar redondo IG +
     // pílula glass com título/host; sem barra opaca colada na borda.
@@ -586,9 +593,10 @@ fun RemoteNativeScreen(
       modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
     )
     // Selos do cabeçalho (papel/conexão/no ar), como as seals do /remote.
-    Row(
+    if (!compactHeight) androidx.compose.foundation.layout.FlowRow(
       Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
       horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       val connLabel = when (effectiveConnection) {
         RemoteConnection.LIVE -> context.str(R.string.seal_live)
@@ -702,9 +710,9 @@ fun RemoteNativeScreen(
                 HomeTab(
                   s, canOperate, ::post, { showWeekSheet = true }, { showSongSheet = true },
                   calendarJson, scheduledZeroAtMs,
-                  { scheduledZeroAtMs = it }, { notice = it },
+                  { scheduledZeroAtMs = it }, { notice = it }, pendingPosts,
                 ) { tab = it }
-              NativeTab.TIMELINE -> TimelineTab(s, canOperate, ::post)
+              NativeTab.TIMELINE -> TimelineTab(s, canOperate, pendingPosts, ::post)
               NativeTab.MEDIA -> MediaTab(s, canOperate, host, isTablet, previewState != null, ::post, ::operatePost, { notice = it }) { showSongSheet = true }
               NativeTab.PARTS -> PartsTab(s, canOperate, ::post)
               NativeTab.MORE ->
@@ -724,12 +732,14 @@ fun RemoteNativeScreen(
         Surface(
           shape = RoundedCornerShape(PanelRadius.button),
           color = MaterialTheme.colorScheme.inverseSurface,
+          modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
           shadowElevation = 6.dp,
         ) {
           Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
               notice.orEmpty(),
-              Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
+              Modifier.weight(1f, fill = false).padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
+              maxLines = 2, overflow = TextOverflow.Ellipsis,
               color = MaterialTheme.colorScheme.inverseOnSurface,
             )
             if (undoPrev != null) {
@@ -770,7 +780,8 @@ fun RemoteNativeScreen(
         selectedIndex = NativeTab.entries.indexOf(tab),
         onSelect = { tab = NativeTab.entries[it] },
         reduceTransparency = reduceTransparency,
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).navigationBarsPadding(),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).navigationBarsPadding()
+          .widthIn(max = 560.dp).align(androidx.compose.ui.Alignment.CenterHorizontally),
       )
     }
   }
@@ -1005,6 +1016,7 @@ private fun HomeTab(
   scheduledZeroAtMs: Long = 0L,
   onSchedule: (Long) -> Unit = {},
   onNotice: (String) -> Unit = {},
+  pendingPosts: Int = 0,
   goTab: (NativeTab) -> Unit,
 ) {
   val context = LocalContext.current
@@ -1092,7 +1104,7 @@ private fun HomeTab(
     }
     if (canOperate) {
       item {
-        PrimaryAction(step.label, step.sub, step.enabled) {
+        PrimaryAction(step.label, step.sub, step.enabled && pendingPosts == 0) {
           if (step.kind == "week") onOpenWeek() else runGuided(context, s, post)
         }
       }
@@ -1116,7 +1128,7 @@ private fun HomeTab(
                     post("/api/action", sceneBody("cover", coverDisplay = mode), label)
                   }
                 },
-                label = { Text(label) },
+                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
               )
             }
@@ -1130,7 +1142,7 @@ private fun HomeTab(
             onClick = { post("/api/action", sceneBody("timer"), context.str(R.string.notice_timer_on_air)) },
             shape = RoundedCornerShape(PanelRadius.button),
             colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-              containerColor = if (timerActive) ext.wine else Color.Transparent,
+              containerColor = if (timerActive) ext.monthAccent else Color.Transparent,
               contentColor = if (timerActive) Color.White else MaterialTheme.colorScheme.onSurface),
             modifier = Modifier.weight(1.5f).heightIn(min = 48.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
@@ -1139,7 +1151,7 @@ private fun HomeTab(
             onClick = { post("/api/action", sceneBody("qr"), context.str(R.string.notice_qr_on_air)) },
             shape = RoundedCornerShape(PanelRadius.button),
             colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-              containerColor = if (qrActive) ext.monthLine else Color.Transparent,
+              containerColor = if (qrActive) ext.monthAccent else Color.Transparent,
               contentColor = if (qrActive) Color.White else MaterialTheme.colorScheme.onSurface),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
           ) { Text(context.str(R.string.home_qr)) }
@@ -1147,7 +1159,7 @@ private fun HomeTab(
             onClick = { post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden)) },
             shape = RoundedCornerShape(PanelRadius.button),
             colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-              containerColor = if (!ov.visible) Color(0xFF6F6B66) else Color.Transparent,
+              containerColor = if (!ov.visible) ext.monthAccent else Color.Transparent,
               contentColor = if (!ov.visible) Color.White else MaterialTheme.colorScheme.onSurface),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
           ) { Text(context.str(R.string.home_hide)) }
@@ -1565,7 +1577,7 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster, onNotic
           shape = RoundedCornerShape(8.dp),
           color = Color.White,
           shadowElevation = if (active) 4.dp else 0.dp,
-          border = BorderStroke(1.dp, if (active) ext.tealAccent else Color(0xFFE2DED4)),
+          border = BorderStroke(1.dp, if (active) ext.monthAccent else ext.hairline),
           modifier =
             Modifier.fillMaxWidth()
               .combinedClickable(
@@ -1591,18 +1603,18 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster, onNotic
               enter = expandHorizontally(tween(STANDARD, easing = Ease)),
               exit = shrinkHorizontally(tween(QUICK, easing = Ease)),
             ) {
-              Box(Modifier.width(6.dp).heightIn(min = 56.dp).background(ext.tealAccent))
+              Box(Modifier.width(6.dp).heightIn(min = 56.dp).background(ext.monthAccent))
             }
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
               Text(
                 speaker?.name.orEmpty().ifBlank { context.str(R.string.lt_full, index + 1) },
-                color = Color(0xFF0B3B39),
+                color = Color(0xFF292929),
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
-              Box(Modifier.width(56.dp).height(3.dp).background(Color(0xFFAB7800)))
+              Box(Modifier.width(56.dp).height(3.dp).background(ext.monthLine))
               if (speaker?.showDescription == true && speaker.description.isNotBlank()) {
                 Text(
                   speaker!!.description,
@@ -1644,7 +1656,7 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster, onNotic
     }
     ModalBottomSheet(onDismissRequest = { editing = -1 }) {
       Column(
-        Modifier.padding(16.dp).navigationBarsPadding(),
+        Modifier.padding(16.dp).navigationBarsPadding().imePadding(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         Row(verticalAlignment = Alignment.CenterVertically,
@@ -1709,7 +1721,7 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster, onNotic
 }
 
 @Composable
-private fun TimelineTab(s: RemoteState, canOperate: Boolean, post: Poster) {
+private fun TimelineTab(s: RemoteState, canOperate: Boolean, pendingPosts: Int = 0, post: Poster) {
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
@@ -1805,7 +1817,7 @@ private fun TimelineTab(s: RemoteState, canOperate: Boolean, post: Poster) {
     }
     if (canOperate) {
       val step = guidedStep(context, s)
-      item { PrimaryAction(step.label, step.sub, step.enabled) { runGuided(context, s, post) } }
+      item { PrimaryAction(step.label, step.sub, step.enabled && pendingPosts == 0) { runGuided(context, s, post) } }
     }
     items(tl.schedule, key = { it.id }) { seg ->
       val active = seg.id == tl.activeItemId
@@ -2199,7 +2211,7 @@ private fun MediaTab(
             ),
         ) {
           Column {
-            Box(Modifier.fillMaxWidth().height(if (isTablet) 220.dp else 150.dp).background(Color.Black)) {
+            Box(Modifier.fillMaxWidth().height(if (isTablet) 220.dp else 112.dp).background(Color.Black)) {
               Crossfade(sel.key, animationSpec = tween(STANDARD, easing = Ease), label = "preview") { _ ->
                 MediaPreviewImage(host, sel)
               }
@@ -2296,7 +2308,7 @@ private fun MediaTab(
   Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
     OutlinedTextField(
       value = query, onValueChange = { query = it },
-      label = { Text(context.str(R.string.media_search)) }, singleLine = true,
+      label = { Text(context.str(R.string.media_search)) }, singleLine = true, shape = RoundedCornerShape(PanelRadius.button),
       leadingIcon = { Icon(Icons.Rounded.Search, null) },
       modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
     )
@@ -2310,7 +2322,7 @@ private fun MediaTab(
     }
     SectionTitle(context.str(R.string.media_songs))
     LazyColumn(
-      Modifier.heightIn(max = if (isTablet) 220.dp else 150.dp),
+      Modifier.heightIn(max = if (isTablet) 220.dp else 168.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       items(songs, key = { it.id + it.occurrence }) { song ->
@@ -2321,9 +2333,10 @@ private fun MediaTab(
           ) {
             Icon(Icons.Rounded.MusicNote, null, tint = ext.tealAccent)
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
               Text(
                 songLabel(context, song.number, song.title),
+                modifier = Modifier.fillMaxWidth(),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -2423,7 +2436,7 @@ private fun MediaTab(
   details?.let { item ->
     ModalBottomSheet(onDismissRequest = { details = null }) {
       Column(
-        Modifier.padding(16.dp).navigationBarsPadding(),
+        Modifier.padding(16.dp).navigationBarsPadding().imePadding(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Text(
@@ -2718,7 +2731,7 @@ private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
   details?.let { part ->
     ModalBottomSheet(onDismissRequest = { details = null }) {
       Column(
-        Modifier.padding(16.dp).navigationBarsPadding(),
+        Modifier.padding(16.dp).navigationBarsPadding().imePadding(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Text(part.section.uppercase(), style = MaterialTheme.typography.labelMedium)
@@ -2926,7 +2939,7 @@ private fun MoreTab(
       if (open) {
         ModalBottomSheet(onDismissRequest = { open = false }) {
           Column(
-            Modifier.padding(16.dp).navigationBarsPadding(),
+            Modifier.padding(16.dp).navigationBarsPadding().imePadding(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             Text(context.str(R.string.more_checklist_eyebrow), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)

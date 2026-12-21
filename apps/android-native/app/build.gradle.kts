@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -34,11 +35,11 @@ val mpBuildSource = buildEnv("MP_BUILD_SOURCE", "stable")
 
 // Assinatura de release FORA do repo: keystore.properties local (ignorado
 // pelo Git) ou variáveis de ambiente do CI. Sem secrets, o release usa a
-// chave DEBUG padrão do Android como fallback: instalável pra testar, mas
-// NÃO é o canal Alpha/oficial (outra assinatura; atualizar por cima de
-// build com chave diferente exige desinstalar uma vez). Com secrets, a
-// chave definitiva vence e o Alpha assinado não muda. Nunca gerar/guardar
-// chave no repo. Passo a passo do Andrey em KEYSTORE.md.
+// chave de TESTE estável versionada (test-signing.keystore, senha pública
+// "android"): mesma assinatura em todo CI/local, então atualiza por cima
+// sem desinstalar. É SÓ teste — qualquer um pode assinar com ela, por isso
+// NÃO é o canal Alpha/oficial. Com secrets, a chave definitiva do Andrey
+// vence. Chave definitiva nunca vai pro repo (KEYSTORE.md).
 val keystoreProps = Properties().apply {
   val f = rootProject.file("keystore.properties")
   if (f.exists()) f.inputStream().use { load(it) }
@@ -83,6 +84,19 @@ android {
   }
 
   signingConfigs {
+    // Assinatura de teste estável (ver comentário acima).
+    getByName("debug") {
+      // Chave versionada em base64 (texto); decodifica p/ build/ na configuração.
+      val ks = layout.buildDirectory.file("test-signing.keystore").get().asFile
+      if (!ks.exists()) {
+        ks.parentFile.mkdirs()
+        ks.writeBytes(Base64.getMimeDecoder().decode(rootProject.file("test-signing.keystore.b64").readText()))
+      }
+      storeFile = ks
+      storePassword = "android"
+      keyAlias = "meetingpanel-test"
+      keyPassword = "android"
+    }
     if (hasReleaseSigning) {
       create("release") {
         storeFile = file(releaseKeystorePath!!)
@@ -109,7 +123,7 @@ android {
         }
     }
     debug {
-      // Chave debug padrão do Android (sem arquivo no repo).
+      // Mesma chave de teste estável do release sem secrets.
       isMinifyEnabled = false
     }
   }
