@@ -10,6 +10,8 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
+import androidx.annotation.StringRes
+import com.example.R
 import com.example.core.DigestVerdict
 import com.example.core.UpdateOffer
 import com.example.core.isAllowedDownloadUrl
@@ -34,7 +36,7 @@ sealed interface InstallOutcome {
   /** Sessão enviada ao sistema; a confirmação é do Android (tela dele). */
   data object SentToSystem : InstallOutcome
 
-  data class Refused(val message: String) : InstallOutcome
+  data class Refused(@StringRes val messageRes: Int, val messageArg: String? = null) : InstallOutcome
 }
 
 fun isOnWifi(context: Context): Boolean {
@@ -78,11 +80,11 @@ class ApkInstaller(private val context: Context) {
     withContext(Dispatchers.IO) {
       if (offer.sha256Hex.isNullOrBlank()) {
         return@withContext InstallOutcome.Refused(
-          "O GitHub não publicou o resumo SHA-256 desta versão; atualização recusada."
+          R.string.update_no_sha256
         )
       }
       if (!isAllowedDownloadUrl(offer.downloadUrl)) {
-        return@withContext InstallOutcome.Refused("Endereço de download fora do GitHub; recusado.")
+        return@withContext InstallOutcome.Refused(R.string.update_bad_download_host)
       }
       val dir = File(context.cacheDir, "update").apply { mkdirs() }
       val downloaded = File(dir, if (offer.isZip) "update.zip" else "update.apk")
@@ -92,38 +94,36 @@ class ApkInstaller(private val context: Context) {
           DigestVerdict.Ok -> Unit
           DigestVerdict.MissingDigest ->
             return@withContext InstallOutcome.Refused(
-              "O GitHub não publicou o resumo SHA-256 desta versão; atualização recusada."
+              R.string.update_no_sha256
             )
           DigestVerdict.Mismatch ->
             return@withContext InstallOutcome.Refused(
-              "O arquivo baixado não confere com o SHA-256 publicado; recusado."
+              R.string.update_sha_mismatch
             )
         }
         val apk =
           if (offer.isZip) {
             extractApk(downloaded, File(dir, "update.apk"))
               ?: return@withContext InstallOutcome.Refused(
-                "O pacote Alpha não trouxe o APK esperado (${UpdateContract.APK_ASSET}); recusado."
+                R.string.update_alpha_no_apk,
+                UpdateContract.APK_ASSET,
               )
           } else {
             downloaded
           }
         verifyArchive(apk)?.let { return@withContext InstallOutcome.Refused(it) }
         if (!beforeCommit()) {
-          return@withContext InstallOutcome.Refused(
-            "Atualização pausada: a reunião começou (ou não deu pra confirmar). " +
-              "Ela fica disponível na aba Mais quando terminar."
-          )
+          return@withContext InstallOutcome.Refused(R.string.update_paused_meeting_started)
         }
         installViaPackageInstaller(apk)
         InstallOutcome.SentToSystem
       } catch (e: CancellationException) {
         throw e
       } catch (_: IOException) {
-        InstallOutcome.Refused("Falha ao baixar a atualização. Confira a internet e tente de novo.")
+        InstallOutcome.Refused(R.string.update_download_failed)
       } catch (_: Exception) {
         // PackageInstaller/Security/etc.: recusa tratada, nunca crash.
-        InstallOutcome.Refused("Não foi possível preparar a instalação. Tente de novo.")
+        InstallOutcome.Refused(R.string.update_install_prepare_failed)
       } finally {
         // O APK já foi copiado pra sessão do sistema; não guardar cópia.
         downloaded.delete()
@@ -217,7 +217,7 @@ class ApkInstaller(private val context: Context) {
    * não é downgrade e a assinatura bate com a instalada (API 28+).
    * Retorna a mensagem de recusa ou null se estiver tudo certo.
    */
-  private fun verifyArchive(apk: File): String? {
+  private fun verifyArchive(apk: File): Int? {
     val pm = context.packageManager
     val flags =
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -227,21 +227,20 @@ class ApkInstaller(private val context: Context) {
       }
     val archive: PackageInfo =
       pm.getPackageArchiveInfo(apk.absolutePath, flags)
-        ?: return "O arquivo baixado não é um APK válido; recusado."
+        ?: return R.string.update_invalid_apk
     if (archive.packageName != context.packageName) {
-      return "O APK baixado é de outro app; recusado."
+      return R.string.update_other_app_apk
     }
     val installed =
       runCatching { pm.getPackageInfo(context.packageName, flags) }.getOrNull()
-        ?: return "Não deu pra conferir a versão instalada; recusado."
+        ?: return R.string.update_installed_version_unknown
     if (archive.longVersionCodeCompat() < installed.longVersionCodeCompat()) {
-      return "Esta versão é mais antiga que a instalada (downgrade não é permitido pelo Android). " +
-        "A atualização aparece quando sair uma versão mais nova."
+      return R.string.update_downgrade
     }
     val archiveCerts = archive.signingCertDigests()
     val installedCerts = installed.signingCertDigests()
     if (archiveCerts.isEmpty() || installedCerts.isEmpty() || archiveCerts != installedCerts) {
-      return "A assinatura do APK não confere com a do app instalado; recusado."
+      return R.string.update_signature_mismatch
     }
     return null
   }

@@ -68,6 +68,12 @@ interface DevicePrefsRepository {
     get() = flowOf("system")
 
   suspend fun setThemeChoice(choice: String) = Unit
+
+  /** Idioma do app: "system" | "pt" | "en" (persistido no aparelho). */
+  val languageChoice: Flow<String>
+    get() = flowOf("system")
+
+  suspend fun setLanguageChoice(choice: String) = Unit
 }
 
 /**
@@ -89,6 +95,7 @@ class DeviceStorage(private val context: Context) : DevicePrefsRepository {
     val DISMISSED_UPDATE = stringPreferencesKey("dismissed_update_v1")
     val LAST_UPDATE_CHECK = longPreferencesKey("last_update_check_v1")
     val THEME_CHOICE = stringPreferencesKey("theme_choice_v1")
+    val LANGUAGE_CHOICE = stringPreferencesKey("language_choice_v1")
   }
 
   override val savedPcs: Flow<List<SavedPc>> =
@@ -221,6 +228,16 @@ class DeviceStorage(private val context: Context) : DevicePrefsRepository {
   override suspend fun setThemeChoice(choice: String) {
     if (choice !in setOf("system", "light", "dark")) return
     context.meetingPanelDataStore.edit { prefs -> prefs[Keys.THEME_CHOICE] = choice }
+  }
+
+  override val languageChoice: Flow<String> =
+    context.meetingPanelDataStore.data.map { prefs ->
+      prefs[Keys.LANGUAGE_CHOICE]?.takeIf { it in setOf("system", "pt", "en") } ?: "system"
+    }
+
+  override suspend fun setLanguageChoice(choice: String) {
+    if (choice !in setOf("system", "pt", "en")) return
+    context.meetingPanelDataStore.edit { prefs -> prefs[Keys.LANGUAGE_CHOICE] = choice }
   }
 
   companion object {

@@ -12,6 +12,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
+import com.example.ui.withStoredAppLanguage
 import com.example.R
 import com.example.data.DeviceStorage
 import com.example.network.ServerProbe
@@ -28,6 +29,11 @@ import kotlinx.coroutines.launch
  * Abre diretamente o último PC salvo validado na rede local, sem armazenar tokens.
  */
 class SalaoTileService : TileService() {
+  override fun attachBaseContext(newBase: android.content.Context) {
+    // Notificação/tile no idioma escolhido no app, não só o do sistema.
+    super.attachBaseContext(newBase.withStoredAppLanguage())
+  }
+
 
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

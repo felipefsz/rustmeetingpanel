@@ -103,6 +103,8 @@ fun ConnectionScreen(
   onSelectTab: (HomeTab) -> Unit = {},
   onRefreshPreflightClick: () -> Unit = {},
   onToggleBiometricLock: (Boolean) -> Unit = {},
+  languageChoice: String = "system",
+  onSelectLanguage: (String) -> Unit = {},
 ) {
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
@@ -165,6 +167,9 @@ fun ConnectionScreen(
           onHelpClick()
         },
       )
+
+      // Idioma do app (antes do pareamento também): pílula glass, aplica na hora.
+      LanguageSelector(languageChoice, onSelectLanguage)
 
       if (!isTwoPane) {
         HomeTabSwitcher(

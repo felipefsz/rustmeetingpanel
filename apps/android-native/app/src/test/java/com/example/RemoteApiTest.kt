@@ -211,7 +211,7 @@ class RemoteApiTest {
     } catch (e: RemoteApiException) {
       assertEquals(401, e.status)
       assertTrue(e.isUnauthorized)
-      assertTrue(e.message!!.contains("Pareie de novo"))
+      assertEquals(com.example.R.string.err_session_or_permission, e.messageRes)
     }
   }
 

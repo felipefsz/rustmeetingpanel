@@ -15,6 +15,20 @@ enum class PacingKind { UNKNOWN, NOT_STARTED, ON_TIME, EARLY, ATTENTION, CRITICA
 
 data class PacingInfo(val text: String, val kind: PacingKind)
 
+/** Textos do selo de ritmo/automação: UI injeta os do strings.xml (PT/EN);
+ *  default PT mantém a lógica pura testável em JVM sem Android. */
+data class PacingTexts(
+  val disabled: String = "Desativada",
+  val autoDisabled: String = "Ritmo automático desativado",
+  val notStarted: String = "Não iniciada",
+  val unknown: String = "Ritmo indeterminado",
+  val late: (String) -> String = { "Atrasada $it" },
+  val early: (String) -> String = { "Adiantada $it" },
+  val onTime: String = "No ritmo",
+  val pendingCover: String = "A seguir automático: capa",
+  val pendingPrepare: (String) -> String = { "A seguir automático: preparar $it" },
+)
+
 private fun pacingOffset(seconds: Int): String {
   val amount = kotlin.math.abs(seconds)
   val value = if (amount >= 60) "%d:%02d".format(amount / 60, amount % 60) else "${amount}s"
@@ -26,14 +40,14 @@ private fun pacingOffset(seconds: Int): String {
  * localmente desde o último state (relógio monotônico na UI), p/ o selo
  * andar entre SSEs sem depender do relógio do celular.
  */
-fun pacingInfo(s: RemoteState, segmentExtraSeconds: Int = 0): PacingInfo? {
+fun pacingInfo(s: RemoteState, segmentExtraSeconds: Int = 0, texts: PacingTexts = PacingTexts()): PacingInfo? {
   val tl = s.timeline
   if (tl.phase.isEmpty() && tl.schedule.isEmpty()) return null // só-ver: sem timeline
-  if (!s.settings.timelineEnabled) return PacingInfo("Desativada", PacingKind.DISABLED)
+  if (!s.settings.timelineEnabled) return PacingInfo(texts.disabled, PacingKind.DISABLED)
   if (!s.settings.timelineAutomatic)
-    return PacingInfo("Ritmo automático desativado", PacingKind.DISABLED)
+    return PacingInfo(texts.autoDisabled, PacingKind.DISABLED)
   val hasSession = tl.sessionId.isNotBlank() && tl.phase.isNotEmpty() && tl.phase != "idle"
-  if (!hasSession) return PacingInfo("Não iniciada", PacingKind.NOT_STARTED)
+  if (!hasSession) return PacingInfo(texts.notStarted, PacingKind.NOT_STARTED)
   fun durationOf(seg: RemoteTimelineSegment?): Int =
     when (seg?.id) {
       "pre-meeting-timer" -> s.settings.timelineOpeningSeconds.takeIf { it > 0 } ?: 300
@@ -63,28 +77,28 @@ fun pacingInfo(s: RemoteState, segmentExtraSeconds: Int = 0): PacingInfo? {
   val canPace =
     (known || (tl.phase == "ready" && planned > 0)) &&
       s.settings.timelineUnknownPolicy == "exclude" && tl.unknownSegmentCount == 0
-  if (!canPace) return PacingInfo("Ritmo indeterminado", PacingKind.UNKNOWN)
+  if (!canPace) return PacingInfo(texts.unknown, PacingKind.UNKNOWN)
   return when {
     delta > tolerance ->
       PacingInfo(
-        "Atrasada " + pacingOffset(delta),
+        texts.late(pacingOffset(delta)),
         if (delta > warning) PacingKind.CRITICAL else PacingKind.ATTENTION,
       )
-    delta < -tolerance -> PacingInfo("Adiantada " + pacingOffset(delta), PacingKind.EARLY)
-    else -> PacingInfo("No ritmo", PacingKind.ON_TIME)
+    delta < -tolerance -> PacingInfo(texts.early(pacingOffset(delta)), PacingKind.EARLY)
+    else -> PacingInfo(texts.onTime, PacingKind.ON_TIME)
   }
 }
 
 /** Automação pendente (pendingAutomation do web): capa ou preparar parte. */
 data class PendingAutomation(val kind: String, val label: String)
 
-fun pendingAutomation(s: RemoteState): PendingAutomation? {
+fun pendingAutomation(s: RemoteState, texts: PacingTexts = PacingTexts()): PendingAutomation? {
   if (s.timeline.pendingCoverAt.isNotBlank())
-    return PendingAutomation("cover", "A seguir automático: capa")
+    return PendingAutomation("cover", texts.pendingCover)
   val prepareId = s.timeline.pendingPartId.trim()
   if (prepareId.isEmpty()) return null
   val title = s.meeting?.program?.firstOrNull { it.id == prepareId }?.title ?: prepareId
-  return PendingAutomation("prepare", "A seguir automático: preparar $title")
+  return PendingAutomation("prepare", texts.pendingPrepare(title))
 }
 
 // ---- Lower thirds: lote + layout ------------------------------------------

@@ -109,7 +109,7 @@ fun FloatingTopBar(
   subtitle: String,
   modifier: Modifier = Modifier,
   onBack: (() -> Unit)? = null,
-  backContentDescription: String = "Voltar",
+  backContentDescription: String? = null,
   reduceTransparency: Boolean = false,
   titleColor: Color = Color.Unspecified,
   trailing: @Composable (() -> Unit)? = null,
@@ -121,7 +121,12 @@ fun FloatingTopBar(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     if (onBack != null) {
-      FloatingBackButton(onBack, backContentDescription, reduceTransparency = reduceTransparency)
+      FloatingBackButton(
+        onBack,
+        backContentDescription
+          ?: androidx.compose.ui.res.stringResource(com.example.R.string.nav_back_cd),
+        reduceTransparency = reduceTransparency,
+      )
     }
     Surface(
       modifier = Modifier.weight(1f),

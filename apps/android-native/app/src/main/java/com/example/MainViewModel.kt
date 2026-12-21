@@ -104,6 +104,8 @@ data class MainUiState(
   val liveNotificationEnabled: Boolean = false,
   /** Tema do aparelho: "system" | "light" | "dark" (persistido, sincroniza c/ /remote). */
   val themeChoice: String = "",
+  /** Idioma do app: null = ainda carregando do disco (splash segura). */
+  val languageChoice: String? = null,
   val activeHomeTab: HomeTab = HomeTab.CONNECTION,
   val preflightState: PreflightUiState = PreflightUiState.Idle,
 ) {
@@ -205,6 +207,19 @@ class MainViewModel(
         _uiState.update { it.copy(themeChoice = choice) }
       }
     }
+
+    viewModelScope.launch {
+      // Falha de leitura não pode travar a splash: cai p/ sistema.
+      runCatching {
+        prefs.languageChoice.collect { choice ->
+          _uiState.update { it.copy(languageChoice = choice) }
+        }
+      }.onFailure {
+        _uiState.update { state ->
+          if (state.languageChoice == null) state.copy(languageChoice = "system") else state
+        }
+      }
+    }
   }
 
   fun onTargetInputChange(value: String) {
@@ -268,6 +283,13 @@ class MainViewModel(
 
   fun setLiveNotificationEnabled(enabled: Boolean) {
     viewModelScope.launch { prefs.setLiveNotificationEnabled(enabled) }
+  }
+
+  fun setLanguageChoice(choice: String) {
+    if (choice !in setOf("system", "pt", "en")) return
+    // Aplica na hora (recompõe localizado); persiste em seguida.
+    _uiState.update { it.copy(languageChoice = choice) }
+    viewModelScope.launch { prefs.setLanguageChoice(choice) }
   }
 
   fun setThemeChoice(choice: String) {

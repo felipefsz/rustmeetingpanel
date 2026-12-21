@@ -91,7 +91,7 @@ object LiveTimerParser {
     coerceInputValues = true
   }
 
-  fun parseStateJson(rawJson: String): LiveTimerSnapshot? =
+  fun parseStateJson(rawJson: String, coverLabel: String = "Capa"): LiveTimerSnapshot? =
     runCatching {
       val parsed = json.decodeFromString<RawStatePayload>(rawJson)
       val timer = parsed.timer ?: return@runCatching null
@@ -102,7 +102,7 @@ object LiveTimerParser {
             overlay.activePartId.isNotBlank() ->
               parsed.meeting?.program?.firstOrNull { it.id == overlay.activePartId }?.title.orEmpty()
                 .ifBlank { overlay.mode }
-            overlay.mode == "cover" -> "Capa"
+            overlay.mode == "cover" -> coverLabel
             overlay.mode.isNotBlank() -> overlay.mode
             else -> ""
           }

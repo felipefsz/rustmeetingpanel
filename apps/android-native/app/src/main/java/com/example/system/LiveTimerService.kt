@@ -14,6 +14,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.example.MainActivity
+import com.example.ui.withStoredAppLanguage
 import com.example.R
 import com.example.data.DeviceStorage
 import com.example.network.AndroidSessionCookieStore
@@ -43,6 +44,11 @@ import okhttp3.RequestBody.Companion.toRequestBody
  *   omite os botões de comando para nunca exibir botão que falha.
  */
 class LiveTimerService : Service() {
+  override fun attachBaseContext(newBase: android.content.Context) {
+    // Notificação/tile no idioma escolhido no app, não só o do sistema.
+    super.attachBaseContext(newBase.withStoredAppLanguage())
+  }
+
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val cookieStore = AndroidSessionCookieStore()
@@ -220,7 +226,7 @@ class LiveTimerService : Service() {
           return
         }
         if (resp.isSuccessful) {
-          val snap = LiveTimerParser.parseStateJson(resp.body?.string().orEmpty())
+          val snap = LiveTimerParser.parseStateJson(resp.body?.string().orEmpty(), getString(R.string.home_cover))
           if (snap != null) {
             lastSnapshot = snap
           }
@@ -259,7 +265,7 @@ class LiveTimerService : Service() {
           when {
             line.isEmpty() -> {
               if (eventName == "state" && dataBuilder.isNotEmpty()) {
-                val snap = LiveTimerParser.parseStateJson(dataBuilder.toString())
+                val snap = LiveTimerParser.parseStateJson(dataBuilder.toString(), getString(R.string.home_cover))
                 if (snap != null) {
                   lastSnapshot = snap
                   updateNotification(snap)
@@ -310,7 +316,7 @@ class LiveTimerService : Service() {
             updateNotification(lastSnapshot)
           }
           200 -> {
-            val snap = LiveTimerParser.parseStateJson(resp.body?.string().orEmpty())
+            val snap = LiveTimerParser.parseStateJson(resp.body?.string().orEmpty(), getString(R.string.home_cover))
             if (snap != null) {
               lastSnapshot = snap
               updateNotification(snap)

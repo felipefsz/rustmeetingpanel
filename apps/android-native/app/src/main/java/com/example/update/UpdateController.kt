@@ -1,7 +1,9 @@
 package com.example.update
 
 import android.content.Context
+import androidx.annotation.StringRes
 import com.example.BuildConfig
+import com.example.R
 import com.example.core.InstalledBuild
 import com.example.core.UpdateChannel
 import com.example.core.UpdateOffer
@@ -23,13 +25,16 @@ data class UpdateUiState(
   val reduceTransparency: Boolean = false,
   val checking: Boolean = false,
   val offer: UpdateOffer? = null,
-  /** Mensagem normal do canal ("já está na mais recente", "nada aqui ainda"). */
-  val statusMessage: String? = null,
-  val errorMessage: String? = null,
+  /** Mensagem normal do canal ("já está na mais recente", "nada aqui ainda").
+   *  Resolvida na UI no idioma do app. */
+  @StringRes val statusMessageRes: Int? = null,
+  @StringRes val errorMessageRes: Int? = null,
+  val errorMessageArg: String? = null,
   val downloading: Boolean = false,
   val downloadPercent: Int? = null,
   val dismissedIdentity: String = "",
-  val lastInstallResult: String? = null,
+  @StringRes val lastInstallResultRes: Int? = null,
+  val lastInstallResultArg: String? = null,
   /** Android ainda não permite instalar apps deste app (botão p/ configurações). */
   val needsInstallPermission: Boolean = false,
 ) {
@@ -97,13 +102,16 @@ class UpdateController(
         }
       }
     UpdateInstallReceiver.consumeLastResult(context)?.let { (status, message) ->
-      val text =
-        if (status == android.content.pm.PackageInstaller.STATUS_SUCCESS) {
-          "Atualização instalada."
-        } else {
-          "A instalação não foi concluída${if (message.isNotBlank()) ": $message" else "."}"
+      if (status == android.content.pm.PackageInstaller.STATUS_SUCCESS) {
+        _state.update { it.copy(lastInstallResultRes = R.string.update_installed_ok) }
+      } else {
+        _state.update {
+          it.copy(
+            lastInstallResultRes = R.string.update_install_incomplete,
+            lastInstallResultArg = if (message.isNotBlank()) ": $message" else ".",
+          )
         }
-      _state.update { it.copy(lastInstallResult = text) }
+      }
     }
   }
 
@@ -114,8 +122,8 @@ class UpdateController(
       it.copy(
         channel = channel,
         offer = null,
-        statusMessage = null,
-        errorMessage = null,
+        statusMessageRes = null,
+        errorMessageRes = null,
         checking = false,
       )
     }
@@ -163,7 +171,7 @@ class UpdateController(
     if (checkJob?.isActive == true) return
     val channel = _state.value.channel
     val generation = channelGeneration
-    _state.update { it.copy(checking = true, errorMessage = null) }
+    _state.update { it.copy(checking = true, errorMessageRes = null) }
     checkJob =
       scope.launch {
         try {
@@ -172,11 +180,11 @@ class UpdateController(
           if (generation != channelGeneration) return@launch
           when (result) {
             is UpdateCheckResult.Available ->
-              _state.update { it.copy(offer = result.offer, statusMessage = null) }
+              _state.update { it.copy(offer = result.offer, statusMessageRes = null) }
             is UpdateCheckResult.Empty ->
-              _state.update { it.copy(offer = null, statusMessage = result.message) }
+              _state.update { it.copy(offer = null, statusMessageRes = result.messageRes) }
             is UpdateCheckResult.Failed ->
-              _state.update { it.copy(errorMessage = result.message) }
+              _state.update { it.copy(errorMessageRes = result.messageRes) }
           }
           prefs.setLastUpdateCheckEpochMs(System.currentTimeMillis())
         } catch (e: CancellationException) {
@@ -184,7 +192,7 @@ class UpdateController(
         } catch (_: Exception) {
           if (generation == channelGeneration) {
             _state.update {
-              it.copy(errorMessage = "Não foi possível verificar agora. Tente de novo.")
+              it.copy(errorMessageRes = R.string.update_check_failed)
             }
           }
         } finally {
@@ -210,8 +218,7 @@ class UpdateController(
     if (!canInstallNow(meetingActive)) {
       _state.update {
         it.copy(
-          errorMessage =
-            "Atualização pausada durante a reunião. Ela fica disponível aqui na aba Mais quando terminar."
+          errorMessageRes = R.string.update_paused_meeting
         )
       }
       return
@@ -219,8 +226,7 @@ class UpdateController(
     if (_state.value.wifiOnly && !isOnWifi(context)) {
       _state.update {
         it.copy(
-          errorMessage =
-            "Download só no Wi-Fi está ligado e este aparelho não está no Wi-Fi. Conecte ou desligue a opção abaixo."
+          errorMessageRes = R.string.update_wifi_only_blocked
         )
       }
       return
@@ -229,14 +235,13 @@ class UpdateController(
       _state.update {
         it.copy(
           needsInstallPermission = true,
-          errorMessage =
-            "Permita instalar apps do Meeting Panel nas configurações do Android para atualizar por aqui."
+          errorMessageRes = R.string.update_install_permission
         )
       }
       return
     }
     val generation = channelGeneration
-    _state.update { it.copy(downloading = true, downloadPercent = 0, errorMessage = null) }
+    _state.update { it.copy(downloading = true, downloadPercent = 0, errorMessageRes = null) }
     installJob =
       scope.launch {
         try {
@@ -257,16 +262,16 @@ class UpdateController(
           when (outcome) {
             InstallOutcome.SentToSystem ->
               _state.update {
-                it.copy(statusMessage = "Confirme a instalação na tela do Android.")
+                it.copy(statusMessageRes = R.string.update_confirm_install)
               }
             is InstallOutcome.Refused ->
-              _state.update { it.copy(errorMessage = outcome.message) }
+              _state.update { it.copy(errorMessageRes = outcome.messageRes, errorMessageArg = outcome.messageArg) }
           }
         } catch (e: CancellationException) {
           throw e
         } catch (_: Exception) {
           _state.update {
-            it.copy(errorMessage = "Não foi possível baixar/instalar agora. Tente de novo.")
+            it.copy(errorMessageRes = R.string.update_download_install_failed)
           }
         } finally {
           _state.update { it.copy(downloading = false, downloadPercent = null) }

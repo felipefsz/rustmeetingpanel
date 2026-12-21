@@ -15,12 +15,31 @@ import org.json.JSONObject
  * /api/media (auth.rs is_operate_api); settings/upload/update seguem só-PC.
  */
 
+internal val PT_BR: Locale = Locale.forLanguageTag("pt-BR")
+
 // ---- semana ISO (isoWeekOfRemote) ----
+
+/** Textos de semana/marcas: UI injeta os do strings.xml (PT/EN) + locale;
+ *  defaults PT mantêm a lógica pura testável em JVM sem Android. */
+data class CalendarTexts(
+  val weekLabel: (Int, Int, String, String) -> String = { w, y, a, b ->
+    "Semana $w de $y · de $a a $b"
+  },
+  val memorial: (String) -> String = { "Celebração · $it · sem reunião" },
+  val convention: (String, String) -> String = { a, b ->
+    "Congresso · $a → $b · sem reunião local"
+  },
+  val assemblyNamed: (String, String) -> String = { name, date ->
+    "Assembleia $name · $date · sem reunião local"
+  },
+  val assembly: (String) -> String = { "Assembleia · $it · sem reunião local" },
+  val visitWeek: (String) -> String = { "Visita do viajante · semana de $it" },
+)
 
 data class WeekIdentity(val year: Int, val week: Int, val monday: LocalDate) {
   val sunday: LocalDate get() = monday.plusDays(6)
-  fun label(): String =
-    "Semana $week de $year · de ${dateLabel(monday)} a ${dateLabel(sunday)}"
+  fun label(texts: CalendarTexts = CalendarTexts(), locale: Locale = PT_BR): String =
+    texts.weekLabel(week, year, dateLabel(monday, locale), dateLabel(sunday, locale))
 }
 
 fun isoWeekOf(date: LocalDate): WeekIdentity {
@@ -46,11 +65,13 @@ fun mondayOf(year: Int, week: Int): LocalDate? {
 fun weekIdentity(year: Int, week: Int): WeekIdentity? =
   mondayOf(year, week)?.let { WeekIdentity(year, week, it) }
 
-private val PT_BR: Locale = Locale.forLanguageTag("pt-BR")
-private val DATE_LABEL: DateTimeFormatter =
-  DateTimeFormatter.ofPattern("EEE d 'de' MMM 'de' yyyy", PT_BR)
-
-fun dateLabel(date: LocalDate): String = date.format(DATE_LABEL)
+/** "seg. 14 de dez. de 2026" (PT) / "Mon, Dec 14, 2026" (EN) conforme o app. */
+fun dateLabel(date: LocalDate, locale: Locale = PT_BR): String =
+  if (locale.language == "pt") {
+    date.format(DateTimeFormatter.ofPattern("EEE d 'de' MMM 'de' yyyy", locale))
+  } else {
+    date.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", locale))
+  }
 
 fun parseIsoDate(value: String?): LocalDate? =
   value?.trim()?.takeIf { it.matches(Regex("""\d{4}-\d{2}-\d{2}""")) }
@@ -78,6 +99,8 @@ fun calendarMarks(
   settings: RemoteSettings,
   visitWeek: String,
   today: LocalDate = LocalDate.now(),
+  texts: CalendarTexts = CalendarTexts(),
+  locale: Locale = PT_BR,
 ): List<CalendarMark> {
   val marks = mutableListOf<CalendarMark>()
   fun push(kind: String, date: LocalDate?, end: LocalDate?, label: String) {
@@ -87,7 +110,7 @@ fun calendarMarks(
   val memorialFromCal = parseIsoDate(cal?.str("memorialDate"))
   val memorial = memorialFromCal ?: parseIsoDate(settings.memorialDate)
   if (memorial != null && (memorialFromCal != null || !memorial.isBefore(today))) {
-    push("memorial", memorial, memorial, "Celebração · ${dateLabel(memorial)} · sem reunião")
+    push("memorial", memorial, memorial, texts.memorial(dateLabel(memorial, locale)))
   }
   val seen = mutableSetOf<String>()
   cal?.objects("events").orEmpty().forEach { event ->
@@ -102,15 +125,16 @@ fun calendarMarks(
     when (kind) {
       "convention" -> {
         val e = end ?: date.plusDays(2)
-        push(kind, date, e, "Congresso · ${dateLabel(date)} → ${dateLabel(e)} · sem reunião local")
+        push(kind, date, e, texts.convention(dateLabel(date, locale), dateLabel(e, locale)))
       }
       "assembly" -> push(
         kind, date, end,
-        ("Assembleia " + event.str("label")).trim() + " · ${dateLabel(date)} · sem reunião local",
+        if (event.str("label").isBlank()) texts.assembly(dateLabel(date, locale))
+        else texts.assemblyNamed(event.str("label"), dateLabel(date, locale)),
       )
       else -> push(
         kind, date, end,
-        listOf(event.str("label").ifBlank { event.str("kind") }, dateLabel(date))
+        listOf(event.str("label").ifBlank { event.str("kind") }, dateLabel(date, locale))
           .filter { it.isNotBlank() }.joinToString(" · "),
       )
     }
@@ -119,12 +143,12 @@ fun calendarMarks(
     val end = date.plusDays(2)
     if ("convention:$date" !in seen && !end.isBefore(today)) {
       push("convention", date, end,
-        "Congresso · ${dateLabel(date)} → ${dateLabel(end)} · sem reunião local")
+        texts.convention(dateLabel(date, locale), dateLabel(end, locale)))
     }
   }
   parseIsoDate(settings.assemblyDate)?.let { date ->
     if ("assembly:$date" !in seen && !date.isBefore(today)) {
-      push("assembly", date, date, "Assembleia · ${dateLabel(date)} · sem reunião local")
+      push("assembly", date, date, texts.assembly(dateLabel(date, locale)))
     }
   }
   val visit = settings.circuitVisitWeek.ifBlank { visitWeek }
@@ -132,7 +156,7 @@ fun calendarMarks(
     val monday = mondayOf(m.groupValues[1].toInt(), m.groupValues[2].toInt())
     if (monday != null && !monday.plusDays(6).isBefore(today)) {
       push("visit", monday, monday.plusDays(6),
-        "Visita do viajante · semana de ${dateLabel(monday)}")
+        texts.visitWeek(dateLabel(monday, locale)))
     }
   }
   return marks
@@ -251,9 +275,9 @@ fun mediaDeleteBody(item: RemoteMediaItem): JSONObject =
   JSONObject().put("action", "delete").put("id", item.id)
 
 /** Grupo da visão geral (mediaGroupOf). */
-fun mediaGroupOf(item: RemoteMediaItem): String =
+fun mediaGroupOf(item: RemoteMediaItem, mediaFallback: String = "Mídias"): String =
   item.raw.str("groupTitle").ifBlank { item.raw.str("sectionTitle") }
-    .ifBlank { item.partTitle }.ifBlank { "Mídias" }
+    .ifBlank { item.partTitle }.ifBlank { mediaFallback }
 
 /** Seleção pós-save segue a cópia (sourceId), senão id, senão URL. */
 fun findSavedMedia(

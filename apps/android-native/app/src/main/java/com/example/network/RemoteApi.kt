@@ -1,6 +1,8 @@
 package com.example.network
 
 import android.webkit.CookieManager
+import androidx.annotation.StringRes
+import com.example.R
 import com.example.core.RemoteSession
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -28,12 +30,16 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
-/** Falha de rede/HTTP do servidor do PC. [status] 0 = sem resposta (rede). */
+/** Falha de rede/HTTP do servidor do PC. [status] 0 = sem resposta (rede).
+ *  Mensagem do app via [messageRes] (UI resolve no idioma escolhido);
+ *  [message] cru só quando veio do PC (texto do servidor). */
 class RemoteApiException(
   val status: Int,
   val errorCode: String = "",
   message: String,
   cause: Throwable? = null,
+  @StringRes val messageRes: Int = 0,
+  val messageArg: Any? = null,
 ) : IOException(message, cause) {
   val isUnauthorized: Boolean
     get() = status == 401 || status == 403
@@ -140,12 +146,12 @@ class RemoteApi(
   suspend fun claimPair(
     host: String,
     token: String,
-    deviceName: String = "Celular",
+    deviceName: String = "",
   ): Result<RemoteSession> {
     val body =
       JSONObject()
         .put("token", token.trim())
-        .put("deviceName", deviceName.trim().ifEmpty { "Celular" })
+        .put("deviceName", deviceName.trim().ifEmpty { "Phone" })
     return runCatching {
       val (response, setCookies) = execute(host, "/api/pair/claim", body, sendCookie = false)
       val json = response.body ?: JSONObject()
@@ -180,7 +186,8 @@ class RemoteApi(
           throw RemoteApiException(
             0,
             "cookie",
-            "Pareamento não gravou a sessão neste aparelho. Gere um novo QR no PC e tente de novo.",
+            "pairing cookie not saved",
+            messageRes = R.string.err_pairing_cookie,
           )
         }
       }
@@ -417,16 +424,24 @@ class RemoteApi(
   }
 
   private fun errorFrom(status: Int, json: JSONObject): RemoteApiException {
-    val message =
-      json.optString("error").ifEmpty { json.optString("message") }
-        .ifEmpty {
-          when (status) {
-            401, 403 -> "Sessão expirada ou sem permissão. Pareie de novo pelo QR no PC."
-            429 -> "Muitas tentativas. Aguarde um minuto e tente de novo."
-            else -> "O PC respondeu HTTP $status."
-          }
-        }
-    return RemoteApiException(status, json.optString("errorCode"), message)
+    // Texto do servidor vence; sem texto, mensagem do app no idioma dele.
+    val serverMessage = json.optString("error").ifEmpty { json.optString("message") }
+    if (serverMessage.isNotEmpty()) {
+      return RemoteApiException(status, json.optString("errorCode"), serverMessage)
+    }
+    val res =
+      when (status) {
+        401, 403 -> R.string.err_session_or_permission
+        429 -> R.string.err_too_many_attempts
+        else -> R.string.err_pc_http
+      }
+    return RemoteApiException(
+      status,
+      json.optString("errorCode"),
+      "HTTP $status",
+      messageRes = res,
+      messageArg = if (res == R.string.err_pc_http) status else null,
+    )
   }
 
   private fun Throwable.asRemoteApiException(): RemoteApiException =
@@ -434,13 +449,20 @@ class RemoteApi(
       is RemoteApiException -> this
       is CancellationException -> throw this
       is IllegalArgumentException ->
-        RemoteApiException(0, "badHost", message ?: "Endereço inválido.", this)
+        RemoteApiException(
+          0,
+          "badHost",
+          message ?: "invalid address",
+          this,
+          messageRes = R.string.err_invalid_address,
+        )
       else ->
         RemoteApiException(
           0,
           "network",
-          "Não foi possível falar com o PC. Confira o Wi-Fi e se o Meeting Panel está aberto.",
+          "PC unreachable",
           this,
+          messageRes = R.string.err_pc_unreachable,
         )
     }
 

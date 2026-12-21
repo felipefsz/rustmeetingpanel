@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -80,6 +81,7 @@ import com.example.core.weekLoadIsLive
 import com.example.network.RemoteApi
 import com.example.network.RemoteApiException
 import com.example.network.RemoteResponse
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.example.R
 import com.example.ui.shell.FloatingBackButton
@@ -113,8 +115,13 @@ private fun SheetHead(eyebrow: String, title: String, onBack: (() -> Unit)? = nu
     // Voltar redondo flutuante estilo Instagram nas sheets internas.
     if (onBack != null) FloatingBackButton(onBack, stringResource(R.string.nav_back_cd))
     Column {
-      Text(eyebrow, style = MaterialTheme.typography.labelMedium,
-        color = ext.tealAccent, fontWeight = FontWeight.Bold)
+      Text(
+        eyebrow,
+        style = MaterialTheme.typography.labelMedium,
+        color = ext.tealAccent,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.8.sp,
+      )
       Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     }
   }
@@ -152,7 +159,18 @@ private fun NoteCard(text: String, warn: Boolean = false) {
     border = BorderStroke(1.dp, ext.hairline),
     modifier = Modifier.fillMaxWidth(),
   ) {
-    Text(text, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+    Row(Modifier.heightIn(min = 48.dp)) {
+      // Barra de acento da seção (vinho = atenção, teal = nota).
+      Box(
+        Modifier.width(3.dp).fillMaxHeight()
+          .background(if (warn) ext.wine else ext.tealAccent)
+      )
+      Text(
+        text,
+        Modifier.padding(12.dp),
+        style = MaterialTheme.typography.bodySmall,
+      )
+    }
   }
 }
 
@@ -169,6 +187,7 @@ fun WeekSheet(
   onNotice: (String) -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
   val scope = rememberCoroutineScope()
   val today = remember { LocalDate.now() }
@@ -187,10 +206,10 @@ fun WeekSheet(
 
   LaunchedEffect(host) {
     // Marcas manuais já valem sem rede; /api/calendar completa (hub).
-    marks = calendarMarks(null, s.settings, s.visitWeek, today)
+    marks = calendarMarks(null, s.settings, s.visitWeek, today, context.calendarTexts(), appLocale(context))
     if (!preview) {
       RemoteApi().fetchJson(host, "/api/calendar").onSuccess { json ->
-        marks = calendarMarks(json, s.settings, s.visitWeek, today)
+        marks = calendarMarks(json, s.settings, s.visitWeek, today, context.calendarTexts(), appLocale(context))
       }
     }
   }
@@ -213,8 +232,8 @@ fun WeekSheet(
           busy = false
           val labels = specialMarksInWeek(marks, id).map { it.label }.distinct()
           onNotice(
-            if (labels.isEmpty()) "Programa atualizado."
-            else "Programa atualizado. " + labels.joinToString(" · "))
+            if (labels.isEmpty()) context.str(R.string.home_program_updated)
+            else context.str(R.string.week_program_updated_note) + labels.joinToString(" · "))
           onDismiss()
         }
         .onFailure { e ->
@@ -223,7 +242,7 @@ fun WeekSheet(
           if (e is RemoteApiException && e.errorCode == "liveMeeting" && !confirmLive) {
             confirm = Triple(id, specialMarksInWeek(marks, id), true)
           } else {
-            error = e.message ?: "Não foi possível carregar a semana."
+            error = e.userMessage(context, R.string.week_load_failed)
           }
         }
     }
@@ -235,33 +254,37 @@ fun WeekSheet(
         .padding(bottom = 16.dp).verticalScroll(rememberScrollState()),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      SheetHead("REUNIÃO", "Escolher semana", onDismiss)
+      SheetHead(context.str(R.string.week_eyebrow), context.str(R.string.guided_choose_week), onDismiss)
       Text(
-        "Atual: " + (s.meeting?.label?.ifBlank { null }
-          ?: weekIdentity(s.meeting?.year ?: 0, s.meeting?.week ?: 0)?.label()
-          ?: "nenhuma reunião carregada"),
+        context.str(
+          R.string.week_current,
+          s.meeting?.label?.ifBlank { null }
+            ?: weekIdentity(s.meeting?.year ?: 0, s.meeting?.week ?: 0)
+              ?.label(context.calendarTexts(), appLocale(context))
+            ?: context.str(R.string.week_none_loaded),
+        ),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(selected = mode == "number", onClick = { mode = "number" },
-          label = { Text("Número da semana") }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
+          label = { Text(context.str(R.string.week_number)) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
         FilterChip(selected = mode == "date", onClick = { mode = "date" },
-          label = { Text("Calendário") }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
+          label = { Text(context.str(R.string.week_calendar)) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
       }
       if (mode == "number") {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedTextField(
             value = yearText,
             onValueChange = { yearText = it.filter(Char::isDigit).take(4) },
-            label = { Text("Ano") }, singleLine = true,
+            label = { Text(context.str(R.string.week_year_field)) }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.weight(1f),
           )
           OutlinedTextField(
             value = weekText,
             onValueChange = { weekText = it.filter(Char::isDigit).take(2) },
-            label = { Text("Semana") }, singleLine = true,
+            label = { Text(context.str(R.string.week_week_field)) }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.weight(1f),
           )
@@ -275,7 +298,7 @@ fun WeekSheet(
             enabled = identity != null,
             shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-          ) { Text("Semana anterior") }
+          ) { Text(context.str(R.string.week_previous)) }
           OutlinedButton(
             onClick = {
               val t = isoWeekOf(today)
@@ -283,7 +306,7 @@ fun WeekSheet(
             },
             shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-          ) { Text("Esta semana") }
+          ) { Text(context.str(R.string.week_this)) }
           OutlinedButton(
             onClick = {
               identity?.let { val n = isoWeekOf(it.monday.plusWeeks(1))
@@ -292,7 +315,7 @@ fun WeekSheet(
             enabled = identity != null,
             shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-          ) { Text("Próxima") }
+          ) { Text(context.str(R.string.parts_next)) }
         }
       } else {
         OutlinedButton(
@@ -300,35 +323,34 @@ fun WeekSheet(
           shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         ) {
-          Text(pickedDate?.let { "Data: ${dateLabel(it)}" } ?: "Escolher data no calendário")
+          Text(pickedDate?.let { context.str(R.string.week_date, dateLabel(it, appLocale(context))) } ?: context.str(R.string.week_pick_date))
         }
         Text(
-          "Semanas marcadas são atípicas: assembleia, congresso ou Celebração " +
-            "avisam antes de carregar.",
+          context.str(R.string.week_special_note),
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
       when {
         identity == null ->
-          NoteCard("Semana inválida — confira ano (2000–2100) e semana (1–53).", warn = true)
+          NoteCard(context.str(R.string.week_invalid), warn = true)
         else -> {
-          Text(identity.label(), fontWeight = FontWeight.SemiBold)
+          Text(identity.label(context.calendarTexts(), appLocale(context)), fontWeight = FontWeight.SemiBold)
           weekMarks.forEach { mark ->
             NoteCard(mark.label, warn = mark.blocksLocalMeeting)
           }
           if (live) {
-            NoteCard("Reunião em andamento: carregar outra semana troca o programa no meio dela.",
+            NoteCard(context.str(R.string.week_live_warning),
               warn = true)
           }
         }
       }
       error?.let { NoteCard(it, warn = true) }
       if (!canOperate) {
-        NoteCard("Somente leitura neste aparelho — escolher semana pede o papel de operação.")
+        NoteCard(context.str(R.string.week_view_only))
       } else {
         BusyButton(
-          label = "Carregar semana",
+          label = context.str(R.string.week_load),
           busy = busy,
           enabled = identity != null,
           modifier = Modifier.fillMaxWidth(),
@@ -343,14 +365,14 @@ fun WeekSheet(
             busy = true; error = null
             scope.launch {
               post("/api/refresh", refreshCurrentBody(s), 90_000)
-                .onSuccess { busy = false; onNotice("Programa atualizado."); onDismiss() }
-                .onFailure { busy = false; error = it.message }
+                .onSuccess { busy = false; onNotice(context.str(R.string.home_program_updated)); onDismiss() }
+                .onFailure { busy = false; error = it.userMessage(context, R.string.err_connection_failed) }
             }
           },
           enabled = !busy,
           shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        ) { Text("Atualizar semana atual") }
+        ) { Text(context.str(R.string.week_refresh_current)) }
       }
     }
   }
@@ -368,10 +390,10 @@ fun WeekSheet(
             pickedDate = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate()
           }
           showDatePicker = false
-        }) { Text("Usar esta data") }
+        }) { Text(context.str(R.string.week_use_date)) }
       },
       dismissButton = {
-        TextButton(onClick = { showDatePicker = false }) { Text("Cancelar") }
+        TextButton(onClick = { showDatePicker = false }) { Text(context.str(R.string.common_cancel)) }
       },
     ) { DatePicker(state = pickerState) }
   }
@@ -379,17 +401,17 @@ fun WeekSheet(
   confirm?.let { (id, specialMarks, isLive) ->
     AlertDialog(
       onDismissRequest = { confirm = null },
-      title = { Text(if (isLive) "Reunião em andamento" else "Sem reunião local nesta semana") },
+      title = { Text(if (isLive) context.str(R.string.week_live_title) else context.str(R.string.week_no_local_meeting)) },
       text = {
         Text(
           (specialMarks.map { it.label }.distinct() +
-            if (isLive) listOf("Carregar outra semana agora troca o programa no meio da reunião.")
+            if (isLive) listOf(context.str(R.string.week_live_body))
             else emptyList())
-            .joinToString(" · ") + " Carregar esta semana mesmo assim?")
+            .joinToString(" · ") + context.str(R.string.week_load_anyway_q))
       },
       confirmButton = {
         TextButton(onClick = { confirm = null; load(id, confirmLive = isLive) }) {
-          Text("Carregar mesmo assim")
+          Text(context.str(R.string.week_load_anyway))
         }
       },
       dismissButton = {
@@ -397,7 +419,7 @@ fun WeekSheet(
           confirm = null
           val labels = specialMarks.map { it.label }.distinct()
           if (labels.isNotEmpty()) onNotice(labels.joinToString(" · "))
-        }) { Text("Ficar nesta semana") }
+        }) { Text(context.str(R.string.week_stay)) }
       },
     )
   }
@@ -416,6 +438,7 @@ fun OpeningSongSheet(
   onNotice: (String) -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
   val scope = rememberCoroutineScope()
   val current = s.meeting?.openingSong
@@ -453,28 +476,35 @@ fun OpeningSongSheet(
         .padding(bottom = 16.dp).verticalScroll(rememberScrollState()),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      SheetHead("FIM DE SEMANA", "Cântico de abertura", onDismiss)
+      SheetHead(context.str(R.string.song_weekend_eyebrow), context.str(R.string.song_opening_title), onDismiss)
       Text(
-        "Escolha um cântico de Cante de Coração para Jeová — Reuniões para abrir " +
-          "esta reunião. A escolha informada vence o primeiro cântico da Sentinela " +
-          "e vale só para esta semana e idioma.",
+        context.str(R.string.song_opening_body),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
       NoteCard(
         when {
           current != null ->
-            "Atual: ${current.title.ifBlank { "Cântico ${current.number}" }}" +
-              (fallback?.let { " · Sentinela traria ${it.title.ifBlank { "Cântico ${it.number}" }}" }
-                ?: "")
+            context.str(
+              R.string.song_current,
+              current.title.ifBlank { context.str(R.string.song_label_plain, current.number) },
+            ) +
+              (fallback?.let {
+                context.str(
+                  R.string.song_watchtower_would,
+                  it.title.ifBlank { context.str(R.string.song_label_plain, it.number) },
+                )
+              } ?: "")
           fallback != null ->
-            "Sem escolha informada: vale o primeiro da Sentinela — " +
-              fallback.title.ifBlank { "Cântico ${fallback.number}" } + "."
-          else -> "Nenhum cântico selecionado."
+            context.str(
+              R.string.song_no_choice,
+              fallback.title.ifBlank { context.str(R.string.song_label_plain, fallback.number) },
+            )
+          else -> context.str(R.string.song_none_selected)
         })
       OutlinedTextField(
         value = query, onValueChange = { query = it },
-        label = { Text("Buscar por número ou nome") }, singleLine = true,
+        label = { Text(context.str(R.string.song_search)) }, singleLine = true,
         leadingIcon = { Icon(Icons.Rounded.Search, null) },
         modifier = Modifier.fillMaxWidth(),
       )
@@ -486,9 +516,9 @@ fun OpeningSongSheet(
           item {
             Text(
               when (status) {
-                "loading" -> "Carregando cânticos…"
-                "failed" -> "Não foi possível carregar o catálogo do PC agora."
-                else -> "Nenhum cântico encontrado."
+                "loading" -> context.str(R.string.song_loading)
+                "failed" -> context.str(R.string.song_catalog_failed)
+                else -> context.str(R.string.song_none_found)
               },
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.padding(vertical = 8.dp),
@@ -520,7 +550,7 @@ fun OpeningSongSheet(
                   fontWeight = FontWeight.Bold, fontSize = 13.sp)
               }
               Spacer(Modifier.width(10.dp))
-              Text(song.title.ifBlank { "Cântico ${song.number}" },
+              Text(song.title.ifBlank { context.str(R.string.song_label_plain, song.number) },
                 Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
               if (isCurrent) {
                 Surface(shape = RoundedCornerShape(PanelRadius.pill),
@@ -530,7 +560,7 @@ fun OpeningSongSheet(
                     fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
               } else if (isSel) {
-                Icon(Icons.Rounded.Check, "Selecionado", tint = ext.tealAccent)
+                Icon(Icons.Rounded.Check, context.str(R.string.song_selected_cd), tint = ext.tealAccent)
               }
             }
           }
@@ -538,7 +568,7 @@ fun OpeningSongSheet(
       }
       error?.let { NoteCard(it, warn = true) }
       if (!canOperate) {
-        NoteCard("Somente leitura neste aparelho — trocar o cântico pede o papel de operação.")
+        NoteCard(context.str(R.string.song_view_only))
       } else {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton(
@@ -546,9 +576,9 @@ fun OpeningSongSheet(
             enabled = !busy && current != null && selected != 0,
             shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.weight(1f).heightIn(min = 52.dp),
-          ) { Text("Usar programação") }
+          ) { Text(context.str(R.string.song_use_program)) }
           BusyButton(
-            label = if (selected == 0) "Voltar à Sentinela" else "Salvar cântico",
+            label = if (selected == 0) context.str(R.string.song_back_watchtower) else context.str(R.string.song_save),
             busy = busy,
             enabled = selected != (current?.number ?: 0),
             modifier = Modifier.weight(1.2f),
@@ -559,11 +589,11 @@ fun OpeningSongSheet(
                 .onSuccess {
                   busy = false
                   onNotice(
-                    if (selected > 0) "Cântico de abertura atualizado."
-                    else "A programação voltou a ser usada no início.")
+                    if (selected > 0) context.str(R.string.song_opening_updated)
+                    else context.str(R.string.song_program_restored))
                   onDismiss()
                 }
-                .onFailure { busy = false; error = it.message }
+                .onFailure { busy = false; error = it.userMessage(context, R.string.err_connection_failed) }
             }
           }
         }
@@ -582,6 +612,7 @@ fun MediaEditorSheet(
   onSaved: (edited: RemoteMediaItem?, url: String) -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val context = LocalContext.current
   val scope = rememberCoroutineScope()
   var title by remember(edited?.key) {
     mutableStateOf(edited?.title?.ifBlank { edited.name } ?: "")
@@ -598,57 +629,54 @@ fun MediaEditorSheet(
         .padding(bottom = 16.dp).verticalScroll(rememberScrollState()),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      SheetHead("MÍDIA", if (edited == null) "Adicionar mídia" else "Editar mídia", onDismiss)
+      SheetHead(context.str(R.string.media_eyebrow), if (edited == null) context.str(R.string.media_add) else context.str(R.string.media_edit), onDismiss)
       if (edited?.official == true) {
-        NoteCard(
-          "Mídia oficial: salvar cria a sua cópia editada nesta congregação/semana; " +
-            "excluir a cópia depois traz o original de volta.")
+        NoteCard(context.str(R.string.media_official_note))
       }
       OutlinedTextField(
         value = title, onValueChange = { title = it },
-        label = { Text("Título") }, singleLine = true,
+        label = { Text(context.str(R.string.media_title_field)) }, singleLine = true,
         modifier = Modifier.fillMaxWidth(),
       )
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(selected = type == "video", onClick = { type = "video" },
-          label = { Text("Vídeo") }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
+          label = { Text(context.str(R.string.media_video)) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
         FilterChip(selected = type == "image", onClick = { type = "image" },
-          label = { Text("Imagem") }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
+          label = { Text(context.str(R.string.media_image)) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
       }
       OutlinedTextField(
         value = url, onValueChange = { url = it },
-        label = { Text("Link da mídia (https)") }, singleLine = true,
+        label = { Text(context.str(R.string.media_link_field)) }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         modifier = Modifier.fillMaxWidth(),
       )
       OutlinedTextField(
         value = poster, onValueChange = { poster = it },
-        label = { Text("Link da capa (opcional)") }, singleLine = true,
+        label = { Text(context.str(R.string.media_cover_link_field)) }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         modifier = Modifier.fillMaxWidth(),
       )
       Text(
-        "Enviar arquivo do aparelho fica só no PC; aqui entra por link, " +
-          "como no controle remoto web.",
+        context.str(R.string.media_upload_note),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
       error?.let { NoteCard(it, warn = true) }
       BusyButton(
-        label = "Salvar mídia",
+        label = context.str(R.string.media_save),
         busy = busy,
         enabled = true,
         modifier = Modifier.fillMaxWidth(),
       ) {
         if (url.isBlank()) {
-          error = "Informe o link da mídia."
+          error = context.str(R.string.media_link_required)
           return@BusyButton
         }
         busy = true; error = null
         scope.launch {
           post("/api/media", mediaSaveBody(edited, title, type, url, poster), 60_000)
             .onSuccess { busy = false; onSaved(edited, url.trim()); onDismiss() }
-            .onFailure { busy = false; error = it.message }
+            .onFailure { busy = false; error = it.userMessage(context, R.string.err_connection_failed) }
         }
       }
     }
@@ -670,12 +698,13 @@ fun MediaOverviewSheet(
   onDetails: (RemoteMediaItem) -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
   var query by remember { mutableStateOf("") }
   val filtered = remember(items, query) {
     if (query.isBlank()) items
     else items.filter {
-      (it.title + " " + it.name + " " + mediaGroupOf(it)).contains(query, ignoreCase = true)
+      (it.title + " " + it.name + " " + mediaGroupOf(it, context.str(R.string.shell_segment_media))).contains(query, ignoreCase = true)
     }
   }
   val selected = items.firstOrNull { it.key == selectedKey } ?: items.firstOrNull()
@@ -685,10 +714,10 @@ fun MediaOverviewSheet(
         .padding(bottom = 16.dp).verticalScroll(rememberScrollState()),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      SheetHead("MÍDIAS", "Visão geral", onDismiss)
+      SheetHead(context.str(R.string.media_overview_eyebrow), context.str(R.string.media_overview), onDismiss)
       OutlinedTextField(
         value = query, onValueChange = { query = it },
-        label = { Text("Buscar na visão geral") }, singleLine = true,
+        label = { Text(context.str(R.string.media_overview_search)) }, singleLine = true,
         leadingIcon = { Icon(Icons.Rounded.Search, null) },
         modifier = Modifier.fillMaxWidth(),
       )
@@ -697,12 +726,12 @@ fun MediaOverviewSheet(
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         if (filtered.isEmpty()) {
-          item { Text("Nenhuma mídia encontrada.",
+          item { Text(context.str(R.string.media_none_found),
             color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         var lastGroup = ""
         filtered.forEach { item ->
-          val group = mediaGroupOf(item)
+          val group = mediaGroupOf(item, context.str(R.string.shell_segment_media))
           if (group != lastGroup) {
             lastGroup = group
             item(key = "group:$group") {
@@ -739,12 +768,12 @@ fun MediaOverviewSheet(
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                   Text(
                     listOfNotNull(
-                      if (item.isImage) "Imagem" else "Vídeo",
+                      if (item.isImage) context.str(R.string.media_image) else context.str(R.string.media_video),
                       if (item.durationSeconds > 0)
                         "%d:%02d".format(item.durationSeconds / 60, item.durationSeconds % 60)
                       else null,
-                      if (!item.available) "indisponível" else null,
-                      if (item.official) "oficial" else "sua cópia",
+                      if (!item.available) context.str(R.string.media_unavailable) else null,
+                      if (item.official) "oficial" else context.str(R.string.media_your_copy),
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -752,12 +781,12 @@ fun MediaOverviewSheet(
                 }
                 if (onAir) {
                   Surface(shape = RoundedCornerShape(PanelRadius.pill), color = ext.tealAccent) {
-                    Text("no ar", Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    Text(context.str(R.string.media_on_air_suffix), Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                       color = MaterialTheme.colorScheme.onPrimary,
                       fontSize = 11.sp, fontWeight = FontWeight.Bold)
                   }
                 } else if (isSel) {
-                  Icon(Icons.Rounded.Check, "Selecionada", tint = ext.ministry)
+                  Icon(Icons.Rounded.Check, context.str(R.string.parts_selected), tint = ext.ministry)
                 }
               }
             }
@@ -765,7 +794,7 @@ fun MediaOverviewSheet(
         }
       }
       Text(
-        "Toque seleciona; segure para detalhes.",
+        context.str(R.string.media_overview_hint),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -778,9 +807,9 @@ fun MediaOverviewSheet(
         ) {
           Text(
             when {
-              selected != null && isOnAir(selected) -> "No ar — tirar do ar"
-              anyOnAir -> "Atualizar"
-              else -> "Exibir"
+              selected != null && isOnAir(selected) -> context.str(R.string.media_on_air_hide)
+              anyOnAir -> context.str(R.string.media_update)
+              else -> context.str(R.string.media_show_action)
             },
             fontWeight = FontWeight.Bold,
           )
@@ -793,6 +822,7 @@ fun MediaOverviewSheet(
 /** Linha do cântico inicial (fim de semana) p/ aba Mídias/Início. */
 @Composable
 fun OpeningSongRow(s: RemoteState, onClick: () -> Unit) {
+  val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
   val current = s.meeting?.openingSong
   val fallback = watchtowerOpeningSong(s)
@@ -809,14 +839,17 @@ fun OpeningSongRow(s: RemoteState, onClick: () -> Unit) {
       Icon(Icons.Rounded.MusicNote, null, tint = ext.tealAccent)
       Spacer(Modifier.width(12.dp))
       Column(Modifier.weight(1f)) {
-        Text("CÂNTICO INICIAL", style = MaterialTheme.typography.labelMedium,
+        Text(context.str(R.string.song_opening_eyebrow), style = MaterialTheme.typography.labelMedium,
           color = ext.tealAccent, fontWeight = FontWeight.Bold)
         Text(
-          current?.title?.ifBlank { "Cântico ${current.number}" }
+          current?.title?.ifBlank { context.str(R.string.song_label_plain, current.number) }
             ?: fallback?.let {
-              "Sentinela: " + it.title.ifBlank { "Cântico ${it.number}" } + " — tocar p/ escolher"
+              context.str(
+                R.string.song_watchtower_prefix,
+                it.title.ifBlank { context.str(R.string.song_label_plain, it.number) },
+              ) + context.str(R.string.song_tap_choose_suffix)
             }
-            ?: "Nenhum cântico selecionado — tocar para escolher",
+            ?: context.str(R.string.song_none_tap_choose),
           fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
       }

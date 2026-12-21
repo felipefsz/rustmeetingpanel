@@ -67,6 +67,8 @@ fun MoreScreen(
   updateState: UpdateUiState,
   themeChoice: String = "system",
   onSelectTheme: (String) -> Unit = {},
+  languageChoice: String = "system",
+  onSelectLanguage: (String) -> Unit = {},
   onRefreshInstallPermission: () -> Unit = {},
   onToggleKeepScreenOn: (Boolean) -> Unit,
   onToggleLiveNotification: (Boolean) -> Unit,
@@ -203,6 +205,18 @@ fun MoreScreen(
             }
           }
         }
+        Spacer(modifier = Modifier.height(14.dp))
+        Text(
+          text = stringResource(R.string.language_title),
+          style = MaterialTheme.typography.titleSmall,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        com.example.ui.LanguageSelector(
+          languageChoice,
+          onSelectLanguage,
+          reduceTransparency = updateState.reduceTransparency,
+        )
         Spacer(modifier = Modifier.height(6.dp))
         ToggleRow(
           title = stringResource(R.string.remote_keep_screen_on),

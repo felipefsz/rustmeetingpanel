@@ -1,5 +1,7 @@
 package com.example.update
 
+import androidx.annotation.StringRes
+import com.example.R
 import com.example.core.InstalledBuild
 import com.example.core.SemVer
 import com.example.core.UpdateChannel
@@ -40,9 +42,9 @@ sealed interface UpdateCheckResult {
   data class Available(val offer: UpdateOffer) : UpdateCheckResult
 
   /** Canal sem nada pra oferecer (mensagem normal, não erro). */
-  data class Empty(val message: String) : UpdateCheckResult
+  data class Empty(@StringRes val messageRes: Int) : UpdateCheckResult
 
-  data class Failed(val message: String) : UpdateCheckResult
+  data class Failed(@StringRes val messageRes: Int) : UpdateCheckResult
 }
 
 @Serializable
@@ -114,13 +116,13 @@ class GitHubUpdateClient(
         throw e
       } catch (e: RateLimitedException) {
         UpdateCheckResult.Failed(
-          "GitHub limitou as consultas por um tempo. Tente de novo em alguns minutos."
+          R.string.update_github_rate_limited
         )
       } catch (_: IOException) {
-        UpdateCheckResult.Failed("Sem conexão com o GitHub agora. Confira a internet e tente de novo.")
+        UpdateCheckResult.Failed(R.string.update_github_no_connection)
       } catch (_: Exception) {
         // JSON inesperado/serialização etc.: falha tratada, nunca crash.
-        UpdateCheckResult.Failed("Resposta inesperada do GitHub. Tente de novo em alguns minutos.")
+        UpdateCheckResult.Failed(R.string.update_github_unexpected)
       }
     }
 
@@ -157,16 +159,16 @@ class GitHubUpdateClient(
     if (selected == null) {
       return UpdateCheckResult.Empty(
         if (channel == UpdateChannel.STABLE) {
-          "Nenhuma versão estável com APK publicada ainda."
+          R.string.update_no_stable_apk
         } else {
-          "Nenhuma versão de teste com APK publicada ainda. Builds mais novos do código estão no canal Alpha."
+          R.string.update_no_test_apk
         }
       )
     }
     return if (isUpdateOffered(selected, channel, installed)) {
       UpdateCheckResult.Available(selected)
     } else {
-      UpdateCheckResult.Empty("Você já está na versão mais recente deste canal.")
+      UpdateCheckResult.Empty(R.string.update_already_latest)
     }
   }
 
@@ -232,7 +234,7 @@ class GitHubUpdateClient(
           sizeBytes = artifact.size_in_bytes,
           sha256Hex = parseSha256Digest(artifact.digest),
           publishedAt = run.created_at,
-          releaseNotes = "Build Alpha da main (run ${run.id}, commit ${run.head_sha?.take(7)}).",
+          releaseNotes = "Alpha · run ${run.id} · ${run.head_sha?.take(7).orEmpty()}",
           runId = run.id,
           commitSha = run.head_sha,
           isZip = true,
@@ -241,7 +243,7 @@ class GitHubUpdateClient(
         return if (isUpdateOffered(offer, UpdateChannel.ALPHA, installed)) {
           UpdateCheckResult.Available(offer)
         } else {
-          UpdateCheckResult.Empty("Você já está no build Alpha mais recente.")
+          UpdateCheckResult.Empty(R.string.update_alpha_latest)
         }
       }
       if (fallback == null) fallback = offer
@@ -250,10 +252,10 @@ class GitHubUpdateClient(
     return when {
       fb != null && isUpdateOffered(fb, UpdateChannel.ALPHA, installed) ->
         UpdateCheckResult.Available(fb) // instalar vai recusar sem digest (fail-closed)
-      fb != null -> UpdateCheckResult.Empty("Você já está no build Alpha mais recente.")
+      fb != null -> UpdateCheckResult.Empty(R.string.update_alpha_latest)
       else ->
         UpdateCheckResult.Empty(
-          "Nenhum build Alpha com APK disponível: nenhuma execução verde recente da main com o artefato Android (pode ter expirado ou o CI ainda não gera). Use o canal Estável."
+          R.string.update_alpha_none
         )
     }
   }

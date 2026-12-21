@@ -252,9 +252,11 @@ fun UpdateSheet(
           color = MaterialTheme.colorScheme.error,
         )
       }
-      state.errorMessage?.let { error ->
+      state.errorMessageRes?.let { errorRes ->
         Text(
-          text = error,
+          text =
+            if (state.errorMessageArg != null) stringResource(errorRes, state.errorMessageArg)
+            else stringResource(errorRes),
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.error,
           modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -430,20 +432,29 @@ fun UpdateSection(
       Switch(checked = state.wifiOnly, onCheckedChange = null)
     }
 
-    state.lastInstallResult?.let { result ->
-      Text(text = result, style = MaterialTheme.typography.bodyMedium, color = ext.muted)
-    }
-    state.statusMessage?.let { status ->
+    state.lastInstallResultRes?.let { resultRes ->
       Text(
-        text = status,
+        text =
+          if (state.lastInstallResultArg != null)
+            stringResource(resultRes, state.lastInstallResultArg)
+          else stringResource(resultRes),
+        style = MaterialTheme.typography.bodyMedium,
+        color = ext.muted,
+      )
+    }
+    state.statusMessageRes?.let { statusRes ->
+      Text(
+        text = stringResource(statusRes),
         style = MaterialTheme.typography.bodyMedium,
         color = ext.muted,
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
       )
     }
-    state.errorMessage?.let { error ->
+    state.errorMessageRes?.let { errorRes ->
       Text(
-        text = error,
+        text =
+          if (state.errorMessageArg != null) stringResource(errorRes, state.errorMessageArg)
+          else stringResource(errorRes),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.error,
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },

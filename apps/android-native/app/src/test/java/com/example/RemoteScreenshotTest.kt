@@ -174,6 +174,41 @@ class RemoteScreenshotTest {
     shotTo("12-lower-lote-layout.png")
   }
 
+  /** Bloco 8: idioma EN aplicado no lugar (ProvideAppLanguage) + seletor. */
+  @Test
+  fun captureBloco8EnglishAndLanguage() {
+    composeTestRule.setContent {
+      MeetingPanelTheme {
+        com.example.ui.ProvideAppLanguage("en") {
+          RemoteNativeScreen(
+            targetUrl = "http://192.168.0.10:9387/remote",
+            host = "192.168.0.10:9387",
+            isPairing = false,
+            onChangePc = {},
+            onScanNewQr = {},
+            previewState = RemoteState.parse(STATE),
+            languageChoice = "en",
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+    shotTo("13-inicio-en.png")
+    composeTestRule.onNodeWithText("More").performClick()
+    composeTestRule.waitForIdle()
+    repeat(1) {
+      composeTestRule.onRoot().performTouchInput {
+        swipe(
+          start = center,
+          end = androidx.compose.ui.geometry.Offset(center.x, center.y - 240f),
+          durationMillis = 300,
+        )
+      }
+      composeTestRule.waitForIdle()
+    }
+    shotTo("14-mais-idioma-en.png")
+  }
+
   companion object {
     val STATE =
       """

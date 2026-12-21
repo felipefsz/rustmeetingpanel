@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
@@ -167,12 +168,12 @@ private val Ease = CubicBezierEasing(0.24f, 1f, 0.4f, 1f)
 private const val QUICK = 175
 private const val STANDARD = 340
 
-private enum class NativeTab(val label: String, val icon: ImageVector) {
-  HOME("Início", Icons.Rounded.Home),
-  TIMELINE("Timeline", Icons.Rounded.Timeline),
-  MEDIA("Mídias", Icons.Rounded.Image),
-  PARTS("Partes", Icons.Rounded.List),
-  MORE("Mais", Icons.Rounded.MoreHoriz),
+private enum class NativeTab(@StringRes val labelRes: Int, val icon: ImageVector) {
+  HOME(R.string.shell_tab_home, Icons.Rounded.Home),
+  TIMELINE(R.string.tab_timeline, Icons.Rounded.Timeline),
+  MEDIA(R.string.shell_segment_media, Icons.Rounded.Image),
+  PARTS(R.string.shell_tab_parts, Icons.Rounded.List),
+  MORE(R.string.shell_tab_more, Icons.Rounded.MoreHoriz),
 }
 
 private fun sectionColor(key: String, ext: com.example.ui.theme.MeetingPanelColors): Color =
@@ -183,18 +184,19 @@ private fun sectionColor(key: String, ext: com.example.ui.theme.MeetingPanelColo
     else -> ext.treasures
   }
 
-private fun songLabel(number: Int, title: String): String {
+private fun songLabel(context: android.content.Context, number: Int, title: String): String {
   val clean = title.replace(Regex("^Cântico\\s+$number\\.?\\s*"), "").trim()
-  return if (clean.isBlank()) "Cântico $number" else "Cântico $number. $clean"
+  return if (clean.isBlank()) context.str(R.string.song_label_plain, number)
+  else context.str(R.string.song_label_titled, number, clean)
 }
 
-private fun phaseLabel(phase: String): String =
+private fun phaseLabel(context: android.content.Context, phase: String): String =
   when (phase) {
-    "running" -> "Em andamento"
-    "waiting" -> "Aguardando"
-    "complete" -> "Concluída"
-    "idle" -> "Antes de começar"
-    "media" -> "Mídia no ar"
+    "running" -> context.str(R.string.phase_running)
+    "waiting" -> context.str(R.string.phase_waiting)
+    "complete" -> context.str(R.string.phase_complete)
+    "idle" -> context.str(R.string.phase_idle)
+    "media" -> context.str(R.string.phase_media)
     else -> phase
   }
 
@@ -207,7 +209,7 @@ private fun blend(c: Color, target: Color, amount: Float): Color = Color(
   blue = c.blue + (target.blue - c.blue) * amount,
 )
 
-/** Igual mediaOnAir() do remote web: URL residual após ocultar não é "no ar". */
+/** Igual mediaOnAir() do remote web: URL residual após ocultar não é context.str(R.string.media_on_air_suffix). */
 private fun mediaOnAir(s: RemoteState): Boolean {
   val ov = s.overlay
   return ov.visible && (ov.mode == "video" || ov.mode == "image") &&
@@ -235,6 +237,8 @@ fun RemoteNativeScreen(
   onScanNewQr: () -> Unit,
   // Só p/ preview/print em teste (Robolectric): estado falso, sem rede.
   previewState: RemoteState? = null,
+  languageChoice: String = "system",
+  onSelectLanguage: (String) -> Unit = {},
 ) {
   val api = remember(host) { RemoteApi() }
   val scope = rememberCoroutineScope()
@@ -280,7 +284,7 @@ fun RemoteNativeScreen(
       } else {
         LiveTimerService.stop(context)
         scope.launch { prefs.setLiveNotificationEnabled(false) }
-        notice = "Permissão de notificação negada — timer ao vivo desligado."
+        notice = context.str(R.string.notice_notif_denied)
       }
     }
 
@@ -331,7 +335,7 @@ fun RemoteNativeScreen(
         val expires = fresh.expiresAtEpochSec
         if (expires != null && expires * 1000 <= System.currentTimeMillis()) {
           session = null
-          error = "Sessão expirada. Gere um novo QR no PC para parear de novo."
+          error = context.str(R.string.err_session_expired_qr)
           return@onSuccess
         }
         val before = session
@@ -339,14 +343,14 @@ fun RemoteNativeScreen(
         if (error != null) error = null
         if (before != null && before.canOperate != fresh.canOperate) {
           notice =
-            if (fresh.canOperate) "Papel atualizado: agora você pode operar."
-            else "Papel atualizado: agora é somente leitura."
+            if (fresh.canOperate) context.str(R.string.notice_role_operate)
+            else context.str(R.string.notice_role_view)
         }
       }
       .onFailure { e ->
         if (e is RemoteApiException && e.isUnauthorized) {
           session = null
-          error = "Sessão expirada ou revogada no PC. Gere um novo QR para parear de novo."
+          error = context.str(R.string.err_session_revoked)
         }
         // Falha de rede: mantém sessão/papel atuais, SSE/polling reconecta.
       }
@@ -355,11 +359,11 @@ fun RemoteNativeScreen(
 
   fun post(path: String, body: JSONObject, okMsg: String? = null) {
     if (effectiveConnection == RemoteConnection.DOWN) {
-      notice = "Sem conexão com o PC — ação não enviada."
+      notice = context.str(R.string.notice_no_connection_action)
       return
     }
     if (!canOperate) {
-      notice = "Somente leitura neste aparelho."
+      notice = context.str(R.string.notice_view_only_device)
       return
     }
     val prev = state?.let { overlaySnapshot(it) }
@@ -382,7 +386,7 @@ fun RemoteNativeScreen(
               }
             }
             .onFailure {
-              notice = it.message ?: "Falha de conexão"
+              notice = it.userMessage(context, R.string.err_connection_failed)
               undoPrev = null
               if (it is RemoteApiException && it.isUnauthorized) revalidateSession()
             }
@@ -397,10 +401,10 @@ fun RemoteNativeScreen(
   // trava de conexão/papel do post(), mas a sheet só fecha no sucesso.
   suspend fun operatePost(path: String, body: JSONObject, timeoutMs: Long): Result<com.example.network.RemoteResponse> {
     if (effectiveConnection == RemoteConnection.DOWN) {
-      return Result.failure(RemoteApiException(0, "down", "Sem conexão com o PC — ação não enviada."))
+      return Result.failure(RemoteApiException(0, "down", context.str(R.string.notice_no_connection_action)))
     }
     if (!canOperate) {
-      return Result.failure(RemoteApiException(403, "viewOnly", "Somente leitura neste aparelho."))
+      return Result.failure(RemoteApiException(403, "viewOnly", context.str(R.string.notice_view_only_device)))
     }
     if (previewState != null) return Result.success(com.example.network.RemoteResponse(200, JSONObject()))
     return postMutex.withLock {
@@ -420,11 +424,11 @@ fun RemoteNativeScreen(
       val token =
         targetUrl.substringAfter("token=", "").substringBefore("&").trim()
       if (token.isEmpty()) {
-        error = "Código de pareamento ausente. Gere um novo QR no PC."
+        error = context.str(R.string.err_pairing_code_missing)
         pairing = false
         return@LaunchedEffect
       }
-      api.claimPair(host, token)
+      api.claimPair(host, token, context.str(R.string.device_name_default))
         .onSuccess {
           session = it
           pairing = false
@@ -432,7 +436,7 @@ fun RemoteNativeScreen(
         }
         .onFailure {
           pairing = false
-          error = it.message ?: "Não foi possível parear. Gere um novo QR no PC."
+          error = it.userMessage(context, R.string.err_pairing_failed)
         }
     }
   }
@@ -507,7 +511,7 @@ fun RemoteNativeScreen(
         scheduledZeroAtMs = 0L
         post("/api/action", sceneBody("timer"), null)
         post("/api/timer", JSONObject().putAll("action" to "setDuration", "value" to remaining), null)
-        post("/api/timer", JSONObject().put("action", "start"), "Temporizador contando")
+        post("/api/timer", JSONObject().put("action", "start"), context.str(R.string.notice_timer_counting))
         return@LaunchedEffect
       }
       delay(1000)
@@ -560,7 +564,7 @@ fun RemoteNativeScreen(
       contentAlignment = Alignment.Center,
     ) {
       FloatingRail(
-        items = NativeTab.entries.map { FloatingTabItem(it.label, it.icon) },
+        items = NativeTab.entries.map { FloatingTabItem(context.str(it.labelRes), it.icon) },
         selectedIndex = NativeTab.entries.indexOf(tab),
         onSelect = { tab = NativeTab.entries[it] },
         reduceTransparency = reduceTransparency,
@@ -587,26 +591,29 @@ fun RemoteNativeScreen(
       horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       val connLabel = when (effectiveConnection) {
-        RemoteConnection.LIVE -> "Ao vivo"
-        RemoteConnection.POLLING -> "Atualizando"
-        RemoteConnection.DOWN -> "Sem conexão"
-        RemoteConnection.CONNECTING -> "Conectando…"
+        RemoteConnection.LIVE -> context.str(R.string.seal_live)
+        RemoteConnection.POLLING -> context.str(R.string.seal_updating)
+        RemoteConnection.DOWN -> context.str(R.string.seal_no_connection)
+        RemoteConnection.CONNECTING -> context.str(R.string.seal_connecting)
       }
       Seal(connLabel, effectiveConnection != RemoteConnection.DOWN)
-      if (session != null) Seal(if (canOperate) "Operação" else "Somente leitura", canOperate)
+      if (session != null) Seal(if (canOperate) context.str(R.string.seal_operate) else context.str(R.string.seal_view_only), canOperate)
       val onAirLabel = state?.let { s ->
         when {
-          mediaOnAir(s) -> "No ar: " + s.overlay.video.title.ifBlank { "mídia" }
-          s.overlay.visible && s.overlay.mode == "part" -> "Parte no ar"
-          s.overlay.visible && s.overlay.mode == "cover" -> "Capa no ar"
-          s.overlay.visible && s.overlay.mode == "timer" -> "Temporizador no ar"
-          s.overlay.activeSpeakerIndices.isNotEmpty() -> "Lower third no ar"
-          s.overlay.visible -> "No ar"
-          else -> "Nada no ar"
+          mediaOnAir(s) -> context.str(
+            R.string.seal_on_air_title,
+            s.overlay.video.title.ifBlank { context.str(R.string.seal_media_fallback) },
+          )
+          s.overlay.visible && s.overlay.mode == "part" -> context.str(R.string.part_on_air_plain)
+          s.overlay.visible && s.overlay.mode == "cover" -> context.str(R.string.notice_cover_on_air)
+          s.overlay.visible && s.overlay.mode == "timer" -> context.str(R.string.notice_timer_on_air)
+          s.overlay.activeSpeakerIndices.isNotEmpty() -> context.str(R.string.lt_single_on_air)
+          s.overlay.visible -> context.str(R.string.seal_on_air)
+          else -> context.str(R.string.seal_nothing_on_air)
         }
       }
       if (onAirLabel != null) Seal(onAirLabel, state?.overlay?.visible == true)
-      if (state?.rehearsal == true) Seal("ENSAIO", false)
+      if (state?.rehearsal == true) Seal(context.str(R.string.seal_rehearsal), false)
       if (pendingPosts > 0) Seal(stringResource(R.string.pending_sending), true)
     }
 
@@ -620,8 +627,8 @@ fun RemoteNativeScreen(
           Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Text("Sem conexão — ações pausadas, tentando de novo…", Modifier.weight(1f))
-          TextButton(onClick = onChangePc) { Text("Trocar PC") }
+          Text(context.str(R.string.banner_no_connection), Modifier.weight(1f))
+          TextButton(onClick = onChangePc) { Text(context.str(R.string.change_pc)) }
         }
       }
     }
@@ -636,7 +643,7 @@ fun RemoteNativeScreen(
           ) {
             CircularProgressIndicator(color = ext.tealAccent)
             Spacer(Modifier.height(16.dp))
-            Text("Pareando com o PC…", style = MaterialTheme.typography.titleMedium)
+            Text(context.str(R.string.pairing_in_progress), style = MaterialTheme.typography.titleMedium)
           }
         error != null ->
           Column(
@@ -649,11 +656,11 @@ fun RemoteNativeScreen(
             Button(onClick = onScanNewQr, shape = RoundedCornerShape(PanelRadius.button)) {
               Icon(Icons.Rounded.QrCodeScanner, null)
               Spacer(Modifier.width(8.dp))
-              Text("Ler novo QR")
+              Text(context.str(R.string.scan_new_qr))
             }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = onChangePc, shape = RoundedCornerShape(PanelRadius.button)) {
-              Text("Trocar PC")
+              Text(context.str(R.string.change_pc))
             }
           }
         state == null ->
@@ -677,7 +684,7 @@ fun RemoteNativeScreen(
                 modifier = Modifier.fillMaxWidth().height(96.dp).alpha(a),
               ) {}
             }
-            Text("Conectando ao PC…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(context.str(R.string.connecting_pc), color = MaterialTheme.colorScheme.onSurfaceVariant)
           }
         else -> {
           val s = state!!
@@ -701,7 +708,7 @@ fun RemoteNativeScreen(
               NativeTab.MEDIA -> MediaTab(s, canOperate, host, isTablet, previewState != null, ::post, ::operatePost, { notice = it }) { showSongSheet = true }
               NativeTab.PARTS -> PartsTab(s, canOperate, ::post)
               NativeTab.MORE ->
-                MoreTab(s, session, host, liveNotifEnabled, ::setLiveNotif, onChangePc, onScanNewQr, ::post, { showWeekSheet = true }, { showSongSheet = true })
+                MoreTab(s, session, host, liveNotifEnabled, ::setLiveNotif, onChangePc, onScanNewQr, ::post, { showWeekSheet = true }, { showSongSheet = true }, languageChoice, onSelectLanguage, reduceTransparency)
             }
           }
         }
@@ -759,7 +766,7 @@ fun RemoteNativeScreen(
     // tablet usa o rail). Conteúdo nunca atrás dela.
     if (!isTablet) {
       FloatingTabBar(
-        items = NativeTab.entries.map { FloatingTabItem(it.label, it.icon) },
+        items = NativeTab.entries.map { FloatingTabItem(context.str(it.labelRes), it.icon) },
         selectedIndex = NativeTab.entries.indexOf(tab),
         onSelect = { tab = NativeTab.entries[it] },
         reduceTransparency = reduceTransparency,
@@ -780,10 +787,14 @@ private fun Seal(label: String, active: Boolean) {
     if (active) ext.tealAccent.copy(alpha = 0.16f) else ext.wineSoft,
     tween(QUICK, easing = Ease), label = "seal",
   )
-  Surface(shape = RoundedCornerShape(PanelRadius.pill), color = bg,
-    border = BorderStroke(1.dp, ext.hairline)) {
+  Surface(
+    shape = RoundedCornerShape(PanelRadius.pill),
+    color = bg,
+    border = BorderStroke(1.dp, ext.hairline),
+    shadowElevation = 2.dp,
+  ) {
     Row(
-      Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+      Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Box(Modifier.size(7.dp).clip(RoundedCornerShape(50))
@@ -802,13 +813,25 @@ private fun sceneBody(kind: String, partId: String? = null, coverDisplay: String
 
 @Composable
 private fun SectionTitle(text: String) {
-  Text(
-    text.uppercase(),
-    style = MaterialTheme.typography.labelMedium,
-    fontWeight = FontWeight.Bold,
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
-    modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
-  )
+  val ext = LocalMeetingPanelColors.current
+  Row(
+    Modifier.padding(top = 16.dp, bottom = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    // Régua curta na cor da seção (nunca cinza), anatomia eyebrow Astryx.
+    Box(
+      Modifier.width(18.dp).height(3.dp).clip(RoundedCornerShape(999.dp))
+        .background(ext.tealAccent)
+    )
+    Text(
+      text.uppercase(),
+      style = MaterialTheme.typography.labelMedium,
+      fontWeight = FontWeight.Bold,
+      letterSpacing = 0.8.sp,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+  }
 }
 
 @Composable
@@ -818,6 +841,11 @@ private fun PrimaryAction(label: String, sub: String, enabled: Boolean, onClick:
     onClick = onClick,
     enabled = enabled,
     shape = RoundedCornerShape(PanelRadius.button),
+    elevation =
+      androidx.compose.material3.ButtonDefaults.buttonElevation(
+        defaultElevation = 3.dp,
+        pressedElevation = 1.dp,
+      ),
     modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
   ) {
     Column(Modifier.weight(1f)) {
@@ -831,7 +859,7 @@ private fun PrimaryAction(label: String, sub: String, enabled: Boolean, onClick:
 private data class GuidedStep(val kind: String, val label: String, val sub: String, val enabled: Boolean = true)
 
 /** Mesmo fluxo guiado do painel/remote web (guidedStepFor). */
-private fun guidedStep(s: RemoteState): GuidedStep {
+private fun guidedStep(context: android.content.Context, s: RemoteState): GuidedStep {
   val ov = s.overlay
   val tl = s.timeline
   val program = s.meeting?.program.orEmpty()
@@ -841,39 +869,39 @@ private fun guidedStep(s: RemoteState): GuidedStep {
   val coverOn = ov.visible && ov.mode == "cover"
   val mediaOn = mediaOnAir(s)
   if (s.meeting == null || program.isEmpty()) {
-    return GuidedStep("week", "Escolher semana", "Nenhuma reunião carregada")
+    return GuidedStep("week", context.str(R.string.guided_choose_week), context.str(R.string.guided_no_meeting))
   }
   if (partOnAir) {
     if (selected != null && selected.id != ov.activePartId) {
-      return GuidedStep("updatePart", "Atualizar parte", "Selecionada: ${selected.title}")
+      return GuidedStep("updatePart", context.str(R.string.guided_update_part), context.str(R.string.guided_selected, selected.title))
     }
     val idx = program.indexOfFirst { it.id == ov.activePartId }
     val after = program.getOrNull(idx + 1)
-    return GuidedStep("hidePart", "Ocultar parte", after?.let { "Próxima: ${it.title}" } ?: "Fim do programa")
+    return GuidedStep("hidePart", context.str(R.string.guided_hide_part), after?.let { context.str(R.string.guided_next, it.title) } ?: context.str(R.string.guided_end_program))
   }
-  if (tl.phase == "complete") return GuidedStep("done", "Reunião concluída", "Linha do tempo encerrada", false)
+  if (tl.phase == "complete") return GuidedStep("done", context.str(R.string.guided_meeting_done), context.str(R.string.guided_timeline_closed), false)
   val hasTimerStep =
     s.settings.timelineTimerStepEnabled && tl.schedule.any { it.id == "pre-meeting-timer" }
   val openingSong = s.meeting.openingSong ?: s.meeting.songs.firstOrNull()
   val mediaStep =
-    GuidedStep("media", "Iniciar mídia", openingSong?.title ?: "Sem cântico carregado")
+    GuidedStep("media", context.str(R.string.guided_start_media), openingSong?.title ?: context.str(R.string.guided_no_song))
   if (tl.phase == "idle") {
     if (hasTimerStep) {
       if (s.timer.isRunning) return mediaStep
-      return if (timerOn) GuidedStep("startTimer", "Iniciar temporizador", "Contagem pré-reunião")
-      else GuidedStep("showTimer", "Mostrar temporizador", "Antes do cântico inicial")
+      return if (timerOn) GuidedStep("startTimer", context.str(R.string.guided_start_timer), context.str(R.string.guided_pre_meeting_count))
+      else GuidedStep("showTimer", context.str(R.string.guided_show_timer), context.str(R.string.guided_before_opening_song))
     }
-    return if (coverOn) mediaStep else GuidedStep("cover", "Mostrar capa", mediaStep.sub)
+    return if (coverOn) mediaStep else GuidedStep("cover", context.str(R.string.guided_show_cover), mediaStep.sub)
   }
   if (tl.activeItemId == "pre-meeting-timer") {
     return if (tl.phase == "running") mediaStep
-    else GuidedStep("startTimer", "Iniciar temporizador", "Contagem pré-reunião")
+    else GuidedStep("startTimer", context.str(R.string.guided_start_timer), context.str(R.string.guided_pre_meeting_count))
   }
   if (tl.phase == "waiting" && tl.schedule.firstOrNull { it.id == tl.activeItemId }?.kind == "song") {
-    return if (coverOn) mediaStep else GuidedStep("cover", "Mostrar capa", mediaStep.sub)
+    return if (coverOn) mediaStep else GuidedStep("cover", context.str(R.string.guided_show_cover), mediaStep.sub)
   }
   if (tl.activeItemId == "opening-comments" && tl.phase != "running") {
-    return GuidedStep("opening", "Iniciar comentários iniciais", "1 minuto")
+    return GuidedStep("opening", context.str(R.string.guided_opening_comments_start), context.str(R.string.guided_one_minute))
   }
   val closingIdx = tl.schedule.indexOfFirst { it.id == "closing-comments" }
   val fromStudy =
@@ -885,8 +913,8 @@ private fun guidedStep(s: RemoteState): GuidedStep {
   if (closingUnlocked && !(tl.activeItemId == "closing-comments" && tl.phase == "running")) {
     return GuidedStep(
       "closing",
-      if (fromStudy) "Avançar para comentários finais" else "Iniciar comentários finais",
-      "Depois do estudo bíblico",
+      if (fromStudy) context.str(R.string.guided_advance_closing) else context.str(R.string.guided_closing_comments_start),
+      context.str(R.string.guided_after_bible_study),
     )
   }
   val expected = tl.schedule.firstOrNull { it.id == tl.expectedItemId }
@@ -901,30 +929,30 @@ private fun guidedStep(s: RemoteState): GuidedStep {
     val song =
       s.meeting.songs.firstOrNull { it.number == songItem.number }
         ?: s.meeting.watchtowerSongs.firstOrNull { it.number == songItem.number }
-    return GuidedStep("song", "Exibir mídia", song?.title ?: "Sem cântico carregado")
+    return GuidedStep("song", context.str(R.string.guided_show_media), song?.title ?: context.str(R.string.guided_no_song))
   }
   return GuidedStep(
     "part",
-    "Mostrar próxima parte",
-    selected?.title ?: "Nenhuma — fim do programa",
+    context.str(R.string.guided_show_next_part),
+    selected?.title ?: context.str(R.string.guided_none_end),
     enabled = selected != null,
   )
 }
 
-private fun runGuided(s: RemoteState, post: Poster) {
-  val step = guidedStep(s)
+private fun runGuided(context: android.content.Context, s: RemoteState, post: Poster) {
+  val step = guidedStep(context, s)
   if (!step.enabled) return
   val program = s.meeting?.program.orEmpty()
   val selected = program.firstOrNull { it.id == s.overlay.selectedPartId } ?: program.firstOrNull()
   when (step.kind) {
-    "showTimer" -> post("/api/action", sceneBody("timer"), "Temporizador no ar")
-    "cover" -> post("/api/action", sceneBody("cover"), "Capa no ar")
+    "showTimer" -> post("/api/action", sceneBody("timer"), context.str(R.string.notice_timer_on_air))
+    "cover" -> post("/api/action", sceneBody("cover"), context.str(R.string.notice_cover_on_air))
     "startTimer" -> {
       val seconds =
         if (s.timer.preMeetingExplicit && s.timer.durationSeconds > 0) s.timer.durationSeconds
         else s.settings.timelineOpeningSeconds.coerceAtLeast(1)
       post("/api/timer", JSONObject().putAll("action" to "setDuration", "value" to seconds), null)
-      post("/api/timer", JSONObject().put("action", "start"), "Temporizador contando")
+      post("/api/timer", JSONObject().put("action", "start"), context.str(R.string.notice_timer_counting))
     }
     "media", "song" -> {
       val seg =
@@ -951,13 +979,13 @@ private fun runGuided(s: RemoteState, post: Poster) {
       }
     }
     "opening" ->
-      post("/api/action", JSONObject().put("action", "timelineOpeningStart"), "Comentários iniciais")
+      post("/api/action", JSONObject().put("action", "timelineOpeningStart"), context.str(R.string.notice_opening_comments))
     "closing" ->
-      post("/api/action", JSONObject().put("action", "timelineClosingStart"), "Comentários finais")
+      post("/api/action", JSONObject().put("action", "timelineClosingStart"), context.str(R.string.notice_closing_comments))
     "updatePart", "part" ->
-      selected?.let { post("/api/action", sceneBody("part", it.id), "Parte no ar: ${it.title}") }
+      selected?.let { post("/api/action", sceneBody("part", it.id), context.str(R.string.notice_part_on_air, it.title)) }
     "hidePart" -> {
-      post("/api/action", sceneBody("hide"), "Ocultado")
+      post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
       val idx = program.indexOfFirst { it.id == s.overlay.activePartId }
       program.getOrNull(idx + 1)?.let {
         post("/api/action", JSONObject().putAll("action" to "select", "partId" to it.id), null)
@@ -979,9 +1007,10 @@ private fun HomeTab(
   onNotice: (String) -> Unit = {},
   goTab: (NativeTab) -> Unit,
 ) {
+  val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
   val ov = s.overlay
-  val step = guidedStep(s)
+  val step = guidedStep(context, s)
   LazyColumn(
     Modifier.fillMaxSize().padding(horizontal = 16.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -998,18 +1027,18 @@ private fun HomeTab(
           modifier = Modifier.weight(1.4f).heightIn(min = 52.dp),
         ) {
           Text(
-            (s.meeting?.label?.ifBlank { "Escolher semana" } ?: "Escolher semana") + "  ⌄",
+            (s.meeting?.label?.ifBlank { context.str(R.string.guided_choose_week) } ?: context.str(R.string.guided_choose_week)) + "  ⌄",
             maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold,
           )
         }
         OutlinedButton(
           onClick = {
-            post("/api/refresh", com.example.core.refreshCurrentBody(s), "Programa atualizado.")
+            post("/api/refresh", com.example.core.refreshCurrentBody(s), context.str(R.string.home_program_updated))
           },
           enabled = canOperate,
           shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.weight(1f).heightIn(min = 52.dp),
-        ) { Text("Atualizar agora", maxLines = 1) }
+        ) { Text(context.str(R.string.home_update_now), maxLines = 1) }
       }
     }
     if (meetingIsWeekend(s)) {
@@ -1021,31 +1050,34 @@ private fun HomeTab(
         shape = RoundedCornerShape(PanelRadius.card),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, ext.hairline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
       ) {
+        // Régua da seção no topo do card (paleta viva, nunca cinza).
+        Box(Modifier.fillMaxWidth().height(3.dp).background(ext.monthLine))
         Column(Modifier.padding(16.dp)) {
           Text(
-            "AGORA",
+            context.str(R.string.home_now_eyebrow),
             style = MaterialTheme.typography.labelMedium,
             color = ext.tealAccent,
             fontWeight = FontWeight.Bold,
           )
           Text(
             when {
-              mediaOnAir(s) -> ov.video.title.ifBlank { "Mídia no ar" }
-              !ov.visible -> "Nada no ar"
+              mediaOnAir(s) -> ov.video.title.ifBlank { context.str(R.string.phase_media) }
+              !ov.visible -> context.str(R.string.seal_nothing_on_air)
               ov.mode == "cover" ->
                 when (ov.coverDisplay) {
-                  "yeartext" -> "Texto do ano"
-                  "cover" -> "Capa"
-                  else -> "Capa + texto do ano"
+                  "yeartext" -> context.str(R.string.home_yeartext)
+                  "cover" -> context.str(R.string.home_cover)
+                  else -> context.str(R.string.home_cover_yeartext)
                 }
               ov.mode == "part" ->
-                s.meeting?.program?.firstOrNull { it.id == ov.activePartId }?.title ?: "Parte no ar"
-              ov.mode == "timer" -> "Temporizador"
-              ov.mode == "qr" -> "QR"
-              ov.activeSpeakerIndices.isNotEmpty() -> "Lower third no ar"
-              else -> ov.resourceTitle.ifBlank { "No ar" }
+                s.meeting?.program?.firstOrNull { it.id == ov.activePartId }?.title ?: context.str(R.string.part_on_air_plain)
+              ov.mode == "timer" -> context.str(R.string.home_timer)
+              ov.mode == "qr" -> context.str(R.string.home_qr)
+              ov.activeSpeakerIndices.isNotEmpty() -> context.str(R.string.lt_single_on_air)
+              else -> ov.resourceTitle.ifBlank { context.str(R.string.seal_on_air) }
             },
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
@@ -1061,25 +1093,25 @@ private fun HomeTab(
     if (canOperate) {
       item {
         PrimaryAction(step.label, step.sub, step.enabled) {
-          if (step.kind == "week") onOpenWeek() else runGuided(s, post)
+          if (step.kind == "week") onOpenWeek() else runGuided(context, s, post)
         }
       }
-      item { SectionTitle("Acionamento rápido") }
+      item { SectionTitle(context.str(R.string.home_quick_actions)) }
       item {
         // Capa/texto segmentado + parte/ocultar/temporizador/QR.
         val coverMode = ov.coverDisplay.ifBlank { s.settings.coverDisplayMode }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           listOf(
-              "cover-yeartext" to "Capa + texto",
-              "cover" to "Capa",
-              "yeartext" to "Texto do ano",
+              "cover-yeartext" to context.str(R.string.home_cover_yeartext_short),
+              "cover" to context.str(R.string.home_cover),
+              "yeartext" to context.str(R.string.home_yeartext),
             )
             .forEach { (mode, label) ->
               FilterChip(
                 selected = ov.visible && ov.mode == "cover" && coverMode == mode,
                 onClick = {
                   if (ov.visible && ov.mode == "cover" && coverMode == mode) {
-                    post("/api/action", sceneBody("hide"), "Ocultado")
+                    post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
                   } else {
                     post("/api/action", sceneBody("cover", coverDisplay = mode), label)
                   }
@@ -1095,37 +1127,37 @@ private fun HomeTab(
           val timerActive = ov.visible && ov.mode == "timer"
           val qrActive = ov.visible && ov.mode == "qr"
           OutlinedButton(
-            onClick = { post("/api/action", sceneBody("timer"), "Temporizador no ar") },
+            onClick = { post("/api/action", sceneBody("timer"), context.str(R.string.notice_timer_on_air)) },
             shape = RoundedCornerShape(PanelRadius.button),
             colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
               containerColor = if (timerActive) ext.wine else Color.Transparent,
               contentColor = if (timerActive) Color.White else MaterialTheme.colorScheme.onSurface),
             modifier = Modifier.weight(1.5f).heightIn(min = 48.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
-          ) { Text("Temporizador", maxLines = 1, fontSize = 13.sp) }
+          ) { Text(context.str(R.string.home_timer), maxLines = 1, fontSize = 13.sp) }
           OutlinedButton(
-            onClick = { post("/api/action", sceneBody("qr"), "QR no ar") },
+            onClick = { post("/api/action", sceneBody("qr"), context.str(R.string.notice_qr_on_air)) },
             shape = RoundedCornerShape(PanelRadius.button),
             colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
               containerColor = if (qrActive) ext.monthLine else Color.Transparent,
               contentColor = if (qrActive) Color.White else MaterialTheme.colorScheme.onSurface),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-          ) { Text("QR") }
+          ) { Text(context.str(R.string.home_qr)) }
           OutlinedButton(
-            onClick = { post("/api/action", sceneBody("hide"), "Ocultado") },
+            onClick = { post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden)) },
             shape = RoundedCornerShape(PanelRadius.button),
             colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
               containerColor = if (!ov.visible) Color(0xFF6F6B66) else Color.Transparent,
               contentColor = if (!ov.visible) Color.White else MaterialTheme.colorScheme.onSurface),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-          ) { Text("Ocultar") }
+          ) { Text(context.str(R.string.home_hide)) }
         }
       }
     } else {
       item {
         Card(shape = RoundedCornerShape(PanelRadius.card), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
           Text(
-            "Somente leitura neste aparelho — peça o papel de operação no PC para controlar.",
+            context.str(R.string.home_view_only_hint),
             Modifier.padding(16.dp),
           )
         }
@@ -1138,7 +1170,7 @@ private fun HomeTab(
         onClick = { goTab(NativeTab.TIMELINE) },
         shape = RoundedCornerShape(PanelRadius.button),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-      ) { Text("Ver linha do tempo") }
+      ) { Text(context.str(R.string.home_view_timeline)) }
       Spacer(Modifier.height(16.dp))
     }
   }
@@ -1153,6 +1185,7 @@ private fun TimerCard(
   scheduledZeroAtMs: Long = 0L,
   onSchedule: (Long) -> Unit = {},
 ) {
+  val context = LocalContext.current
   var tick by remember { mutableIntStateOf(0) }
   LaunchedEffect(s.timer.isRunning, s.timer.remainingSeconds, s.timer.elapsedSeconds, s.timer.displayMode) {
     tick = 0
@@ -1176,7 +1209,7 @@ private fun TimerCard(
   Card(shape = RoundedCornerShape(PanelRadius.card), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
       Text(
-        if (t.displayMode == "stopwatch") "CRONÔMETRO" else "TEMPORIZADOR",
+        if (t.displayMode == "stopwatch") context.str(R.string.timer_eyebrow_stopwatch) else context.str(R.string.timer_eyebrow_timer),
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontWeight = FontWeight.Bold,
@@ -1334,7 +1367,7 @@ private fun TimerCard(
             modifier = Modifier.heightIn(min = 48.dp),
           ) {
             Icon(if (t.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
-            Text(if (t.isRunning) "Pausar" else "Iniciar")
+            Text(if (t.isRunning) "Pausar" else context.str(R.string.timer_start))
           }
           OutlinedButton(
             onClick = {
@@ -1353,11 +1386,11 @@ private fun TimerCard(
             shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp),
-          ) { Text("Zerar", maxLines = 1, fontSize = 13.sp) }
+          ) { Text(context.str(R.string.timer_reset), maxLines = 1, fontSize = 13.sp) }
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          listOf("timer" to "Temporizador", "stopwatch" to "Cronômetro", "clock" to "Relógio")
+          listOf("timer" to context.str(R.string.home_timer), "stopwatch" to context.str(R.string.timer_stopwatch), "clock" to context.str(R.string.timer_clock))
             .forEach { (mode, label) ->
               FilterChip(
                 selected = t.displayMode == mode,
@@ -1381,6 +1414,7 @@ private fun TimerCard(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster, onNotice: (String) -> Unit = {}) {
+  val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
   var editing by remember { mutableIntStateOf(-1) }
@@ -1396,7 +1430,7 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster, onNotic
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-          "LOWER THIRDS",
+          context.str(R.string.lt_section),
           style = MaterialTheme.typography.labelMedium,
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1410,11 +1444,11 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster, onNotic
           onClick = {
             if (s.overlay.activeSpeakerIndices.isNotEmpty()) {
               post("/api/speaker", JSONObject().putAll("action" to "set", "indices" to JSONArray()),
-                "Lower thirds ocultadas")
+                context.str(R.string.lt_hidden))
             } else {
               val body = lowerBatchSetBody(s, batch)
               if (body == null) { onNotice(needNameLabel); editing = 0 }
-              else post("/api/speaker", body, "Lower thirds no ar")
+              else post("/api/speaker", body, context.str(R.string.lt_on_air))
             }
           },
           label = {
@@ -1481,7 +1515,7 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster, onNotic
           OutlinedButton(
             onClick = {
               post("/api/speaker", lowerPositionsBody(List(4) { applyPosition }),
-                "Posição aplicada a todas as lower thirds")
+                context.str(R.string.lt_position_all))
             },
             shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.heightIn(min = 48.dp),
@@ -1502,7 +1536,7 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster, onNotic
             FilterChip(
               selected = index in batch,
               onClick = { batch = if (index in batch) batch - index else batch + index },
-              label = { Text("LT ${index + 1}") },
+              label = { Text(context.str(R.string.lt_item, index + 1)) },
               modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             )
           }
@@ -1514,7 +1548,7 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster, onNotic
           onClick = {
             if (batchBody == null) onNotice(needNameLabel)
             else post("/api/speaker", batchBody,
-              if (batchOnAir) "Lower thirds removidas" else "Lower thirds no ar")
+              if (batchOnAir) context.str(R.string.lt_removed_all) else context.str(R.string.lt_on_air))
           },
           enabled = batch.isNotEmpty(),
           shape = RoundedCornerShape(PanelRadius.button),
@@ -1543,7 +1577,7 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster, onNotic
                       post(
                         "/api/speaker",
                         JSONObject().putAll("action" to "toggle", "index" to index),
-                        if (active) "Lower third removida" else "Lower third no ar",
+                        if (active) context.str(R.string.lt_removed) else context.str(R.string.lt_single_on_air),
                       )
                     }
                   }
@@ -1561,7 +1595,7 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster, onNotic
             }
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
               Text(
-                speaker?.name.orEmpty().ifBlank { "Lower third ${index + 1}" },
+                speaker?.name.orEmpty().ifBlank { context.str(R.string.lt_full, index + 1) },
                 color = Color(0xFF0B3B39),
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp,
@@ -1583,7 +1617,7 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster, onNotic
             if (active) {
               Icon(
                 Icons.Rounded.Check,
-                "No ar",
+                context.str(R.string.seal_on_air),
                 tint = ext.tealAccent,
                 modifier = Modifier.padding(12.dp),
               )
@@ -1593,7 +1627,7 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster, onNotic
       }
       if (canOperate) {
         Text(
-          "Toque exibe/oculta · apertar e segurar edita",
+          context.str(R.string.lt_hint),
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1616,17 +1650,17 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster, onNotic
         Row(verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(10.dp)) {
           FloatingBackButton({ editing = -1 }, stringResource(R.string.nav_back_cd))
-          Text("Editar lower third ${editing + 1}", style = MaterialTheme.typography.titleMedium)
+          Text(context.str(R.string.lt_edit, editing + 1), style = MaterialTheme.typography.titleMedium)
         }
-        OutlinedTextField(name, { name = it }, label = { Text("Nome") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(name, { name = it }, label = { Text(context.str(R.string.lt_name_field)) }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(
           desc,
           { desc = it },
-          label = { Text("Descrição") },
+          label = { Text(context.str(R.string.lt_description)) },
           modifier = Modifier.fillMaxWidth(),
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-          Text("Mostrar descrição", Modifier.weight(1f))
+          Text(context.str(R.string.lt_show_description), Modifier.weight(1f))
           Switch(showDesc, { showDesc = it })
         }
         if (s.settings.lowerThirdLayout == "manual") {
@@ -1654,7 +1688,7 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster, onNotic
                 "description" to desc,
                 "showDescription" to showDesc,
               ),
-              "Lower third atualizada",
+              context.str(R.string.lt_updated),
             )
             if (s.settings.lowerThirdLayout == "manual" &&
               s.settings.speakerPositions.getOrNull(editing) != position) {
@@ -1662,13 +1696,13 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster, onNotic
                 if (it == editing) position
                 else s.settings.speakerPositions.getOrNull(it) ?: "center"
               }
-              post("/api/speaker", lowerPositionsBody(positions), "Posição da lower third")
+              post("/api/speaker", lowerPositionsBody(positions), context.str(R.string.lt_position))
             }
             editing = -1
           },
           shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        ) { Text("Salvar") }
+        ) { Text(context.str(R.string.common_save)) }
       }
     }
   }
@@ -1676,6 +1710,7 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster, onNotic
 
 @Composable
 private fun TimelineTab(s: RemoteState, canOperate: Boolean, post: Poster) {
+  val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
   val tl = s.timeline
@@ -1690,13 +1725,13 @@ private fun TimelineTab(s: RemoteState, canOperate: Boolean, post: Poster) {
   LaunchedEffect(paceKey) {
     while (tl.phase == "running" || tl.phase == "media") { delay(1000); paceExtra++ }
   }
-  val pacing = pacingInfo(s, paceExtra)
-  val pendingAuto = pendingAutomation(s)
+  val pacing = pacingInfo(s, paceExtra, context.pacingTexts())
+  val pendingAuto = pendingAutomation(s, context.pacingTexts())
   LazyColumn(
     Modifier.fillMaxSize().padding(horizontal = 16.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    item { SectionTitle("Linha do tempo · ${phaseLabel(tl.phase)}") }
+    item { SectionTitle(context.str(R.string.timeline_title, phaseLabel(context, tl.phase))) }
     if (pacing != null) {
       item {
         Row(
@@ -1727,7 +1762,7 @@ private fun TimelineTab(s: RemoteState, canOperate: Boolean, post: Poster) {
                 else {
                   resetArmed = false
                   post("/api/action", JSONObject().put("action", "timelineReset"),
-                    "Linha do tempo reiniciada")
+                    context.str(R.string.pacing_reset_done))
                 }
               },
               shape = RoundedCornerShape(PanelRadius.button),
@@ -1759,7 +1794,7 @@ private fun TimelineTab(s: RemoteState, canOperate: Boolean, post: Poster) {
                 onClick = {
                   post("/api/action",
                     JSONObject().putAll("action" to "cancelPendingAutomation", "kind" to pendingAuto.kind),
-                    "Automação cancelada.")
+                    context.str(R.string.pending_cancelled))
                 },
                 modifier = Modifier.heightIn(min = 48.dp),
               ) { Text(stringResource(R.string.pending_cancel)) }
@@ -1769,8 +1804,8 @@ private fun TimelineTab(s: RemoteState, canOperate: Boolean, post: Poster) {
       }
     }
     if (canOperate) {
-      val step = guidedStep(s)
-      item { PrimaryAction(step.label, step.sub, step.enabled) { runGuided(s, post) } }
+      val step = guidedStep(context, s)
+      item { PrimaryAction(step.label, step.sub, step.enabled) { runGuided(context, s, post) } }
     }
     items(tl.schedule, key = { it.id }) { seg ->
       val active = seg.id == tl.activeItemId
@@ -1838,10 +1873,10 @@ private fun TimelineTab(s: RemoteState, canOperate: Boolean, post: Poster) {
             Text(
               listOfNotNull(
                   if (seg.durationKnown) fmt(seg.durationSeconds) else null,
-                  if (active) "● Contando" else null,
-                  if (expected) "Pré-selecionado" else null,
-                  if (done) "Concluído" else null,
-                  if (seg.disabled) "Desativado nas configurações" else null,
+                  if (active) context.str(R.string.timeline_counting) else null,
+                  if (expected) context.str(R.string.timeline_preselected) else null,
+                  if (done) context.str(R.string.timeline_done) else null,
+                  if (seg.disabled) context.str(R.string.timeline_disabled_settings) else null,
                 )
                 .joinToString(" · "),
               style = MaterialTheme.typography.bodySmall,
@@ -1871,33 +1906,33 @@ private fun TimelineTab(s: RemoteState, canOperate: Boolean, post: Poster) {
   confirm?.let { seg ->
     AlertDialog(
       onDismissRequest = { confirm = null },
-      title = { Text("Pôr no ar?") },
+      title = { Text(context.str(R.string.timeline_put_on_air_q)) },
       text = { Text(seg.title.ifBlank { seg.id }) },
       confirmButton = {
         TextButton(
           onClick = {
             when (seg.kind) {
-              "part" -> post("/api/action", sceneBody("part", seg.partId), "Parte no ar")
+              "part" -> post("/api/action", sceneBody("part", seg.partId), context.str(R.string.part_on_air_plain))
               "opening" ->
                 post(
                   "/api/action",
                   JSONObject().put("action", "timelineOpeningStart"),
-                  "Comentários iniciais",
+                  context.str(R.string.notice_opening_comments),
                 )
               "closing" ->
                 post(
                   "/api/action",
                   JSONObject().put("action", "timelineClosingStart"),
-                  "Comentários finais",
+                  context.str(R.string.notice_closing_comments),
                 )
-              "timer" -> post("/api/action", sceneBody("timer"), "Temporizador no ar")
-              else -> post("/api/action", sceneBody("cover"), "Capa no ar")
+              "timer" -> post("/api/action", sceneBody("timer"), context.str(R.string.notice_timer_on_air))
+              else -> post("/api/action", sceneBody("cover"), context.str(R.string.notice_cover_on_air))
             }
             confirm = null
           }
-        ) { Text("Pôr no ar") }
+        ) { Text(context.str(R.string.timeline_put_on_air)) }
       },
-      dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancelar") } },
+      dismissButton = { TextButton(onClick = { confirm = null }) { Text(context.str(R.string.common_cancel)) } },
     )
   }
 }
@@ -1905,6 +1940,7 @@ private fun TimelineTab(s: RemoteState, canOperate: Boolean, post: Poster) {
 /** Poster/imagem do preview (cookie da sessão p/ /cache), sem dependência nova. */
 @Composable
 private fun MediaPreviewImage(host: String, item: com.example.core.RemoteMediaItem) {
+  val context = LocalContext.current
   val raw = if (item.isImage) item.playUrl.ifBlank { item.poster } else item.poster
   val url =
     when {
@@ -1955,6 +1991,7 @@ private fun MediaTab(
   onNotice: (String) -> Unit,
   onOpenSong: () -> Unit,
 ) {
+  val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
   var selectedKey by remember { mutableStateOf<String?>(null) }
@@ -2014,9 +2051,9 @@ private fun MediaTab(
                 Surface(shape = RoundedCornerShape(50), color = ext.tealAccent.copy(alpha = 0.16f)) {
                   Text(
                     when {
-                      onAir -> "No ar"
-                      item.available -> "Local"
-                      else -> "Online"
+                      onAir -> context.str(R.string.seal_on_air)
+                      item.available -> context.str(R.string.media_local)
+                      else -> context.str(R.string.media_online)
                     },
                     Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     fontSize = 11.sp,
@@ -2036,14 +2073,14 @@ private fun MediaTab(
       if (anyOnAir) {
         Card(shape = RoundedCornerShape(PanelRadius.card), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
           Column(Modifier.padding(12.dp)) {
-            Text(video.title.ifBlank { "Mídia no ar" }, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(video.title.ifBlank { context.str(R.string.phase_media) }, fontWeight = FontWeight.Bold, maxLines = 1)
             Text(
               "${fmt(video.currentTimeSeconds.toInt())} / ${fmt(video.durationSeconds.toInt())}",
               style = MaterialTheme.typography.bodySmall,
             )
             if (video.durationSeconds > 0) {
               var seekPos by remember(video.sessionId) { mutableStateOf<Float?>(null) }
-              Text("Posição", style = MaterialTheme.typography.labelMedium)
+              Text(context.str(R.string.media_position), style = MaterialTheme.typography.labelMedium)
               Slider(
                 value = seekPos ?: (video.currentTimeSeconds / video.durationSeconds).toFloat().coerceIn(0f, 1f),
                 onValueChange = { seekPos = it },
@@ -2129,12 +2166,12 @@ private fun MediaTab(
                     post(
                       "/api/video",
                       JSONObject().putAll("action" to "stop", "sessionId" to video.sessionId),
-                      "Mídia ocultada",
+                      context.str(R.string.media_hidden),
                     )
                   },
                   shape = RoundedCornerShape(PanelRadius.button),
                   modifier = Modifier.heightIn(min = 48.dp),
-                ) { Icon(Icons.Rounded.Stop, "Parar") }
+                ) { Icon(Icons.Rounded.Stop, context.str(R.string.media_stop_cd)) }
               }
             }
           }
@@ -2169,7 +2206,7 @@ private fun MediaTab(
               if (selOnAir) {
                 Surface(shape = RoundedCornerShape(50), color = ext.tealAccent,
                   modifier = Modifier.align(Alignment.TopStart).padding(10.dp)) {
-                  Text("No ar", Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                  Text(context.str(R.string.seal_on_air), Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
               }
@@ -2179,11 +2216,11 @@ private fun MediaTab(
                 overflow = TextOverflow.Ellipsis)
               Text(
                 listOfNotNull(
-                  if (sel.isImage) "Imagem" else "Vídeo",
+                  if (sel.isImage) context.str(R.string.media_image) else context.str(R.string.media_video),
                   sel.partTitle.ifBlank { null },
                   if (sel.durationSeconds > 0) fmt(sel.durationSeconds) else null,
-                  if (sel.available) "Local" else "Online",
-                  if (selOnAir) "no ar" else null,
+                  if (sel.available) context.str(R.string.media_local) else context.str(R.string.media_online),
+                  if (selOnAir) context.str(R.string.media_on_air_suffix) else null,
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2203,16 +2240,16 @@ private fun MediaTab(
             onClick = { items.getOrNull(selIdx - 1)?.let { selectedKey = it.key } },
             enabled = selIdx > 0, shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.heightIn(min = 48.dp),
-          ) { Icon(Icons.Rounded.SkipPrevious, "Mídia anterior") }
+          ) { Icon(Icons.Rounded.SkipPrevious, context.str(R.string.media_prev)) }
           OutlinedButton(
             onClick = { items.getOrNull(selIdx + 1)?.let { selectedKey = it.key } },
             enabled = selIdx in 0 until items.lastIndex, shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.heightIn(min = 48.dp),
-          ) { Icon(Icons.Rounded.SkipNext, "Próxima mídia") }
+          ) { Icon(Icons.Rounded.SkipNext, context.str(R.string.media_next)) }
           Button(
             onClick = {
               if (onAir) {
-                post("/api/video", JSONObject().put("action", "stop"), "Mídia ocultada")
+                post("/api/video", JSONObject().put("action", "stop"), context.str(R.string.media_hidden))
               } else {
                 post(
                   "/api/video",
@@ -2230,7 +2267,7 @@ private fun MediaTab(
             },
             shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-          ) { Text(if (onAir) "Ocultar" else if (anyOnAir) "Atualizar" else "Exibir", maxLines = 1) }
+          ) { Text(if (onAir) context.str(R.string.home_hide) else if (anyOnAir) context.str(R.string.media_update) else context.str(R.string.media_show_action), maxLines = 1) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton(
@@ -2246,12 +2283,12 @@ private fun MediaTab(
             },
             shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-          ) { Text(if (onAir && video.showTitle) "Título visível" else "Exibir título") }
+          ) { Text(if (onAir && video.showTitle) context.str(R.string.media_title_visible) else context.str(R.string.media_show_title)) }
           OutlinedButton(
             onClick = { details = selected },
             shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.heightIn(min = 48.dp),
-          ) { Text("Detalhes") }
+          ) { Text(context.str(R.string.common_details)) }
         }
         }
       }
@@ -2259,19 +2296,19 @@ private fun MediaTab(
   Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
     OutlinedTextField(
       value = query, onValueChange = { query = it },
-      label = { Text("Buscar mídia") }, singleLine = true,
+      label = { Text(context.str(R.string.media_search)) }, singleLine = true,
       leadingIcon = { Icon(Icons.Rounded.Search, null) },
       modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
     )
     if (query.isNotBlank() && items.isEmpty()) {
-      Text("Nenhuma mídia encontrada.", Modifier.padding(vertical = 8.dp),
+      Text(context.str(R.string.media_none_found), Modifier.padding(vertical = 8.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (meetingIsWeekend(s)) {
       Spacer(Modifier.height(8.dp))
       OpeningSongRow(s, onOpenSong)
     }
-    SectionTitle("Cânticos")
+    SectionTitle(context.str(R.string.media_songs))
     LazyColumn(
       Modifier.heightIn(max = if (isTablet) 220.dp else 150.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -2286,7 +2323,7 @@ private fun MediaTab(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
               Text(
-                songLabel(song.number, song.title),
+                songLabel(context, song.number, song.title),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -2311,14 +2348,14 @@ private fun MediaTab(
                 },
                 shape = RoundedCornerShape(PanelRadius.button),
                 modifier = Modifier.heightIn(min = 48.dp),
-              ) { Text("Tocar") }
+              ) { Text(context.str(R.string.media_play)) }
             }
           }
         }
       }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-      Box(Modifier.weight(1f)) { SectionTitle("Mostrar mídias") }
+      Box(Modifier.weight(1f)) { SectionTitle(context.str(R.string.media_show)) }
       Text(
         "${items.size} itens",
         style = MaterialTheme.typography.bodySmall,
@@ -2336,14 +2373,14 @@ private fun MediaTab(
           shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.weight(1f).heightIn(min = 48.dp),
           contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
-        ) { Text("Adicionar", fontSize = 13.sp, maxLines = 1) }
+        ) { Text(context.str(R.string.common_add), fontSize = 13.sp, maxLines = 1) }
         OutlinedButton(
           onClick = { editorTarget = selected; showEditor = true },
           enabled = selected != null,
           shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.weight(1f).heightIn(min = 48.dp),
           contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
-        ) { Text("Editar", fontSize = 13.sp, maxLines = 1) }
+        ) { Text(context.str(R.string.common_edit), fontSize = 13.sp, maxLines = 1) }
         OutlinedButton(
           onClick = { deleteTarget = selected },
           enabled = mediaCanDelete(selected),
@@ -2352,18 +2389,18 @@ private fun MediaTab(
             contentColor = ext.wine),
           modifier = Modifier.weight(1f).heightIn(min = 48.dp),
           contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
-        ) { Text("Excluir", fontSize = 13.sp, maxLines = 1) }
+        ) { Text(context.str(R.string.common_delete), fontSize = 13.sp, maxLines = 1) }
       }
       OutlinedButton(
         onClick = { showOverview = true },
         shape = RoundedCornerShape(PanelRadius.button),
         modifier = Modifier.weight(1.2f).heightIn(min = 48.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
-      ) { Text("Visão geral", fontSize = 13.sp, maxLines = 1) }
+      ) { Text(context.str(R.string.media_overview), fontSize = 13.sp, maxLines = 1) }
     }
     if (canOperate && selected?.official == true) {
       Text(
-        "Mídia oficial não se exclui — editar cria a sua cópia.",
+        context.str(R.string.media_official_hint),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(bottom = 8.dp),
@@ -2390,7 +2427,7 @@ private fun MediaTab(
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Text(
-          if (item.isImage) "IMAGEM" else "MÍDIA",
+          if (item.isImage) context.str(R.string.media_image_eyebrow) else context.str(R.string.media_eyebrow),
           style = MaterialTheme.typography.labelMedium,
           fontWeight = FontWeight.Bold,
         )
@@ -2400,8 +2437,8 @@ private fun MediaTab(
         ) { MediaPreviewImage(host, item) }
         Text(item.title.ifBlank { item.name }, style = MaterialTheme.typography.titleLarge)
         if (item.partTitle.isNotBlank()) Text(item.partTitle)
-        Text(if (item.available) "Cópia local pronta" else "Só online — sem cópia local")
-        if (item.durationSeconds > 0) Text("Duração ${fmt(item.durationSeconds)}")
+        Text(if (item.available) context.str(R.string.media_local_copy_ready) else context.str(R.string.media_online_only))
+        if (item.durationSeconds > 0) Text(context.str(R.string.media_duration, fmt(item.durationSeconds)))
         if (canOperate) {
           Button(
             onClick = {
@@ -2421,7 +2458,7 @@ private fun MediaTab(
             },
             shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-          ) { Text(if (anyOnAir) "Atualizar no OBS" else "Exibir no OBS") }
+          ) { Text(if (anyOnAir) context.str(R.string.media_update_obs) else context.str(R.string.media_show_obs)) }
           OutlinedButton(
             onClick = {
               post(
@@ -2436,13 +2473,13 @@ private fun MediaTab(
             },
             shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-          ) { Text("Exibir título") }
+          ) { Text(context.str(R.string.media_show_title)) }
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
               onClick = { editorTarget = item; details = null; showEditor = true },
               shape = RoundedCornerShape(PanelRadius.button),
               modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text("Editar") }
+            ) { Text(context.str(R.string.common_edit)) }
             OutlinedButton(
               onClick = { deleteTarget = item; details = null },
               enabled = mediaCanDelete(item),
@@ -2450,7 +2487,7 @@ private fun MediaTab(
               colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
                 contentColor = ext.wine),
               modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text("Excluir") }
+            ) { Text(context.str(R.string.common_delete)) }
           }
         }
       }
@@ -2461,7 +2498,7 @@ private fun MediaTab(
       edited = editorTarget,
       post = operatePost,
       onSaved = { edited, url ->
-        onNotice("Mídia salva.")
+        onNotice(context.str(R.string.media_saved))
         // Seleção segue a cópia salva quando o state novo chegar.
         findSavedMedia(allItems, edited, url)?.let { selectedKey = it.key }
           ?: run { selectedKey = edited?.sourceId?.ifBlank { null } ?: selectedKey }
@@ -2480,7 +2517,7 @@ private fun MediaTab(
       onShow = { item ->
         selectedKey = item.key
         if (anyOnAir && (video.sourceId == item.sourceId || video.sourceId == item.id)) {
-          post("/api/video", JSONObject().put("action", "stop"), "Mídia ocultada")
+          post("/api/video", JSONObject().put("action", "stop"), context.str(R.string.media_hidden))
         } else {
           post(
             "/api/video",
@@ -2503,12 +2540,15 @@ private fun MediaTab(
   deleteTarget?.let { item ->
     AlertDialog(
       onDismissRequest = { if (!deleting) deleteTarget = null },
-      title = { Text("Excluir mídia?") },
+      title = { Text(context.str(R.string.media_delete_q)) },
       text = {
         Text(
-          "Excluir \u201c" + item.title.ifBlank { item.name } + "\u201d da biblioteca?" +
+          context.str(
+            R.string.media_delete_body,
+            item.title.ifBlank { item.name },
+          ) +
             if (item.sourceId.isNotBlank())
-              " Se for a sua cópia de uma mídia oficial, o original volta."
+              context.str(R.string.media_delete_official_note)
             else "")
       },
       confirmButton = {
@@ -2520,19 +2560,19 @@ private fun MediaTab(
               operatePost("/api/media", mediaDeleteBody(item), 30_000)
                 .onSuccess {
                   deleting = false; deleteTarget = null; selectedKey = null
-                  onNotice("Mídia excluída.")
+                  onNotice(context.str(R.string.media_deleted))
                 }
                 .onFailure {
                   deleting = false
-                  onNotice(it.message ?: "Não foi possível excluir.")
+                  onNotice(it.userMessage(context, R.string.media_delete_failed))
                 }
             }
           },
-        ) { Text(if (deleting) "Excluindo…" else "Excluir", color = ext.wine) }
+        ) { Text(if (deleting) "Excluindo…" else context.str(R.string.common_delete), color = ext.wine) }
       },
       dismissButton = {
         TextButton(enabled = !deleting, onClick = { deleteTarget = null }) {
-          Text("Cancelar")
+          Text(context.str(R.string.common_cancel))
         }
       },
     )
@@ -2542,6 +2582,7 @@ private fun MediaTab(
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
+  val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
   var details by remember { mutableStateOf<RemotePart?>(null) }
@@ -2559,15 +2600,15 @@ private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
   Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
     OutlinedTextField(
       value = query, onValueChange = { query = it },
-      label = { Text("Buscar parte") }, singleLine = true,
+      label = { Text(context.str(R.string.parts_search)) }, singleLine = true,
       leadingIcon = { Icon(Icons.Rounded.Search, null) },
       modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
     )
     if (query.isNotBlank() && program.isEmpty()) {
-      Text("Nenhuma parte encontrada.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+      Text(context.str(R.string.parts_none_found), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      program.groupBy { it.section.ifBlank { "Programa" } }.forEach { (section, parts) ->
+      program.groupBy { it.section.ifBlank { context.str(R.string.parts_program_fallback) } }.forEach { (section, parts) ->
         item { SectionTitle(section) }
         items(parts, key = { it.id }) { part ->
           val isSelected = part.id == s.overlay.selectedPartId
@@ -2611,15 +2652,15 @@ private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
                 Text(
                   listOfNotNull(
                       part.durationLabel.ifBlank { null },
-                      if (isActive) "● No ar" else null,
-                      if (isSelected && !isActive) "Selecionada" else null,
+                      if (isActive) context.str(R.string.timeline_on_air) else null,
+                      if (isSelected && !isActive) context.str(R.string.parts_selected) else null,
                     )
                     .joinToString(" · "),
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }
-              TextButton(onClick = { details = part }) { Text("Detalhes") }
+              TextButton(onClick = { details = part }) { Text(context.str(R.string.common_details)) }
             }
           }
         }
@@ -2641,13 +2682,13 @@ private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
           enabled = idx > 0,
           shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.heightIn(min = 48.dp),
-        ) { Text("Anterior") }
+        ) { Text(context.str(R.string.parts_previous)) }
         Button(
           onClick = {
             if (partOnAir && s.overlay.activePartId == selected.id) {
-              post("/api/action", sceneBody("hide"), "Ocultado")
+              post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
             } else {
-              post("/api/action", sceneBody("part", selected.id), "Parte no ar: ${selected.title}")
+              post("/api/action", sceneBody("part", selected.id), context.str(R.string.notice_part_on_air, selected.title))
             }
           },
           shape = RoundedCornerShape(PanelRadius.button),
@@ -2655,9 +2696,9 @@ private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
         ) {
           Text(
             when {
-              partOnAir && s.overlay.activePartId == selected.id -> "Ocultar parte"
-              partOnAir -> "Atualizar parte"
-              else -> "Exibir parte"
+              partOnAir && s.overlay.activePartId == selected.id -> context.str(R.string.guided_hide_part)
+              partOnAir -> context.str(R.string.guided_update_part)
+              else -> context.str(R.string.media_show_part)
             }
           )
         }
@@ -2670,7 +2711,7 @@ private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
           enabled = idx in 0 until programAll.lastIndex,
           shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.heightIn(min = 48.dp),
-        ) { Text("Próxima") }
+        ) { Text(context.str(R.string.parts_next)) }
       }
     }
   }
@@ -2682,17 +2723,17 @@ private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
       ) {
         Text(part.section.uppercase(), style = MaterialTheme.typography.labelMedium)
         Text(part.title, style = MaterialTheme.typography.titleLarge)
-        if (part.durationLabel.isNotBlank()) Text("Duração ${part.durationLabel}")
+        if (part.durationLabel.isNotBlank()) Text(context.str(R.string.media_duration, part.durationLabel))
         if (part.detail.isNotBlank()) Text(part.detail)
         if (canOperate) {
           Button(
             onClick = {
-              post("/api/action", sceneBody("part", part.id), "Parte no ar: ${part.title}")
+              post("/api/action", sceneBody("part", part.id), context.str(R.string.notice_part_on_air, part.title))
               details = null
             },
             shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-          ) { Text(if (partOnAir) "Atualizar parte" else "Exibir parte") }
+          ) { Text(if (partOnAir) context.str(R.string.guided_update_part) else context.str(R.string.media_show_part)) }
           OutlinedButton(
             onClick = {
               post("/api/action", JSONObject().putAll("action" to "select", "partId" to part.id), null)
@@ -2700,7 +2741,7 @@ private fun PartsTab(s: RemoteState, canOperate: Boolean, post: Poster) {
             },
             shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-          ) { Text("Só selecionar") }
+          ) { Text(context.str(R.string.parts_select_only)) }
         }
       }
     }
@@ -2720,37 +2761,43 @@ private fun MoreTab(
   post: Poster,
   onOpenWeek: () -> Unit,
   onOpenSong: () -> Unit,
+  languageChoice: String = "system",
+  onSelectLanguage: (String) -> Unit = {},
+  reduceTransparency: Boolean = false,
 ) {
+  val context = LocalContext.current
   LazyColumn(
     Modifier.fillMaxSize().padding(horizontal = 16.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    item { SectionTitle("Reunião") }
+    item { SectionTitle(context.str(R.string.more_meeting_section)) }
     item {
       OutlinedButton(
         onClick = onOpenWeek,
         shape = RoundedCornerShape(PanelRadius.button),
         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-      ) { Text("Escolher semana / data") }
+      ) { Text(context.str(R.string.more_choose_week_date)) }
     }
     if (meetingIsWeekend(s)) {
       item { OpeningSongRow(s, onOpenSong) }
     }
-    item { SectionTitle("Nesta sessão") }
+    item { SectionTitle(context.str(R.string.more_session_section)) }
     item {
       Card(shape = RoundedCornerShape(PanelRadius.card), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          Text("PC: $host")
-          Text("Reunião: ${s.meeting?.label.orEmpty()}")
+          Text(context.str(R.string.more_pc, host))
+          Text(context.str(R.string.more_meeting, s.meeting?.label.orEmpty()))
           Text(
-            "Papel: " +
+            context.str(
+              R.string.more_role,
               when {
-                session?.canOperate == true -> "Operação"
-                session != null -> "Somente leitura"
+                session?.canOperate == true -> context.str(R.string.seal_operate)
+                session != null -> context.str(R.string.seal_view_only)
                 else -> "—"
-              }
+              },
+            )
           )
-          Text("Perfil: ${s.activeProfile?.name.orEmpty()}")
+          Text(context.str(R.string.more_profile, s.activeProfile?.name.orEmpty()))
         }
       }
     }
@@ -2761,9 +2808,9 @@ private fun MoreTab(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Column(Modifier.weight(1f)) {
-            Text("Timer na notificação", fontWeight = FontWeight.SemiBold)
+            Text(context.str(R.string.more_live_timer_title), fontWeight = FontWeight.SemiBold)
             Text(
-              "Cronômetro ao vivo fora do app, só durante a sessão.",
+              context.str(R.string.more_live_timer_body),
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2772,13 +2819,28 @@ private fun MoreTab(
         }
       }
     }
-    item { SectionTitle("Congregação") }
+    item { SectionTitle(context.str(R.string.more_device_section)) }
+    item {
+      Card(shape = RoundedCornerShape(PanelRadius.card), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(context.str(R.string.language_title), fontWeight = FontWeight.SemiBold)
+          Text(
+            context.str(R.string.language_body),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(Modifier.height(4.dp))
+          LanguageSelector(languageChoice, onSelectLanguage, reduceTransparency = reduceTransparency)
+        }
+      }
+    }
+    item { SectionTitle(context.str(R.string.more_congregation_section)) }
     item {
       var confirmSwitch by remember { mutableStateOf<com.example.core.RemoteProfile?>(null) }
       Card(shape = RoundedCornerShape(PanelRadius.card), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 4.dp)) {
           if (s.profiles.isEmpty()) {
-            Text("Nenhuma congregação carregada.", Modifier.padding(16.dp))
+            Text(context.str(R.string.more_no_congregation), Modifier.padding(16.dp))
           }
           s.profiles.forEach { profile ->
             val active = profile.id == s.activeProfileId
@@ -2787,7 +2849,7 @@ private fun MoreTab(
                 .combinedClickable(enabled = session?.canOperate == true && !active) {
                   if (s.overlay.visible || mediaOnAir(s)) confirmSwitch = profile
                   else post("/api/profiles/switch", JSONObject().put("id", profile.id),
-                    "Congregação: ${profile.congregationName.ifBlank { profile.name }}")
+                    context.str(R.string.more_congregation_notice, profile.congregationName.ifBlank { profile.name }))
                 }
                 .padding(horizontal = 16.dp, vertical = 8.dp),
               verticalAlignment = Alignment.CenterVertically,
@@ -2805,17 +2867,17 @@ private fun MoreTab(
                 }
               }
               if (active) {
-                Icon(Icons.Rounded.Check, "Ativa", tint = LocalMeetingPanelColors.current.tealAccent)
-                Text(" Ativa", fontWeight = FontWeight.Bold,
+                Icon(Icons.Rounded.Check, context.str(R.string.more_active), tint = LocalMeetingPanelColors.current.tealAccent)
+                Text(" " + context.str(R.string.more_active), fontWeight = FontWeight.Bold,
                   color = LocalMeetingPanelColors.current.tealAccent)
               } else if (session?.canOperate == true) {
-                Text("Trocar", color = LocalMeetingPanelColors.current.tealAccent,
+                Text(context.str(R.string.more_switch), color = LocalMeetingPanelColors.current.tealAccent,
                   fontWeight = FontWeight.SemiBold)
               }
             }
           }
           if (session != null && session?.canOperate != true) {
-            Text("Somente leitura: trocar de congregação pede o papel de operação.",
+            Text(context.str(R.string.more_congregation_view_only),
               Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2825,22 +2887,22 @@ private fun MoreTab(
       confirmSwitch?.let { profile ->
         AlertDialog(
           onDismissRequest = { confirmSwitch = null },
-          title = { Text("Trocar de congregação?") },
-          text = { Text("Há algo no ar. Trocar para ${profile.congregationName.ifBlank { profile.name }} mesmo assim?") },
+          title = { Text(context.str(R.string.more_switch_congregation_q)) },
+          text = { Text(context.str(R.string.more_switch_congregation_body, profile.congregationName.ifBlank { profile.name })) },
           confirmButton = {
             TextButton(onClick = {
               post("/api/profiles/switch",
                 JSONObject().putAll("id" to profile.id, "confirmLive" to true),
-                "Congregação: ${profile.congregationName.ifBlank { profile.name }}")
+                context.str(R.string.more_congregation_notice, profile.congregationName.ifBlank { profile.name }))
               confirmSwitch = null
-            }) { Text("Trocar") }
+            }) { Text(context.str(R.string.more_switch)) }
           },
-          dismissButton = { TextButton(onClick = { confirmSwitch = null }) { Text("Cancelar") } },
+          dismissButton = { TextButton(onClick = { confirmSwitch = null }) { Text(context.str(R.string.common_cancel)) } },
         )
       }
     }
 
-    item { SectionTitle("Antes de começar") }
+    item { SectionTitle(context.str(R.string.phase_idle)) }
     item {
       var open by remember { mutableStateOf(false) }
       var report by remember { mutableStateOf<JSONObject?>(null) }
@@ -2860,32 +2922,37 @@ private fun MoreTab(
         onClick = { open = true; load() },
         shape = RoundedCornerShape(PanelRadius.button),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-      ) { Text("Checklist pré-reunião") }
+      ) { Text(context.str(R.string.more_checklist)) }
       if (open) {
         ModalBottomSheet(onDismissRequest = { open = false }) {
           Column(
             Modifier.padding(16.dp).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Text("ANTES DE COMEÇAR", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            Text("Checklist pré-reunião", style = MaterialTheme.typography.titleLarge)
+            Text(context.str(R.string.more_checklist_eyebrow), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            Text(context.str(R.string.more_checklist), style = MaterialTheme.typography.titleLarge)
             when {
               loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Verificando…")
+                CircularProgressIndicator(Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(context.str(R.string.more_checking))
               }
-              failed -> Text("Não foi possível verificar agora.")
+              failed -> Text(context.str(R.string.more_check_failed))
               report != null -> {
                 val entries = mutableListOf<Pair<String, JSONObject>>()
-                listOf("checks" to "", "items" to "Prontidão por item").forEach { (key, heading) ->
+                listOf("checks" to "", "items" to context.str(R.string.more_readiness_items)).forEach { (key, heading) ->
                   val arr = report?.optJSONArray(key)
                   if (arr != null) for (i in 0 until arr.length()) {
                     arr.optJSONObject(i)?.let { entries += heading to it }
                   }
                 }
                 val pending = entries.count { it.second.optString("status") in setOf("warning", "error") }
-                Text(if (pending == 0) "Tudo pronto nos itens verificáveis."
-                  else "$pending ${if (pending == 1) "item" else "itens"} para verificar antes de começar.")
-                if (entries.isEmpty()) Text("Nenhuma verificação disponível agora.")
+                Text(if (pending == 0) context.str(R.string.more_all_ready)
+                  else context.str(
+                    R.string.more_pending_items,
+                    pending,
+                    if (pending == 1) context.str(R.string.more_item_singular)
+                    else context.str(R.string.more_item_plural),
+                  ))
+                if (entries.isEmpty()) Text(context.str(R.string.more_no_checks))
                 var lastHeading = ""
                 entries.forEach { (heading, entry) ->
                   if (heading.isNotBlank() && heading != lastHeading) {
@@ -2902,15 +2969,15 @@ private fun MoreTab(
                       }))
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                      Text(entry.optString("label").ifBlank { entry.optString("title", "Verificação") },
+                      Text(entry.optString("label").ifBlank { entry.optString("title", context.str(R.string.more_check_fallback)) },
                         fontWeight = FontWeight.SemiBold)
                       val detail = entry.optString("detail")
                       if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(when (status) {
-                      "ok" -> "Pronto"; "warning" -> "Atenção"; "error" -> "Corrigir"
-                      else -> "Não verificável"
+                      "ok" -> context.str(R.string.more_status_ready); "warning" -> context.str(R.string.more_status_attention); "error" -> context.str(R.string.more_status_fix)
+                      else -> context.str(R.string.more_status_unverifiable)
                     }, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                   }
                 }
@@ -2918,7 +2985,7 @@ private fun MoreTab(
             }
             Button(onClick = { load() }, enabled = !loading,
               shape = RoundedCornerShape(PanelRadius.button),
-              modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Verificar de novo") }
+              modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(context.str(R.string.more_check_again)) }
           }
         }
       }
@@ -2932,7 +2999,7 @@ private fun MoreTab(
       ) {
         Icon(Icons.Rounded.QrCodeScanner, null)
         Spacer(Modifier.width(8.dp))
-        Text("Ler QR de outro PC")
+        Text(context.str(R.string.more_scan_other_pc))
       }
     }
     item {
@@ -2940,7 +3007,7 @@ private fun MoreTab(
         onClick = onChangePc,
         shape = RoundedCornerShape(PanelRadius.button),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-      ) { Text("Trocar de PC") }
+      ) { Text(context.str(R.string.more_switch_pc)) }
       Spacer(Modifier.height(16.dp))
     }
   }

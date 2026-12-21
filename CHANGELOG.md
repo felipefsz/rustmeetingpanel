@@ -4,6 +4,8 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Android bloco 8: app nativo todo em português e inglês (strings
+  completas PT/EN, seletor de idioma no app seguindo o painel).
 - Android bloco 7: inglês completo nas strings nativas, lower thirds
   em lote 1-4 com layout, QR com zoom e colar link, selo de ritmo e
   reiniciar, temporizador custom/programado/overtime, Desfazer e

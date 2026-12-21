@@ -39,6 +39,7 @@ import com.example.system.AndroidShortcutSync
 import com.example.system.BiometricGate
 import com.example.system.LiveTimerService
 import com.example.ui.ConnectionScreen
+import com.example.ui.ProvideAppLanguage
 import com.example.ui.OnboardingScreen
 import com.example.ui.QrScannerScreen
 // RemoteNativeScreen: tela nativa da outra frente (ainda será criada em
@@ -79,7 +80,11 @@ class MainActivity : FragmentActivity() {
     enableEdgeToEdge()
     // Check discreto e espaçado; nada baixa sem toque (ver UpdateController).
     updateController.checkIfStale()
-    splashScreen.setKeepOnScreenCondition { !viewModel.uiState.value.onboardingReady }
+    // Splash segura até onboarding E idioma persistido (sem flash de idioma).
+    splashScreen.setKeepOnScreenCondition {
+      val state = viewModel.uiState.value
+      !state.onboardingReady || state.languageChoice == null
+    }
 
     if (savedInstanceState == null) {
       handleIntent(intent)
@@ -94,6 +99,9 @@ class MainActivity : FragmentActivity() {
           "light" -> false
           else -> isSystemInDarkTheme()
         }
+      // Idioma do app aplicado no lugar (sem recreate): contexto
+      // localizado recompõe as telas; sessão/estado preservados.
+      ProvideAppLanguage(uiState.languageChoice ?: "system") {
       MeetingPanelTheme(darkTheme = darkTheme) {
         val updateState by updateController.state.collectAsStateWithLifecycle()
         var showUpdateSheet by remember { mutableStateOf(false) }
@@ -189,6 +197,8 @@ class MainActivity : FragmentActivity() {
                   onSelectTab = viewModel::selectHomeTab,
                   onRefreshPreflightClick = { viewModel.refreshPreflight() },
                   onToggleBiometricLock = viewModel::setBiometricLockEnabled,
+                  languageChoice = uiState.languageChoice ?: "system",
+                  onSelectLanguage = viewModel::setLanguageChoice,
                 )
                 if (
                   canShowUpdateBanner(
@@ -233,6 +243,8 @@ class MainActivity : FragmentActivity() {
                   isPairing = route.isPairing,
                   onChangePc = viewModel::returnToConnect,
                   onScanNewQr = viewModel::openQrScanner,
+                  languageChoice = uiState.languageChoice ?: "system",
+                  onSelectLanguage = viewModel::setLanguageChoice,
                 )
               }
             }
@@ -248,6 +260,7 @@ class MainActivity : FragmentActivity() {
             )
           }
         }
+      }
       }
     }
   }
