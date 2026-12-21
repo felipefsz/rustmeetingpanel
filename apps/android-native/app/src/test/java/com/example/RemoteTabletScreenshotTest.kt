@@ -21,7 +21,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /** Prints tablet/paisagem (rail + grade adaptativa) sem emulador. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w1280dp-h800dp-land")
+@Config(sdk = [36], qualifiers = "pt-rBR-w1280dp-h800dp-land")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RemoteTabletScreenshotTest {
   @get:Rule val composeTestRule = createAndroidComposeRule<ComponentActivity>()

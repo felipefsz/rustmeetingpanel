@@ -4,6 +4,11 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Android bloco 7: inglês completo nas strings nativas, lower thirds
+  em lote 1-4 com layout, QR com zoom e colar link, selo de ritmo e
+  reiniciar, temporizador custom/programado/overtime, Desfazer e
+  barras flutuantes glass (topo transparente, voltar redondo estilo
+  Instagram, bottom pílula Astryx/Muse, rail tablet flutuante).
 - Android: APK instalável sem secrets (assinado com a chave debug
   padrão, artifact `meetingpanel-android-debug-signed`; com secrets,
   a chave definitiva e o Alpha não mudam) e enxuto de 24,7 MB pra

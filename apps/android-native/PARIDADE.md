@@ -41,10 +41,24 @@ podia `/api/refresh`, `/api/weekend-opening-song`, `/api/media`
 (papel/conexão/no ar), nav thumb glass (pílula translúcida), raios
 2/4/8/12/999 (card 12, botão 8), tablet master-detail em Mídias.
 
+Bloco 7 (2026-12-20): EN completo nas strings nativas (`values-en`, mesmo
+catálogo 250/250; UI nova já usa `stringResource`, textos antigos
+hardcoded seguem PT), lower thirds lote 1–4 + layout (slots 2/4,
+distribuição split/manual, nomes longos, posição aplicar-a-todas e por
+slot, largura só leitura como no web), QR com zoom +/− e colar link
+(lanterna já existia), selo de ritmo + reiniciar (2 toques) + automação
+pendente cancelável, temporizador minutos custom 1–180, overtime
+"Excedido +m:ss" e programado p/ zerar no horário da reunião
+(hub/manual, deste aparelho), pending "Enviando…" + Desfazer 6 s de
+cena/lower. Barras: top transparente/flutuante (voltar redondo IG +
+pílula glass), bottom pílula glass com thumb animado, rail tablet
+flutuante, voltar redondo nas sheets/QR — Astryx (anatomia/tokens) +
+app Muse (pílula flutuante), paleta viva, ≥48dp, TalkBack papel/tab.
+
 Também faltam no nativo:
-tema/idioma/fonte por aparelho (hoje na view web "Lower"), EN nas strings
-nativas (painel é PT/EN), rail em tablet, widget, notificação ao vivo
-completa, TalkBack auditado, blur real na barra (ver libs abaixo).
+tema/idioma/fonte por aparelho (hoje na view web "Lower"; EN entra pelo
+locale do aparelho), widget, notificação ao vivo completa, TalkBack
+auditado, blur real na barra (ver libs abaixo).
 
 Só no PC por desenho (não é falta): configurações do sistema, perfis/
 congregação, upload, backup, OBS, atualizar o programa do PC.

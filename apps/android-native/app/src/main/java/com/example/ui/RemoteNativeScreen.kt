@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -84,6 +85,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -100,6 +102,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,6 +114,21 @@ import com.example.core.RemotePart
 import com.example.core.RemoteSession
 import com.example.core.RemoteState
 import com.example.core.RemoteTimelineSegment
+import com.example.core.OverlaySnapshot
+import com.example.core.PacingKind
+import com.example.core.customTimerSeconds
+import com.example.core.lowerBatchSetBody
+import com.example.core.lowerLayoutBody
+import com.example.core.lowerPositionsBody
+import com.example.core.meetingTimeToday
+import com.example.core.overlaySnapshot
+import com.example.core.pacingInfo
+import com.example.core.pendingAutomation
+import com.example.core.scheduledCountdownSeconds
+import com.example.core.speakerHasContent
+import com.example.core.speakerSlotIndices
+import com.example.core.timerOvertimeSeconds
+import com.example.core.undoSteps
 import com.example.core.meetingIsWeekend
 import com.example.core.mediaCanDelete
 import com.example.core.mediaDeleteBody
@@ -122,6 +141,11 @@ import com.example.network.RemoteConnection
 import com.example.network.TargetResolver
 import com.example.system.LiveTimerService
 import com.example.ui.theme.LocalMeetingPanelColors
+import com.example.ui.shell.FloatingBackButton
+import com.example.ui.shell.FloatingRail
+import com.example.ui.shell.FloatingTabBar
+import com.example.ui.shell.FloatingTabItem
+import com.example.ui.shell.FloatingTopBar
 import com.example.ui.theme.PanelRadius
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -227,6 +251,13 @@ fun RemoteNativeScreen(
   var pairing by remember(host) { mutableStateOf(isPairing) }
   var error by remember(host) { mutableStateOf<String?>(null) }
   var notice by remember { mutableStateOf<String?>(null) }
+  // Bloco 7: pending (posts em voo), undo de cena/lower (6 s, como o web),
+  // calendário p/ horário da reunião e temporizador programado deste aparelho.
+  var pendingPosts by remember { mutableIntStateOf(0) }
+  var undoPrev by remember { mutableStateOf<OverlaySnapshot?>(null) }
+  var calendarJson by remember(host) { mutableStateOf<JSONObject?>(null) }
+  var scheduledZeroAtMs by remember { mutableLongStateOf(0L) }
+  val undoDoneLabel = stringResource(R.string.undo_done)
   var tab by remember { mutableStateOf(NativeTab.HOME) }
   val connection by api.connection.collectAsState()
   val canOperate = session?.canOperate == true
@@ -238,6 +269,8 @@ fun RemoteNativeScreen(
   val prefs = remember(context) { DeviceStorage(context.applicationContext) }
   val liveNotifEnabled by
     remember(prefs) { prefs.liveNotificationEnabled }.collectAsState(initial = false)
+  val reduceTransparency by
+    remember(prefs) { prefs.reduceTransparency }.collectAsState(initial = false)
   val notifPermissionLauncher =
     androidx.activity.compose.rememberLauncherForActivityResult(
       androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
@@ -329,14 +362,33 @@ fun RemoteNativeScreen(
       notice = "Somente leitura neste aparelho."
       return
     }
+    val prev = state?.let { overlaySnapshot(it) }
+    pendingPosts++
     scope.launch {
-      postMutex.withLock {
-      api.post(host, path, body)
-        .onSuccess { if (okMsg != null) notice = okMsg }
-        .onFailure {
-          notice = it.message ?: "Falha de conexão"
-          if (it is RemoteApiException && it.isUnauthorized) revalidateSession()
+      try {
+        postMutex.withLock {
+          if (previewState != null) {
+            if (okMsg != null) {
+              notice = okMsg
+              undoPrev = if (path in setOf("/api/action", "/api/speaker")) prev else null
+            }
+            return@withLock
+          }
+          api.post(host, path, body)
+            .onSuccess {
+              if (okMsg != null) {
+                notice = okMsg
+                undoPrev = if (path in setOf("/api/action", "/api/speaker")) prev else null
+              }
+            }
+            .onFailure {
+              notice = it.message ?: "Falha de conexão"
+              undoPrev = null
+              if (it is RemoteApiException && it.isUnauthorized) revalidateSession()
+            }
         }
+      } finally {
+        pendingPosts = (pendingPosts - 1).coerceAtLeast(0)
       }
     }
   }
@@ -426,10 +478,39 @@ fun RemoteNativeScreen(
     }
   }
 
-  LaunchedEffect(notice) {
+  LaunchedEffect(notice, undoPrev) {
     if (notice != null) {
-      delay(3200)
+      delay(if (undoPrev != null) 6000 else 3200)
       notice = null
+      undoPrev = null
+    }
+  }
+  // Calendário (horário da reunião do hub) p/ programar o temporizador.
+  LaunchedEffect(host, session, pairing) {
+    if (previewState != null || pairing || session == null) return@LaunchedEffect
+    api.fetchJson(host, "/api/calendar").onSuccess { calendarJson = it }
+  }
+  // Programado: dispara quando faltar a duração configurada p/ zerar no
+  // horário; cancela sozinho se a reunião já começou/passou 2 min (web).
+  LaunchedEffect(scheduledZeroAtMs) {
+    if (scheduledZeroAtMs <= 0L) return@LaunchedEffect
+    while (true) {
+      val now = System.currentTimeMillis()
+      val phase = state?.timeline?.phase ?: "idle"
+      if (phase != "idle" || now > scheduledZeroAtMs + 120_000) {
+        scheduledZeroAtMs = 0L
+        return@LaunchedEffect
+      }
+      val openingSec = (state?.settings?.timelineOpeningSeconds ?: 300).coerceAtLeast(1)
+      if (now >= scheduledZeroAtMs - openingSec * 1000L) {
+        val remaining = scheduledCountdownSeconds(now, scheduledZeroAtMs) ?: 1
+        scheduledZeroAtMs = 0L
+        post("/api/action", sceneBody("timer"), null)
+        post("/api/timer", JSONObject().putAll("action" to "setDuration", "value" to remaining), null)
+        post("/api/timer", JSONObject().put("action", "start"), "Temporizador contando")
+        return@LaunchedEffect
+      }
+      delay(1000)
     }
   }
 
@@ -472,59 +553,34 @@ fun RemoteNativeScreen(
   val isTablet = maxWidth >= 600.dp
   Row(Modifier.fillMaxSize()) {
   if (isTablet) {
-    // Tablet/paisagem: rail lateral (mesmas abas), conteúdo ao lado.
-    Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
-      Column(
-        Modifier.width(96.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding()
-          .padding(vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        NativeTab.entries.forEach { t ->
-          val selected = tab == t
-          val bg by animateColorAsState(
-            if (selected) ext.tealAccent.copy(alpha = 0.18f) else Color.Transparent,
-            tween(QUICK, easing = Ease), label = "rail",
-          )
-          Column(
-            Modifier.width(80.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(PanelRadius.card))
-              .background(bg).combinedClickable { tab = t }.padding(vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-          ) {
-            Icon(t.icon, t.label, tint = if (selected) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(t.label, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-              color = if (selected) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant)
-          }
-        }
-      }
+    // Tablet/paisagem: rail pílula glass flutuante (thumb animado).
+    Box(
+      Modifier.fillMaxHeight().statusBarsPadding().navigationBarsPadding()
+        .padding(start = 12.dp, top = 12.dp, bottom = 12.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      FloatingRail(
+        items = NativeTab.entries.map { FloatingTabItem(it.label, it.icon) },
+        selectedIndex = NativeTab.entries.indexOf(tab),
+        onSelect = { tab = NativeTab.entries[it] },
+        reduceTransparency = reduceTransparency,
+      )
     }
   }
   Column(
     Modifier.weight(1f).fillMaxSize().statusBarsPadding()
   ) {
-    // Topo fino: PC + conexão + papel (sem barra pesada).
-    Row(
-      Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Column(Modifier.weight(1f)) {
-        Text(
-          state?.meeting?.label?.ifBlank { "Meeting Panel" } ?: "Meeting Panel",
-          style = MaterialTheme.typography.titleMedium,
-          color = ext.monthTitle,
-          fontWeight = FontWeight.Bold,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-          host,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
-    }
+    // Top bar transparente/flutuante (Astryx/Muse): voltar redondo IG +
+    // pílula glass com título/host; sem barra opaca colada na borda.
+    FloatingTopBar(
+      title = state?.meeting?.label?.ifBlank { "Meeting Panel" } ?: "Meeting Panel",
+      subtitle = host,
+      onBack = onChangePc,
+      backContentDescription = stringResource(R.string.nav_back_cd),
+      reduceTransparency = reduceTransparency,
+      titleColor = ext.monthTitle,
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+    )
     // Selos do cabeçalho (papel/conexão/no ar), como as seals do /remote.
     Row(
       Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
@@ -551,6 +607,7 @@ fun RemoteNativeScreen(
       }
       if (onAirLabel != null) Seal(onAirLabel, state?.overlay?.visible == true)
       if (state?.rehearsal == true) Seal("ENSAIO", false)
+      if (pendingPosts > 0) Seal(stringResource(R.string.pending_sending), true)
     }
 
     AnimatedVisibility(
@@ -635,7 +692,11 @@ fun RemoteNativeScreen(
           ) { current ->
             when (current) {
               NativeTab.HOME ->
-                HomeTab(s, canOperate, ::post, { showWeekSheet = true }, { showSongSheet = true }) { tab = it }
+                HomeTab(
+                  s, canOperate, ::post, { showWeekSheet = true }, { showSongSheet = true },
+                  calendarJson, scheduledZeroAtMs,
+                  { scheduledZeroAtMs = it }, { notice = it },
+                ) { tab = it }
               NativeTab.TIMELINE -> TimelineTab(s, canOperate, ::post)
               NativeTab.MEDIA -> MediaTab(s, canOperate, host, isTablet, previewState != null, ::post, ::operatePost, { notice = it }) { showSongSheet = true }
               NativeTab.PARTS -> PartsTab(s, canOperate, ::post)
@@ -658,11 +719,28 @@ fun RemoteNativeScreen(
           color = MaterialTheme.colorScheme.inverseSurface,
           shadowElevation = 6.dp,
         ) {
-          Text(
-            notice.orEmpty(),
-            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            color = MaterialTheme.colorScheme.inverseOnSurface,
-          )
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+              notice.orEmpty(),
+              Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
+              color = MaterialTheme.colorScheme.inverseOnSurface,
+            )
+            if (undoPrev != null) {
+              TextButton(
+                onClick = {
+                  val prev = undoPrev
+                  val cur = state?.let { overlaySnapshot(it) }
+                  undoPrev = null
+                  notice = null
+                  if (prev != null && cur != null) {
+                    val steps = undoSteps(prev, cur)
+                    steps.forEach { post(it.path, it.body, null) }
+                    if (steps.isNotEmpty()) notice = undoDoneLabel
+                  }
+                }
+              ) { Text(stringResource(R.string.undo_action), fontWeight = FontWeight.Bold) }
+            }
+          }
         }
       }
       }
@@ -677,52 +755,16 @@ fun RemoteNativeScreen(
         { notice = it }) { showSongSheet = false }
     }
 
-    // Bottom bar: pílula teal-soft no ativo, alvos 48dp (só celular).
-    if (!isTablet) Surface(
-      // Nav thumb glass honesta: pílula flutuante translúcida (fallback
-      // sólido do tema), conteúdo nunca atrás dela.
-      color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-      shape = RoundedCornerShape(PanelRadius.pill),
-      shadowElevation = 10.dp,
-      border = BorderStroke(1.dp, ext.hairline),
-      modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).navigationBarsPadding(),
-    ) {
-      Row(
-        Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-      ) {
-        NativeTab.entries.forEach { t ->
-          val selected = tab == t
-          val bg by
-            animateColorAsState(
-              if (selected) ext.tealAccent.copy(alpha = 0.18f) else Color.Transparent,
-              tween(QUICK, easing = Ease),
-              label = "tabBg",
-            )
-          Column(
-            Modifier
-              .clip(RoundedCornerShape(50))
-              .background(bg)
-              .combinedClickable { tab = t }
-              .padding(horizontal = 14.dp, vertical = 8.dp)
-              .heightIn(min = 48.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-          ) {
-            Icon(
-              t.icon,
-              t.label,
-              tint = if (selected) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-              t.label,
-              fontSize = 11.sp,
-              fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-              color = if (selected) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-        }
-      }
+    // Bottom bar pílula glass flutuante com thumb animado (só celular;
+    // tablet usa o rail). Conteúdo nunca atrás dela.
+    if (!isTablet) {
+      FloatingTabBar(
+        items = NativeTab.entries.map { FloatingTabItem(it.label, it.icon) },
+        selectedIndex = NativeTab.entries.indexOf(tab),
+        onSelect = { tab = NativeTab.entries[it] },
+        reduceTransparency = reduceTransparency,
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).navigationBarsPadding(),
+      )
     }
   }
   }
@@ -931,6 +973,10 @@ private fun HomeTab(
   post: Poster,
   onOpenWeek: () -> Unit,
   onOpenSong: () -> Unit,
+  calendarJson: JSONObject? = null,
+  scheduledZeroAtMs: Long = 0L,
+  onSchedule: (Long) -> Unit = {},
+  onNotice: (String) -> Unit = {},
   goTab: (NativeTab) -> Unit,
 ) {
   val ext = LocalMeetingPanelColors.current
@@ -1085,8 +1131,8 @@ private fun HomeTab(
         }
       }
     }
-    item { TimerCard(s, canOperate, post) }
-    item { LowerCard(s, canOperate, post) }
+    item { TimerCard(s, canOperate, post, calendarJson, scheduledZeroAtMs, onSchedule) }
+    item { LowerCard(s, canOperate, post, onNotice) }
     item {
       OutlinedButton(
         onClick = { goTab(NativeTab.TIMELINE) },
@@ -1099,7 +1145,14 @@ private fun HomeTab(
 }
 
 @Composable
-private fun TimerCard(s: RemoteState, canOperate: Boolean, post: Poster) {
+private fun TimerCard(
+  s: RemoteState,
+  canOperate: Boolean,
+  post: Poster,
+  calendarJson: JSONObject? = null,
+  scheduledZeroAtMs: Long = 0L,
+  onSchedule: (Long) -> Unit = {},
+) {
   var tick by remember { mutableIntStateOf(0) }
   LaunchedEffect(s.timer.isRunning, s.timer.remainingSeconds, s.timer.elapsedSeconds, s.timer.displayMode) {
     tick = 0
@@ -1129,6 +1182,15 @@ private fun TimerCard(s: RemoteState, canOperate: Boolean, post: Poster) {
         fontWeight = FontWeight.Bold,
       )
       Text(shown, fontSize = 56.sp, fontWeight = FontWeight.Bold)
+      val overtime = timerOvertimeSeconds(t, tick / 4)
+      if (overtime > 0) {
+        Text(
+          stringResource(R.string.timer_overtime, fmt(overtime)),
+          color = LocalMeetingPanelColors.current.wine,
+          fontWeight = FontWeight.Bold,
+          style = MaterialTheme.typography.titleMedium,
+        )
+      }
       if (t.displayMode != "clock" && t.durationSeconds > 0) {
         val frac =
           if (t.displayMode == "stopwatch")
@@ -1162,6 +1224,89 @@ private fun TimerCard(s: RemoteState, canOperate: Boolean, post: Poster) {
               modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             )
           }
+        }
+        // Minutos personalizados (1–180, igual timerMinutes do web).
+        var customMin by remember { mutableStateOf("") }
+        var customError by remember { mutableStateOf(false) }
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          OutlinedTextField(
+            customMin,
+            { customMin = it.filter { c -> c.isDigit() }.take(3); customError = false },
+            label = { Text(stringResource(R.string.timer_custom_label)) },
+            isError = customError,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.weight(1f),
+          )
+          OutlinedButton(
+            onClick = {
+              val seconds = customTimerSeconds(customMin)
+              if (seconds == null) customError = true
+              else
+                post(
+                  "/api/timer",
+                  JSONObject().putAll("action" to "setDuration", "value" to seconds, "explicit" to true),
+                  null,
+                )
+            },
+            shape = RoundedCornerShape(PanelRadius.button),
+            modifier = Modifier.heightIn(min = 48.dp),
+          ) { Text(stringResource(R.string.timer_custom_apply)) }
+        }
+        if (customError) {
+          Text(
+            stringResource(R.string.timer_custom_invalid),
+            color = LocalMeetingPanelColors.current.wine,
+            style = MaterialTheme.typography.bodySmall,
+          )
+        }
+        // Programado p/ zerar no horário da reunião (hub/manual), se futuro.
+        val meetingTime =
+          remember(s.settings, calendarJson) {
+            val cal = java.util.Calendar.getInstance()
+            meetingTimeToday(s.settings, calendarJson, cal.get(java.util.Calendar.DAY_OF_WEEK) - 1)
+          }
+        val targetMs =
+          remember(meetingTime) {
+            meetingTime?.let { hhmm ->
+              val cal = java.util.Calendar.getInstance()
+              cal.set(java.util.Calendar.HOUR_OF_DAY, hhmm.take(2).toInt())
+              cal.set(java.util.Calendar.MINUTE, hhmm.drop(3).toInt())
+              cal.set(java.util.Calendar.SECOND, 0)
+              cal.timeInMillis
+            } ?: 0L
+          }
+        if (scheduledZeroAtMs > 0L) {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              stringResource(
+                R.string.timer_scheduled_note,
+                meetingTime ?: "%02d:%02d".format(
+                  java.util.Calendar.getInstance().apply { timeInMillis = scheduledZeroAtMs }
+                    .get(java.util.Calendar.HOUR_OF_DAY),
+                  java.util.Calendar.getInstance().apply { timeInMillis = scheduledZeroAtMs }
+                    .get(java.util.Calendar.MINUTE),
+                ),
+              ),
+              Modifier.weight(1f),
+              style = MaterialTheme.typography.bodySmall,
+            )
+            TextButton(onClick = { onSchedule(0L) }) {
+              Text(stringResource(R.string.timer_scheduled_cancel))
+            }
+          }
+        } else if (meetingTime != null && targetMs > System.currentTimeMillis() && !t.isRunning) {
+          OutlinedButton(
+            onClick = { onSchedule(targetMs) },
+            shape = RoundedCornerShape(PanelRadius.button),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+          ) { Text(stringResource(R.string.timer_schedule_later, meetingTime)) }
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1235,20 +1380,151 @@ private fun TimerCard(s: RemoteState, canOperate: Boolean, post: Poster) {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster) {
+private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster, onNotice: (String) -> Unit = {}) {
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
   var editing by remember { mutableIntStateOf(-1) }
-  val slots = s.overlay.speakers.take(s.settings.speakerSlotCount.coerceIn(1, 4))
+  var batch by remember { mutableStateOf<Set<Int>>(emptySet()) }
+  var applyPosition by remember { mutableStateOf("center") }
+  val slotIndices = speakerSlotIndices(s)
+  val slots = slotIndices.map { s.overlay.speakers.getOrNull(it) }
+  val needNameLabel = stringResource(R.string.lt_need_name)
+  val layoutLabel = stringResource(R.string.lt_layout_saved)
+  fun postLayout(slotCount: Int, layout: String, longName: String) =
+    post("/api/speaker", lowerLayoutBody(slotCount, layout, longName), layoutLabel)
   Card(shape = RoundedCornerShape(PanelRadius.card), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, LocalMeetingPanelColors.current.hairline), modifier = Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Text(
-        "LOWER THIRDS",
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-      slots.forEachIndexed { index, speaker ->
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+          "LOWER THIRDS",
+          style = MaterialTheme.typography.labelMedium,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.weight(1f),
+        )
+        // Visibilidade do conjunto (ltVisibilityBtn): no ar oculta tudo;
+        // ocultas exibe seleção do lote ou a 1ª com nome.
+        FilterChip(
+          selected = s.overlay.activeSpeakerIndices.isNotEmpty(),
+          enabled = canOperate,
+          onClick = {
+            if (s.overlay.activeSpeakerIndices.isNotEmpty()) {
+              post("/api/speaker", JSONObject().putAll("action" to "set", "indices" to JSONArray()),
+                "Lower thirds ocultadas")
+            } else {
+              val body = lowerBatchSetBody(s, batch)
+              if (body == null) { onNotice(needNameLabel); editing = 0 }
+              else post("/api/speaker", body, "Lower thirds no ar")
+            }
+          },
+          label = {
+            Text(stringResource(
+              if (s.overlay.activeSpeakerIndices.isNotEmpty()) R.string.lt_on_air else R.string.lt_hidden))
+          },
+          modifier = Modifier.heightIn(min = 48.dp),
+        )
+      }
+      if (canOperate) {
+        // Layout (ltSlotCount/ltLayout/ltLongName do web -> /api/speaker layout).
+        Text(stringResource(R.string.lt_slots_label), style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          listOf(2 to R.string.lt_slots_2, 4 to R.string.lt_slots_4).forEach { (count, label) ->
+            FilterChip(
+              selected = (if (s.settings.speakerSlotCount == 4) 4 else 2) == count,
+              onClick = { postLayout(count, s.settings.lowerThirdLayout, s.settings.lowerThirdLongName) },
+              label = { Text(stringResource(label)) },
+              modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            )
+          }
+        }
+        Text(stringResource(R.string.lt_layout_label), style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          listOf("split" to R.string.lt_layout_split, "manual" to R.string.lt_layout_manual)
+            .forEach { (layout, label) ->
+              FilterChip(
+                selected = s.settings.lowerThirdLayout == layout,
+                onClick = { postLayout(s.settings.speakerSlotCount, layout, s.settings.lowerThirdLongName) },
+                label = { Text(stringResource(label), maxLines = 1) },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+              )
+            }
+        }
+        Text(stringResource(R.string.lt_long_name_label), style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          listOf("shrink" to R.string.lt_long_name_shrink, "grow" to R.string.lt_long_name_grow)
+            .forEach { (mode, label) ->
+              FilterChip(
+                selected = s.settings.lowerThirdLongName == mode,
+                onClick = { postLayout(s.settings.speakerSlotCount, s.settings.lowerThirdLayout, mode) },
+                label = { Text(stringResource(label)) },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+              )
+            }
+        }
+        if (s.settings.lowerThirdLayout == "manual") {
+          Text(stringResource(R.string.lt_apply_position), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("left" to R.string.lt_position_left, "center" to R.string.lt_position_center,
+              "right" to R.string.lt_position_right).forEach { (pos, label) ->
+              FilterChip(
+                selected = applyPosition == pos,
+                onClick = { applyPosition = pos },
+                label = { Text(stringResource(label), maxLines = 1) },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+              )
+            }
+          }
+          OutlinedButton(
+            onClick = {
+              post("/api/speaker", lowerPositionsBody(List(4) { applyPosition }),
+                "Posição aplicada a todas as lower thirds")
+            },
+            shape = RoundedCornerShape(PanelRadius.button),
+            modifier = Modifier.heightIn(min = 48.dp),
+          ) { Text(stringResource(R.string.lt_apply_all)) }
+        }
+        Text(
+          stringResource(
+            if (s.settings.lowerThirdTwoLayout == "grid") R.string.lt_width_grid
+            else R.string.lt_width_content),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        // Exibição conjunta (lote 1–4).
+        Text(stringResource(R.string.lt_batch_label), style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          slotIndices.forEach { index ->
+            FilterChip(
+              selected = index in batch,
+              onClick = { batch = if (index in batch) batch - index else batch + index },
+              label = { Text("LT ${index + 1}") },
+              modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            )
+          }
+        }
+        val batchBody = lowerBatchSetBody(s, batch)
+        val batchOnAir = batchBody != null &&
+          batchBody.optJSONArray("indices")?.length() == 0 && batch.isNotEmpty()
+        Button(
+          onClick = {
+            if (batchBody == null) onNotice(needNameLabel)
+            else post("/api/speaker", batchBody,
+              if (batchOnAir) "Lower thirds removidas" else "Lower thirds no ar")
+          },
+          enabled = batch.isNotEmpty(),
+          shape = RoundedCornerShape(PanelRadius.button),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) {
+          Text(stringResource(if (batchOnAir) R.string.lt_batch_hide else R.string.lt_batch_show))
+        }
+      }
+      slotIndices.forEach { index ->
+        val speaker = s.overlay.speakers.getOrNull(index)
         val active = index in s.overlay.activeSpeakerIndices
         // Prévia fiel: branco, barra teal crescendo, régua dourada, nome > descrição.
         Surface(
@@ -1261,11 +1537,15 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster) {
               .combinedClickable(
                 onClick = {
                   if (canOperate) {
-                    post(
-                      "/api/speaker",
-                      JSONObject().putAll("action" to "toggle", "index" to index),
-                      if (active) "Lower third removida" else "Lower third no ar",
-                    )
+                    if (!active && !speakerHasContent(s, index)) {
+                      onNotice(needNameLabel); editing = index
+                    } else {
+                      post(
+                        "/api/speaker",
+                        JSONObject().putAll("action" to "toggle", "index" to index),
+                        if (active) "Lower third removida" else "Lower third no ar",
+                      )
+                    }
                   }
                 },
                 onLongClick = { if (canOperate) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); editing = index } },
@@ -1281,7 +1561,7 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster) {
             }
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
               Text(
-                speaker.name.ifBlank { "Lower third ${index + 1}" },
+                speaker?.name.orEmpty().ifBlank { "Lower third ${index + 1}" },
                 color = Color(0xFF0B3B39),
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp,
@@ -1289,9 +1569,9 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster) {
                 overflow = TextOverflow.Ellipsis,
               )
               Box(Modifier.width(56.dp).height(3.dp).background(Color(0xFFAB7800)))
-              if (speaker.showDescription && speaker.description.isNotBlank()) {
+              if (speaker?.showDescription == true && speaker.description.isNotBlank()) {
                 Text(
-                  speaker.description,
+                  speaker!!.description,
                   color = Color(0xFF3D3A36),
                   fontSize = 13.sp,
                   maxLines = 1,
@@ -1311,19 +1591,6 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster) {
           }
         }
       }
-      if (canOperate && s.overlay.activeSpeakerIndices.isNotEmpty()) {
-        OutlinedButton(
-          onClick = {
-            post(
-              "/api/speaker",
-              JSONObject().putAll("action" to "set", "indices" to JSONArray()),
-              "Lower thirds ocultadas",
-            )
-          },
-          shape = RoundedCornerShape(PanelRadius.button),
-          modifier = Modifier.heightIn(min = 48.dp),
-        ) { Text("Ocultar todas") }
-      }
       if (canOperate) {
         Text(
           "Toque exibe/oculta · apertar e segurar edita",
@@ -1338,12 +1605,19 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster) {
     var name by remember(editing) { mutableStateOf(speaker?.name.orEmpty()) }
     var desc by remember(editing) { mutableStateOf(speaker?.description.orEmpty()) }
     var showDesc by remember(editing) { mutableStateOf(speaker?.showDescription ?: true) }
+    var position by remember(editing) {
+      mutableStateOf(s.settings.speakerPositions.getOrNull(editing) ?: "center")
+    }
     ModalBottomSheet(onDismissRequest = { editing = -1 }) {
       Column(
         Modifier.padding(16.dp).navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        Text("Editar lower third ${editing + 1}", style = MaterialTheme.typography.titleMedium)
+        Row(verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+          FloatingBackButton({ editing = -1 }, stringResource(R.string.nav_back_cd))
+          Text("Editar lower third ${editing + 1}", style = MaterialTheme.typography.titleMedium)
+        }
         OutlinedTextField(name, { name = it }, label = { Text("Nome") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(
           desc,
@@ -1354,6 +1628,20 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text("Mostrar descrição", Modifier.weight(1f))
           Switch(showDesc, { showDesc = it })
+        }
+        if (s.settings.lowerThirdLayout == "manual") {
+          Text(stringResource(R.string.lt_position_label), style = MaterialTheme.typography.bodySmall)
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("left" to R.string.lt_position_left, "center" to R.string.lt_position_center,
+              "right" to R.string.lt_position_right).forEach { (pos, label) ->
+              FilterChip(
+                selected = position == pos,
+                onClick = { position = pos },
+                label = { Text(stringResource(label)) },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+              )
+            }
+          }
         }
         Button(
           onClick = {
@@ -1368,6 +1656,14 @@ private fun LowerCard(s: RemoteState, canOperate: Boolean, post: Poster) {
               ),
               "Lower third atualizada",
             )
+            if (s.settings.lowerThirdLayout == "manual" &&
+              s.settings.speakerPositions.getOrNull(editing) != position) {
+              val positions = (0 until 4).map {
+                if (it == editing) position
+                else s.settings.speakerPositions.getOrNull(it) ?: "center"
+              }
+              post("/api/speaker", lowerPositionsBody(positions), "Posição da lower third")
+            }
             editing = -1
           },
           shape = RoundedCornerShape(PanelRadius.button),
@@ -1384,11 +1680,94 @@ private fun TimelineTab(s: RemoteState, canOperate: Boolean, post: Poster) {
   val haptics = LocalHapticFeedback.current
   val tl = s.timeline
   var confirm by remember { mutableStateOf<RemoteTimelineSegment?>(null) }
+  var resetArmed by remember { mutableStateOf(false) }
+  LaunchedEffect(resetArmed) {
+    if (resetArmed) { delay(4000); resetArmed = false }
+  }
+  // Selo de ritmo anda entre SSEs (extra monotônico desde o último state).
+  val paceKey = tl.activeItemId + "|" + tl.segmentElapsedSeconds + "|" + tl.phase
+  var paceExtra by remember(paceKey) { mutableIntStateOf(0) }
+  LaunchedEffect(paceKey) {
+    while (tl.phase == "running" || tl.phase == "media") { delay(1000); paceExtra++ }
+  }
+  val pacing = pacingInfo(s, paceExtra)
+  val pendingAuto = pendingAutomation(s)
   LazyColumn(
     Modifier.fillMaxSize().padding(horizontal = 16.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     item { SectionTitle("Linha do tempo · ${phaseLabel(tl.phase)}") }
+    if (pacing != null) {
+      item {
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          val (bg, fg) = when (pacing.kind) {
+            PacingKind.ON_TIME, PacingKind.EARLY -> ext.tealAccent.copy(alpha = 0.16f) to ext.tealAccent
+            PacingKind.ATTENTION -> ext.ministry.copy(alpha = 0.18f) to ext.ministry
+            PacingKind.CRITICAL -> ext.wineSoft to ext.wine
+            else -> MaterialTheme.colorScheme.surfaceVariant to
+              MaterialTheme.colorScheme.onSurfaceVariant
+          }
+          Surface(
+            shape = RoundedCornerShape(PanelRadius.pill), color = bg,
+            border = BorderStroke(1.dp, fg),
+          ) {
+            Text(
+              pacing.text, Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+              color = fg, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+            )
+          }
+          Spacer(Modifier.weight(1f))
+          if (canOperate && tl.sessionId.isNotBlank() && tl.phase != "idle") {
+            OutlinedButton(
+              onClick = {
+                if (!resetArmed) resetArmed = true
+                else {
+                  resetArmed = false
+                  post("/api/action", JSONObject().put("action", "timelineReset"),
+                    "Linha do tempo reiniciada")
+                }
+              },
+              shape = RoundedCornerShape(PanelRadius.button),
+              colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                containerColor = if (resetArmed) ext.wineSoft else Color.Transparent,
+                contentColor = if (resetArmed) ext.wine else MaterialTheme.colorScheme.onSurface),
+              modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+              Text(stringResource(
+                if (resetArmed) R.string.pacing_reset_confirm else R.string.pacing_reset))
+            }
+          }
+        }
+      }
+    }
+    if (pendingAuto != null) {
+      item {
+        Surface(
+          shape = RoundedCornerShape(PanelRadius.card), color = ext.wineSoft,
+          border = BorderStroke(1.dp, ext.hairline), modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(pendingAuto.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            if (canOperate) {
+              TextButton(
+                onClick = {
+                  post("/api/action",
+                    JSONObject().putAll("action" to "cancelPendingAutomation", "kind" to pendingAuto.kind),
+                    "Automação cancelada.")
+                },
+                modifier = Modifier.heightIn(min = 48.dp),
+              ) { Text(stringResource(R.string.pending_cancel)) }
+            }
+          }
+        }
+      }
+    }
     if (canOperate) {
       val step = guidedStep(s)
       item { PrimaryAction(step.label, step.sub, step.enabled) { runGuided(s, post) } }

@@ -7,6 +7,9 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import com.example.core.RemoteState
 import com.example.ui.RemoteNativeScreen
 import com.example.ui.theme.MeetingPanelTheme
@@ -21,7 +24,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /** Prints das telas nativas sem emulador (Robolectric NATIVE + captureToImage). */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w411dp-h891dp")
+@Config(sdk = [36], qualifiers = "pt-rBR-w411dp-h891dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RemoteScreenshotTest {
 
@@ -154,6 +157,23 @@ class RemoteScreenshotTest {
     shotTo("10-cantico-inicial.png")
   }
 
+  @Test
+  fun captureBloco7() {
+    content(STATE)
+    composeTestRule.onNodeWithText("Timeline").performClick()
+    composeTestRule.waitForIdle()
+    shotTo("11-ritmo-pending.png")
+    composeTestRule.onNodeWithText("Início").performClick()
+    composeTestRule.waitForIdle()
+    repeat(4) {
+      composeTestRule.onRoot().performTouchInput {
+        swipe(start = center, end = androidx.compose.ui.geometry.Offset(center.x, center.y - 700f), durationMillis = 300)
+      }
+      composeTestRule.waitForIdle()
+    }
+    shotTo("12-lower-lote-layout.png")
+  }
+
   companion object {
     val STATE =
       """
@@ -183,8 +203,9 @@ class RemoteScreenshotTest {
             "url":"/cache/vid.mp4","duration":120,"available":true,"sourceOrder":2}]},
        "mediaItems":[],
        "operation":{"rehearsal":false,"timeline":{
-         "phase":"running","activeItemId":"part-1","expectedItemId":"part-2",
-         "elapsedSeconds":400,"completedSeconds":180,"segmentElapsedSeconds":220,
+         "phase":"running","sessionId":"sess-1","activeItemId":"part-1","expectedItemId":"part-2",
+         "elapsedSeconds":400,"completedSeconds":180,"actualCompletedSeconds":340,
+         "segmentElapsedSeconds":220,"pendingPartId":"part-2",
          "completedItemIds":["official-song:0:49"],
          "schedule":[
            {"id":"pre-meeting-timer","kind":"timer","title":"Temporizador","order":-200000,
@@ -210,7 +231,8 @@ class RemoteScreenshotTest {
            "duration":0,"volume":80,"audioOwner":"overlay"}},
        "timer":{"displayMode":"timer","durationSeconds":600,"remainingSeconds":380,
          "elapsedSeconds":220,"elapsedMillis":220000,"status":"paused","startedAt":""},
-       "settings":{"speakerSlotCount":2,"speakerPositions":["left","right"],
+       "settings":{"speakerSlotCount":4,"speakerPositions":["left","right","center","right"],
+         "lowerThirdLayout":"manual","lowerThirdLongName":"grow","lowerThirdTwoLayout":"grid",
          "timelineTimerStepEnabled":true,"timelineOpeningSeconds":300,"officialFirst":true}}
       """.trimIndent()
   }

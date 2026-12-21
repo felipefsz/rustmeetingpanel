@@ -32,7 +32,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w411dp-h891dp")
+@Config(sdk = [36], qualifiers = "pt-rBR-w411dp-h891dp")
 // Compose 1.11 (BOM 2026.06.01) desenha Canvas/ícones vetoriais/elevations que
 // o modo LEGACY do Robolectric simula com shadows incompletos (no-op ou
 // método nativo sem shadow); NATIVE usa o pipeline gráfico real do Android.

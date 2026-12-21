@@ -247,6 +247,11 @@ data class RemoteTimeline(
   val completedItemIds: List<String>,
   val schedule: List<RemoteTimelineSegment>,
   val raw: JSONObject,
+  // Ritmo/pending (bloco 7, mesmos campos do pacingInfo do /remote):
+  val sessionId: String = "",
+  val actualCompletedSeconds: Int = 0,
+  val unknownSegmentCount: Int = 0,
+  val pendingCoverAt: String = "",
 )
 
 data class RemoteTimer(
@@ -294,6 +299,14 @@ data class RemoteSettings(
   val assemblyDate: String = "",
   val circuitVisitWeek: String = "",
   val raw: JSONObject,
+  // Bloco 7: layout LT, ritmo e horário da reunião (programado).
+  val lowerThirdLongName: String = "shrink",
+  val timelineAutomatic: Boolean = true,
+  val timelinePacingToleranceSeconds: Int = 30,
+  val timelinePacingWarningSeconds: Int = 120,
+  val timelineUnknownPolicy: String = "exclude",
+  val meetingTimeSource: String = "",
+  val meetingTimeManual: String = "",
 )
 
 data class RemoteState(
@@ -557,6 +570,10 @@ data class RemoteState(
         completedSeconds = t.int("completedSeconds"),
         segmentElapsedSeconds = t.int("segmentElapsedSeconds"),
         completedItemIds = t.stringList("completedItemIds"),
+        sessionId = t.str("sessionId"),
+        actualCompletedSeconds = t.int("actualCompletedSeconds"),
+        unknownSegmentCount = t.int("unknownSegmentCount"),
+        pendingCoverAt = t.str("pendingCoverAt"),
         schedule =
           t.objects("schedule").mapIndexed { index, s ->
             RemoteTimelineSegment(
@@ -604,6 +621,13 @@ data class RemoteState(
         conventionDate = s.str("conventionDate"),
         assemblyDate = s.str("assemblyDate"),
         circuitVisitWeek = s.str("circuitVisitWeek"),
+        lowerThirdLongName = s.str("lowerThirdLongName", "shrink"),
+        timelineAutomatic = s.bool("timelineAutomatic", default = true),
+        timelinePacingToleranceSeconds = s.int("timelinePacingToleranceSeconds", 30),
+        timelinePacingWarningSeconds = s.int("timelinePacingWarningSeconds", 120),
+        timelineUnknownPolicy = s.str("timelineUnknownPolicy", "exclude"),
+        meetingTimeSource = s.str("meetingTimeSource"),
+        meetingTimeManual = s.str("meetingTimeManual"),
         raw = s,
       )
   }

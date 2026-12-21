@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -79,6 +80,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.network.TargetResolver
+import com.example.ui.shell.FloatingBackButton
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -113,6 +115,8 @@ fun QrScannerScreen(
     )
   }
   var torchEnabled by remember { mutableStateOf(false) }
+  var zoomRatio by remember { mutableStateOf(1f) }
+  val clipboard = LocalClipboardManager.current
   var invalidQrMessage by remember { mutableStateOf<String?>(null) }
   var cameraError by remember { mutableStateOf<String?>(null) }
   var cameraAttempt by remember { mutableStateOf(0) }
@@ -154,6 +158,11 @@ fun QrScannerScreen(
 
   LaunchedEffect(torchEnabled, cameraRef) {
     cameraRef?.cameraControl?.enableTorch(torchEnabled)
+  }
+  LaunchedEffect(zoomRatio, cameraRef) {
+    val cam = cameraRef ?: return@LaunchedEffect
+    val maxZoom = cam.cameraInfo.zoomState.value?.maxZoomRatio ?: 1f
+    cam.cameraControl.setZoomRatio(zoomRatio.coerceIn(1f, maxOf(1f, maxZoom)))
   }
 
   Box(
@@ -298,20 +307,12 @@ fun QrScannerScreen(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        IconButton(
+        FloatingBackButton(
           onClick = onClose,
-          modifier =
-            Modifier
-              .minimumInteractiveComponentSize()
-              .background(Color(0x99171A1B), RoundedCornerShape(999.dp))
-              .testTag("qr_back_button"),
-        ) {
-          Icon(
-            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = stringResource(R.string.qr_back_cd),
-            tint = Color(0xFFF4F1EA),
-          )
-        }
+          contentDescription = stringResource(R.string.qr_back_cd),
+          onDark = true,
+          modifier = Modifier.testTag("qr_back_button"),
+        )
         Text(
           text = stringResource(R.string.qr_title),
           style = MaterialTheme.typography.titleMedium,
@@ -387,6 +388,40 @@ fun QrScannerScreen(
             Text(stringResource(R.string.remote_retry))
           }
         }
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          OutlinedButton(
+            onClick = { zoomRatio = (zoomRatio / 1.5f).coerceAtLeast(1f) },
+            enabled = zoomRatio > 1f,
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("qr_zoom_out_button"),
+          ) { Text(stringResource(R.string.qr_zoom_out) + " −") }
+          Text(
+            "%.1f×".format(zoomRatio),
+            color = Color(0xFFF4F1EA),
+            fontWeight = FontWeight.Bold,
+          )
+          OutlinedButton(
+            onClick = { zoomRatio = (zoomRatio * 1.5f).coerceAtMost(8f) },
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("qr_zoom_in_button"),
+          ) { Text(stringResource(R.string.qr_zoom_in) + " +") }
+        }
+        OutlinedButton(
+          onClick = {
+            val pasted = clipboard.getText()?.text?.trim().orEmpty()
+            if (pasted.isNotEmpty() && TargetResolver.parseTarget(pasted) != null) {
+              invalidQrMessage = null
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+              onQrScanned(pasted)
+            } else {
+              invalidQrMessage = context.getString(
+                if (pasted.isEmpty()) R.string.err_clipboard_empty else R.string.err_qr_invalid)
+            }
+          },
+          modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()
+            .minimumInteractiveComponentSize().testTag("qr_paste_link_button"),
+        ) { Text(stringResource(R.string.qr_paste_link)) }
         Surface(
           color = Color(0xCC171A1B),
           shape = MaterialTheme.shapes.medium,

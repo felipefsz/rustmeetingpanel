@@ -80,6 +80,9 @@ import com.example.core.weekLoadIsLive
 import com.example.network.RemoteApi
 import com.example.network.RemoteApiException
 import com.example.network.RemoteResponse
+import androidx.compose.ui.res.stringResource
+import com.example.R
+import com.example.ui.shell.FloatingBackButton
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.PanelRadius
 import java.time.Instant
@@ -101,11 +104,20 @@ import org.json.JSONObject
 typealias OperatePoster = suspend (String, JSONObject, Long) -> Result<RemoteResponse>
 
 @Composable
-private fun SheetHead(eyebrow: String, title: String) {
+private fun SheetHead(eyebrow: String, title: String, onBack: (() -> Unit)? = null) {
   val ext = LocalMeetingPanelColors.current
-  Text(eyebrow, style = MaterialTheme.typography.labelMedium,
-    color = ext.tealAccent, fontWeight = FontWeight.Bold)
-  Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+  Row(
+    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    // Voltar redondo flutuante estilo Instagram nas sheets internas.
+    if (onBack != null) FloatingBackButton(onBack, stringResource(R.string.nav_back_cd))
+    Column {
+      Text(eyebrow, style = MaterialTheme.typography.labelMedium,
+        color = ext.tealAccent, fontWeight = FontWeight.Bold)
+      Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    }
+  }
 }
 
 @Composable
@@ -223,7 +235,7 @@ fun WeekSheet(
         .padding(bottom = 16.dp).verticalScroll(rememberScrollState()),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      SheetHead("REUNIÃO", "Escolher semana")
+      SheetHead("REUNIÃO", "Escolher semana", onDismiss)
       Text(
         "Atual: " + (s.meeting?.label?.ifBlank { null }
           ?: weekIdentity(s.meeting?.year ?: 0, s.meeting?.week ?: 0)?.label()
@@ -441,7 +453,7 @@ fun OpeningSongSheet(
         .padding(bottom = 16.dp).verticalScroll(rememberScrollState()),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      SheetHead("FIM DE SEMANA", "Cântico de abertura")
+      SheetHead("FIM DE SEMANA", "Cântico de abertura", onDismiss)
       Text(
         "Escolha um cântico de Cante de Coração para Jeová — Reuniões para abrir " +
           "esta reunião. A escolha informada vence o primeiro cântico da Sentinela " +
@@ -586,7 +598,7 @@ fun MediaEditorSheet(
         .padding(bottom = 16.dp).verticalScroll(rememberScrollState()),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      SheetHead("MÍDIA", if (edited == null) "Adicionar mídia" else "Editar mídia")
+      SheetHead("MÍDIA", if (edited == null) "Adicionar mídia" else "Editar mídia", onDismiss)
       if (edited?.official == true) {
         NoteCard(
           "Mídia oficial: salvar cria a sua cópia editada nesta congregação/semana; " +
@@ -673,7 +685,7 @@ fun MediaOverviewSheet(
         .padding(bottom = 16.dp).verticalScroll(rememberScrollState()),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      SheetHead("MÍDIAS", "Visão geral")
+      SheetHead("MÍDIAS", "Visão geral", onDismiss)
       OutlinedTextField(
         value = query, onValueChange = { query = it },
         label = { Text("Buscar na visão geral") }, singleLine = true,
