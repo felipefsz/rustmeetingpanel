@@ -139,6 +139,7 @@ internal fun MediaTab(
   host: String,
   isTablet: Boolean = false,
   bottomPadding: Dp = 16.dp,
+  topPadding: Dp = 8.dp,
   canUndo: Boolean = false,
   onUndo: () -> Unit = {},
   post: Poster,
@@ -738,12 +739,10 @@ internal fun MediaTab(
       val onAir = anyOnAir && (video.sourceId == selected.sourceId || video.sourceId == selected.id)
       val titleOn = onAir && video.showTitle
       val canToggleTitle = selected.isImage && selected.available
-      Column(
-        Modifier.fillMaxWidth().padding(bottom = bottomPadding),
-      ) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(ext.hairline))
-        Row(
-          Modifier.fillMaxWidth().padding(top = 8.dp),
+      // Sem container/divisor: só os botões flutuando sobre a lista
+      // (fundo sólido atrás era a queixa; vãos mostram o conteúdo).
+      Row(
+          Modifier.fillMaxWidth().testTag("media_show_bar"),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -810,7 +809,6 @@ internal fun MediaTab(
             modifier = Modifier.weight(1f),
             testTag = "media_title_button",
           )
-        }
       }
     }
   }
@@ -981,6 +979,7 @@ internal fun MediaTab(
 
   Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
     if (isTablet) {
+      Spacer(Modifier.height(topPadding))
       searchAndHeaderBlock()
       SectionTitle(context.str(R.string.media_songs))
       LazyColumn(
@@ -1008,18 +1007,28 @@ internal fun MediaTab(
         } else {
           mediaGrid(Modifier.weight(1f).fillMaxSize())
         }
-        Column(Modifier.width(400.dp).fillMaxSize()) {
-          Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        Box(Modifier.width(400.dp).fillMaxSize()) {
+          Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+              .padding(bottom = bottomPadding + 84.dp)
+          ) {
             mediaDetailBody()
           }
-          mediaShowBar()
+          Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+              .padding(bottom = bottomPadding + 8.dp)
+          ) { mediaShowBar() }
         }
       }
     } else {
       val rows = remember(items) { items.chunked(2) }
+      Box(Modifier.weight(1f).fillMaxWidth()) {
       LazyColumn(
-        Modifier.weight(1f).fillMaxWidth(),
-        contentPadding = PaddingValues(bottom = if (canOperate && selected != null) 12.dp else bottomPadding),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+          top = topPadding,
+          bottom = if (canOperate && selected != null) bottomPadding + 84.dp else bottomPadding,
+        ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         item(key = "media_search_head") { searchAndHeaderBlock() }
@@ -1059,7 +1068,11 @@ internal fun MediaTab(
           }
         }
       }
-      mediaShowBar()
+      Box(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+          .padding(bottom = bottomPadding + 8.dp)
+      ) { mediaShowBar() }
+      }
     }
   }
 
@@ -1100,9 +1113,11 @@ internal fun MediaTab(
         ) {
           Row(
             Modifier.fillMaxWidth()
-              .background(Color(0x99171A1B))
               .statusBarsPadding()
-              .padding(horizontal = 8.dp, vertical = 8.dp),
+              .padding(horizontal = 12.dp, vertical = 8.dp)
+              .clip(RoundedCornerShape(999.dp))
+              .background(Color(0x99171A1B))
+              .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
@@ -1148,8 +1163,10 @@ internal fun MediaTab(
         ) {
           Column(
             Modifier.fillMaxWidth()
-              .background(Color(0xCC171A1B))
               .navigationBarsPadding()
+              .padding(horizontal = 12.dp, vertical = 8.dp)
+              .clip(RoundedCornerShape(28.dp))
+              .background(Color(0xCC171A1B))
               .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {

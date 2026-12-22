@@ -117,6 +117,7 @@ internal fun HomeTab(
   onOpenQrManager: () -> Unit = {},
   pendingPosts: Int = 0,
   bottomPadding: androidx.compose.ui.unit.Dp = 16.dp,
+  topPadding: androidx.compose.ui.unit.Dp = 8.dp,
   goTab: (NativeTab) -> Unit,
 ) {
   val context = LocalContext.current
@@ -126,7 +127,7 @@ internal fun HomeTab(
 
   LazyColumn(
     Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("home_list"),
-    contentPadding = PaddingValues(bottom = bottomPadding),
+    contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     item(key = "k1") {

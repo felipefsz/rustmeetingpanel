@@ -241,7 +241,7 @@ fun FloatingTabBar(
       label = "floatingThumb",
     )
   Surface(
-    modifier = modifier.consumeTouches().testTag(barTestTag),
+    modifier = modifier.testTag(barTestTag),
     shape = RoundedCornerShape(999.dp),
     color = containerColor,
     contentColor = MaterialTheme.colorScheme.onSurface,
@@ -371,7 +371,7 @@ fun FloatingRail(
       label = "floatingRailThumb",
     )
   Surface(
-    modifier = modifier.consumeTouches().testTag("floating_rail"),
+    modifier = modifier.testTag("floating_rail"),
     shape = RoundedCornerShape(32.dp),
     color = containerColor,
     contentColor = MaterialTheme.colorScheme.onSurface,

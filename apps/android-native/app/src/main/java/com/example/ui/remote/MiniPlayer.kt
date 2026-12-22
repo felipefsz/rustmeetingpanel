@@ -441,8 +441,11 @@ internal fun MiniPlayerBar(
         }
         Row(
           Modifier.align(Alignment.TopCenter).fillMaxWidth()
-            .background(Color(0x99171A1B)).statusBarsPadding()
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0x99171A1B))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -474,7 +477,10 @@ internal fun MiniPlayerBar(
         run {
           Row(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-              .background(Color(0xCC171A1B)).navigationBarsPadding()
+              .navigationBarsPadding()
+              .padding(horizontal = 12.dp, vertical = 8.dp)
+              .clip(RoundedCornerShape(999.dp))
+              .background(Color(0xCC171A1B))
               .padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,

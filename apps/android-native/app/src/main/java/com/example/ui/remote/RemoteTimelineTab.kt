@@ -93,6 +93,7 @@ internal fun TimelineTab(
   onOpenWeek: () -> Unit = {},
   pendingPosts: Int = 0,
   bottomPadding: Dp = 16.dp,
+  topPadding: Dp = 8.dp,
   calendarJson: JSONObject? = null,
   scheduledZeroAtMs: Long = 0L,
   onSchedule: (Long) -> Unit = {},
@@ -431,7 +432,7 @@ internal fun TimelineTab(
     ) {
       LazyColumn(
         Modifier.weight(1f).fillMaxHeight(),
-        contentPadding = PaddingValues(top = 8.dp, bottom = bottomPadding),
+        contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         items(tl.schedule, key = { it.id }) { seg -> segmentCard(seg) }
@@ -439,7 +440,7 @@ internal fun TimelineTab(
       Column(
         Modifier.width(340.dp).fillMaxHeight()
           .verticalScroll(rememberScrollState())
-          .padding(top = 8.dp, bottom = bottomPadding)
+          .padding(top = topPadding, bottom = bottomPadding)
           .testTag("timeline_summary_pane"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
@@ -449,7 +450,7 @@ internal fun TimelineTab(
   } else {
     LazyColumn(
       Modifier.fillMaxSize().padding(horizontal = 16.dp),
-      contentPadding = PaddingValues(bottom = bottomPadding),
+      contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       item {

@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -236,17 +237,9 @@ fun RemoteNativeScreen(
   var confirmHideLiveMedia by remember { mutableStateOf(false) }
   val undoDoneLabel = stringResource(R.string.undo_done)
   var tab by rememberSaveable { mutableStateOf(NativeTab.HOME) }
-  // Perfil troca de secao: compor Midias/Partes na mesma frame do toque
-  // segurava a main thread e toques seguintes pareciam perdidos.
-  // Selecao/thumb respondem ja; conteudo pesado entra no frame seguinte
-  // e toques rapidos cancelam renders intermediarios (so o final compoe).
-  var renderedTab by rememberSaveable { mutableStateOf(NativeTab.HOME) }
-  LaunchedEffect(tab) {
-    if (tab != renderedTab) {
-      delay(16)
-      renderedTab = tab
-    }
-  }
+  // Sem defer de frame: o delay(16) fazia o 1o toque parecer perdido
+  // (thumb mexia, conteudo ficava; 2o toque "funcionava"). Conteudo
+  // troca no mesmo toque; listas sao LazyColumn (composicao barata).
   val connection by api.connection.collectAsState()
   val canOperate = session?.canOperate == true
   val effectiveConnection =
@@ -885,8 +878,20 @@ fun RemoteNativeScreen(
           val barsInset =
             if (barsMeasuredPx > 0) with(density) { barsMeasuredPx.toDp() } + 16.dp
             else barsEstimate
-          Column(
+          // Topo OVERLAY igual ao rodape: so circulo+pilula flutuando,
+          // conteudo rola atras (antes Column em fluxo = faixa solida
+          // atras do topo em todas as abas). Inset medido p/ as listas.
+          var topMeasuredPx by remember { mutableIntStateOf(0) }
+          val topInset =
+            if (topMeasuredPx > 0) with(density) { topMeasuredPx.toDp() } + 4.dp
+            else 76.dp + fontExtra
+          Box(
             Modifier.weight(1f).fillMaxSize().statusBarsPadding().imePadding()
+          ) {
+          Column(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().zIndex(2f)
+              .onSizeChanged { topMeasuredPx = it.height }
+              .testTag("floating_top_column")
           ) {
             FloatingTopBar(
               title = currentState?.meeting?.label?.ifBlank { "Meeting Panel" } ?: "Meeting Panel",
@@ -927,9 +932,11 @@ fun RemoteNativeScreen(
               exit = fadeOut(tween(QUICK, easing = Ease)),
             ) {
               Surface(
+                shape = RoundedCornerShape(22.dp),
                 color = ext.wineSoft,
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.fillMaxWidth(),
+                shadowElevation = 6.dp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
               ) {
                 Row(
                   Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -981,7 +988,8 @@ fun RemoteNativeScreen(
               )
             }
 
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+          }
+            Box(Modifier.fillMaxSize()) {
               when {
                 pairing ->
                   Column(
@@ -1047,7 +1055,7 @@ fun RemoteNativeScreen(
                   // Troca de aba instantânea: AnimatedContent mantinha
                   // duas abas pesadas compostas = lag nos cliques da nav.
                   run {
-                    val current = renderedTab
+                    val current = tab
                     when (current) {
                       NativeTab.HOME ->
                         HomeTab(
@@ -1065,6 +1073,7 @@ fun RemoteNativeScreen(
                           onOpenQrManager = { showQrManagerSheet = true },
                           pendingPosts = pendingPosts,
                           bottomPadding = barsInset,
+                          topPadding = topInset,
                           goTab = { tab = it },
                         )
 
@@ -1077,6 +1086,7 @@ fun RemoteNativeScreen(
                           onOpenWeek = { showWeekSheet = true },
                           pendingPosts = pendingPosts,
                           bottomPadding = barsInset,
+                          topPadding = topInset,
                           calendarJson = calendarJson,
                           scheduledZeroAtMs = scheduledZeroAtMs,
                           onSchedule = { scheduledZeroAtMs = it },
@@ -1091,6 +1101,7 @@ fun RemoteNativeScreen(
                           host = host,
                           isTablet = isTablet,
                           bottomPadding = barsInset,
+                          topPadding = topInset,
                           canUndo = undoPrev != null && canOperate,
                           onUndo = ::performUndo,
                           post = ::post,
@@ -1106,6 +1117,7 @@ fun RemoteNativeScreen(
                           isTablet = isTablet,
                           onOpenWeek = { showWeekSheet = true },
                           bottomPadding = barsInset,
+                          topPadding = topInset,
                           canUndo = undoPrev != null && canOperate,
                           onUndo = ::performUndo,
                           onNotice = ::showNotice,
@@ -1129,6 +1141,7 @@ fun RemoteNativeScreen(
                           onOpenLowerSheet = { showLowerSheet = true },
                           onOpenQrManager = { showQrManagerSheet = true },
                           bottomPadding = barsInset,
+                          topPadding = topInset,
                         )
                     }
                   }

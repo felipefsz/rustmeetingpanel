@@ -119,6 +119,7 @@ internal fun MoreTab(
   onOpenLowerSheet: () -> Unit = {},
   onOpenQrManager: () -> Unit = {},
   bottomPadding: Dp = 16.dp,
+  topPadding: Dp = 8.dp,
 ) {
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
@@ -127,7 +128,7 @@ internal fun MoreTab(
 
   LazyColumn(
     Modifier.fillMaxSize().padding(horizontal = 16.dp),
-    contentPadding = PaddingValues(bottom = bottomPadding),
+    contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     item(key = "k1") {

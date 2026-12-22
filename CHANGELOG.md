@@ -4,12 +4,19 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
-- Nav Android: glass de verdade (alpha 0,80) no topo, inferior,
-  Mídias/Partes e círculos — antes lia como retângulo sólido;
-  selos Prévia/conexão/somente leitura dentro da nav superior, sem
-  fileira extra nem selo Enviando; troca de seção responde no toque
-  e compõe a aba pesada no frame seguinte (toques rápidos não se
-  perdem compondo abas intermediárias).
+- Nav Android sem fundo sólido atrás em nenhuma aba, superior e
+  inferior: topo virou overlay (só voltar redondo + pílula flutuando,
+  conteúdo rola atrás, inset medido nas listas), Exibir/Exibir
+  título (Mídias) e Anterior/Atualizar/Próxima (Partes) perderam o
+  container/faixa e flutuam sobre a lista, banner offline virou
+  pílula com margem e controles de tela cheia (mídia/miniplayer)
+  viraram pílulas. Selos Prévia/conexão/somente leitura dentro da
+  nav superior, sem fileira extra nem selo Enviando.
+- Troca de seção em um toque: removido o defer de frame
+  (delay 16 ms fazia o 1º toque parecer perdido na prévia, o 2º
+  "funcionava") e o consumeTouches do pai das barras (consumia
+  down/move e podia cancelar o toque filho); conteúdo troca no
+  mesmo toque, com teste de relógio pausado.
 - Alpha Android sem secrets: o app aceita o artifact
   `meetingpanel-android-debug-signed` da run verde da main como
   Alpha **de teste** (chave pública, rotulado não oficial; oficial

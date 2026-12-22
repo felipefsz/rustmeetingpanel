@@ -99,6 +99,7 @@ internal fun PartsTab(
   isTablet: Boolean = false,
   onOpenWeek: () -> Unit = {},
   bottomPadding: Dp = 8.dp,
+  topPadding: Dp = 8.dp,
   canUndo: Boolean = false,
   onUndo: () -> Unit = {},
   onNotice: (String) -> Unit = {},
@@ -171,9 +172,13 @@ internal fun PartsTab(
   val partsList: @Composable (Modifier) -> Unit = { listMod ->
     LazyColumn(
       listMod,
-      contentPadding = PaddingValues(bottom = if (!isTablet && canOperate && selected != null) 8.dp else bottomPadding),
+      contentPadding = PaddingValues(
+        top = topPadding,
+        bottom = if (canOperate && selected != null) bottomPadding + 72.dp else bottomPadding,
+      ),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+      item(key = "parts_search") { searchField() }
       program.groupBy { it.section.ifBlank { context.str(R.string.parts_program_fallback) } }
         .forEach { (section, parts) ->
           item { SectionTitle(section) }
@@ -297,18 +302,9 @@ internal fun PartsTab(
 
   val partsActionBar: @Composable () -> Unit = {
     if (canOperate && selected != null) {
-      // Mesma transparência glass da nav superior/inferior.
-      Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = glassSurfaceColor(reduceTransparency),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = glassBorder(),
-        shadowElevation = 3.dp,
-        modifier = Modifier.fillMaxWidth().padding(bottom = bottomPadding).testTag("parts_action_bar"),
-      ) {
-      Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
-        Row(
-          Modifier.fillMaxWidth(),
+      // Sem container: só os botões flutuando sobre a lista.
+      Row(
+          Modifier.fillMaxWidth().testTag("parts_action_bar"),
           horizontalArrangement = Arrangement.spacedBy(6.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -340,6 +336,9 @@ internal fun PartsTab(
               }
             },
             enabled = idx > 0,
+            colors = ButtonDefaults.outlinedButtonColors(
+              containerColor = glassSurfaceColor(reduceTransparency)
+            ),
             shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.heightIn(min = 48.dp).testTag("parts_prev_button"),
           ) { Text(context.str(R.string.parts_previous)) }
@@ -375,17 +374,17 @@ internal fun PartsTab(
               }
             },
             enabled = idx in 0 until programAll.lastIndex,
+            colors = ButtonDefaults.outlinedButtonColors(
+              containerColor = glassSurfaceColor(reduceTransparency)
+            ),
             shape = RoundedCornerShape(PanelRadius.button),
             modifier = Modifier.heightIn(min = 48.dp).testTag("parts_next_button"),
           ) { Text(context.str(R.string.parts_next)) }
         }
-      }
-      }
     }
   }
 
   Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-    searchField()
     if (programAll.isEmpty()) {
       Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
         EmptyStateCard(
@@ -400,12 +399,12 @@ internal fun PartsTab(
     } else if (isTablet) {
       Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         partsList(Modifier.weight(1f).fillMaxHeight())
-        Column(
+        Box(
           Modifier.width(380.dp).fillMaxHeight().testTag("parts_detail_pane"),
-          verticalArrangement = Arrangement.SpaceBetween,
         ) {
           Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+              .padding(top = topPadding, bottom = bottomPadding + 72.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             selected?.let { part ->
@@ -465,13 +464,20 @@ internal fun PartsTab(
               }
             }
           }
-          Spacer(Modifier.height(8.dp))
-          partsActionBar()
+          Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+              .padding(bottom = bottomPadding + 8.dp)
+          ) { partsActionBar() }
         }
       }
     } else {
-      partsList(Modifier.weight(1f).fillMaxWidth())
-      partsActionBar()
+      Box(Modifier.weight(1f).fillMaxWidth()) {
+        partsList(Modifier.fillMaxSize())
+        Box(
+          Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            .padding(bottom = bottomPadding + 8.dp)
+        ) { partsActionBar() }
+      }
     }
   }
   details?.let { part ->

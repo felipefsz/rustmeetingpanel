@@ -90,7 +90,7 @@ fun FloatingGlassBar(
     )
 
   Surface(
-    modifier = modifier.consumeTouches().testTag("shell_glass_bar"),
+    modifier = modifier.testTag("shell_glass_bar"),
     shape = RoundedCornerShape(999.dp),
     color = containerColor,
     contentColor = MaterialTheme.colorScheme.onSurface,
@@ -203,7 +203,7 @@ fun MediaLowerSegmented(
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
   Surface(
-    modifier = modifier.consumeTouches().testTag("media_lower_segmented"),
+    modifier = modifier.testTag("media_lower_segmented"),
     shape = RoundedCornerShape(999.dp),
     color = glassSurfaceColor(reduceTransparency),
     border = glassBorder(),
