@@ -4,6 +4,16 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Android bloco 12 (auditoria 1:1): acionamento rápido todo com
+  ícone e estado acessível; lower thirds com seleção LT 1–4 fora dos
+  cards + Exibir selecionadas e largura seguir tamanho × grade cheia
+  (tela cheia) no app, liberada p/ quem opera; botão avançar cobre
+  temporizador/comentários iniciais/finais com tempo e alvo igual ao
+  rótulo; temporizador rápido mostra o modo selecionado e o card
+  ganhou Exibir/Ocultar; sequência do exemplo corrigida (estudo →
+  comentários finais → cântico final); configurações em inglês no
+  idioma do app; apertar e segurar mídia abre preview maior.
+
 - Correção CI #163: barra "No ar" some nas abas Mídias/Partes no
   celular (evita 3 barras empilhadas; tablet mantém) e teste de
   endereço inválido abre a revelação progressiva do endereço manual.

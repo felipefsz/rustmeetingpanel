@@ -14,6 +14,7 @@ import com.example.core.scheduledCountdownSeconds
 import com.example.core.speakerSlotIndices
 import com.example.core.timerOvertimeSeconds
 import com.example.core.undoSteps
+import com.example.ui.remote.buildPreviewRemoteState
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -200,5 +201,14 @@ class ParityLogicTest {
     assertTrue(timer.showScheduleButton)
     assertTrue(timer.showAutoCoverToggle)
     assertTrue(timer.showProgress)
+  }
+
+  @Test
+  fun previewSequenceIsMeetingOrder() {
+    val ids = buildPreviewRemoteState(false).timeline.schedule.map { it.id }
+    assertEquals("pre-meeting-timer", ids.first())
+    assertTrue(ids.indexOf("seg-p7") < ids.indexOf("closing-comments"))
+    assertTrue(ids.indexOf("closing-comments") < ids.indexOf("seg-end-song"))
+    assertEquals("seg-end-song", ids.last())
   }
 }

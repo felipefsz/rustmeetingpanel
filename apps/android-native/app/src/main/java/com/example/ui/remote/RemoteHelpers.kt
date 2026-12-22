@@ -474,6 +474,7 @@ internal data class GuidedStep(
   val label: String,
   val sub: String,
   val enabled: Boolean = true,
+  val targetPartId: String = "",
 )
 
 /** Mesmo fluxo guiado do painel/remote web (guidedStepFor). */
@@ -481,7 +482,7 @@ internal fun guidedStep(context: Context, s: RemoteState): GuidedStep {
   val ov = s.overlay
   val tl = s.timeline
   val program = s.meeting?.program.orEmpty()
-  val selected = program.firstOrNull { it.id == ov.selectedPartId } ?: program.firstOrNull()
+  val selected = program.firstOrNull { it.id == ov.selectedPartId }
   val partOnAir = ov.visible && ov.mode == "part"
   val timerOn = ov.visible && ov.mode == "timer"
   val coverOn = ov.visible && ov.mode == "cover"
@@ -491,7 +492,7 @@ internal fun guidedStep(context: Context, s: RemoteState): GuidedStep {
   }
   if (partOnAir) {
     if (selected != null && selected.id != ov.activePartId) {
-      return GuidedStep("updatePart", context.str(R.string.guided_update_part), context.str(R.string.guided_selected, selected.title))
+      return GuidedStep("updatePart", context.str(R.string.guided_update_part), context.str(R.string.guided_selected, selected.title), targetPartId = selected.id)
     }
     val idx = program.indexOfFirst { it.id == ov.activePartId }
     val after = program.getOrNull(idx + 1)
@@ -506,20 +507,26 @@ internal fun guidedStep(context: Context, s: RemoteState): GuidedStep {
   if (tl.phase == "idle") {
     if (hasTimerStep) {
       if (s.timer.isRunning) return mediaStep
-      return if (timerOn) GuidedStep("startTimer", context.str(R.string.guided_start_timer), context.str(R.string.guided_pre_meeting_count))
-      else GuidedStep("showTimer", context.str(R.string.guided_show_timer), context.str(R.string.guided_before_opening_song))
+      val timerSecs = if (s.timer.durationSeconds > 0) s.timer.durationSeconds else s.settings.timelineOpeningSeconds
+      return if (timerOn) GuidedStep("startTimer", context.str(R.string.guided_start_timer), "${context.str(R.string.guided_pre_meeting_count)} · ${fmt(timerSecs)}")
+      else GuidedStep("showTimer", context.str(R.string.guided_show_timer), "${context.str(R.string.guided_before_opening_song)} · ${fmt(timerSecs)}")
     }
     return if (coverOn) mediaStep else GuidedStep("cover", context.str(R.string.guided_show_cover), mediaStep.sub)
   }
   if (tl.activeItemId == "pre-meeting-timer") {
-    return if (tl.phase == "running") mediaStep
-    else GuidedStep("startTimer", context.str(R.string.guided_start_timer), context.str(R.string.guided_pre_meeting_count))
+    return if (tl.phase == "running") GuidedStep("media", mediaStep.label, "${mediaStep.sub} · ${fmt(s.timer.remainingSeconds)}")
+    else GuidedStep("startTimer", context.str(R.string.guided_start_timer), "${context.str(R.string.guided_pre_meeting_count)} · ${fmt(s.timer.durationSeconds)}")
   }
   if (tl.phase == "waiting" && tl.schedule.firstOrNull { it.id == tl.activeItemId }?.kind == "song") {
     return if (coverOn) mediaStep else GuidedStep("cover", context.str(R.string.guided_show_cover), mediaStep.sub)
   }
   if (tl.activeItemId == "opening-comments" && tl.phase != "running") {
-    return GuidedStep("opening", context.str(R.string.guided_opening_comments_start), context.str(R.string.guided_one_minute))
+    val secs = tl.schedule.firstOrNull { it.id == "opening-comments" }?.durationSeconds ?: 60
+    return GuidedStep("opening", context.str(R.string.guided_opening_comments_start), "${context.str(R.string.guided_one_minute)} · ${fmt(secs)}")
+  }
+  if (tl.activeItemId == "closing-comments" && tl.phase != "running") {
+    val secs = tl.schedule.firstOrNull { it.id == "closing-comments" }?.durationSeconds ?: 180
+    return GuidedStep("closing", context.str(R.string.guided_closing_comments_start), "${context.str(R.string.guided_after_bible_study)} · ${fmt(secs)}")
   }
   val closingIdx = tl.schedule.indexOfFirst { it.id == "closing-comments" }
   val fromStudy =
@@ -532,7 +539,7 @@ internal fun guidedStep(context: Context, s: RemoteState): GuidedStep {
     return GuidedStep(
       "closing",
       if (fromStudy) context.str(R.string.guided_advance_closing) else context.str(R.string.guided_closing_comments_start),
-      context.str(R.string.guided_after_bible_study),
+      "${context.str(R.string.guided_after_bible_study)} · ${fmt(tl.schedule[closingIdx].durationSeconds)}",
     )
   }
   val expected = tl.schedule.firstOrNull { it.id == tl.expectedItemId }
@@ -545,15 +552,22 @@ internal fun guidedStep(context: Context, s: RemoteState): GuidedStep {
     }
   if (songItem != null && !mediaOn) {
     val song =
-      s.meeting.songs.firstOrNull { it.number == songItem.number }
-        ?: s.meeting.watchtowerSongs.firstOrNull { it.number == songItem.number }
+      listOfNotNull(s.meeting.openingSong).plus(s.meeting.songs).plus(s.meeting.watchtowerSongs)
+        .firstOrNull { it.number == songItem.number && it.occurrence == songItem.occurrence }
+        ?: s.meeting.songs.firstOrNull { it.number == songItem.number }
     return GuidedStep("song", context.str(R.string.guided_show_media), song?.title ?: context.str(R.string.guided_no_song))
   }
+  val nextPart = listOf(tl.activeItemId, tl.expectedItemId)
+    .mapNotNull { id -> tl.schedule.firstOrNull { it.id == id } }
+    .firstOrNull { it.kind == "part" }
+    ?.let { seg -> program.firstOrNull { it.id == seg.partId } }
+    ?: selected
   return GuidedStep(
     "part",
     context.str(R.string.guided_show_next_part),
-    selected?.title ?: context.str(R.string.guided_none_end),
-    enabled = selected != null,
+    nextPart?.title ?: context.str(R.string.guided_none_end),
+    enabled = nextPart != null,
+    targetPartId = nextPart?.id.orEmpty(),
   )
 }
 
@@ -561,7 +575,8 @@ internal fun runGuided(context: Context, s: RemoteState, post: Poster) {
   val step = guidedStep(context, s)
   if (!step.enabled) return
   val program = s.meeting?.program.orEmpty()
-  val selected = program.firstOrNull { it.id == s.overlay.selectedPartId } ?: program.firstOrNull()
+  val selected = program.firstOrNull { it.id == step.targetPartId }
+    ?: program.firstOrNull { it.id == s.overlay.selectedPartId }
   when (step.kind) {
     "showTimer" -> post("/api/action", sceneBody("timer"), context.str(R.string.notice_timer_on_air))
     "cover" -> post("/api/action", sceneBody("cover"), context.str(R.string.notice_cover_on_air))

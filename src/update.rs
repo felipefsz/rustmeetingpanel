@@ -180,6 +180,7 @@ const REMOTE_SETTINGS_KEYS: &[&str] = &[
     "timelineAutomatic",
     "timelineAutoPrepare",
     "timelineAutoStartOnHide",
+    "lowerThirdTwoLayout",
 ];
 
 fn remote_settings_allowed(settings: &Value) -> bool {
@@ -888,7 +889,7 @@ mod remote_settings_tests {
     #[test]
     fn remote_settings_allowlist_is_minimal() {
         assert!(remote_settings_allowed(
-            &json!({"qrCustomItems": [], "timelineEnabled": true})
+            &json!({"qrCustomItems": [], "timelineEnabled": true, "lowerThirdTwoLayout": "grid"})
         ));
         for key in [
             "lanEnabled",

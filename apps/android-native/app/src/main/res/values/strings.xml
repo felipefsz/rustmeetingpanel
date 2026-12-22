@@ -234,8 +234,9 @@
     <string name="lt_position_center">Centro</string>
     <string name="lt_position_right">Direita</string>
     <string name="lt_position_label">Posição</string>
-    <string name="lt_width_grid">Largura das lower thirds e do título: grade cheia (até o fim da divisão) — trocar fica no PC.</string>
-    <string name="lt_width_content">Largura das lower thirds e do título: seguir tamanho — trocar fica no PC.</string>
+    <string name="lt_width_grid">Largura: grade cheia (tela cheia)</string>
+    <string name="lt_width_content">Largura: seguir tamanho do texto</string>
+    <string name="lt_width_label">Largura das lower thirds e do título</string>
     <string name="lt_need_name">Escreva o nome ou a descrição antes de exibir.</string>
     <string name="lt_layout_saved">Layout das lower thirds</string>
     <string name="pacing_reset">Reiniciar</string>

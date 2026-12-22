@@ -294,6 +294,7 @@ internal fun MediaTab(
               haptics.performHapticFeedback(HapticFeedbackType.LongPress)
               details = item
             },
+            onLongClickLabel = context.str(R.string.common_details),
           ),
     ) {
       Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -507,6 +508,10 @@ internal fun MediaTab(
           .animateContentSize(tween(STANDARD, easing = Ease))
           .combinedClickable(
             onClick = {},
+            onLongClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+              details = sel
+            },
             onDoubleClick = {
               if (canOperate && !selOnAir) {
                 if (anyOnAir) {
@@ -1004,10 +1009,33 @@ internal fun MediaTab(
           fontWeight = FontWeight.Bold,
         )
         Box(
-          Modifier.fillMaxWidth().height(180.dp)
+          Modifier.fillMaxWidth().height(210.dp)
             .clip(RoundedCornerShape(PanelRadius.card))
             .background(MediaStageBg)
-        ) { MediaPreviewImage(host, item) }
+        ) {
+          MediaPreviewImage(host, item)
+          if (!item.isImage) {
+            Surface(
+              shape = RoundedCornerShape(PanelRadius.pill),
+              color = MaterialTheme.colorScheme.primary,
+              contentColor = bestOnColor(MaterialTheme.colorScheme.primary),
+              modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
+            ) {
+              Row(
+                Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+              ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text(
+                  if (item.durationSeconds > 0) fmt(item.durationSeconds) else context.str(R.string.media_eyebrow),
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 12.sp,
+                )
+              }
+            }
+          }
+        }
         Text(item.title.ifBlank { item.name }, style = MaterialTheme.typography.titleLarge)
         if (item.partTitle.isNotBlank()) Text(item.partTitle)
         Text(if (item.available) context.str(R.string.media_local_copy_ready) else context.str(R.string.media_online_only))

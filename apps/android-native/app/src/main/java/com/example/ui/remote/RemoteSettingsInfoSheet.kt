@@ -35,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,13 +103,13 @@ internal fun RemoteSettingsInfoSheet(
       ) {
         Column(Modifier.weight(1f)) {
           Text(
-            stringResource(R.string.remote_settings_eyebrow),
+            context.str(R.string.remote_settings_eyebrow),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
             color = ext.tealAccent,
           )
           Text(
-            stringResource(R.string.remote_settings_title),
+            context.str(R.string.remote_settings_title),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
           )
@@ -119,11 +118,11 @@ internal fun RemoteSettingsInfoSheet(
           onClick = onDismiss,
           modifier = Modifier.testTag("remote_settings_close_button"),
         ) {
-          Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.common_cancel))
+          Icon(Icons.Rounded.Close, contentDescription = context.str(R.string.common_cancel))
         }
       }
 
-      SectionTitle(stringResource(R.string.remote_settings_controls_section))
+      SectionTitle(context.str(R.string.remote_settings_controls_section))
       Card(
         shape = RoundedCornerShape(PanelRadius.card),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -131,7 +130,7 @@ internal fun RemoteSettingsInfoSheet(
         modifier = Modifier.fillMaxWidth(),
       ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Text(stringResource(R.string.more_theme_title), fontWeight = FontWeight.SemiBold)
+          Text(context.str(R.string.more_theme_title), fontWeight = FontWeight.SemiBold)
           val themeOptions =
             listOf(
               "system" to R.string.more_theme_system,
@@ -139,7 +138,7 @@ internal fun RemoteSettingsInfoSheet(
               "dark" to R.string.more_theme_dark,
             )
           PanelSegmentedControl(
-            labels = themeOptions.map { stringResource(it.second) },
+            labels = themeOptions.map { context.str(it.second) },
             selectedIndex = themeOptions.indexOfFirst { it.first == themeChoice }.coerceAtLeast(0),
             onSelect = { index -> onSelectTheme(themeOptions[index].first) },
             itemTestTags = themeOptions.map { "remote_settings_theme_${it.first}" },
@@ -184,7 +183,7 @@ internal fun RemoteSettingsInfoSheet(
       }
 
       if (st != null) {
-        SectionTitle(stringResource(R.string.settings_panel_live_section))
+        SectionTitle(context.str(R.string.settings_panel_live_section))
         Card(
           shape = RoundedCornerShape(PanelRadius.card),
           colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -194,7 +193,7 @@ internal fun RemoteSettingsInfoSheet(
           Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!canOperate) {
               Text(
-                stringResource(R.string.settings_view_only_panel_note),
+                context.str(R.string.settings_view_only_panel_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -202,14 +201,14 @@ internal fun RemoteSettingsInfoSheet(
             }
 
             // Tipo de reunião
-            Text(stringResource(R.string.meeting_type_label), fontWeight = FontWeight.SemiBold)
+            Text(context.str(R.string.meeting_type_label), fontWeight = FontWeight.SemiBold)
             val meetingModes = listOf(
               "auto" to R.string.meeting_type_auto,
               "midweek" to R.string.meeting_type_midweek,
               "weekend" to R.string.meeting_type_weekend,
             )
             PanelSegmentedControl(
-              labels = meetingModes.map { stringResource(it.second) },
+              labels = meetingModes.map { context.str(it.second) },
               selectedIndex = meetingModes.indexOfFirst { it.first == st.meetingMode }.coerceAtLeast(0),
               onSelect = { idx ->
                 val mode = meetingModes[idx].first
@@ -224,9 +223,9 @@ internal fun RemoteSettingsInfoSheet(
               "publication" to R.string.settings_cover_publication,
               "banner" to R.string.settings_cover_banner,
             )
-            Text(stringResource(R.string.settings_cover_midweek), fontWeight = FontWeight.SemiBold)
+            Text(context.str(R.string.settings_cover_midweek), fontWeight = FontWeight.SemiBold)
             PanelSegmentedControl(
-              labels = coverModes.map { stringResource(it.second) },
+              labels = coverModes.map { context.str(it.second) },
               selectedIndex = coverModes.indexOfFirst { it.first == st.coverSourceMidweek }.coerceAtLeast(0),
               onSelect = { idx ->
                 post("/api/settings", liveSettingsBody { put("coverSourceMidweek", coverModes[idx].first) }, null)
@@ -234,9 +233,9 @@ internal fun RemoteSettingsInfoSheet(
               itemTestTags = listOf("settings_cover_midweek_pub", "settings_cover_midweek_banner"),
               enabled = canOperate,
             )
-            Text(stringResource(R.string.settings_cover_weekend), fontWeight = FontWeight.SemiBold)
+            Text(context.str(R.string.settings_cover_weekend), fontWeight = FontWeight.SemiBold)
             PanelSegmentedControl(
-              labels = coverModes.map { stringResource(it.second) },
+              labels = coverModes.map { context.str(it.second) },
               selectedIndex = coverModes.indexOfFirst { it.first == st.coverSourceWeekend }.coerceAtLeast(0),
               onSelect = { idx ->
                 post("/api/settings", liveSettingsBody { put("coverSourceWeekend", coverModes[idx].first) }, null)
@@ -246,13 +245,13 @@ internal fun RemoteSettingsInfoSheet(
             )
 
             // Próxima deixa
-            Text(stringResource(R.string.settings_next_cue), fontWeight = FontWeight.SemiBold)
+            Text(context.str(R.string.settings_next_cue), fontWeight = FontWeight.SemiBold)
             val cueModes = listOf(
               "preview" to R.string.settings_next_cue_preview,
               "air" to R.string.settings_next_cue_air,
             )
             PanelSegmentedControl(
-              labels = cueModes.map { stringResource(it.second) },
+              labels = cueModes.map { context.str(it.second) },
               selectedIndex = cueModes.indexOfFirst { it.first == st.nextCueBehavior }.coerceAtLeast(0),
               onSelect = { idx ->
                 post("/api/settings", liveSettingsBody { put("nextCueBehavior", cueModes[idx].first) }, null)
@@ -268,7 +267,7 @@ internal fun RemoteSettingsInfoSheet(
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               Text(
-                stringResource(R.string.settings_auto_cover_delay),
+                context.str(R.string.settings_auto_cover_delay),
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
               )
@@ -303,8 +302,8 @@ internal fun RemoteSettingsInfoSheet(
 
             // QR settings
             MergedSwitchRow(
-              title = stringResource(R.string.settings_qr_panel),
-              body = stringResource(R.string.qr_manager_title),
+              title = context.str(R.string.settings_qr_panel),
+              body = context.str(R.string.qr_manager_title),
               checked = st.qrPanelEnabled,
               enabled = canOperate,
               onCheckedChange = { v ->
@@ -313,8 +312,8 @@ internal fun RemoteSettingsInfoSheet(
               testTag = "settings_qr_panel_switch",
             )
             MergedSwitchRow(
-              title = stringResource(R.string.settings_qr_in_part),
-              body = stringResource(R.string.part_toggle_qr),
+              title = context.str(R.string.settings_qr_in_part),
+              body = context.str(R.string.part_toggle_qr),
               checked = st.qrInPartEnabled,
               enabled = canOperate,
               onCheckedChange = { v ->
@@ -322,26 +321,26 @@ internal fun RemoteSettingsInfoSheet(
               },
               testTag = "settings_qr_in_part_switch",
             )
-            Text(stringResource(R.string.settings_qr_selection_mode), fontWeight = FontWeight.SemiBold)
+            Text(context.str(R.string.settings_qr_selection_mode), fontWeight = FontWeight.SemiBold)
             val qrSelModes = listOf(
               "all" to R.string.settings_qr_mode_all,
               "selected" to R.string.settings_qr_mode_selected,
             )
             PanelSegmentedControl(
-              labels = qrSelModes.map { stringResource(it.second) },
+              labels = qrSelModes.map { context.str(it.second) },
               selectedIndex = qrSelModes.indexOfFirst { it.first == st.qrSelectionMode }.coerceAtLeast(0),
               onSelect = { idx ->
                 post("/api/settings", liveSettingsBody { put("qrSelectionMode", qrSelModes[idx].first) }, null)
               },
               enabled = canOperate,
             )
-            Text(stringResource(R.string.settings_qr_display_mode), fontWeight = FontWeight.SemiBold)
+            Text(context.str(R.string.settings_qr_display_mode), fontWeight = FontWeight.SemiBold)
             val qrDispModes = listOf(
               "detailed" to R.string.settings_qr_display_detailed,
               "simple" to R.string.settings_qr_display_simple,
             )
             PanelSegmentedControl(
-              labels = qrDispModes.map { stringResource(it.second) },
+              labels = qrDispModes.map { context.str(it.second) },
               selectedIndex = qrDispModes.indexOfFirst { it.first == st.qrDisplayMode }.coerceAtLeast(0),
               onSelect = { idx ->
                 post("/api/settings", liveSettingsBody { put("qrDisplayMode", qrDispModes[idx].first) }, null)
@@ -353,8 +352,8 @@ internal fun RemoteSettingsInfoSheet(
 
             // Timeline automation settings
             MergedSwitchRow(
-              title = stringResource(R.string.settings_timeline_enabled),
-              body = stringResource(R.string.tab_timeline),
+              title = context.str(R.string.settings_timeline_enabled),
+              body = context.str(R.string.tab_timeline),
               checked = st.timelineEnabled,
               enabled = canOperate,
               onCheckedChange = { v ->
@@ -363,8 +362,8 @@ internal fun RemoteSettingsInfoSheet(
               testTag = "settings_timeline_enabled_switch",
             )
             MergedSwitchRow(
-              title = stringResource(R.string.settings_timeline_auto),
-              body = stringResource(R.string.pacing_on_time),
+              title = context.str(R.string.settings_timeline_auto),
+              body = context.str(R.string.pacing_on_time),
               checked = st.timelineAutomatic,
               enabled = canOperate,
               onCheckedChange = { v ->
@@ -373,8 +372,8 @@ internal fun RemoteSettingsInfoSheet(
               testTag = "settings_timeline_auto_switch",
             )
             MergedSwitchRow(
-              title = stringResource(R.string.settings_timeline_prepare),
-              body = stringResource(R.string.parts_next),
+              title = context.str(R.string.settings_timeline_prepare),
+              body = context.str(R.string.parts_next),
               checked = st.timelineAutoPrepare,
               enabled = canOperate,
               onCheckedChange = { v ->
@@ -383,8 +382,8 @@ internal fun RemoteSettingsInfoSheet(
               testTag = "settings_timeline_prepare_switch",
             )
             MergedSwitchRow(
-              title = stringResource(R.string.settings_timeline_auto_hide),
-              body = stringResource(R.string.home_cover),
+              title = context.str(R.string.settings_timeline_auto_hide),
+              body = context.str(R.string.home_cover),
               checked = st.timelineAutoStartOnHide,
               enabled = canOperate,
               onCheckedChange = { v ->
@@ -396,7 +395,7 @@ internal fun RemoteSettingsInfoSheet(
         }
       }
 
-      SectionTitle(stringResource(R.string.remote_settings_info_section))
+      SectionTitle(context.str(R.string.remote_settings_info_section))
       Card(
         shape = RoundedCornerShape(PanelRadius.card),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -455,7 +454,7 @@ internal fun RemoteSettingsInfoSheet(
         }
       }
 
-      SectionTitle(stringResource(R.string.remote_settings_actions_section))
+      SectionTitle(context.str(R.string.remote_settings_actions_section))
       OutlinedButton(
         onClick = {
           onDismiss()

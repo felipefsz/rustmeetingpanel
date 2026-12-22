@@ -203,8 +203,9 @@
     <string name="lt_position_center">Center</string>
     <string name="lt_position_right">Right</string>
     <string name="lt_position_label">Position</string>
-    <string name="lt_width_grid">Lower third and title width: full grid (to the end of the split) — change it on the PC.</string>
-    <string name="lt_width_content">Lower third and title width: follow content size — change it on the PC.</string>
+    <string name="lt_width_grid">Width: full grid (full width)</string>
+    <string name="lt_width_content">Width: follow text size</string>
+    <string name="lt_width_label">Lower third and title width</string>
     <string name="lt_need_name">Write the name or description before showing.</string>
     <string name="lt_layout_saved">Lower third layout</string>
     <string name="pacing_reset">Reset</string>

@@ -67,6 +67,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -133,6 +134,9 @@ internal fun QuickLowerThirdStrip(
   val lowerLive = s.overlay.activeSpeakerIndices.isNotEmpty()
   val needNameLabel = stringResource(R.string.lt_need_name)
   var editing by remember { mutableIntStateOf(-1) }
+  var selected by remember(s.overlay.activeSpeakerIndices) {
+    mutableStateOf(s.overlay.activeSpeakerIndices.toSet())
+  }
 
   Card(
     shape = RoundedCornerShape(PanelRadius.card),
@@ -190,6 +194,54 @@ internal fun QuickLowerThirdStrip(
             Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(stringResource(R.string.lt_quick_configure), maxLines = 1)
+          }
+        }
+        if (canOperate) {
+          // Seleção LT 1–4 fora dos cards, igual ao painel: selecionar
+          // não põe no ar; "Exibir selecionadas" envia o conjunto.
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (0..3).forEach { index ->
+              FilterChip(
+                selected = index in selected,
+                colors = panelFilterChipColors(),
+                onClick = {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  selected = if (index in selected) selected - index else selected + index
+                },
+                label = { Text(context.str(R.string.lt_item, index + 1), maxLines = 1) },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                  .semantics {
+                    contentDescription =
+                      context.str(R.string.lt_item, index + 1) +
+                        (s.overlay.speakers.getOrNull(index)?.name?.takeIf { it.isNotBlank() }
+                          ?.let { ", $it" } ?: "")
+                  }
+                  .testTag("lt_select_${index + 1}"),
+              )
+            }
+          }
+          val selectedBody = lowerBatchSetBody(s, selected)
+          Button(
+            onClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              if (selectedBody == null) {
+                onNotice(needNameLabel)
+                editing = selected.firstOrNull() ?: 0
+              } else {
+                post("/api/speaker", selectedBody, context.str(R.string.lt_on_air))
+              }
+            },
+            enabled = selected.isNotEmpty(),
+            shape = RoundedCornerShape(PanelRadius.button),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+              .testTag("lt_show_selected_button"),
+          ) {
+            Text(
+              stringResource(
+                if (selected.isNotEmpty() && selected.sorted() == s.overlay.activeSpeakerIndices.sorted())
+                  R.string.lt_batch_hide else R.string.lt_batch_show
+              )
+            )
           }
         }
         slotIndices.forEach { index ->
@@ -442,13 +494,33 @@ internal fun LowerCard(
           ) { Text(stringResource(R.string.lt_apply_all)) }
         }
         Text(
-          stringResource(
-            if (s.settings.lowerThirdTwoLayout == "grid") R.string.lt_width_grid
-            else R.string.lt_width_content
-          ),
+          stringResource(R.string.lt_width_label),
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          listOf("content" to R.string.lt_width_content, "grid" to R.string.lt_width_grid)
+            .forEach { (mode, label) ->
+              FilterChip(
+                selected = (if (s.settings.lowerThirdTwoLayout == "grid") "grid" else "content") == mode,
+                colors = chipColors,
+                onClick = {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  post(
+                    "/api/settings",
+                    JSONObject().put(
+                      "settings",
+                      JSONObject().put("lowerThirdTwoLayout", mode),
+                    ),
+                    context.str(label),
+                  )
+                },
+                label = { Text(stringResource(label), maxLines = 2) },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                  .testTag("lt_width_$mode"),
+              )
+            }
+        }
         Text(
           stringResource(R.string.lt_batch_label),
           style = MaterialTheme.typography.bodySmall,

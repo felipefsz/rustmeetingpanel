@@ -22,7 +22,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCode2
@@ -56,6 +62,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -190,12 +200,13 @@ internal fun HomeTab(
         val coverMode = ov.coverDisplay.ifBlank { s.settings.coverDisplayMode }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           listOf(
-            "cover-yeartext" to context.str(R.string.home_cover_yeartext_short),
-            "cover" to context.str(R.string.home_cover),
-            "yeartext" to context.str(R.string.home_yeartext),
-          ).forEach { (mode, label) ->
+            Triple("cover-yeartext", context.str(R.string.home_cover_yeartext_short), Icons.Rounded.AutoStories),
+            Triple("cover", context.str(R.string.home_cover), Icons.Rounded.Image),
+            Triple("yeartext", context.str(R.string.home_yeartext), Icons.Rounded.FormatQuote),
+          ).forEach { (mode, label, icon) ->
             SceneTileButton(
               label = label,
+              icon = icon,
               accent = ext.treasures,
               activeFill = MaterialTheme.colorScheme.primary,
               active = ov.visible && ov.mode == "cover" && coverMode == mode,
@@ -221,7 +232,12 @@ internal fun HomeTab(
           val qrActive = ov.visible && ov.mode == "qr"
           val hideActive = !ov.visible
           SceneTileButton(
-            label = context.str(R.string.home_timer),
+            label = when (s.timer.displayMode) {
+              "stopwatch" -> context.str(R.string.timer_stopwatch)
+              "clock" -> context.str(R.string.timer_clock)
+              else -> context.str(R.string.home_timer)
+            },
+            icon = Icons.Rounded.Timer,
             accent = ext.wine,
             activeFill = LifeWine,
             active = timerActive,
@@ -255,6 +271,7 @@ internal fun HomeTab(
           )
           SceneTileButton(
             label = context.str(R.string.home_hide),
+            icon = Icons.Rounded.VisibilityOff,
             accent = ext.muted,
             active = hideActive,
             onClick = {
@@ -426,6 +443,23 @@ internal fun TimerCard(
       }
 
       if (canOperate) {
+        val timerOnAir = s.overlay.visible && s.overlay.mode == "timer"
+        OutlinedButton(
+          onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            if (timerOnAir) post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
+            else post("/api/action", sceneBody("timer"), context.str(R.string.notice_timer_on_air))
+          },
+          shape = RoundedCornerShape(PanelRadius.button),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("timer_show_button"),
+        ) {
+          Icon(if (timerOnAir) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, null)
+          Spacer(Modifier.width(8.dp))
+          Text(
+            context.str(if (timerOnAir) R.string.home_hide else R.string.media_show_obs),
+            fontWeight = FontWeight.Bold,
+          )
+        }
         if (caps.showTransport) {
           // Ação primária destacada na largura toda p/ fácil alcance em pé.
           Button(
@@ -660,7 +694,7 @@ private fun SceneTileButton(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   activeFill: Color = accent,
-  icon: ImageVector? = null,
+  icon: ImageVector,
   onLongClick: (() -> Unit)? = null,
 ) {
   val ext = LocalMeetingPanelColors.current
@@ -677,7 +711,15 @@ private fun SceneTileButton(
     modifier = modifier
       .heightIn(min = 50.dp)
       .clip(shape)
-      .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+      .semantics {
+        role = Role.Button
+        if (active) stateDescription = "●"
+      }
+      .combinedClickable(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        onLongClickLabel = if (onLongClick != null) label else null,
+      ),
   ) {
     Column(Modifier.fillMaxWidth()) {
       Box(
@@ -697,16 +739,15 @@ private fun SceneTileButton(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-          if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(17.dp))
-          }
+          Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(17.dp))
           Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
             color = fg,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
           )
         }
       }

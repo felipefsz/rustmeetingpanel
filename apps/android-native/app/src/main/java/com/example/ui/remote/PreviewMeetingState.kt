@@ -259,20 +259,23 @@ fun buildPreviewRemoteState(english: Boolean): RemoteState {
               .put("elapsedSeconds", 370)
               .put("completedSeconds", 252)
               .put("actualCompletedSeconds", 240)
-              .put("completedItemIds", JSONArray().put("seg-open-song").put("seg-opening"))
+              .put("completedItemIds", JSONArray().put("seg-open-song").put("opening-comments"))
               .put(
                 "schedule",
                 JSONArray()
+                  .put(JSONObject().put("id", "pre-meeting-timer").put("kind", "timer").put("title", if (english) "Countdown" else "Temporizador").put("sectionKey", "timer").put("durationSeconds", 300).put("durationKnown", true))
                   .put(JSONObject().put("id", "seg-open-song").put("kind", "song").put("title", songOpenTitle).put("sectionKey", "song").put("number", 45).put("occurrence", 1).put("durationSeconds", 192).put("durationKnown", true))
-                  .put(JSONObject().put("id", "seg-opening").put("kind", "opening").put("title", if (english) "Opening Comments" else "Comentários iniciais").put("sectionKey", "treasures").put("durationSeconds", 60).put("durationKnown", true))
+                  .put(JSONObject().put("id", "opening-comments").put("kind", "opening").put("title", if (english) "Opening Comments" else "Comentários iniciais").put("sectionKey", "treasures").put("durationSeconds", 60).put("durationKnown", true))
                   .put(JSONObject().put("id", "seg-p1").put("kind", "part").put("partId", "p1").put("title", p1Title).put("sectionKey", "treasures").put("durationSeconds", 600).put("durationKnown", true))
                   .put(JSONObject().put("id", "seg-p2").put("kind", "part").put("partId", "p2").put("title", p2Title).put("sectionKey", "treasures").put("durationSeconds", 600).put("durationKnown", true))
                   .put(JSONObject().put("id", "seg-p3").put("kind", "part").put("partId", "p3").put("title", p3Title).put("sectionKey", "treasures").put("durationSeconds", 240).put("durationKnown", true))
                   .put(JSONObject().put("id", "seg-p4").put("kind", "part").put("partId", "p4").put("title", p4Title).put("sectionKey", "ministry").put("durationSeconds", 180).put("durationKnown", true))
+                  .put(JSONObject().put("id", "seg-p5").put("kind", "part").put("partId", "p5").put("title", p5Title).put("sectionKey", "ministry").put("durationSeconds", 240).put("durationKnown", true))
                   .put(JSONObject().put("id", "seg-mid-song").put("kind", "song").put("title", songMidTitle).put("sectionKey", "song").put("number", 89).put("occurrence", 2).put("durationSeconds", 208).put("durationKnown", true))
                   .put(JSONObject().put("id", "seg-p6").put("kind", "part").put("partId", "p6").put("title", p6Title).put("sectionKey", "life").put("durationSeconds", 900).put("durationKnown", true))
                   .put(JSONObject().put("id", "seg-p7").put("kind", "part").put("partId", "p7").put("title", p7Title).put("sectionKey", "life").put("durationSeconds", 1800).put("durationKnown", true))
-                  .put(JSONObject().put("id", "seg-closing").put("kind", "closing").put("title", if (english) "Concluding Comments" else "Comentários finais").put("sectionKey", "life").put("durationSeconds", 180).put("durationKnown", true)),
+                  .put(JSONObject().put("id", "closing-comments").put("kind", "closing").put("title", if (english) "Concluding Comments" else "Comentários finais").put("sectionKey", "life").put("durationSeconds", 180).put("durationKnown", true))
+                  .put(JSONObject().put("id", "seg-end-song").put("kind", "song").put("title", songEndTitle).put("sectionKey", "song").put("number", 120).put("occurrence", 3).put("durationSeconds", 185).put("durationKnown", true)),
               ),
           ),
       )
