@@ -197,6 +197,8 @@ dependencies {
   implementation(libs.zxing.core)
   implementation(libs.androidx.fragment.ktx)
   implementation(libs.okhttp)
+  implementation(libs.androidx.media3.exoplayer)
+  implementation(libs.androidx.media3.ui)
 
   testImplementation(platform(libs.androidx.compose.bom))
   testImplementation(libs.androidx.compose.ui.test.junit4)

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -105,6 +106,7 @@ internal fun PartsTab(
   onNotice: (String) -> Unit = {},
   operatePost: OperatePoster = { _, _, _ -> Result.success(RemoteResponse(200, JSONObject())) },
   reduceTransparency: Boolean = false,
+  isLandscape: Boolean = false,
   post: Poster,
 ) {
   val context = LocalContext.current
@@ -304,7 +306,7 @@ internal fun PartsTab(
     if (canOperate && selected != null) {
       // Sem container: só os botões flutuando sobre a lista.
       Row(
-          Modifier.fillMaxWidth().testTag("parts_action_bar"),
+          Modifier.then(if (isLandscape && !isTablet) Modifier.widthIn(max = 320.dp) else Modifier.fillMaxWidth().widthIn(max = 560.dp)).testTag("parts_action_bar"),
           horizontalArrangement = Arrangement.spacedBy(6.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -465,8 +467,8 @@ internal fun PartsTab(
             }
           }
           Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-              .padding(bottom = bottomPadding + 8.dp)
+            Modifier.align(if (isLandscape && !isTablet) Alignment.BottomEnd else Alignment.BottomCenter)
+              .then(if (isLandscape && !isTablet) Modifier.padding(end = 12.dp, bottom = 12.dp) else Modifier.fillMaxWidth().padding(bottom = bottomPadding + 8.dp))
           ) { partsActionBar() }
         }
       }
@@ -474,8 +476,8 @@ internal fun PartsTab(
       Box(Modifier.weight(1f).fillMaxWidth()) {
         partsList(Modifier.fillMaxSize())
         Box(
-          Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-            .padding(bottom = bottomPadding + 8.dp)
+          Modifier.align(if (isLandscape && !isTablet) Alignment.BottomEnd else Alignment.BottomCenter)
+            .then(if (isLandscape && !isTablet) Modifier.padding(end = 12.dp, bottom = 12.dp) else Modifier.fillMaxWidth().padding(bottom = bottomPadding + 8.dp))
         ) { partsActionBar() }
       }
     }

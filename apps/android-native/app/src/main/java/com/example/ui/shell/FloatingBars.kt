@@ -378,8 +378,9 @@ fun FloatingRail(
     border = glassBorder(),
     shadowElevation = 6.dp,
   ) {
-    Box(Modifier.width(80.dp).padding(6.dp)) {
-      val itemHeight = 64.dp
+    BoxWithConstraints(Modifier.width(80.dp).padding(6.dp)) {
+      // Paisagem baixa: item encolhe p/ caber (5x64 estourava 360dp).
+      val itemHeight = minOf(64.dp, ((maxHeight - 12.dp) / items.size.coerceAtLeast(1)).coerceAtLeast(48.dp))
       Box(
         Modifier
           .offset { IntOffset(0, (itemHeight.toPx() * thumbFraction).roundToInt()) }

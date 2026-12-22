@@ -3,6 +3,8 @@ package com.example.ui.remote
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -347,16 +350,25 @@ internal fun PersistentNoAirBar(
   val barBorder =
     if (isLive) BorderStroke(1.5.dp, borderColor)
     else BorderStroke(1.dp, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(ext.glassHighlight, ext.hairline)))
+  // Bloco 18: sem nada no ar a barra retrai p/ pílula (ponto +
+  // "Nada no ar" uma vez); algo no ar expande p/ a barra completa.
+  // animateContentSize sem bounce (tween Ease do projeto).
+  val compact = !isLive && !isTimerRunning && !canUndo
+  val corner by animateDpAsState(if (compact) 999.dp else 22.dp, tween(STANDARD, easing = Ease), label = "noAirCorner")
   Surface(
-    shape = RoundedCornerShape(22.dp),
+    shape = RoundedCornerShape(corner),
     color = surfaceColor,
     contentColor = MaterialTheme.colorScheme.onSurface,
     border = barBorder,
     shadowElevation = 6.dp,
-    modifier = modifier.fillMaxWidth().testTag("persistent_no_air_bar"),
+    modifier =
+      modifier
+        .then(if (compact) Modifier.wrapContentWidth() else Modifier.fillMaxWidth())
+        .animateContentSize(tween(STANDARD, easing = Ease))
+        .testTag("persistent_no_air_bar"),
   ) {
     Row(
-      Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 52.dp),
+      Modifier.padding(start = 14.dp, end = if (compact) 14.dp else 6.dp, top = 6.dp, bottom = 6.dp).heightIn(min = if (compact) 44.dp else 52.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -368,7 +380,7 @@ internal fun PersistentNoAirBar(
       )
       Column(
         Modifier
-          .weight(1f)
+          .then(if (compact) Modifier else Modifier.weight(1f))
           .padding(horizontal = 2.dp)
           .semantics { liveRegion = LiveRegionMode.Polite },
       ) {
@@ -384,9 +396,9 @@ internal fun PersistentNoAirBar(
             maxLines = 1,
             color = if (isLive) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          NoAirClockText(state, clock, hasMedia)
+          if (!compact) NoAirClockText(state, clock, hasMedia)
         }
-        Text(
+        if (!compact) Text(
           summary,
           style = MaterialTheme.typography.bodyMedium,
           fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Normal,

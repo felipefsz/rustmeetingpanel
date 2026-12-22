@@ -814,6 +814,10 @@ fun RemoteNativeScreen(
         )
       ) {
         val isTablet = maxWidth >= 600.dp && maxHeight >= 480.dp
+        // Bloco 18: celular deitado usa rail à esquerda (libera o
+        // rodapé p/ No ar no canto esquerdo e Exibir no direito).
+        val isLandscape = maxWidth > maxHeight && maxHeight < 480.dp
+        val useRail = isTablet || isLandscape
         val currentState = state
         val navBadgeMedia = currentState?.let { mediaOnAir(it) } == true
         val navBadgeTimeline = currentState?.timeline?.phase == "running"
@@ -836,7 +840,7 @@ fun RemoteNativeScreen(
           }
 
         Row(Modifier.fillMaxSize()) {
-          if (isTablet) {
+          if (useRail) {
             Box(
               Modifier.fillMaxHeight()
                 .statusBarsPadding()
@@ -870,7 +874,7 @@ fun RemoteNativeScreen(
             ((density.fontScale - 1f).coerceAtLeast(0f) * 72f).dp
           val barsEstimate =
             when {
-              isTablet -> if (showNoAir) 104.dp + fontExtra else 16.dp
+              useRail -> if (showNoAir) 104.dp + fontExtra else 16.dp
               showMiniPlayer -> 196.dp + fontExtra
               showNoAir -> 176.dp + fontExtra
               else -> 104.dp + fontExtra
@@ -1100,6 +1104,7 @@ fun RemoteNativeScreen(
                           canOperate = canOperate,
                           host = host,
                           isTablet = isTablet,
+                          isLandscape = isLandscape,
                           bottomPadding = barsInset,
                           topPadding = topInset,
                           canUndo = undoPrev != null && canOperate,
@@ -1123,6 +1128,7 @@ fun RemoteNativeScreen(
                           onNotice = ::showNotice,
                           operatePost = ::operatePost,
                           reduceTransparency = reduceTransparency,
+                          isLandscape = isLandscape,
                           post = ::post,
                         )
 
@@ -1230,10 +1236,10 @@ fun RemoteNativeScreen(
               val barModifier =
                 Modifier
                   .padding(horizontal = 12.dp)
-                  .padding(top = 6.dp, bottom = if (isTablet) 12.dp else 2.dp)
-                  .then(if (isTablet) Modifier.navigationBarsPadding() else Modifier)
-                  .widthIn(max = 560.dp)
-                  .align(Alignment.CenterHorizontally)
+                  .padding(top = 6.dp, bottom = if (useRail) 12.dp else 2.dp)
+                  .then(if (useRail) Modifier.navigationBarsPadding() else Modifier)
+                  .widthIn(max = if (isLandscape && !isTablet) 320.dp else if (isLandscape) 420.dp else 560.dp)
+                  .align(if (isLandscape) Alignment.Start else Alignment.CenterHorizontally)
               val togglePause = {
                 if (mediaOnAir(currentState)) {
                   val v = currentState.overlay.video
@@ -1287,7 +1293,7 @@ fun RemoteNativeScreen(
               }
             }
 
-            if (!isTablet) {
+            if (!useRail) {
               FloatingTabBar(
                 items = navItems,
                 selectedIndex = NativeTab.entries.indexOf(tab),

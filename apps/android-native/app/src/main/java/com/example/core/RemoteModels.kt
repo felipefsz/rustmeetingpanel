@@ -409,6 +409,8 @@ data class RemoteState(
   val settings: RemoteSettings,
   val visitWeek: String,
   val raw: JSONObject,
+  /** Relógio do servidor ao publicar o snapshot (0 = servidor antigo). */
+  val serverNowMs: Long = 0L,
 ) {
   val activeProfile: RemoteProfile?
     get() = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.firstOrNull()
@@ -490,6 +492,7 @@ data class RemoteState(
         visitWeek = root.str("visitWeek")
           .ifEmpty { settingsJson.str("circuitVisitWeek") },
         raw = root,
+        serverNowMs = root.long("serverNow"),
       )
     }
 

@@ -4,6 +4,21 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 18: miniplayer Android migrado p/ Media3 ExoPlayer (padrão
+  Google/YouTube/Samsung: uma instância por sessão, poster até o 1º
+  frame, cookie de sessão no /cache, erro cai no poster sem fechar
+  o app, pausa fora de tela, release no dispose) — vídeo local sem
+  cookie tomava 401 no VideoView legado. Watchdog no servidor:
+  playing órfão sem telemetria expira e destrava trocar de semana
+  sem reiniciar. Cronômetro/temporizador sincronizados pelo
+  relógio do servidor (serverNow no snapshot + offset aprendido +
+  startedAt exato; fim do atraso de 1–2 s), zerar nos dois modos.
+  Desativar trava biométrica exige digital/PIN. No ar retraído em
+  pílula sem nada no ar, expande animado; Exibir/Exibir título
+  colados no No ar e, deitado, cantos esquerdo/direito com rail.
+  Paridade: ritmo/comentários e partes do QR nas configurações do
+  app, recuperar mídia oficial indisponível.
+
 - Nav Android sem fundo sólido atrás em nenhuma aba, superior e
   inferior: topo virou overlay (só voltar redondo + pílula flutuando,
   conteúdo rola atrás, inset medido nas listas), Exibir/Exibir

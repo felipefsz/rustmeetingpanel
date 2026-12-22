@@ -266,8 +266,14 @@ fn publish_snapshot(state: &Value) -> Published {
     let revision = state["revision"].as_i64().unwrap_or(0);
     let mut full = without_history(state);
     refresh_timer_fields(&mut full);
+    // Bloco 18: relógio do servidor no snapshot p/ o app aprender o
+    // offset e ancorar cronômetro/temporizador no startedAt exato —
+    // sem isso ele ancorava na amostra já velha e ficava 1–2 s atrás
+    // do painel. Aditivo: clientes antigos ignoram.
+    full["serverNow"] = json!(crate::clock::now_ms());
     let mut view = view_projection(state);
     refresh_timer_fields(&mut view);
+    view["serverNow"] = json!(crate::clock::now_ms());
     Published {
         revision,
         state_json: serde_json::to_string(&full)

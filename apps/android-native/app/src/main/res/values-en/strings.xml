@@ -781,5 +781,17 @@
     <string name="media_zoom_in_cd">Zoom media in</string>
     <string name="media_zoom_out_cd">Zoom media out</string>
     <string name="media_zoom_reset_cd">Reset media zoom</string>
+    <string name="biometric_prompt_disable_title">Confirm turning off the lock</string>
+    <string name="settings_timeline_timer_step">Timer step in the timeline</string>
+    <string name="settings_timeline_timer_step_body">Shows the pre-meeting timer as the first pacing step.</string>
+    <string name="settings_opening_comments">Opening comments</string>
+    <string name="settings_closing_comments">Closing comments</string>
+    <string name="settings_pacing_tolerance">Pacing tolerance</string>
+    <string name="settings_pacing_warning">Pacing delay warning</string>
+    <string name="media_restore_official">Restore official media</string>
+    <string name="media_restored">Official media restored.</string>
+    <string name="settings_qr_parts">Parts in the QR</string>
+    <string name="settings_qr_parts_empty">No parts loaded yet — open the meeting week first.</string>
+    <string name="settings_qr_parts_none">No part checked: the QR will not appear on any part.</string>
 </resources>
 

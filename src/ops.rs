@@ -598,6 +598,39 @@ pub async fn video_state(
     ([(axum::http::header::ETAG, etag)], Json(payload)).into_response()
 }
 
+fn expire_stale_playing(state: &mut Value, now_ms: i64) -> bool {
+    let video = &state["overlay"]["video"];
+    if video["playing"].as_bool() != Some(true) {
+        return false;
+    }
+    let telemetry_at = video["telemetryAt"].as_i64().unwrap_or(0);
+    if telemetry_at <= 0 {
+        return false;
+    }
+    let stale_ms = now_ms - telemetry_at;
+    if stale_ms < 90_000 {
+        return false;
+    }
+    let duration = video["duration"].as_f64().unwrap_or(0.0);
+    let position = video["currentTime"].as_f64().unwrap_or(0.0);
+    let extrapolated = position + stale_ms as f64 / 1000.0;
+    if duration > 0.0 && extrapolated <= duration + 30.0 && stale_ms < 600_000 {
+        return false;
+    }
+    if duration <= 0.0 && stale_ms < 180_000 {
+        return false;
+    }
+    let video_before = state["overlay"]["video"].clone();
+    crate::timeline::close_song_media(
+        state,
+        &video_before,
+        true,
+        crate::clock::steady_now(),
+    );
+    stop_video(state);
+    true
+}
+
 /// One tick against `state`, mirroring Update-Timer (Timer.ps1) order:
 /// timer count / zero (completing the timeline segment) / auto-cover,
 /// then preparation-if-due, song sync and song preparation on every tick,
@@ -704,6 +737,15 @@ fn tick_once(
             timer_reset(&mut state["timer"]);
             changed = true;
         }
+    }
+    // Bloco 18 watchdog: playing órfão (app/overlay morreu sem
+    // reportar ended) ficava "ao vivo" p/ sempre e travava trocar
+    // de semana até reiniciar o servidor. Telemetria do dono vem a
+    // cada poucos segundos; 90 s sem ela + posição extrapolada além
+    // da duração (ou 10 min sem telemetria) = sessão morta: fecha
+    // como ended.
+    if expire_stale_playing(state, crate::clock::now_ms()) {
+        changed = true;
     }
     let now_fixed = now;
     changed |= crate::timeline::apply_pending_cover_if_due(state, now_fixed.clone());
@@ -841,6 +883,29 @@ mod tests {
             speaker_air_indices(&on, Some(&[0, 2]), None),
             (vec![0, 2], false)
         );
+    }
+
+    #[test]
+    fn stale_playing_video_expires_but_live_one_stays() {
+        // Bloco 18: playing órfão (sem telemetria, além da duração)
+        // expira; vídeo vivo com telemetria fresca fica.
+        let now_ms = crate::clock::now_ms();
+        let mut orphan = json!({
+            "overlay": {"visible": true, "mode": "video", "video": {
+                "url": "/cache/x.mp4", "playing": true, "duration": 180,
+                "currentTime": 170, "telemetryAt": now_ms - 120_000}},
+            "operation": {"timeline": {"phase": "media"}}
+        });
+        assert!(expire_stale_playing(&mut orphan, now_ms));
+        assert_eq!(orphan["overlay"]["video"]["playing"], json!(false));
+
+        let mut live = json!({
+            "overlay": {"visible": true, "mode": "video", "video": {
+                "url": "/cache/x.mp4", "playing": true, "duration": 180,
+                "currentTime": 10, "telemetryAt": now_ms - 2_000}}
+        });
+        assert!(!expire_stale_playing(&mut live, now_ms));
+        assert_eq!(live["overlay"]["video"]["playing"], json!(true));
     }
 
     #[test]

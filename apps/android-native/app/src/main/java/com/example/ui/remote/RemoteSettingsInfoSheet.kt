@@ -18,7 +18,10 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
@@ -31,6 +34,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -373,7 +381,7 @@ internal fun RemoteSettingsInfoSheet(
                 enabled = canOperate && st.autoCoverDelaySeconds > 0,
                 modifier = Modifier.size(48.dp).testTag("settings_auto_cover_minus"),
               ) {
-                Icon(Icons.Rounded.Remove, contentDescription = "-1s")
+                Icon(Icons.Rounded.Remove, contentDescription = "-${step}s")
               }
               Text(
                 "${st.autoCoverDelaySeconds}s",
@@ -388,7 +396,7 @@ internal fun RemoteSettingsInfoSheet(
                 enabled = canOperate && st.autoCoverDelaySeconds < 120,
                 modifier = Modifier.size(48.dp).testTag("settings_auto_cover_plus"),
               ) {
-                Icon(Icons.Rounded.Add, contentDescription = "+1s")
+                Icon(Icons.Rounded.Add, contentDescription = "+${step}s")
               }
             }
 
@@ -431,6 +439,37 @@ internal fun RemoteSettingsInfoSheet(
               },
               enabled = canOperate,
             )
+            // Bloco 18 paridade: escolher as partes do QR no celular.
+            if (st.qrSelectionMode == "selected") {
+              Text(context.str(R.string.settings_qr_parts), fontWeight = FontWeight.SemiBold)
+              if (state?.meeting?.program.isNullOrEmpty()) {
+                SettingsBody(context.str(R.string.settings_qr_parts_empty))
+              } else if (st.qrPartIds.isEmpty()) {
+                SettingsBody(context.str(R.string.settings_qr_parts_none))
+              }
+              state?.meeting?.program.orEmpty().forEach { part ->
+                val checked = part.id in st.qrPartIds
+                Row(
+                  Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .toggleable(value = checked, enabled = canOperate, role = Role.Checkbox) {
+                      val next =
+                        if (checked) st.qrPartIds - part.id else st.qrPartIds + part.id
+                      post(
+                        "/api/settings",
+                        liveSettingsBody {
+                          put("qrPartIds", org.json.JSONArray(next))
+                        },
+                        null,
+                      )
+                    }
+                    .testTag("settings_qr_part_${part.id}"),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Checkbox(checked = checked, onCheckedChange = null, enabled = canOperate)
+                  Text(part.title, modifier = Modifier.weight(1f))
+                }
+              }
+            }
             Text(context.str(R.string.settings_qr_display_mode), fontWeight = FontWeight.SemiBold)
             SettingsBody(context.str(R.string.settings_qr_display_body))
             val qrDispModes = listOf(
@@ -488,6 +527,62 @@ internal fun RemoteSettingsInfoSheet(
                 post("/api/settings", liveSettingsBody { put("timelineAutoStartOnHide", v) }, null)
               },
               testTag = "settings_timeline_auto_hide_switch",
+            )
+            // Bloco 18 paridade painel: etapa temporizador, comentários
+            // iniciais/finais e tolerância de ritmo.
+            MergedSwitchRow(
+              title = context.str(R.string.settings_timeline_timer_step),
+              body = context.str(R.string.settings_timeline_timer_step_body),
+              checked = st.timelineTimerStepEnabled,
+              enabled = canOperate,
+              onCheckedChange = { v ->
+                post("/api/settings", liveSettingsBody { put("timelineTimerStepEnabled", v) }, null)
+              },
+              testTag = "settings_timeline_timer_step_switch",
+            )
+            SettingsStepper(
+              label = context.str(R.string.settings_opening_comments),
+              value = st.openingCommentsSeconds,
+              range = 0..900,
+              step = 15,
+              enabled = canOperate,
+              testTagPrefix = "settings_opening_comments",
+              onChange = { next ->
+                post("/api/settings", liveSettingsBody { put("openingCommentsSeconds", next) }, null)
+              },
+            )
+            SettingsStepper(
+              label = context.str(R.string.settings_closing_comments),
+              value = st.closingCommentsSeconds,
+              range = 0..900,
+              step = 15,
+              enabled = canOperate,
+              testTagPrefix = "settings_closing_comments",
+              onChange = { next ->
+                post("/api/settings", liveSettingsBody { put("closingCommentsSeconds", next) }, null)
+              },
+            )
+            SettingsStepper(
+              label = context.str(R.string.settings_pacing_tolerance),
+              value = st.timelinePacingToleranceSeconds,
+              range = 5..300,
+              step = 5,
+              enabled = canOperate,
+              testTagPrefix = "settings_pacing_tolerance",
+              onChange = { next ->
+                post("/api/settings", liveSettingsBody { put("timelinePacingToleranceSeconds", next) }, null)
+              },
+            )
+            SettingsStepper(
+              label = context.str(R.string.settings_pacing_warning),
+              value = st.timelinePacingWarningSeconds,
+              range = 5..1800,
+              step = 15,
+              enabled = canOperate,
+              testTagPrefix = "settings_pacing_warning",
+              onChange = { next ->
+                post("/api/settings", liveSettingsBody { put("timelinePacingWarningSeconds", next) }, null)
+              },
             )
           }
         }
@@ -615,15 +710,24 @@ internal fun RemoteSettingsInfoSheet(
 
 
 
+private fun formatStepperSeconds(total: Int): String {
+  if (total < 60) return "${total}s"
+  val m = total / 60; val s = total % 60
+  return if (s == 0) "${m} min" else "${m} min ${s}s"
+}
+
 @Composable
-private fun SettingsStepper(
+fun SettingsStepper(
   label: String,
   value: Int,
   range: IntRange,
   enabled: Boolean,
   testTagPrefix: String,
+  step: Int = 1,
   onChange: (Int) -> Unit,
 ) {
+  // Otimista local: toque rápido não repete o valor velho do servidor.
+  var local by remember(value) { mutableStateOf(value) }
   Row(
     Modifier.fillMaxWidth().heightIn(min = 48.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -631,20 +735,20 @@ private fun SettingsStepper(
   ) {
     Text(label, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
     FilledTonalIconButton(
-      onClick = { onChange((value - 1).coerceIn(range)) },
-      enabled = enabled && value > range.first,
+      onClick = { local = (local - step).coerceIn(range); onChange(local) },
+      enabled = enabled && local > range.first,
       modifier = Modifier.size(48.dp).testTag("${testTagPrefix}_minus"),
     ) {
       Icon(Icons.Rounded.Remove, contentDescription = "-1s")
     }
     Text(
-      "${value}s",
+      formatStepperSeconds(local),
       style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
       fontWeight = FontWeight.Bold,
     )
     FilledTonalIconButton(
-      onClick = { onChange((value + 1).coerceIn(range)) },
-      enabled = enabled && value < range.last,
+      onClick = { local = (local + step).coerceIn(range); onChange(local) },
+      enabled = enabled && local < range.last,
       modifier = Modifier.size(48.dp).testTag("${testTagPrefix}_plus"),
     ) {
       Icon(Icons.Rounded.Add, contentDescription = "+1s")

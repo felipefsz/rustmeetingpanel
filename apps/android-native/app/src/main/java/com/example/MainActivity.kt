@@ -213,7 +213,17 @@ class MainActivity : FragmentActivity() {
                   onHelpClick = viewModel::openOnboardingFromHelp,
                   onSelectTab = viewModel::selectHomeTab,
                   onRefreshPreflightClick = { viewModel.refreshPreflight() },
-                  onToggleBiometricLock = viewModel::setBiometricLockEnabled,
+                  onToggleBiometricLock = { enabled ->
+                    // Desativar a trava exige digital/PIN: quem pegou o
+                    // aparelho desbloqueado não pode só desligar a proteção.
+                    if (!enabled && uiState.biometricLockEnabled) {
+                      runWithBiometricIfEnabled(R.string.biometric_prompt_disable_title) {
+                        viewModel.setBiometricLockEnabled(false)
+                      }
+                    } else {
+                      viewModel.setBiometricLockEnabled(enabled)
+                    }
+                  },
                   languageChoice = uiState.languageChoice ?: "system",
                   onSelectLanguage = viewModel::setLanguageChoice,
                   onPreviewClick = viewModel::openPreviewSession,

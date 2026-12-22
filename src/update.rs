@@ -186,6 +186,15 @@ const REMOTE_SETTINGS_KEYS: &[&str] = &[
     "coverDisplayMode",
     "coverYearTextEnabled",
     "coverYearTextDelaySeconds",
+    // Bloco 18 paridade: ritmo/comentários + partes do QR (validação
+    // já existe no settings_post; sistema segue fora).
+    "timelineTimerStepEnabled",
+    "timelineOpeningSeconds",
+    "openingCommentsSeconds",
+    "closingCommentsSeconds",
+    "timelinePacingToleranceSeconds",
+    "timelinePacingWarningSeconds",
+    "qrPartIds",
 ];
 
 fn remote_settings_allowed(settings: &Value) -> bool {

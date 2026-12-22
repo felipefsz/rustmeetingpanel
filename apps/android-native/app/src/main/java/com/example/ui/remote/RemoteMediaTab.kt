@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -138,6 +139,7 @@ internal fun MediaTab(
   canOperate: Boolean,
   host: String,
   isTablet: Boolean = false,
+  isLandscape: Boolean = false,
   bottomPadding: Dp = 16.dp,
   topPadding: Dp = 8.dp,
   canUndo: Boolean = false,
@@ -668,6 +670,25 @@ internal fun MediaTab(
         Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
+        // Bloco 18 paridade: recuperar mídia oficial indisponível.
+        if (selected.official && !selected.available) {
+          OutlinedButton(
+            onClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              post(
+                "/api/media",
+                JSONObject().putAll(
+                  "action" to "restoreOfficial",
+                  "sourceId" to selected.sourceId,
+                ),
+                context.str(R.string.media_restored),
+              )
+            },
+            shape = RoundedCornerShape(PanelRadius.button),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+              .testTag("media_restore_official_button"),
+          ) { Text(context.str(R.string.media_restore_official), fontWeight = FontWeight.Bold) }
+        }
         Row(
           Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
@@ -742,7 +763,7 @@ internal fun MediaTab(
       // Sem container/divisor: só os botões flutuando sobre a lista
       // (fundo sólido atrás era a queixa; vãos mostram o conteúdo).
       Row(
-          Modifier.fillMaxWidth().testTag("media_show_bar"),
+          Modifier.then(if (isLandscape && !isTablet) Modifier.widthIn(max = 300.dp) else Modifier.fillMaxWidth().widthIn(max = 560.dp)).testTag("media_show_bar"),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1016,7 +1037,7 @@ internal fun MediaTab(
           }
           Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-              .padding(bottom = bottomPadding + 8.dp)
+              .padding(bottom = if (isLandscape) 12.dp else bottomPadding - 8.dp)
           ) { mediaShowBar() }
         }
       }
@@ -1027,7 +1048,7 @@ internal fun MediaTab(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
           top = topPadding,
-          bottom = if (canOperate && selected != null) bottomPadding + 84.dp else bottomPadding,
+          bottom = if (canOperate && selected != null) bottomPadding + 72.dp else bottomPadding,
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
@@ -1069,8 +1090,13 @@ internal fun MediaTab(
         }
       }
       Box(
-        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-          .padding(bottom = bottomPadding + 8.dp)
+        Modifier.align(if (isLandscape) Alignment.BottomEnd else Alignment.BottomCenter)
+          .then(if (isLandscape) Modifier.widthIn(max = 420.dp) else Modifier.fillMaxWidth())
+          .padding(
+            start = if (isLandscape) 8.dp else 0.dp,
+            end = if (isLandscape) 12.dp else 0.dp,
+            bottom = if (isLandscape) 12.dp else bottomPadding - 16.dp,
+          )
       ) { mediaShowBar() }
       }
     }

@@ -67,3 +67,41 @@ class MonotonicAnchor {
   fun extraSeconds(serverValueSeconds: Int, nowMs: Long): Int =
     ((valueMs(nowMs) / 1000L).toInt() - serverValueSeconds).coerceAtLeast(0)
 }
+
+/**
+ * Offset relógio-do-servidor − relógio-do-aparelho, aprendido dos
+ * `serverNow` que acompanham cada snapshot. O candidato de cada
+ * amostra é `serverNow − paredeNaRecepção` = offset verdadeiro menos
+ * o trânsito; o MAIOR candidato é o de menor trânsito (LAN: poucos
+ * ms), então ele vence e fica. Salto > 5 s = relógio de um dos lados
+ * mudou: reaprende do zero. Sem isto o app ancorava na amostra
+ * `elapsedMillis` já velha do trânsito+render e ficava 1–2 s atrás
+ * do painel (que usa startedAt no mesmo PC).
+ */
+class ServerOffsetEstimator {
+  var offsetMs: Long? = null
+    private set
+
+  fun observe(serverNowMs: Long, wallReceiptMs: Long) {
+    if (serverNowMs <= 0L) return
+    val candidate = serverNowMs - wallReceiptMs
+    val current = offsetMs
+    offsetMs =
+      when {
+        current == null -> candidate
+        abs(candidate - current) > 5_000L -> candidate
+        candidate > current -> candidate
+        else -> current
+      }
+  }
+
+  /** Elapsed verdadeiro agora p/ um startedAt do servidor, ou null. */
+  fun elapsedMs(startedAtEpochMs: Long, wallNowMs: Long): Long? =
+    offsetMs?.let { wallNowMs + it - startedAtEpochMs }
+}
+
+/** ISO-8601 do servidor (com fração/offset) → epoch ms, ou null. */
+fun parseIsoEpochMs(iso: String): Long? =
+  runCatching { java.time.Instant.parse(iso).toEpochMilli() }
+    .recoverCatching { java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli() }
+    .getOrNull()

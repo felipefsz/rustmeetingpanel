@@ -172,6 +172,6 @@ pelo projeto.
 Bibliotecas oficiais Google/AndroidX: Jetpack Compose/Material3, CameraX,
 ML Kit Barcode Scanning via Play Services (modelo fora do APK, pedido
 na abertura com plano B colar link), ZXing core (Apache-2.0, gera o
-gráfico do QR), OkHttp (Apache-2.0), fontes Noto Sans/Serif subset
+gráfico do QR), OkHttp (Apache-2.0), Jetpack Media3 ExoPlayer/UI (Apache-2.0), fontes Noto Sans/Serif subset
 (SIL OFL 1.1).
 ML Kit: termos do Google ML Kit; demais AndroidX: Apache-2.0.

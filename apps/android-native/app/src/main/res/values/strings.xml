@@ -814,5 +814,17 @@
     <string name="media_zoom_in_cd">Ampliar mídia</string>
     <string name="media_zoom_out_cd">Reduzir mídia</string>
     <string name="media_zoom_reset_cd">Restaurar zoom da mídia</string>
+    <string name="biometric_prompt_disable_title">Confirmar desativar a trava</string>
+    <string name="settings_timeline_timer_step">Etapa do temporizador na linha do tempo</string>
+    <string name="settings_timeline_timer_step_body">Mostra o temporizador pré-reunião como primeira etapa do ritmo.</string>
+    <string name="settings_opening_comments">Comentários iniciais</string>
+    <string name="settings_closing_comments">Comentários finais</string>
+    <string name="settings_pacing_tolerance">Tolerância de ritmo</string>
+    <string name="settings_pacing_warning">Aviso de atraso de ritmo</string>
+    <string name="media_restore_official">Recuperar mídia oficial</string>
+    <string name="media_restored">Mídia oficial recuperada.</string>
+    <string name="settings_qr_parts">Partes no QR</string>
+    <string name="settings_qr_parts_empty">Nenhuma parte carregada ainda — abra a semana da reunião primeiro.</string>
+    <string name="settings_qr_parts_none">Nenhuma parte marcada: o QR não vai aparecer em nenhuma parte.</string>
 </resources>
 

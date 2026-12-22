@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import com.example.core.MonotonicAnchor
 import com.example.core.RemoteState
 import com.example.core.RemoteTimer
+import com.example.core.ServerOffsetEstimator
+import com.example.core.parseIsoEpochMs
 
 /**
  * Relógio vivo ÚNICO da tela do remote: uma âncora monotônica por
@@ -24,6 +26,7 @@ class LiveClock {
   // Instante fresco p/ handlers (não é snapshot: não dispara recomposição).
   private var freshNowMs: Long = tickMs.longValue
   private var lastVisibleSignature: String = ""
+  private val serverOffset = ServerOffsetEstimator()
   private val timerAnchor = MonotonicAnchor()
   private val segmentAnchor = MonotonicAnchor()
   private val mediaAnchor = MonotonicAnchor()
@@ -39,13 +42,34 @@ class LiveClock {
       return
     }
     val t = s.timer
-    val timerBaseMs =
+    // Bloco 18: offset servidor−aparelho dos serverNow; rodando, o
+    // elapsed verdadeiro sai do startedAt (exato como no painel),
+    // não da amostra elapsedMillis já velha do trânsito/render —
+    // era o atraso de 1–2 s do cronômetro/temporizador no app.
+    serverOffset.observe(s.serverNowMs, System.currentTimeMillis())
+    val sampledMs =
       if (t.elapsedMillis > 0L) t.elapsedMillis else t.elapsedSeconds * 1000L
+    val exactMs =
+      if (t.isRunning) {
+        parseIsoEpochMs(t.startedAt)?.let {
+          serverOffset.elapsedMs(it, System.currentTimeMillis())
+        }
+      } else {
+        null
+      }
+    // Sanidade: exato só vale perto da amostra (offset errado por
+    // relógio torto não pode jogar o timer pra longe).
+    val timerBaseMs =
+      if (exactMs != null && kotlin.math.abs(exactMs - sampledMs) <= 5_000L) exactMs
+      else sampledMs
     timerAnchor.reconcile(
       newKey = "${t.startedAt}|${t.durationSeconds}|${t.displayMode}",
       serverValueMs = timerBaseMs,
       isRunning = t.isRunning,
       nowMs = nowMs,
+      // Com base exata, tolerância curta: corrige fase em ~0,25 s
+      // em vez de aceitar até 1,5 s de divergência.
+      toleranceMs = if (exactMs != null) 250L else 1_500L,
     )
     val tl = s.timeline
     segmentAnchor.reconcile(

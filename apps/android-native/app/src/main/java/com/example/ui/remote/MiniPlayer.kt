@@ -1,7 +1,6 @@
 package com.example.ui.remote
 
-import android.net.Uri
-import android.widget.VideoView
+import android.webkit.CookieManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -237,10 +236,12 @@ private fun absoluteMediaUrl(host: String, raw: String): String =
   }
 
 /**
- * Vídeo de verdade no miniplayer/maximizado, MUDO (áudio é do
- * overlay/painel, nunca duplicado) e sincronizado com a minutagem
- * "No ar": seek quando a deriva passa de 2 s, play/pause segue o
- * servidor. Imagem ou prévia local = só o poster/foto.
+ * Vídeo no miniplayer/maximizado com Media3 ExoPlayer (padrão
+ * Google/YouTube/Samsung; Meta/WhatsApp seguem o mesmo desenho):
+ * UMA instância por sessão, poster primeiro até o 1º frame, mudo
+ * (áudio é do overlay), cookie de sessão no /cache, erro cai no
+ * poster sem fechar o app, pausa fora de tela e release no dispose.
+ * Sincronizado com a minutagem "No ar" (seek se deriva > 2 s).
  */
 @Composable
 internal fun SyncedMutedVideo(
@@ -249,60 +250,112 @@ internal fun SyncedMutedVideo(
   clock: LiveClock,
   modifier: Modifier = Modifier,
 ) {
+  val context = LocalContext.current
   val v = s.overlay.video
-  // Item por identidade da mídia, não pelo state inteiro (SSE novo
-  // não pode remontar o preview a cada mudança vizinha).
   val item =
     remember(v.sessionId, v.sourceId, v.url, v.title, v.poster) { onAirMediaItem(s) }
   val url = absoluteMediaUrl(host, v.url)
+  // Sessão otimista (preview-video-*) pode trazer URL finder/HTML
+  // ainda não resolvida: espera a sessão real do servidor.
   val playable =
-    !item.isImage && url.startsWith("http") && !url.contains("preview://")
-  // Thumbnail primeiro: poster aparece já; o VideoView só entra depois
-  // de preparado (alpha), nunca um retângulo preto por cima da foto.
+    !item.isImage && url.startsWith("http") && !url.contains("preview://") &&
+      !v.sessionId.startsWith("preview-") && !url.contains("lank=")
   Box(modifier.background(Color(0xFF0E1011)), contentAlignment = Alignment.Center) {
     MediaPreviewImage(host, item)
     if (playable) {
-      var view by remember(v.sessionId, url) { mutableStateOf<VideoView?>(null) }
-      // key: factory do AndroidView não re-roda em troca de sessão/URL;
-      // sem remontar, a 2ª mídia reusava o VideoView parado da 1ª
-      // (stopPlayback no dispose) e o miniplayer ficava preto/morto.
-      key(v.sessionId, url) {
-      AndroidView(
-        factory = { ctx ->
-          VideoView(ctx).apply {
-            setVideoURI(Uri.parse(url))
-            alpha = 0f
-            setOnPreparedListener { mp ->
-              mp.setVolume(0f, 0f)
-              alpha = 1f
-              val posMs = (clock.mediaPositionSeconds(v.currentTimeSeconds) * 1000).toInt()
-              if (posMs > 0) seekTo(posMs)
-              if (v.playing || v.desiredPlaying) start()
+      var failed by remember(v.sessionId, url) { mutableStateOf(false) }
+      var firstFrame by remember(v.sessionId, url) { mutableStateOf(false) }
+      val player =
+        remember(v.sessionId, url) {
+          runCatching {
+            val origin = "http://$host:${TargetResolver.SERVER_PORT}"
+            // Cookie SÓ p/ o PC pareado (/cache local); URL externa
+            // (CDN) nunca recebe a sessão.
+            val cookie =
+              if (url.startsWith("$origin/")) CookieManager.getInstance().getCookie(origin)
+              else null
+            val httpFactory =
+              androidx.media3.datasource.DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+            if (!cookie.isNullOrBlank()) {
+              httpFactory.setDefaultRequestProperties(mapOf("Cookie" to cookie))
             }
-            view = this
-          }
-        },
-        update = { vv ->
-          val shouldPlay = v.playing || v.desiredPlaying
-          if (shouldPlay && !vv.isPlaying) vv.start()
-          if (!shouldPlay && vv.isPlaying) vv.pause()
-        },
-        modifier = Modifier.fillMaxSize().testTag("miniplayer_video"),
-      )
-      }
-      // Re-sincroniza a minutagem com o No ar (deriva > 2 s).
-      LaunchedEffect(v.sessionId, v.playing) {
-        while (true) {
-          delay(2_000)
-          val vv = view ?: continue
-          val targetMs = (clock.mediaPositionSeconds(v.currentTimeSeconds) * 1000).toInt()
-          if (vv.duration > 0 && kotlin.math.abs(vv.currentPosition - targetMs) > 2_000) {
-            vv.seekTo(targetMs.coerceIn(0, vv.duration))
+            androidx.media3.exoplayer.ExoPlayer.Builder(context)
+              .setMediaSourceFactory(
+                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context)
+                  .setDataSourceFactory(httpFactory)
+              )
+              .build()
+              .apply {
+                volume = 0f
+                setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
+                val posMs = (clock.mediaPositionSeconds(v.currentTimeSeconds) * 1000).toLong()
+                if (posMs > 0) seekTo(posMs)
+                playWhenReady = v.playing || v.desiredPlaying
+                prepare()
+              }
+          }.getOrElse { null }
+        }
+      if (player != null && !failed) {
+        DisposableEffect(player) {
+          val listener =
+            object : androidx.media3.common.Player.Listener {
+              override fun onPlayerError(
+                error: androidx.media3.common.PlaybackException
+              ) {
+                failed = true
+              }
+
+              override fun onRenderedFirstFrame() {
+                firstFrame = true
+              }
+            }
+          player.addListener(listener)
+          onDispose {
+            player.removeListener(listener)
+            player.release()
           }
         }
-      }
-      DisposableEffect(v.sessionId) {
-        onDispose { view?.stopPlayback() }
+        // Play/pause segue o servidor; fora de tela (lifecycle) pausa.
+        val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner, player) {
+          val observer =
+            androidx.lifecycle.LifecycleEventObserver { _, event ->
+              if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) player.pause()
+            }
+          lifecycleOwner.lifecycle.addObserver(observer)
+          onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+        LaunchedEffect(player, v.playing, v.desiredPlaying) {
+          player.playWhenReady = v.playing || v.desiredPlaying
+        }
+        // Re-sincroniza a minutagem com o No ar (deriva > 2 s).
+        LaunchedEffect(player, v.sessionId, v.playing) {
+          while (true) {
+            delay(2_000)
+            val targetMs = (clock.mediaPositionSeconds(v.currentTimeSeconds) * 1000).toLong()
+            if (
+              player.duration > 0 &&
+                kotlin.math.abs(player.currentPosition - targetMs) > 2_000
+            ) {
+              player.seekTo(targetMs.coerceIn(0, player.duration))
+            }
+          }
+        }
+        AndroidView(
+          factory = { ctx ->
+            androidx.media3.ui.PlayerView(ctx).apply {
+              this.player = player
+              useController = false
+              setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+            }
+          },
+          onRelease = { it.player = null },
+          modifier =
+            Modifier.fillMaxSize()
+              .graphicsLayer(alpha = if (firstFrame) 1f else 0f)
+              .testTag("miniplayer_video"),
+        )
       }
     }
   }
