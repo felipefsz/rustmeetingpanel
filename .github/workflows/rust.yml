@@ -2,7 +2,7 @@ name: Rust backend
 
 on:
   push:
-    branches: [main]
+    branches: [main, emulador]
     paths:
       - "src/**"
       - "Cargo.*"
@@ -113,6 +113,7 @@ jobs:
 
   android:
     name: android (APK)
+    if: github.ref != 'refs/heads/emulador'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -220,3 +221,63 @@ jobs:
       - name: Apagar a chave do runner
         if: always()
         run: rm -f "$RUNNER_TEMP/meetingpanel-upload.jks"
+
+  android-emulator:
+    name: android emulator (somente teste, sem release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Somente teste: nao publica release/Alpha/APK de update, nao usa
+    # secrets de assinatura e nao carimba MP_BUILD_SEQ/versionCode.
+    # Artifacts deste job sao so prints e relatorio de teste.
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: apps/android-native
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: gradlew executável
+        run: chmod +x ./gradlew
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+        with:
+          gradle-version: "9.3.1"
+      - name: KVM (aceleração do emulador)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Testes instrumentados no emulador + prints
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          working-directory: apps/android-native
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            gradle :app:connectedDebugAndroidTest -PmpEmulatorAbi=true --stacktrace
+            mkdir -p "$GITHUB_WORKSPACE/emulator-screenshots"
+            adb pull /sdcard/Download/MeetingPanelCI "$GITHUB_WORKSPACE/emulator-screenshots/" || echo "::warning::Sem prints do emulador"
+            ls -la "$GITHUB_WORKSPACE/emulator-screenshots" || true
+      - name: Publicar prints do emulador
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: meetingpanel-emulator-screenshots
+          path: emulator-screenshots/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Publicar relatório dos testes instrumentados
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: meetingpanel-emulator-test-report
+          path: apps/android-native/app/build/reports/androidTests/
+          if-no-files-found: warn
+          retention-days: 30
