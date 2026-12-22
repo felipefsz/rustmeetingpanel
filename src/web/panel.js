@@ -3637,6 +3637,30 @@ function preselectTimelineItem(id) {
     renderTimelineTrack();
 }
 
+// Next real timeline step after a part (placeholders never count).
+function nextTimelineItemAfter(id) {
+    const items = timelineItems();
+    const index = items.findIndex((item) => item.id === String(id || ""));
+    if (index < 0) return null;
+    return items.slice(index + 1).find((item) => item.kind !== "placeholder") || null;
+}
+// Showing a part auto-selects the NEXT step on the timeline (dashed
+// pre-selection only: selectedPartId must stay on the part on air, or
+// Exibir would flip to Atualizar and hiding would swap instead).
+function autoSelectNextAfterPartShown(partId) {
+    const next = nextTimelineItemAfter(partId);
+    if (next) preselectTimelineItem(next.id);
+}
+// Hiding a part auto-selects the next step for real: a part becomes
+// the selected part; a song/closing comments is pre-selected dashed
+// (never select the part beyond them).
+function autoSelectNextAfterPartHidden(partId) {
+    const next = nextTimelineItemAfter(partId);
+    if (!next) return;
+    if (next.kind === "part" && next.part) selectProgramPart(next.part);
+    else preselectTimelineItem(next.id);
+}
+
 // Closing comments unlock only after the Bible study segment (the one
 // right before them) — exact mirror of the backend gate
 // (timeline::start_closing_comments): study completed, OR the meeting
@@ -4023,19 +4047,13 @@ function updateTimelinePacing() {
     const actualCompleted = baseActual + segmentElapsed;
     const plannedCompleted = basePlanned + (active?.known ? Math.min(segmentElapsed, active.duration) : 0);
     const canPace = Boolean(active?.known) || (phase === "ready" && basePlanned > 0);
-    let delta = actualCompleted - plannedCompleted;
-    // Opening/closing comments are part of pacing. While the study
-    // runs, unused closing-comments time absorbs its overrun (the
-    // buffer is only spent if closing comments are shortened/skipped).
+    // Study counts like every other part: once its planned time ends,
+    // every extra second is overrun in pacing (no closing-comments
+    // buffer absorbing it).
+    const delta = actualCompleted - plannedCompleted;
     const closingItem = items.find((item) => item.id === "closing-comments");
     const closingIndex = closingItem ? items.indexOf(closingItem) : -1;
     const activeIndexForClosing = active ? items.indexOf(active) : -1;
-    const closingUsed = (timeline.completedItemIds || []).includes("closing-comments")
-        || active?.id === "closing-comments";
-    if (closingItem && !closingUsed && delta > 0
-        && activeIndexForClosing === closingIndex - 1) {
-        delta = Math.max(0, delta - closingItem.duration);
-    }
     // Notify once when the study clock finishes.
     if (closingItem && activeIndexForClosing === closingIndex - 1
         && active?.known && segmentElapsed >= active.duration) {
@@ -4602,30 +4620,30 @@ function nextTimelineStep() {
             const shown = timerStepShown
                 || (state?.overlay?.visible && state.overlay.mode === "timer");
             if (shown && timerClockMode()) {
-                return { label: uiText("timelineStartMedia", "Iniciar mídia"), run: runOpeningSongFlow };
+                return { label: uiText("timelineStartMedia", "Iniciar mídia"), advance: true, run: runOpeningSongFlow };
             }
             return shown
                 ? { label: uiText("timelineStartTimer", "Iniciar temporizador"), run: runTimerStepFlow }
                 : { label: uiText("timelineShowTimer", "Mostrar temporizador"), run: runTimerStepFlow };
         }
-        return { label: uiText("timelineStartMedia", "Iniciar mídia"), run: runOpeningSongFlow };
+        return { label: uiText("timelineStartMedia", "Iniciar mídia"), advance: true, run: runOpeningSongFlow };
     }
     if (activeId === "pre-meeting-timer") {
         return phase === "running"
-            ? { label: uiText("timelineStartMedia", "Iniciar mídia"), run: runOpeningSongFlow }
+            ? { label: uiText("timelineStartMedia", "Iniciar mídia"), advance: true, run: runOpeningSongFlow }
             : { label: uiText("timelineStartTimer", "Iniciar temporizador"), run: runTimerStepFlow };
     }
     if (phase === "waiting" && items.find((item) => item.id === activeId)?.kind === "song") {
         // Cover on screen after the countdown: operator starts media.
-        return { label: uiText("timelineStartMedia", "Iniciar mídia"), run: runOpeningSongFlow };
+        return { label: uiText("timelineStartMedia", "Iniciar mídia"), advance: true, run: runOpeningSongFlow };
     }
     if (activeId === "opening-comments" && phase === "waiting") {
         return { label: uiText("timelineStartOpeningComments", "Iniciar comentários iniciais"),
-            run: startOpeningComments };
+            advance: true, run: startOpeningComments };
     }
     if (activeId === "closing-comments" && phase !== "running") {
         return { label: uiText("timelineStartClosingComments", "Iniciar comentários finais"),
-            run: startClosingComments };
+            advance: true, run: startClosingComments };
     }
     if (expectedId === "closing-comments" && closingCommentsUnlocked()
         && !(activeId === "closing-comments" && phase === "running")) {
@@ -4635,7 +4653,7 @@ function nextTimelineStep() {
         return { label: fromStudy
                 ? uiText("timelineAdvanceClosing", "Avançar para comentários finais")
                 : uiText("timelineStartClosingComments", "Iniciar comentários finais"),
-            run: startClosingComments };
+            advance: true, run: startClosingComments };
     }
     if (items.some((item) => item.id === "missing-opening-song")
         && (phase === "waiting" || activeId === "opening-comments")) {
@@ -4650,6 +4668,7 @@ function nextTimelineStep() {
         && state.overlay.mode === "video" && state?.overlay?.video?.url);
     if (expectedItem?.kind === "song" && !songOnAir) {
         return { label: uiText("timelineShowMedia", "Exibir mídia"),
+            advance: true, advanceTitle: expectedItem.title,
             run: async () => {
                 const media = selectTimelineSongMedia(expectedItem);
                 if (media) await videoAction("play", media);
@@ -4657,8 +4676,52 @@ function nextTimelineStep() {
     }
     // Part on air already returned above; here nothing of the part
     // scene is on the overlay.
+    const nextPartItem = [items.find((item) => item.id === activeId),
+        items.find((item) => item.id === expectedId)]
+        .find((item) => item?.kind === "part")
+        || items.slice(Math.max(items.findIndex((item) => item.id === activeId),
+            items.findIndex((item) => item.id === expectedId)) + 1)
+            .find((item) => item.kind === "part");
     return { label: uiText("timelineShowNextPart", "Mostrar próxima parte"),
+        advance: true, advanceTitle: nextPartItem?.title || "",
         run: showTimelineNextPart };
+}
+
+// Passing to the next step asks first (a stray click must not skip a
+// part/song/comments); showing/hiding/updating the current step does
+// not. Same confirm dialog as the timeline double-click.
+function openNextStepConfirm(step) {
+    if (pendingConfirmAction || elements.confirmDialog.open) return;
+    const stepKey = `${step.label}|${step.advanceTitle || ""}`;
+    pendingConfirmAction = () => {
+        restoreConfirmLabels();
+        const fresh = nextTimelineStep();
+        if (!fresh.advance || `${fresh.label}|${fresh.advanceTitle || ""}` !== stepKey) return;
+        void fresh.run();
+    };
+    elements.confirmTitle.textContent =
+        uiText("timelineAdvanceConfirmTitle", "Passar para a próxima etapa?");
+    elements.confirmMessage.textContent = uiTextFormat("timelineAdvanceConfirmMessage",
+        "“{title}” é a próxima etapa da reunião. Passar agora?",
+        { title: step.advanceTitle || step.label });
+    if (elements.confirmAction) {
+        elements.confirmAction.textContent =
+            uiText("timelineAdvanceConfirmAction", "Passar agora");
+        elements.confirmAction.classList.remove("button-modal-danger");
+    }
+    if (elements.confirmCancel) {
+        elements.confirmCancel.textContent = uiText("cancel", "Cancelar");
+    }
+    showDialog(elements.confirmDialog);
+    elements.confirmDialog.addEventListener("close", () => {
+        if (pendingConfirmAction) pendingConfirmAction = null;
+        restoreConfirmLabels();
+    }, { once: true });
+}
+function runNextTimelineStep() {
+    const step = nextTimelineStep();
+    if (step.advance) openNextStepConfirm(step);
+    else void step.run();
 }
 
 // Hiding the on-air part from the generic button immediately selects
@@ -4681,16 +4744,8 @@ async function showTimelineNextPart() {
 }
 
 async function hidePartAndSelectNext() {
-    const parts = state?.meeting?.program || [];
-    const currentId = String(state?.overlay?.activePartId || state?.overlay?.selectedPartId || "");
-    const index = parts.findIndex((part) => part.id === currentId);
-    const hidden = await sendOutputAction("hide");
-    if (!hidden) return;
-    // Only preselect when the timeline's next step really is that part
-    // (not a song/closing comments in between).
-    const expectedId = String(state?.operation?.timeline?.expectedItemId || "");
-    const next = index >= 0 ? parts[index + 1] : null;
-    if (next && (!expectedId || expectedId === next.id)) selectProgramPart(next);
+    // sendOutputActionNow auto-selects the next timeline step on hide.
+    await sendOutputAction("hide");
 }
 
 function toggleMultiviewPanel() {
@@ -5896,7 +5951,7 @@ function setupSectionNavigation() {
 // Panel font size: a real root font-size scale (rem everywhere, dialogs
 // included), replacing the old zoom. The head script mirrors the saved
 // choice from localStorage before first paint, like the theme.
-const PANEL_FONT_SCALES = { small: 0.9, normal: 1, large: 1.125 };
+const PANEL_FONT_SCALES = { xsmall: 0.82, small: 0.9, normal: 1, large: 1.125, xlarge: 1.25 };
 function normalizePanelScale(value) {
     return Object.hasOwn(PANEL_FONT_SCALES, value) ? value : "normal";
 }
@@ -5914,7 +5969,7 @@ function applySettings(settings = {}) {
     const resourceSection = elements.dockSections.querySelector('[data-section-id="resource"]');
     if (resourceSection) resourceSection.hidden = !qrCardVisible(settings);
     const panelScale = normalizePanelScale(settings.panelScale);
-    const overlayScale = ["small", "normal", "large"].includes(settings.overlayScale) ? settings.overlayScale : "normal";
+    const overlayScale = ["xsmall", "small", "normal", "large", "xlarge"].includes(settings.overlayScale) ? settings.overlayScale : "normal";
     // While the settings draft is open the font size previews live; a
     // state tick must not stomp the preview back to the saved value.
     const previewingFont = Boolean(settingsDraft && elements.settingsDialog.open);
@@ -6618,6 +6673,9 @@ function saveOverlay(patch) {
 }
 
 async function sendOutputActionNow(action, extra = {}) {
+    const hidingPartId = action === "hide" && state?.overlay?.visible
+        && state.overlay.mode === "part"
+        ? String(state.overlay.activePartId || state.overlay.selectedPartId || "") : "";
     try {
         // Stopping the video is part of the queued action: doing it
         // before enqueueing would let a later click overtake this one.
@@ -6629,6 +6687,12 @@ async function sendOutputActionNow(action, extra = {}) {
         const payload = await request(endpoint, { method: "POST", body: JSON.stringify({ action: requestAction, ...extra }) });
         const nextState = requireStatePayload(payload);
         renderState(nextState);
+        if (action === "part") {
+            autoSelectNextAfterPartShown(extra.partId
+                || nextState.overlay?.activePartId || nextState.overlay?.selectedPartId);
+        } else if (hidingPartId) {
+            autoSelectNextAfterPartHidden(hidingPartId);
+        }
         return nextState;
     }
     catch (error) {
@@ -7935,7 +7999,7 @@ elements.pendingAutomationCancel?.addEventListener("click", async (event) => {
         notifyKey("pendingAutoCancelled", "Automação cancelada.", "success");
     }
 });
-elements.timelineNextPart?.addEventListener("click", () => void nextTimelineStep().run());
+elements.timelineNextPart?.addEventListener("click", runNextTimelineStep);
 elements.multiviewTake?.addEventListener("click", () => {
     if (elements.multiviewTake.dataset.previewKind === "media" && typeof playSelectedMedia === "function") void playSelectedMedia();
     else togglePresentation("part");
@@ -8573,16 +8637,9 @@ function buildMeetingReportText(timeline, dateRange) {
     const comparableActual = hasItemActuals
         ? comparable.reduce((sum, item) => sum + seconds(actualByItem[item.id]), 0)
         : actualDone;
-    let delta = comparableActual - plannedDone;
-    // Unused closing comments absorb an overrun in the report delta
-    // too, without being marked done/passed.
-    let closingAbsorbed = 0;
-    if (closingUnused && delta > 0) {
-        const buffer = seconds(reportSchedule
-            .find((item) => item.id === "closing-comments")?.durationSeconds);
-        closingAbsorbed = Math.min(buffer, delta);
-        delta -= closingAbsorbed;
-    }
+    // Study overrun counts in the report delta like any other part;
+    // unused closing comments are simply not done (never a buffer).
+    const delta = comparableActual - plannedDone;
     const lines = [
         `${uiText("reportTitle", "Relatório da reunião")}${dateRange ? ` — ${dateRange}` : ""}`,
         uiTextFormat("reportPartsDone", "Partes concluídas: {done} de {total}", { done: doneItems.length, total: reportSchedule.length }),
@@ -8595,9 +8652,7 @@ function buildMeetingReportText(timeline, dateRange) {
             : delta < 0 ? uiText("reportDeltaUnder", "abaixo do planejado")
                 : uiText("reportDeltaOnTime", "no tempo planejado");
         const excluded = unknownDone ? `; ${unknownNote(unknownDone)}` : "";
-        const absorbed = closingAbsorbed
-            ? `; ${uiText("reportClosingAbsorbed", "tempo dos comentários finais absorveu o excesso")}` : "";
-        lines.push(`${uiText("reportDelta", "Diferença (concluído)")}: ${signed(delta)} (${note}${excluded}${absorbed})`);
+        lines.push(`${uiText("reportDelta", "Diferença (concluído)")}: ${signed(delta)} (${note}${excluded})`);
     }
     for (const item of reportSchedule) {
         const planned = seconds(item.durationSeconds);
@@ -10231,13 +10286,14 @@ function updateErrorText(error, fallbackKey, fallback) {
     }
     return uiText(fallbackKey, fallback);
 }
-document.getElementById("updateCheck")?.addEventListener("click", async () => {
+async function checkForUpdate({ force = true, auto = false } = {}) {
     const status = document.getElementById("updateStatus");
     const apply = document.getElementById("updateApply");
-    if (!await ensureUpdateChannelSaved(status)) { apply.hidden = true; return; }
-    status.textContent = uiText("updateChecking", "Verificando…");
+    if (!status || !apply) return null;
+    if (!auto && !await ensureUpdateChannelSaved(status)) { apply.hidden = true; return null; }
+    if (force) status.textContent = uiText("updateChecking", "Verificando…");
     try {
-        const result = await request("/api/update/check?force=1", { cache: "no-store" });
+        const result = await request(force ? "/api/update/check?force=1" : "/api/update/check", { cache: "no-store" });
         document.getElementById("updateCurrentVersion").textContent = `v${result.currentVersion}`;
         renderUpdateDetails(result);
         if (result.empty) {
@@ -10249,19 +10305,7 @@ document.getElementById("updateCheck")?.addEventListener("click", async () => {
                 { version: result.stableVersion || "?" });
             apply.hidden = true;
         } else if (result.updateAvailable) {
-            if (result.returnToStable) {
-                status.textContent = uiTextFormat("updateReturnStableVersion",
-                    `Voltar para a versão estável v${result.latestVersion} (você está numa versão de teste)`,
-                    { version: result.latestVersion });
-            } else if (result.source === "alpha") {
-                status.textContent = uiTextFormat("updateAlphaAvailableVersion",
-                    `Novo build Alpha disponível (run ${result.runId})`,
-                    { run: result.runId });
-            } else {
-                status.textContent = uiTextFormat(result.prerelease ? "updateDevAvailableVersion" : "updateAvailableVersion",
-                    result.prerelease ? `Nova versão de teste disponível: v${result.latestVersion}` : `Nova versão disponível: v${result.latestVersion}`,
-                    { version: result.latestVersion });
-            }
+            status.textContent = updateAvailableText(result);
             apply.hidden = false;
         } else if (result.staleCache) {
             // GitHub could not be asked now; the saved answer may
@@ -10275,25 +10319,141 @@ document.getElementById("updateCheck")?.addEventListener("click", async () => {
                 : uiText("updateLatest", "Você já está na versão mais recente.");
             apply.hidden = true;
         }
+        return result;
     } catch (error) {
-        status.textContent = updateErrorText(error, "updateCheckFailed",
-            "Não foi possível verificar a atualização agora. Tente de novo daqui a pouco.");
+        if (force) {
+            status.textContent = updateErrorText(error, "updateCheckFailed",
+                "Não foi possível verificar a atualização agora. Tente de novo daqui a pouco.");
+        }
+        return null;
     }
-});
-document.getElementById("updateApply")?.addEventListener("click", async (event) => {
+}
+function updateAvailableText(result) {
+    if (result.returnToStable) {
+        return uiTextFormat("updateReturnStableVersion",
+            `Voltar para a versão estável v${result.latestVersion} (você está numa versão de teste)`,
+            { version: result.latestVersion });
+    }
+    if (result.source === "alpha") {
+        return uiTextFormat("updateAlphaAvailableVersion",
+            `Novo build Alpha disponível (run ${result.runId})`,
+            { run: result.runId });
+    }
+    return uiTextFormat(result.prerelease ? "updateDevAvailableVersion" : "updateAvailableVersion",
+        result.prerelease ? `Nova versão de teste disponível: v${result.latestVersion}` : `Nova versão disponível: v${result.latestVersion}`,
+        { version: result.latestVersion });
+}
+async function applyUpdate() {
     const status = document.getElementById("updateStatus");
+    const apply = document.getElementById("updateApply");
+    if (!status || !apply) return;
     if (!await ensureUpdateChannelSaved(status)) return;
-    event.currentTarget.disabled = true;
-    status.textContent = "Baixando e instalando… o painel reinicia sozinho.";
+    apply.disabled = true;
+    status.textContent = uiText("updateInstalling", "Baixando e instalando… o painel reinicia sozinho.");
     try {
         await request("/api/update/apply", { method: "POST" });
-        status.textContent = "Atualizado. Recarregando…";
+        status.textContent = uiText("updateInstalledReloading", "Atualizado. Recarregando…");
         setTimeout(() => location.reload(), 2500);
     } catch (error) {
         status.textContent = updateErrorText(error, "updateApplyFailed",
             "A atualização falhou; nada foi alterado. Tente de novo daqui a pouco.");
-        event.currentTarget.disabled = false;
+        apply.disabled = false;
     }
+}
+document.getElementById("updateCheck")?.addEventListener("click", () => { void checkForUpdate({ force: true }); });
+document.getElementById("updateApply")?.addEventListener("click", () => { void applyUpdate(); });
+
+// ---- Aviso automático de atualização (bloco 14) ----
+// Verifica ao abrir o painel e de tempos em tempos (cadência de 6 h,
+// mesma do app; o servidor ainda tem cache próprio), e avisa por toast
+// com "Baixar e instalar". Nunca durante a reunião: o aviso espera o
+// fim. Fechar o toast adia 3 dias (build nova avisa na hora). Nada
+// baixa/instala sem clique + confirmação.
+const UPDATE_AUTO_CHECK_MS = 6 * 60 * 60 * 1000;
+const UPDATE_DISMISS_REOFFER_MS = 3 * 24 * 60 * 60 * 1000;
+let pendingUpdateResult = null;
+let updateToastActionClicked = false;
+function updateMeetingActive() {
+    const phase = String(state?.operation?.timeline?.phase || "idle");
+    return state?.timer?.status === "running" || (phase !== "idle" && phase !== "complete");
+}
+function updateIdentityOf(result) {
+    return `${result.channel || result.source || "stable"}:${result.runId || result.latestVersion || ""}`;
+}
+function updateDismissedRecently(result) {
+    try {
+        const raw = JSON.parse(localStorage.getItem("mpUpdateDismissed") || "null");
+        return !!raw && raw.identity === updateIdentityOf(result)
+            && Date.now() - Number(raw.at || 0) < UPDATE_DISMISS_REOFFER_MS;
+    } catch { return false; }
+}
+function confirmApplyUpdate(result) {
+    if (pendingConfirmAction || elements.confirmDialog.open) {
+        openSettingsDialog("general");
+        return;
+    }
+    pendingConfirmAction = () => { restoreConfirmLabels(); void applyUpdate(); };
+    elements.confirmTitle.textContent = uiText("updateInstallConfirmTitle", "Baixar e instalar a atualização?");
+    elements.confirmMessage.textContent = `${updateAvailableText(result)} `
+        + uiText("updateInstallConfirm", "O painel baixa, confere o SHA-256, instala e reinicia sozinho.");
+    if (elements.confirmAction) {
+        elements.confirmAction.textContent = uiText("updateInstallNow", "Baixar e instalar");
+        elements.confirmAction.classList.remove("button-modal-danger");
+    }
+    if (elements.confirmCancel) {
+        elements.confirmCancel.textContent = uiText("cancel", "Cancelar");
+    }
+    showDialog(elements.confirmDialog);
+    elements.confirmDialog.addEventListener("close", () => {
+        if (pendingConfirmAction) pendingConfirmAction = null;
+        restoreConfirmLabels();
+    }, { once: true });
+}
+function maybeToastUpdate(result) {
+    if (!result?.updateAvailable) { pendingUpdateResult = null; return; }
+    if (updateDismissedRecently(result)) return;
+    if (updateMeetingActive()) { pendingUpdateResult = result; return; }
+    pendingUpdateResult = null;
+    updateToastActionClicked = false;
+    notify(updateAvailableText(result), "info", {
+        key: "app-update",
+        duration: 30000,
+        detail: uiTextFormat("updateToastDetail", `Canal ${updateSourceLabel(result.source)} · nada baixa sem o seu clique.`, { channel: updateSourceLabel(result.source) }),
+        action: {
+            label: uiText("updateInstallNow", "Baixar e instalar"),
+            onClick: () => { updateToastActionClicked = true; confirmApplyUpdate(result); }
+        },
+        onDismiss: () => {
+            // O clique na ação também fecha o toast (user): só o fechar
+            // manual adia o aviso por 3 dias.
+            setTimeout(() => {
+                if (updateToastActionClicked) return;
+                try {
+                    localStorage.setItem("mpUpdateDismissed", JSON.stringify({
+                        identity: updateIdentityOf(result), at: Date.now()
+                    }));
+                } catch { /* sem storage, avisa de novo na próxima */ }
+            }, 0);
+        }
+    });
+}
+async function checkUpdateAutomatically() {
+    // Aviso adiado pela reunião entra assim que ela termina.
+    if (pendingUpdateResult && !updateMeetingActive()) {
+        maybeToastUpdate(pendingUpdateResult);
+        return;
+    }
+    let last = 0;
+    try { last = Number(localStorage.getItem("mpUpdateLastAutoCheck") || 0); } catch { /* segue */ }
+    if (Date.now() - last < UPDATE_AUTO_CHECK_MS) return;
+    const result = await checkForUpdate({ force: false, auto: true });
+    if (result) { try { localStorage.setItem("mpUpdateLastAutoCheck", String(Date.now())); } catch { /* segue */ } }
+    if (result) maybeToastUpdate(result);
+}
+window.setTimeout(() => { void checkUpdateAutomatically(); }, 5000);
+window.setInterval(() => { void checkUpdateAutomatically(); }, 60 * 60 * 1000);
+document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void checkUpdateAutomatically();
 });
 
 // ---- Congregation profiles (Netflix-style picker) + profile calendar dates ----

@@ -80,6 +80,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.core.QrDecode
 import com.example.network.TargetResolver
 import com.example.ui.shell.FloatingBackButton
 import com.example.ui.theme.LocalMeetingPanelColors
@@ -93,10 +94,12 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Leitor de QR (CameraX + ML Kit oficial via Play Services: modelo
- * fora do APK, que era ~21 MB mais pesado bundled). O módulo é pedido
- * na abertura (ModuleInstall) com aviso visível se indisponível — o
- * plano B é colar o link do QR. Nenhuma imagem sai do aparelho.
+ * Leitor de QR (CameraX). ML Kit via Play Services quando o módulo
+ * existe; ZXing (já no APK p/ gerar QR) lê de verdade quando não
+ * existe — instalação fora da Play NÃO baixa o módulo pelo meta-data
+ * e o ModuleInstall pode nunca completar (era o "preparando" eterno /
+ * não lê do Andrey). Colar o link segue como plano C. Sem rede,
+ * nenhuma imagem sai do aparelho, e nenhuma falha fecha o app.
  */
 @Composable
 fun QrScannerScreen(
@@ -146,7 +149,17 @@ fun QrScannerScreen(
         } else {
           val req = ModuleInstallRequest.newBuilder().addApi(scannerApi).build()
           client.installModules(req)
-            .addOnSuccessListener { moduleReady = true }
+            .addOnSuccessListener {
+              // Sucesso aqui é só "pedido aceito": o download pode nem
+              // acontecer fora da Play. Só marca pronto se o módulo
+              // estiver de fato disponível; senão ZXing assume.
+              runCatching { client.areModulesAvailable(scannerApi) }
+                .getOrElse { moduleFailed = true; return@addOnSuccessListener }
+                .addOnSuccessListener { r ->
+                  if (r.areModulesAvailable()) moduleReady = true else moduleFailed = true
+                }
+                .addOnFailureListener { moduleFailed = true }
+            }
             .addOnFailureListener { moduleFailed = true }
         }
       }
@@ -381,9 +394,9 @@ fun QrScannerScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        (cameraError ?: invalidQrMessage
-          ?: if (moduleFailed) context.getString(R.string.err_qr_camera)
-          else if (!moduleReady) context.getString(R.string.qr_preparing) else null)?.let { err ->
+        // Sem banner de "preparando/módulo": o ZXing lê desde o 1º
+        // quadro; só erro de câmera/QR inválido aparece.
+        (cameraError ?: invalidQrMessage)?.let { err ->
           Surface(
             color = ext.wine,
             shape = MaterialTheme.shapes.small,
@@ -550,15 +563,41 @@ private fun OnDeviceCameraPreview(
               imageAnalysis.setAnalyzer(executor) { imageProxy ->
                 val now = System.currentTimeMillis()
                 val mediaImage = imageProxy.image
-                // Gate: 1 quadro por vez no ML Kit (async), throttle 100 ms.
+                // Gate: 1 quadro por vez, throttle 120 ms. SEM gate de
+                // módulo: sem ML Kit, o ZXing lê o plano Y no aparelho.
                 if (
-                  mediaImage == null || scanner == null || !moduleReadyState.value || consumed.get() ||
-                    inFlight.get() || now - lastAnalyzedAt < 100L
+                  mediaImage == null || consumed.get() ||
+                    inFlight.get() || now - lastAnalyzedAt < 120L
                 ) {
                   imageProxy.close()
                   return@setAnalyzer
                 }
                 lastAnalyzedAt = now
+                if (!moduleReadyState.value || scanner == null) {
+                  val value = runCatching {
+                    val plane = imageProxy.planes.firstOrNull() ?: return@runCatching null
+                    val buffer = plane.buffer.duplicate()
+                    val bytes = ByteArray(buffer.remaining())
+                    buffer.get(bytes)
+                    QrDecode.decodeYPlane(
+                      bytes,
+                      imageProxy.width,
+                      imageProxy.height,
+                      plane.rowStride,
+                      plane.pixelStride,
+                      imageProxy.imageInfo.rotationDegrees,
+                    )
+                  }.getOrNull()
+                  imageProxy.close()
+                  if (value != null && value != lastReported && !consumed.get()) {
+                    lastReported = value
+                    // onQrValue mexe em estado Compose: thread principal.
+                    mainExecutor.execute {
+                      if (!consumed.get() && onQrValue(value)) consumed.set(true)
+                    }
+                  }
+                  return@setAnalyzer
+                }
                 inFlight.set(true)
                 // process()/fromMediaImage podem lançar SINCRONAMENTE
                 // (módulo ausente, scanner fechado): exceção na thread do

@@ -8,7 +8,7 @@
     <link rel="manifest" href="manifest.webmanifest">
     <title data-i18n="panelTitle">Painel da Reunião</title>
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=logo-b">
-    <script>try{var mpFontScale=localStorage.getItem("mp-panel-font-scale");if(mpFontScale==="small"||mpFontScale==="large")document.documentElement.style.setProperty("--mp-font-scale",mpFontScale==="small"?"0.9":"1.125")}catch(e){}</script>
+    <script>try{var mpFontScales={xsmall:"0.82",small:"0.9",large:"1.125",xlarge:"1.25"};var mpFontScale=localStorage.getItem("mp-panel-font-scale");if(mpFontScales[mpFontScale])document.documentElement.style.setProperty("--mp-font-scale",mpFontScales[mpFontScale])}catch(e){}</script>
     <link rel="stylesheet" href="/panel.css">
     <link rel="stylesheet" href="/cover.css">
     <link rel="stylesheet" href="/vendor/plyr/plyr.css">
@@ -899,8 +899,8 @@
                 <div class="settings-dialog-grid">
                 <p class="settings-group-heading" data-i18n="settingsGroupAppearance">Aparência</p>
                 <label>Tema do painel<select id="quickPanelTheme"><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
-                <label><span data-i18n="panelScale">Tamanho da fonte do painel</span><select id="quickPanelScale"><option value="small" data-i18n="fontSizeSmall">Pequena</option><option value="normal" data-i18n="fontSizeDefault">Padrão</option><option value="large" data-i18n="fontSizeLarge">Grande</option></select></label>
-                <label><span data-i18n="overlayScale">Escala da saída OBS</span><select id="quickOverlayScale"><option value="small">Pequena</option><option value="normal">Normal</option><option value="large">Grande</option></select></label>
+                <label><span data-i18n="panelScale">Tamanho da fonte do painel</span><select id="quickPanelScale"><option value="xsmall" data-i18n="fontSizeXSmall">Muito pequena</option><option value="small" data-i18n="fontSizeSmall">Pequena</option><option value="normal" data-i18n="fontSizeDefault">Padrão</option><option value="large" data-i18n="fontSizeLarge">Grande</option><option value="xlarge" data-i18n="fontSizeXLarge">Muito grande</option></select></label>
+                <label><span data-i18n="overlayScale">Escala da saída OBS</span><select id="quickOverlayScale"><option value="xsmall" data-i18n="fontSizeXSmall">Muito pequena</option><option value="small" data-i18n="fontSizeSmall">Pequena</option><option value="normal" data-i18n="fontSizeDefault">Padrão</option><option value="large" data-i18n="fontSizeLarge">Grande</option><option value="xlarge" data-i18n="fontSizeXLarge">Muito grande</option></select></label>
                 <p class="settings-group-heading" data-i18n="settingsGroupCover">Capa da reunião</p>
                 <label><span data-i18n="coverSourceMidweek">Capa — meio de semana</span><select id="coverSourceMidweek"><option value="publication" data-i18n="coverSourcePublication">Capa da apostila</option><option value="banner" data-i18n="coverSourceBanner">Banner da semana</option></select></label>
                 <label><span data-i18n="coverSourceWeekend">Capa — fim de semana</span><select id="coverSourceWeekend"><option value="publication" data-i18n="coverSourcePublicationWeekend">Capa da Sentinela</option><option value="banner" data-i18n="coverSourceBanner">Banner da semana</option></select></label>

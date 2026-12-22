@@ -77,6 +77,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -100,6 +101,9 @@ import com.example.core.RemoteResource
 import com.example.core.RemoteSession
 import com.example.core.RemoteSpeaker
 import com.example.core.RemoteState
+import com.example.core.UpdateChannel
+import com.example.core.canShowUpdateBanner
+import com.example.core.isMeetingActiveForUpdate
 import com.example.core.overlaySnapshot
 import com.example.core.scheduledCountdownSeconds
 import com.example.core.undoSteps
@@ -111,6 +115,7 @@ import com.example.network.RemoteResponse
 import com.example.system.LiveTimerService
 import com.example.ui.remote.Ease
 import com.example.ui.remote.HomeTab
+import com.example.ui.remote.LiveClock
 import com.example.ui.remote.LowerThirdSheet
 import com.example.ui.remote.MediaTab
 import com.example.ui.remote.MoreTab
@@ -125,7 +130,6 @@ import com.example.ui.remote.Seal
 import com.example.ui.remote.ShimmerBox
 import com.example.ui.remote.TimelineTab
 import com.example.ui.remote.blend
-import com.example.ui.remote.fmt
 import com.example.ui.remote.hexColor
 import com.example.ui.remote.mediaOnAir
 import com.example.ui.remote.putAll
@@ -144,8 +148,12 @@ import com.example.ui.theme.PaperLight
 import com.example.ui.theme.SurfaceDark
 import com.example.ui.theme.SurfaceLight
 import com.example.ui.theme.bestOnColor
+import com.example.ui.update.UpdateBanner
+import com.example.update.UpdateUiState
 import com.example.ui.theme.ensureContrast
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -176,6 +184,15 @@ fun RemoteNativeScreen(
   onSelectTheme: (String) -> Unit = {},
   languageChoice: String = "system",
   onSelectLanguage: (String) -> Unit = {},
+  // Atualização do app: aviso fora da reunião + seção nas configurações.
+  updateState: UpdateUiState? = null,
+  onOpenUpdateOffer: () -> Unit = {},
+  onDismissUpdateOffer: () -> Unit = {},
+  onSelectUpdateChannel: (UpdateChannel) -> Unit = {},
+  onToggleUpdateWifiOnly: (Boolean) -> Unit = {},
+  onCheckUpdateNow: () -> Unit = {},
+  onRefreshInstallPermission: () -> Unit = {},
+  onMeetingActiveChange: (Boolean?) -> Unit = {},
 ) {
   val api = remember(host) { RemoteApi() }
   val scope = rememberCoroutineScope()
@@ -217,7 +234,16 @@ fun RemoteNativeScreen(
   val canOperate = session?.canOperate == true
   val effectiveConnection =
     if (previewState != null) RemoteConnection.LIVE else connection
-  val postMutex = remember { Mutex() }
+  // Mutex POR ROTA: antes um POST lento (refresh/mídia) travava todas
+  // as ações seguintes na fila (lag percebido nos botões/nav).
+  val postMutexes = remember { mutableMapOf<String, Mutex>() }
+  // Fila única p/ ações dependentes de cena/timer/mídia (ordem importa:
+  // cena antes do start, undo em sequência); rotas lentas fora da fila.
+  val orderedMutex = remember { Mutex() }
+  val orderedPaths = setOf("/api/action", "/api/timer", "/api/video", "/api/speaker")
+  fun mutexFor(path: String): Mutex =
+    if (path in orderedPaths) orderedMutex
+    else synchronized(postMutexes) { postMutexes.getOrPut(path) { Mutex() } }
   val context = LocalContext.current
   val prefs = remember(context) { DeviceStorage(context.applicationContext) }
   val liveNotifEnabled by
@@ -332,7 +358,7 @@ fun RemoteNativeScreen(
     pendingPosts++
     scope.launch {
       try {
-        postMutex.withLock {
+        mutexFor(path).withLock {
           if (previewState != null) {
             state = state?.let { cur -> applyLocalPreviewAction(cur, path, body) }
             if (okMsg != null) {
@@ -385,7 +411,7 @@ fun RemoteNativeScreen(
       state = state?.let { cur -> applyLocalPreviewAction(cur, path, body) }
       return Result.success(RemoteResponse(200, JSONObject()))
     }
-    return postMutex.withLock {
+    return mutexFor(path).withLock {
       api.post(host, path, body, timeoutMs).onFailure {
         if (it is RemoteApiException && it.isUnauthorized) revalidateSession()
       }
@@ -442,22 +468,32 @@ fun RemoteNativeScreen(
     }
     api.events(host).collect { json ->
       if (json.optString("_event") == "video") {
-        val cur = lastStateJson
+        // Telemetria: só copia os campos do vídeo (antes mutava o JSON
+        // e reparseava o state INTEIRO na main a cada telemetria).
+        val cur = state
         val tel = json.optJSONObject("video")
         if (cur != null && tel != null) {
-          val v = cur.optJSONObject("overlay")?.optJSONObject("video")
-          if (
-            v != null &&
-            tel.optString("sessionId").let { it.isEmpty() || it == v.optString("sessionId") }
-          ) {
-            tel.keys().forEach { k -> v.put(k, tel.opt(k)) }
-            state = RemoteState.parse(cur)
+          val v = cur.overlay.video
+          if (tel.optString("sessionId").let { it.isEmpty() || it == v.sessionId }) {
+            val updated =
+              v.copy(
+                playing = if (tel.has("playing")) tel.optBoolean("playing") else v.playing,
+                currentTimeSeconds =
+                  if (tel.has("currentTime")) tel.optDouble("currentTime") else v.currentTimeSeconds,
+                durationSeconds =
+                  if (tel.has("duration")) tel.optDouble("duration") else v.durationSeconds,
+                volume = if (tel.has("volume")) tel.optInt("volume") else v.volume,
+                status = tel.optString("status", v.status),
+              )
+            if (updated != v) state = cur.copy(overlay = cur.overlay.copy(video = updated))
           }
         }
         return@collect
       }
       lastStateJson = json
-      state = RemoteState.parse(json)
+      // Parse fora da main (JSON grande a cada tick do timer = jank).
+      val parsed = withContext(Dispatchers.Default) { RemoteState.parse(json) }
+      if (parsed.revision != state?.revision || state == null) state = parsed
     }
   }
 
@@ -521,47 +557,16 @@ fun RemoteNativeScreen(
     }
   }
 
-  // Relógio tabular monotônico para a barra "No ar" persistente.
-  val timerSnapshot = state?.timer
-  val timerAnchorElapsed =
-    remember(timerSnapshot?.remainingSeconds, timerSnapshot?.isRunning) {
-      SystemClock.elapsedRealtime()
-    }
-  var liveClockText by remember { mutableStateOf("") }
-  LaunchedEffect(
-    state?.overlay?.visible,
-    state?.overlay?.mode,
-    state?.overlay?.video?.playing,
-    state?.overlay?.video?.currentTimeSeconds,
-    state?.overlay?.video?.durationSeconds,
-    timerSnapshot?.remainingSeconds,
-    timerSnapshot?.isRunning,
-  ) {
-    while (true) {
-      val s = state
-      if (s == null) {
-        liveClockText = ""
-        break
-      }
-      val hasMedia = mediaOnAir(s)
-      if (hasMedia && s.overlay.video.durationSeconds > 0) {
-        val cur = s.overlay.video.currentTimeSeconds.toInt().coerceAtLeast(0)
-        val dur = s.overlay.video.durationSeconds.toInt().coerceAtLeast(0)
-        liveClockText = "${fmt(cur)} / ${fmt(dur)}"
-        break
-      }
-      val t = s.timer
-      if (t.isRunning) {
-        val elapsedSec = ((SystemClock.elapsedRealtime() - timerAnchorElapsed) / 1000L).toInt()
-        val rem = t.remainingSeconds - elapsedSec
-        liveClockText = if (rem < 0) "+${fmt(-rem)}" else fmt(rem)
-        delay(500)
-      } else if (s.overlay.visible && s.overlay.mode == "timer" && t.remainingSeconds > 0) {
-        liveClockText = fmt(t.remainingSeconds)
-        break
-      } else {
-        liveClockText = ""
-        break
+  // Relógio vivo ÚNICO (card/No ar/timeline/mídia na mesma fase).
+  // O tick é lido só pelas folhas; esta tela não recompõe a cada 250 ms
+  // (antes liveClockText recompunha a tela inteira 2×/s).
+  val liveClock = remember(host) { LiveClock() }
+  LaunchedEffect(state) {
+    liveClock.reconcile(state)
+    if (previewState == null) {
+      while (liveClock.needsTick) {
+        delay(250)
+        liveClock.tickMs.longValue = SystemClock.elapsedRealtime()
       }
     }
   }
@@ -699,7 +704,15 @@ fun RemoteNativeScreen(
         color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
       ) {
-      BoxWithConstraints(Modifier.fillMaxSize()) {
+      BoxWithConstraints(
+        Modifier.fillMaxSize().background(
+          Brush.verticalGradient(
+            0f to ext.monthSoft,
+            0.32f to MaterialTheme.colorScheme.background,
+            1f to MaterialTheme.colorScheme.background,
+          )
+        )
+      ) {
         val isTablet = maxWidth >= 600.dp && maxHeight >= 480.dp
         val compactHeight = maxHeight < 480.dp
         val currentState = state
@@ -738,6 +751,17 @@ fun RemoteNativeScreen(
             }
           }
 
+          val showNoAir =
+            currentState != null && !pairing && error == null &&
+              (isTablet || (tab != NativeTab.MEDIA && tab != NativeTab.PARTS))
+          // Barras flutuam SOBRE o conteúdo (transparência real): o
+          // conteúdo rola atrás e ganha respiro no fim via bottomPadding.
+          val barsInset =
+            when {
+              isTablet -> if (showNoAir) 96.dp else 16.dp
+              showNoAir -> 176.dp
+              else -> 104.dp
+            }
           Column(
             Modifier.weight(1f).fillMaxSize().statusBarsPadding().imePadding()
           ) {
@@ -831,6 +855,31 @@ fun RemoteNativeScreen(
               }
             }
 
+            // Aviso de atualização do app: só fora da reunião (gate
+            // fail-closed sem estado do PC); toque abre baixar/instalar.
+            val meetingActiveForUpdate =
+              currentState?.let {
+                isMeetingActiveForUpdate(it.timeline.phase, it.timer.isRunning)
+              }
+            LaunchedEffect(meetingActiveForUpdate) {
+              onMeetingActiveChange(meetingActiveForUpdate)
+            }
+            if (
+              updateState != null &&
+                canShowUpdateBanner(
+                  meetingActive = meetingActiveForUpdate,
+                  dismissedIdentity = updateState.dismissedIdentity,
+                  offer = updateState.offer,
+                )
+            ) {
+              UpdateBanner(
+                state = updateState,
+                onOpen = onOpenUpdateOffer,
+                onDismiss = onDismissUpdateOffer,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+              )
+            }
+
             Box(Modifier.weight(1f).fillMaxWidth()) {
               when {
                 pairing ->
@@ -920,6 +969,7 @@ fun RemoteNativeScreen(
                       NativeTab.HOME ->
                         HomeTab(
                           s = currentState,
+                          clock = liveClock,
                           canOperate = canOperate,
                           post = ::post,
                           onOpenWeek = { showWeekSheet = true },
@@ -931,18 +981,19 @@ fun RemoteNativeScreen(
                           onOpenLowerSheet = { showLowerSheet = true },
                           onOpenQrManager = { showQrManagerSheet = true },
                           pendingPosts = pendingPosts,
-                          bottomPadding = 16.dp,
+                          bottomPadding = barsInset,
                           goTab = { tab = it },
                         )
 
                       NativeTab.TIMELINE ->
                         TimelineTab(
                           s = currentState,
+                          clock = liveClock,
                           canOperate = canOperate,
                           isTablet = isTablet,
                           onOpenWeek = { showWeekSheet = true },
                           pendingPosts = pendingPosts,
-                          bottomPadding = 16.dp,
+                          bottomPadding = barsInset,
                           calendarJson = calendarJson,
                           scheduledZeroAtMs = scheduledZeroAtMs,
                           onSchedule = { scheduledZeroAtMs = it },
@@ -952,10 +1003,11 @@ fun RemoteNativeScreen(
                       NativeTab.MEDIA ->
                         MediaTab(
                           s = currentState,
+                          clock = liveClock,
                           canOperate = canOperate,
                           host = host,
                           isTablet = isTablet,
-                          bottomPadding = 16.dp,
+                          bottomPadding = barsInset,
                           canUndo = undoPrev != null && canOperate,
                           onUndo = ::performUndo,
                           post = ::post,
@@ -970,7 +1022,7 @@ fun RemoteNativeScreen(
                           canOperate = canOperate,
                           isTablet = isTablet,
                           onOpenWeek = { showWeekSheet = true },
-                          bottomPadding = 16.dp,
+                          bottomPadding = barsInset,
                           canUndo = undoPrev != null && canOperate,
                           onUndo = ::performUndo,
                           onNotice = ::showNotice,
@@ -992,7 +1044,7 @@ fun RemoteNativeScreen(
                           onOpenSettings = { showSettingsSheet = true },
                           onOpenLowerSheet = { showLowerSheet = true },
                           onOpenQrManager = { showQrManagerSheet = true },
-                          bottomPadding = 16.dp,
+                          bottomPadding = barsInset,
                         )
                     }
                   }
@@ -1004,7 +1056,8 @@ fun RemoteNativeScreen(
                 Modifier
                   .align(Alignment.BottomCenter)
                   .fillMaxWidth()
-                  .padding(horizontal = 16.dp, vertical = 10.dp),
+                  .padding(horizontal = 16.dp)
+                  .padding(bottom = barsInset + 10.dp),
                 contentAlignment = Alignment.Center,
               ) {
                 androidx.compose.animation.AnimatedVisibility(
@@ -1069,18 +1122,16 @@ fun RemoteNativeScreen(
                   }
                 }
               }
-            }
 
-            // Barra "No ar" persistente na zona do polegar (acima da barra de abas).
-            // Em celulares, ocultamos nas abas Mídia/Partes quando há barra de operação fixa p/ evitar 3 barras empilhadas.
-            if (
-              currentState != null && !pairing && error == null &&
-                (isTablet || (tab != NativeTab.MEDIA && tab != NativeTab.PARTS))
+            // Barras flutuantes SOBRE o conteúdo (glass de verdade).
+            Column(
+              Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             ) {
+            if (showNoAir && currentState != null) {
               PersistentNoAirBar(
                 state = currentState,
                 canOperate = canOperate,
-                liveClockText = liveClockText,
+                clock = liveClock,
                 canUndo = undoPrev != null,
                 reduceTransparency = reduceTransparency,
                 onTogglePause = {
@@ -1132,6 +1183,8 @@ fun RemoteNativeScreen(
                   .widthIn(max = 560.dp)
                   .align(Alignment.CenterHorizontally),
               )
+            }
+            }
             }
           }
         }
@@ -1211,6 +1264,15 @@ fun RemoteNativeScreen(
             onScanNewQr = onScanNewQr,
             onChangePc = onChangePc,
             onDismiss = { showSettingsSheet = false },
+            updateState = updateState,
+            onSelectUpdateChannel = onSelectUpdateChannel,
+            onToggleUpdateWifiOnly = onToggleUpdateWifiOnly,
+            onCheckUpdateNow = onCheckUpdateNow,
+            onOpenUpdateOffer = {
+              showSettingsSheet = false
+              onOpenUpdateOffer()
+            },
+            onRefreshInstallPermission = onRefreshInstallPermission,
           )
         }
 

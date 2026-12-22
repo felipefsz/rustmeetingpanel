@@ -9,8 +9,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,6 +43,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MusicNote
@@ -78,6 +82,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -130,6 +135,7 @@ private sealed interface LiveMediaConfirm {
 @Composable
 internal fun MediaTab(
   s: RemoteState,
+  clock: LiveClock = LiveClock(),
   canOperate: Boolean,
   host: String,
   isTablet: Boolean = false,
@@ -149,6 +155,7 @@ internal fun MediaTab(
   var editorTarget by remember { mutableStateOf<RemoteMediaItem?>(null) }
   var showEditor by remember { mutableStateOf(false) }
   var showOverview by remember { mutableStateOf(false) }
+  var fullscreenPreview by remember { mutableStateOf(false) }
   var deleteTarget by remember { mutableStateOf<RemoteMediaItem?>(null) }
   var deleting by remember { mutableStateOf(false) }
   var liveConfirm by remember { mutableStateOf<LiveMediaConfirm?>(null) }
@@ -367,23 +374,41 @@ internal fun MediaTab(
       ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
           Text(video.title.ifBlank { context.str(R.string.phase_media) }, fontWeight = FontWeight.Bold, maxLines = 1)
+          // Posição interpolada pela âncora única entre telemetrias,
+          // sem voltar quando a telemetria chega atrasada.
+          val effDur = effectiveMediaDurationSeconds(s)
+          val livePos = clock.mediaPositionSeconds(video.currentTimeSeconds)
+            .coerceIn(0.0, if (effDur > 0) effDur else Double.MAX_VALUE)
           Text(
-            "${fmt(video.currentTimeSeconds.toInt())} / ${fmt(video.durationSeconds.toInt())}",
+            if (effDur > 0) "${fmt(livePos.toInt())} / ${fmt(effDur.toInt())}"
+            else fmt(livePos.toInt()),
             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
           )
-          if (video.durationSeconds > 0) {
+          if (effDur > 0) {
             var seekPos by remember(video.sessionId) { mutableStateOf<Float?>(null) }
+            // Otimista: segura o alvo do seek até o servidor confirmar
+            // (antes soltava na hora e o slider VOLTAVA p/ posição velha).
+            var seekHold by remember(video.sessionId) { mutableStateOf<Pair<Float, Long>?>(null) }
+            LaunchedEffect(video.currentTimeSeconds, seekHold) {
+              val hold = seekHold ?: return@LaunchedEffect
+              val serverFrac = (video.currentTimeSeconds / effDur).toFloat()
+              if (kotlin.math.abs(serverFrac - hold.first) < 0.02f ||
+                System.currentTimeMillis() - hold.second > 4_000L
+              ) seekHold = null
+            }
             Text(context.str(R.string.media_position), style = MaterialTheme.typography.labelMedium)
             Slider(
-              value = seekPos ?: (video.currentTimeSeconds / video.durationSeconds).toFloat().coerceIn(0f, 1f),
+              value = seekPos ?: seekHold?.first
+                ?: (livePos / effDur).toFloat().coerceIn(0f, 1f),
               onValueChange = { seekPos = it },
               onValueChangeFinished = {
                 if (canOperate) seekPos?.let { frac ->
+                  seekHold = frac to System.currentTimeMillis()
                   post(
                     "/api/video",
                     JSONObject().putAll(
                       "action" to "seek",
-                      "position" to frac * video.durationSeconds,
+                      "position" to frac * effDur,
                       "sessionId" to video.sessionId,
                     ),
                     null,
@@ -394,13 +419,21 @@ internal fun MediaTab(
               enabled = canOperate,
             )
             var vol by remember(video.sessionId) { mutableStateOf<Float?>(null) }
+            var volHold by remember(video.sessionId) { mutableStateOf<Pair<Float, Long>?>(null) }
+            LaunchedEffect(video.volume, volHold) {
+              val hold = volHold ?: return@LaunchedEffect
+              if (kotlin.math.abs(video.volume - hold.first) <= 1f ||
+                System.currentTimeMillis() - hold.second > 4_000L
+              ) volHold = null
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
               Icon(Icons.Rounded.VolumeUp, stringResource(R.string.media_volume_cd))
               Slider(
-                value = vol ?: video.volume.toFloat().coerceIn(0f, 100f),
+                value = vol ?: volHold?.first ?: video.volume.toFloat().coerceIn(0f, 100f),
                 onValueChange = { vol = it },
                 onValueChangeFinished = {
                   if (canOperate) vol?.let { v ->
+                    volHold = v to System.currentTimeMillis()
                     post(
                       "/api/video",
                       JSONObject().putAll(
@@ -418,7 +451,7 @@ internal fun MediaTab(
                 modifier = Modifier.weight(1f),
               )
               Text(
-                "${(vol ?: video.volume.toFloat()).toInt()}%",
+                "${(vol ?: volHold?.first ?: video.volume.toFloat()).toInt()}%",
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
               )
             }
@@ -435,7 +468,7 @@ internal fun MediaTab(
                     "/api/video",
                     JSONObject().putAll(
                       "action" to "seek",
-                      "position" to (video.currentTimeSeconds - 10).coerceAtLeast(0.0),
+                      "position" to (clock.mediaPositionSeconds(video.currentTimeSeconds) - 10).coerceAtLeast(0.0),
                       "sessionId" to video.sessionId,
                     ),
                     null,
@@ -474,7 +507,7 @@ internal fun MediaTab(
                     "/api/video",
                     JSONObject().putAll(
                       "action" to "seek",
-                      "position" to video.currentTimeSeconds + 15,
+                      "position" to clock.mediaPositionSeconds(video.currentTimeSeconds) + 15,
                       "sessionId" to video.sessionId,
                     ),
                     null,
@@ -531,6 +564,8 @@ internal fun MediaTab(
             Modifier.fillMaxWidth()
               .height(if (isTablet) 220.dp else 132.dp)
               .background(MediaStageBg)
+              .clickable(onClickLabel = context.str(R.string.media_fullscreen_cd)) { fullscreenPreview = true }
+              .testTag("media_preview_fullscreen_tap")
               .pointerInput(items.size, sel.key) {
                 if (items.size < 2) return@pointerInput
                 var totalDrag = 0f
@@ -548,7 +583,42 @@ internal fun MediaTab(
             Crossfade(sel.key, animationSpec = tween(STANDARD, easing = Ease), label = "preview") { _ ->
               MediaPreviewImage(host, sel)
             }
+            // Maximizar (igual painel): botão + toque no preview.
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = Color(0x99171A1B),
+              contentColor = Color(0xFFF4F1EA),
+              modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+            ) {
+              IconButton(
+                onClick = { fullscreenPreview = true },
+                modifier = Modifier.size(48.dp).testTag("media_preview_fullscreen_button"),
+              ) {
+                Icon(
+                  Icons.Rounded.Fullscreen,
+                  contentDescription = context.str(R.string.media_fullscreen_cd),
+                )
+              }
+            }
             if (selOnAir) {
+              // Tempo ao vivo sobre o preview (mesma âncora da barra No ar).
+              val effDur = effectiveMediaDurationSeconds(s)
+              val pos = clock.mediaPositionSeconds(video.currentTimeSeconds)
+              Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color(0x99171A1B),
+                contentColor = Color(0xFFF4F1EA),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
+              ) {
+                Text(
+                  if (effDur > 0) "${fmt(pos.toInt().coerceAtLeast(0))} / ${fmt(effDur.toInt())}"
+                  else fmt(pos.toInt().coerceAtLeast(0)),
+                  Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 12.sp,
+                  style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                )
+              }
               val badgeBg = MaterialTheme.colorScheme.primary
               val badgeFg = bestOnColor(badgeBg)
               Surface(
@@ -990,6 +1060,298 @@ internal fun MediaTab(
         }
       }
       mediaShowBar()
+    }
+  }
+
+
+  // Preview maximizado (tela cheia, igual painel): toque no preview ou
+  // botão ⛶ abre; sair fácil — voltar, botão fechar, arrastar p/ baixo
+  // ou toque alterna controles. Tempo/controles na mesma âncora única.
+  if (fullscreenPreview && selected != null) {
+    val sel = selected
+    val selOnAir = anyOnAir && (video.sourceId == sel.sourceId || video.sourceId == sel.id)
+    var controlsVisible by remember { mutableStateOf(true) }
+    androidx.compose.ui.window.Dialog(
+      onDismissRequest = { fullscreenPreview = false },
+      properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+      Box(
+        Modifier.fillMaxSize().background(Color(0xFF0E1011))
+          .clickable { controlsVisible = !controlsVisible }
+          .pointerInput(Unit) {
+            var totalDrag = 0f
+            detectVerticalDragGestures(
+              onDragStart = { totalDrag = 0f },
+              onVerticalDrag = { _, dragAmount -> totalDrag += dragAmount },
+              onDragEnd = { if (totalDrag > 120f) fullscreenPreview = false },
+            )
+          }
+          .testTag("media_preview_fullscreen"),
+      ) {
+        MediaPreviewImage(host, sel)
+        AnimatedVisibility(
+          visible = controlsVisible,
+          enter = fadeIn(tween(QUICK, easing = Ease)),
+          exit = fadeOut(tween(QUICK, easing = Ease)),
+          modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+          Row(
+            Modifier.fillMaxWidth()
+              .background(Color(0x99171A1B))
+              .statusBarsPadding()
+              .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            IconButton(
+              onClick = { fullscreenPreview = false },
+              modifier = Modifier.size(48.dp).testTag("media_preview_fullscreen_close"),
+            ) {
+              Icon(
+                Icons.Rounded.Close,
+                contentDescription = context.str(R.string.nav_back_cd),
+                tint = Color(0xFFF4F1EA),
+              )
+            }
+            Text(
+              sel.title.ifBlank { sel.name },
+              color = Color(0xFFF4F1EA),
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f),
+            )
+            if (selOnAir) {
+              Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = bestOnColor(MaterialTheme.colorScheme.primary),
+              ) {
+                Text(
+                  context.str(R.string.seal_on_air),
+                  Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 12.sp,
+                )
+              }
+            }
+          }
+        }
+        AnimatedVisibility(
+          visible = controlsVisible,
+          enter = fadeIn(tween(QUICK, easing = Ease)),
+          exit = fadeOut(tween(QUICK, easing = Ease)),
+          modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+          Column(
+            Modifier.fillMaxWidth()
+              .background(Color(0xCC171A1B))
+              .navigationBarsPadding()
+              .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            if (selOnAir) {
+              val effDur = effectiveMediaDurationSeconds(s)
+              val pos = clock.mediaPositionSeconds(video.currentTimeSeconds)
+                .coerceIn(0.0, if (effDur > 0) effDur else Double.MAX_VALUE)
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Text(
+                  if (effDur > 0) "${fmt(pos.toInt().coerceAtLeast(0))} / ${fmt(effDur.toInt())}"
+                  else fmt(pos.toInt().coerceAtLeast(0)),
+                  color = Color(0xFFF4F1EA),
+                  fontWeight = FontWeight.Bold,
+                  style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                  modifier = Modifier.testTag("media_fullscreen_time"),
+                )
+                if (effDur > 0) {
+                  var seekPos by remember(video.sessionId) { mutableStateOf<Float?>(null) }
+                  var seekHold by remember(video.sessionId) {
+                    mutableStateOf<Pair<Float, Long>?>(null)
+                  }
+                  LaunchedEffect(video.currentTimeSeconds, seekHold) {
+                    val hold = seekHold ?: return@LaunchedEffect
+                    val serverFrac = (video.currentTimeSeconds / effDur).toFloat()
+                    if (kotlin.math.abs(serverFrac - hold.first) < 0.02f ||
+                      System.currentTimeMillis() - hold.second > 4_000L
+                    ) seekHold = null
+                  }
+                  Slider(
+                    value = seekPos ?: seekHold?.first
+                      ?: (pos / effDur).toFloat().coerceIn(0f, 1f),
+                    onValueChange = { seekPos = it },
+                    onValueChangeFinished = {
+                      if (canOperate) seekPos?.let { frac ->
+                        seekHold = frac to System.currentTimeMillis()
+                        post(
+                          "/api/video",
+                          JSONObject().putAll(
+                            "action" to "seek",
+                            "position" to frac * effDur,
+                            "sessionId" to video.sessionId,
+                          ),
+                          null,
+                        )
+                      }
+                      seekPos = null
+                    },
+                    enabled = canOperate,
+                    modifier = Modifier.weight(1f),
+                  )
+                }
+              }
+              if (canOperate) {
+                Row(
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  OutlinedButton(
+                    onClick = {
+                      post(
+                        "/api/video",
+                        JSONObject().putAll(
+                          "action" to "seek",
+                          "position" to (pos - 10).coerceAtLeast(0.0),
+                          "sessionId" to video.sessionId,
+                        ),
+                        null,
+                      )
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                  ) { Text("−10s", maxLines = 1, color = Color(0xFFF4F1EA)) }
+                  Button(
+                    onClick = {
+                      post(
+                        "/api/video",
+                        JSONObject().putAll(
+                          "action" to if (video.playing) "pause" else "resume",
+                          "sessionId" to video.sessionId,
+                        ),
+                        null,
+                      )
+                    },
+                    modifier = Modifier.weight(1.1f).heightIn(min = 48.dp)
+                      .testTag("media_fullscreen_play_pause"),
+                  ) {
+                    Icon(
+                      if (video.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                      contentDescription = stringResource(
+                        if (video.playing) R.string.no_air_bar_pause_cd
+                        else R.string.no_air_bar_resume_cd
+                      ),
+                    )
+                  }
+                  OutlinedButton(
+                    onClick = {
+                      post(
+                        "/api/video",
+                        JSONObject().putAll(
+                          "action" to "seek",
+                          "position" to pos + 15,
+                          "sessionId" to video.sessionId,
+                        ),
+                        null,
+                      )
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                  ) { Text("+15s", maxLines = 1, color = Color(0xFFF4F1EA)) }
+                  OutlinedButton(
+                    onClick = {
+                      fullscreenPreview = false
+                      liveConfirm =
+                        LiveMediaConfirm.Hide(video.title.ifBlank { context.str(R.string.phase_media) })
+                    },
+                    modifier = Modifier.weight(0.9f).heightIn(min = 48.dp),
+                  ) {
+                    Icon(
+                      Icons.Rounded.Stop,
+                      contentDescription = context.str(R.string.media_stop_cd),
+                      tint = Color(0xFFF4F1EA),
+                    )
+                  }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Icon(
+                    Icons.Rounded.VolumeUp,
+                    contentDescription = stringResource(R.string.media_volume_cd),
+                    tint = Color(0xFFF4F1EA),
+                  )
+                  var vol by remember(video.sessionId) { mutableStateOf<Float?>(null) }
+                  var volHold by remember(video.sessionId) {
+                    mutableStateOf<Pair<Float, Long>?>(null)
+                  }
+                  LaunchedEffect(video.volume, volHold) {
+                    val hold = volHold ?: return@LaunchedEffect
+                    if (kotlin.math.abs(video.volume - hold.first) <= 1f ||
+                      System.currentTimeMillis() - hold.second > 4_000L
+                    ) volHold = null
+                  }
+                  Slider(
+                    value = vol ?: volHold?.first ?: video.volume.toFloat().coerceIn(0f, 100f),
+                    onValueChange = { vol = it },
+                    onValueChangeFinished = {
+                      vol?.let { v ->
+                        volHold = v to System.currentTimeMillis()
+                        post(
+                          "/api/video",
+                          JSONObject().putAll(
+                            "action" to "volume",
+                            "volume" to v.toInt(),
+                            "sessionId" to video.sessionId,
+                          ),
+                          null,
+                        )
+                      }
+                      vol = null
+                    },
+                    valueRange = 0f..100f,
+                    modifier = Modifier.weight(1f),
+                  )
+                  Text(
+                    "${(vol ?: volHold?.first ?: video.volume.toFloat()).toInt()}%",
+                    color = Color(0xFFF4F1EA),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                  )
+                }
+              }
+            } else {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                if (sel.durationSeconds > 0) {
+                  Text(
+                    fmt(sel.durationSeconds),
+                    color = Color(0xFFF4F1EA),
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                  )
+                }
+                Spacer(Modifier.weight(1f))
+                if (canOperate) {
+                  Button(
+                    onClick = {
+                      fullscreenPreview = false
+                      if (anyOnAir) {
+                        liveConfirm = LiveMediaConfirm.Swap(
+                          video.title.ifBlank { context.str(R.string.phase_media) },
+                          sel,
+                        )
+                      } else {
+                        playItem(sel)
+                      }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                      .testTag("media_fullscreen_show"),
+                  ) { Text(context.str(R.string.media_show_obs)) }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 

@@ -50,6 +50,8 @@ interface DevicePrefsRepository {
     get() = flowOf(false)
   val dismissedUpdateIdentity: Flow<String>
     get() = flowOf("")
+  val dismissedUpdateAtEpochMs: Flow<Long>
+    get() = flowOf(0L)
   val lastUpdateCheckEpochMs: Flow<Long>
     get() = flowOf(0L)
 
@@ -60,6 +62,8 @@ interface DevicePrefsRepository {
   suspend fun setReduceTransparency(enabled: Boolean) = Unit
 
   suspend fun setDismissedUpdateIdentity(identity: String) = Unit
+
+  suspend fun setDismissedUpdateAtEpochMs(epochMs: Long) = Unit
 
   suspend fun setLastUpdateCheckEpochMs(epochMs: Long) = Unit
 
@@ -93,6 +97,7 @@ class DeviceStorage(private val context: Context) : DevicePrefsRepository {
     val UPDATE_WIFI_ONLY = booleanPreferencesKey("update_wifi_only_v1")
     val REDUCE_TRANSPARENCY = booleanPreferencesKey("reduce_transparency_v1")
     val DISMISSED_UPDATE = stringPreferencesKey("dismissed_update_v1")
+    val DISMISSED_UPDATE_AT = longPreferencesKey("dismissed_update_at_v1")
     val LAST_UPDATE_CHECK = longPreferencesKey("last_update_check_v1")
     val THEME_CHOICE = stringPreferencesKey("theme_choice_v1")
     val LANGUAGE_CHOICE = stringPreferencesKey("language_choice_v1")
@@ -196,6 +201,9 @@ class DeviceStorage(private val context: Context) : DevicePrefsRepository {
   override val dismissedUpdateIdentity: Flow<String> =
     context.meetingPanelDataStore.data.map { prefs -> prefs[Keys.DISMISSED_UPDATE].orEmpty() }
 
+  override val dismissedUpdateAtEpochMs: Flow<Long> =
+    context.meetingPanelDataStore.data.map { prefs -> prefs[Keys.DISMISSED_UPDATE_AT] ?: 0L }
+
   override val lastUpdateCheckEpochMs: Flow<Long> =
     context.meetingPanelDataStore.data.map { prefs -> prefs[Keys.LAST_UPDATE_CHECK] ?: 0L }
 
@@ -213,6 +221,10 @@ class DeviceStorage(private val context: Context) : DevicePrefsRepository {
 
   override suspend fun setDismissedUpdateIdentity(identity: String) {
     context.meetingPanelDataStore.edit { prefs -> prefs[Keys.DISMISSED_UPDATE] = identity }
+  }
+
+  override suspend fun setDismissedUpdateAtEpochMs(epochMs: Long) {
+    context.meetingPanelDataStore.edit { prefs -> prefs[Keys.DISMISSED_UPDATE_AT] = epochMs }
   }
 
   override suspend fun setLastUpdateCheckEpochMs(epochMs: Long) {

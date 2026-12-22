@@ -208,6 +208,31 @@ fun verifyDigest(actualSha256Hex: String, expectedSha256Hex: String?): DigestVer
  */
 fun canInstallNow(meetingActive: Boolean?): Boolean = meetingActive == false
 
+/** Cadência do check automático (abertura, retorno e periódico com o app
+ *  aberto): 6 h — o GitHub sem token permite 60 consultas/h por IP e a
+ *  reunião não pode virar polling. Manual ignora a cadência. */
+const val AUTO_UPDATE_CHECK_INTERVAL_MS: Long = 6L * 60 * 60 * 1000
+
+/** "Depois" adia o aviso, não cancela: a mesma build reaparece em 3 dias. */
+const val DISMISSED_UPDATE_REOFFER_MS: Long = 3L * 24 * 60 * 60 * 1000
+
+fun isAutoUpdateCheckDue(lastCheckEpochMs: Long, nowEpochMs: Long): Boolean =
+  lastCheckEpochMs <= 0L || nowEpochMs - lastCheckEpochMs >= AUTO_UPDATE_CHECK_INTERVAL_MS
+
+/** dismissedAt 0 = dispensa antiga sem data: reoferece uma vez (a próxima
+ *  dispensa já grava a data). */
+fun shouldReofferDismissedUpdate(dismissedAtEpochMs: Long, nowEpochMs: Long): Boolean =
+  dismissedAtEpochMs <= 0L || nowEpochMs - dismissedAtEpochMs >= DISMISSED_UPDATE_REOFFER_MS
+
+/**
+ * Reunião "no ar" p/ o gate de atualização: qualquer fase da linha do
+ * tempo além de idle/complete, ou timer rodando (inclui o regressivo
+ * pré-reunião — instalar ali também atrapalha). Fase desconhecida conta
+ * como ativa (fail-closed); quem chama passa null sem estado do PC.
+ */
+fun isMeetingActiveForUpdate(timelinePhase: String?, timerRunning: Boolean): Boolean =
+  timerRunning || (timelinePhase != null && timelinePhase !in setOf("idle", "complete", ""))
+
 /** Aviso discreto some durante a reunião (só aparece na aba Mais). */
 fun canShowUpdateBanner(meetingActive: Boolean?, dismissedIdentity: String?, offer: UpdateOffer?): Boolean =
   offer != null && meetingActive == false && dismissedIdentity != offer.identity

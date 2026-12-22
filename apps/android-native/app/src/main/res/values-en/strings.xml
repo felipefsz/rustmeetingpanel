@@ -700,6 +700,20 @@
     <string name="settings_timeline_prepare">Auto-prepare next part</string>
     <string name="settings_timeline_auto_hide">Count the part when its scene is hidden</string>
     <string name="settings_view_only_panel_note">View only on this device — changing live panel settings requires the operate role.</string>
+    <string name="settings_cover_display_mode">Default cover display</string>
+    <string name="settings_cover_display_body">What goes on air when showing the cover: cover and year text rotating, cover only, or year text only.</string>
+    <string name="settings_cover_display_both">Cover + year</string>
+    <string name="settings_cover_display_cover">Cover only</string>
+    <string name="settings_cover_display_year">Year only</string>
+    <string name="settings_yeartext_enabled">Year text</string>
+    <string name="settings_yeartext_enabled_body">Shows the year text together with the cover, in the configured rotation.</string>
+    <string name="settings_yeartext_delay">Time on each cover screen (s)</string>
+    <string name="settings_yeartext_delay_body">How long the cover and the year text stay before swapping, in the rotation.</string>
+    <string name="settings_pc_only_section">Computer only</string>
+    <string name="settings_pc_only_body">For safety, these settings only change on the server PC (local panel):</string>
+    <string name="settings_pc_only_items">Local network and pairing · OBS · backup and restore · file uploads · updating the PC program (server channel) · creating, editing and deleting congregations · publication language · cache and download quality</string>
+    <string name="settings_pc_only_operate_note">Whoever operates from the phone can switch the congregation in use and adjust everything on this screen.</string>
+    <string name="update_auto_note">The app checks on its own when opened and every 6 hours; nothing downloads without your tap.</string>
     <string name="update_open_github">Open page on GitHub</string>
     <string name="live_preview_eyebrow">LIVE PREVIEW</string>
     <string name="timer_target_duration">Target duration: %1$s</string>
@@ -748,5 +762,9 @@
     <string name="settings_timeline_auto_body">Tracks the pace by itself from timers and media.</string>
     <string name="settings_timeline_prepare_body">Prepares the next part automatically near the end of the current block.</string>
     <string name="settings_timeline_auto_hide_body">When the part scene is hidden, the part starts counting in the pace.</string>
+    <string name="media_fullscreen_cd">Fullscreen preview</string>
+    <string name="guided_advance_confirm_title">Move to the next step?</string>
+    <string name="guided_advance_confirm_body">“%1$s” is the next step of the meeting. Move now?</string>
+    <string name="guided_advance_confirm_action">Move now</string>
 </resources>
 

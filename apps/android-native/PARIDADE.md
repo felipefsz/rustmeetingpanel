@@ -56,12 +56,22 @@ flutuante, voltar redondo nas sheets/QR — Astryx (anatomia/tokens) +
 app Muse (pílula flutuante), paleta viva, ≥48dp, TalkBack papel/tab.
 
 Também faltam no nativo:
-tema/idioma/fonte por aparelho (hoje na view web "Lower"; EN entra pelo
-locale do aparelho), widget, notificação ao vivo completa, TalkBack
-auditado, blur real na barra (ver libs abaixo).
+widget, notificação ao vivo completa, TalkBack auditado, blur real na
+barra (ver libs abaixo).
 
-Só no PC por desenho (não é falta): configurações do sistema, perfis/
-congregação, upload, backup, OBS, atualizar o programa do PC.
+Bloco 14: atualização do app com canal Estável/Teste/Alpha e verificar
+agora nas configurações da tela inicial E da sessão (antes a seção só
+existia numa tela morta), aviso fora da reunião também dentro da sessão,
+check ao abrir + retorno + periódico de 6 h com o app aberto, "Depois"
+reavisa em 3 dias. Configurações distribuídas no sheet: preferências do
+aparelho, atualização do app, ajustes ao vivo do painel p/ quem opera
+(incl. exibição da capa e texto do ano) e seção "Só no computador"
+explicando o que não muda pelo celular. Sheet inteiro em EN conferido
+por teste (SettingsSheetEnTest).
+
+Só no PC por desenho (não é falta): configurações do sistema, criar/
+editar/excluir perfis/congregação (trocar em uso pode), upload, backup,
+OBS, atualizar o programa do PC (canal do servidor).
 
 ## Astryx e bibliotecas — avaliação
 

@@ -8,6 +8,8 @@ import com.example.core.InstalledBuild
 import com.example.core.UpdateChannel
 import com.example.core.UpdateOffer
 import com.example.core.canInstallNow
+import com.example.core.isAutoUpdateCheckDue
+import com.example.core.shouldReofferDismissedUpdate
 import com.example.data.DevicePrefsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -16,7 +18,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 data class UpdateUiState(
@@ -64,6 +68,7 @@ class UpdateController(
   val state: StateFlow<UpdateUiState> = _state.asStateFlow()
 
   private var checkJob: Job? = null
+  private var periodicJob: Job? = null
   private var installJob: Job? = null
   private var prefsLoadJob: Job? = null
 
@@ -89,7 +94,10 @@ class UpdateController(
         val channel = UpdateChannel.fromId(prefs.updateChannelId.first())
         val wifiOnly = prefs.updateWifiOnly.first()
         val reduceTransparency = prefs.reduceTransparency.first()
-        val dismissed = prefs.dismissedUpdateIdentity.first()
+        val dismissedAt = prefs.dismissedUpdateAtEpochMs.first()
+        val dismissed =
+          if (shouldReofferDismissedUpdate(dismissedAt, System.currentTimeMillis())) ""
+          else prefs.dismissedUpdateIdentity.first()
         _state.update {
           // Se o usuário já trocou de canal antes das prefs carregarem,
           // a escolha dele vence (geração > 0); o resto sempre aplica.
@@ -153,18 +161,44 @@ class UpdateController(
   fun dismissOffer() {
     val offer = _state.value.offer ?: return
     _state.update { it.copy(dismissedIdentity = offer.identity) }
-    scope.launch { prefs.setDismissedUpdateIdentity(offer.identity) }
+    scope.launch {
+      prefs.setDismissedUpdateIdentity(offer.identity)
+      prefs.setDismissedUpdateAtEpochMs(System.currentTimeMillis())
+    }
   }
 
-  /** Check automático espaçado (rate limit do GitHub sem token: 60/h por IP). */
+  /** Check automático espaçado (abertura e retorno ao app). */
   fun checkIfStale() {
     scope.launch {
       // Prefs (canal salvo) antes de qualquer check automático.
       prefsLoadJob?.join()
+      // Dispensa vencida (3 dias) volta a avisar mesmo sem novo check.
+      val dismissedAt = prefs.dismissedUpdateAtEpochMs.first()
+      if (
+        _state.value.dismissedIdentity.isNotEmpty() &&
+          shouldReofferDismissedUpdate(dismissedAt, System.currentTimeMillis())
+      ) {
+        _state.update { it.copy(dismissedIdentity = "") }
+      }
       val last = prefs.lastUpdateCheckEpochMs.first()
-      if (System.currentTimeMillis() - last < AUTO_CHECK_INTERVAL_MS) return@launch
+      if (!isAutoUpdateCheckDue(last, System.currentTimeMillis())) return@launch
       check(force = false)
     }
+  }
+
+  /**
+   * App aberto por horas/dias (tablet do salão): acorda de hora em hora e
+   * só consulta o GitHub quando a cadência de 6 h vence. Idempotente.
+   */
+  fun startPeriodicChecks() {
+    if (periodicJob?.isActive == true) return
+    periodicJob =
+      scope.launch {
+        while (isActive) {
+          delay(PERIODIC_TICK_MS)
+          checkIfStale()
+        }
+      }
   }
 
   fun check(force: Boolean) {
@@ -281,6 +315,6 @@ class UpdateController(
   }
 
   companion object {
-    private const val AUTO_CHECK_INTERVAL_MS = 6L * 60 * 60 * 1000
+    private const val PERIODIC_TICK_MS = 60L * 60 * 1000
   }
 }

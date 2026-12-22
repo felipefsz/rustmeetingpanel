@@ -75,7 +75,15 @@ android {
     // Só PT/EN (idiomas do projeto): corta recursos de libs em dezenas
     // de locales. ABIs de celular/tablet reais (sem x86 de emulador).
     resConfigs("pt", "en")
-    ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+    // APK de usuário só ARM (leve). O job de emulador do CI passa
+    // -PmpEmulatorAbi=true pra incluir x86_64 e instalar no AVD;
+    // nunca entra no release que o Andrey baixa.
+    val emulatorAbi = providers.gradleProperty("mpEmulatorAbi").orNull == "true"
+    ndk {
+      abiFilters +=
+        if (emulatorAbi) listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        else listOf("arm64-v8a", "armeabi-v7a")
+    }
 
     buildConfigField("String", "MP_VERSION_NAME", "\"$mpVersionName\"")
     buildConfigField("long", "MP_BUILD_RUN_ID", "${mpBuildRunId}L")

@@ -733,6 +733,20 @@
     <string name="settings_timeline_prepare">Preparar próxima parte</string>
     <string name="settings_timeline_auto_hide">Contar a parte ao ocultar a cena</string>
     <string name="settings_view_only_panel_note">Somente leitura neste aparelho — editar ajustes do painel pede o papel de operação.</string>
+    <string name="settings_cover_display_mode">Exibição padrão da capa</string>
+    <string name="settings_cover_display_body">O que entra no ar ao exibir a capa: capa e texto do ano em rodízio, só a capa ou só o texto do ano.</string>
+    <string name="settings_cover_display_both">Capa + ano</string>
+    <string name="settings_cover_display_cover">Só capa</string>
+    <string name="settings_cover_display_year">Só ano</string>
+    <string name="settings_yeartext_enabled">Texto do ano</string>
+    <string name="settings_yeartext_enabled_body">Mostra o texto do ano junto da capa, no rodízio configurado.</string>
+    <string name="settings_yeartext_delay">Tempo de cada tela da capa (s)</string>
+    <string name="settings_yeartext_delay_body">Quanto tempo a capa e o texto do ano ficam antes de trocar, no rodízio.</string>
+    <string name="settings_pc_only_section">Só no computador</string>
+    <string name="settings_pc_only_body">Por segurança, estas configurações só mudam no PC do servidor (painel local):</string>
+    <string name="settings_pc_only_items">Rede local e pareamento · OBS · backup e restauração · enviar arquivos · atualizar o programa do PC (canal do servidor) · criar, editar e excluir congregações · idioma das publicações · cache e qualidade de download</string>
+    <string name="settings_pc_only_operate_note">Quem opera pelo celular pode trocar a congregação em uso e ajustar tudo o que está nesta tela.</string>
+    <string name="update_auto_note">O app verifica sozinho ao abrir e a cada 6 horas; nada baixa sem o seu toque.</string>
     <string name="update_open_github">Abrir página no GitHub</string>
     <string name="live_preview_eyebrow">PRÉVIA AO VIVO</string>
     <string name="timer_target_duration">Duração escolhida: %1$s</string>
@@ -781,5 +795,9 @@
     <string name="settings_timeline_auto_body">Conta o ritmo sozinho a partir dos timers e das mídias.</string>
     <string name="settings_timeline_prepare_body">Prepara a próxima parte automaticamente perto do fim do bloco atual.</string>
     <string name="settings_timeline_auto_hide_body">Ao ocultar a cena da parte, ela passa a contar no ritmo.</string>
+    <string name="media_fullscreen_cd">Preview em tela cheia</string>
+    <string name="guided_advance_confirm_title">Passar para a próxima etapa?</string>
+    <string name="guided_advance_confirm_body">“%1$s” é a próxima etapa da reunião. Passar agora?</string>
+    <string name="guided_advance_confirm_action">Passar agora</string>
 </resources>
 

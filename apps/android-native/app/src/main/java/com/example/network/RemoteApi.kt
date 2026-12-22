@@ -291,8 +291,12 @@ class RemoteApi(
     fun startPolling() {
       if (pollingJob.get()?.isActive == true) return
       pollingJob.set(launch {
+        // Polling adaptativo (bateria): mudança = ritmo base; state
+        // parado/PC fora = espaça até 4×. SSE é o caminho normal.
+        var idleRounds = 0
         while (isActive) {
           val state = runCatching { fetchState(host) }.getOrNull()
+          var changed = false
           if (state != null) {
             if (_connection.value != RemoteConnection.LIVE) {
               _connection.value = RemoteConnection.POLLING
@@ -302,11 +306,13 @@ class RemoteApi(
             if (revision > lastRevision.get()) {
               lastRevision.set(revision)
               trySend(state)
+              changed = true
             }
           } else if (_connection.value != RemoteConnection.LIVE) {
             _connection.value = RemoteConnection.DOWN
           }
-          delay(pollIntervalMs)
+          idleRounds = if (changed) 0 else (idleRounds + 1).coerceAtMost(3)
+          delay(pollIntervalMs * (1L shl idleRounds))
         }
       })
     }

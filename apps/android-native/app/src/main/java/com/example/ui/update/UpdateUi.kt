@@ -388,6 +388,11 @@ fun UpdateSection(
       itemTestTags = UpdateChannel.entries.map { "update_channel_${it.id}" },
     )
     Text(
+      text = stringResource(R.string.update_auto_note),
+      style = MaterialTheme.typography.bodyMedium,
+      color = ext.muted,
+    )
+    Text(
       text =
         stringResource(
           when (state.channel) {

@@ -1,6 +1,5 @@
 package com.example.ui.remote
 
-import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -48,7 +47,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -102,6 +100,7 @@ import org.json.JSONObject
 @Composable
 internal fun HomeTab(
   s: RemoteState,
+  clock: LiveClock = LiveClock(),
   canOperate: Boolean,
   post: Poster,
   onOpenWeek: () -> Unit,
@@ -192,6 +191,7 @@ internal fun HomeTab(
       item {
         GuidedActionButton(
           s = s,
+          clock = clock,
           pendingPosts = pendingPosts,
           calendarJson = calendarJson,
           scheduledZeroAtMs = scheduledZeroAtMs,
@@ -300,7 +300,7 @@ internal fun HomeTab(
         }
       }
     }
-    item { TimerCard(s, canOperate, post, calendarJson, scheduledZeroAtMs, onSchedule) }
+    item { TimerCard(s, canOperate, post, calendarJson, scheduledZeroAtMs, onSchedule, clock) }
     item { QuickLowerThirdStrip(s, canOperate, post, onOpenSheet = onOpenLowerSheet, onNotice = onNotice) }
     item {
       OutlinedButton(
@@ -320,42 +320,37 @@ internal fun TimerCard(
   calendarJson: JSONObject? = null,
   scheduledZeroAtMs: Long = 0L,
   onSchedule: (Long) -> Unit = {},
+  clock: LiveClock = LiveClock(),
 ) {
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
   val t = s.timer
-  var elapsedSec by remember(t.isRunning, t.remainingSeconds, t.elapsedSeconds, t.displayMode) {
-    mutableIntStateOf(0)
-  }
   var confirmReset by remember { mutableStateOf(false) }
-
-  // Âncora monotônica: evita deriva de delay(250) em reuniões longas.
-  LaunchedEffect(t.isRunning, t.remainingSeconds, t.elapsedSeconds, t.displayMode) {
-    val startMs = SystemClock.elapsedRealtime()
-    elapsedSec = 0
-    while (t.isRunning || t.displayMode == "clock") {
-      delay(250)
-      elapsedSec = ((SystemClock.elapsedRealtime() - startMs) / 1000L).toInt().coerceAtLeast(0)
-    }
-  }
+  // Âncora ÚNICA da tela (LiveClock): mesma fase do card, barra No ar,
+  // timeline e comentários — antes cada um ancorava na montagem e os
+  // segundos viravam fora de sincronia. Ler o tick recompõe só o card.
+  val elapsedSec = clock.timerExtraSeconds(t)
+  val elapsedMs = clock.timerElapsedMs(t)
 
   val caps = remember(t.displayMode) { timerModeCapabilities(t.displayMode) }
 
   val shown =
-    remember(t, elapsedSec, caps) {
-      when {
-        caps.isClock -> {
-          val now = Calendar.getInstance()
-          "%02d:%02d:%02d".format(
-            now.get(Calendar.HOUR_OF_DAY),
-            now.get(Calendar.MINUTE),
-            now.get(Calendar.SECOND),
-          )
-        }
-        caps.isStopwatch -> fmt(t.elapsedSeconds + if (t.isRunning) elapsedSec else 0)
-        else -> fmt((t.remainingSeconds - if (t.isRunning) elapsedSec else 0).coerceAtLeast(0))
+    when {
+      caps.isClock -> {
+        val now = Calendar.getInstance()
+        "%02d:%02d:%02d".format(
+          now.get(Calendar.HOUR_OF_DAY),
+          now.get(Calendar.MINUTE),
+          now.get(Calendar.SECOND),
+        )
       }
+      caps.isStopwatch -> fmt((elapsedMs / 1000L).toInt())
+      else ->
+        fmt(
+          ((t.durationSeconds * 1000L - elapsedMs) / 1000L).toInt().coerceAtLeast(0)
+            .let { if (t.durationSeconds > 0) it else t.remainingSeconds }
+        )
     }
 
   val cardOvertime = timerOvertimeSeconds(t, elapsedSec) > 0

@@ -108,12 +108,15 @@ import androidx.compose.ui.zIndex
 import com.example.HomeTab
 import com.example.MainUiState
 import com.example.R
+import com.example.core.UpdateChannel
 import com.example.system.BiometricGate
 import com.example.system.SalaoTileService
 import com.example.ui.shell.glassBorder
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.PanelMotion
 import com.example.ui.theme.PanelRadius
+import com.example.ui.update.UpdateSection
+import com.example.update.UpdateUiState
 import kotlin.math.roundToInt
 
 /**
@@ -147,6 +150,13 @@ fun ConnectionScreen(
   languageChoice: String = "system",
   onSelectLanguage: (String) -> Unit = {},
   onPreviewClick: () -> Unit = {},
+  // Atualização do app (canal/manual) nas configurações da tela inicial.
+  updateState: UpdateUiState? = null,
+  onSelectUpdateChannel: (UpdateChannel) -> Unit = {},
+  onToggleUpdateWifiOnly: (Boolean) -> Unit = {},
+  onCheckUpdateNow: () -> Unit = {},
+  onOpenUpdateOffer: () -> Unit = {},
+  onRefreshInstallPermission: () -> Unit = {},
 ) {
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
@@ -341,6 +351,15 @@ fun ConnectionScreen(
         showSettingsSheet = false
         onPreviewClick()
       },
+      updateState = updateState,
+      onSelectUpdateChannel = onSelectUpdateChannel,
+      onToggleUpdateWifiOnly = onToggleUpdateWifiOnly,
+      onCheckUpdateNow = onCheckUpdateNow,
+      onOpenUpdateOffer = {
+        showSettingsSheet = false
+        onOpenUpdateOffer()
+      },
+      onRefreshInstallPermission = onRefreshInstallPermission,
       onDismiss = { showSettingsSheet = false },
     )
   }
@@ -361,6 +380,12 @@ private fun HomeSettingsSheet(
   onScanQrClick: () -> Unit,
   onHelpClick: () -> Unit,
   onPreviewClick: () -> Unit,
+  updateState: UpdateUiState? = null,
+  onSelectUpdateChannel: (UpdateChannel) -> Unit = {},
+  onToggleUpdateWifiOnly: (Boolean) -> Unit = {},
+  onCheckUpdateNow: () -> Unit = {},
+  onOpenUpdateOffer: () -> Unit = {},
+  onRefreshInstallPermission: () -> Unit = {},
   onDismiss: () -> Unit,
 ) {
   val ext = LocalMeetingPanelColors.current
@@ -395,6 +420,18 @@ private fun HomeSettingsSheet(
           modifier = Modifier.padding(start = 4.dp),
         )
         LanguageSelector(languageChoice, onSelectLanguage)
+      }
+
+      if (updateState != null) {
+        UpdateSection(
+          state = updateState,
+          onRefreshInstallPermission = onRefreshInstallPermission,
+          onSelectChannel = onSelectUpdateChannel,
+          onToggleWifiOnly = onToggleUpdateWifiOnly,
+          onCheckNow = onCheckUpdateNow,
+          onOpenOffer = onOpenUpdateOffer,
+          modifier = Modifier.testTag("home_settings_update_section"),
+        )
       }
 
       SecurityAndSystemCard(
@@ -924,7 +961,7 @@ private fun BrandHeaderBar(
 
     Surface(
       shape = CircleShape,
-      color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+      color = com.example.ui.shell.glassSurfaceColor(false),
       border = glassBorder(),
       shadowElevation = 2.dp,
       modifier =
@@ -946,7 +983,7 @@ private fun BrandHeaderBar(
 
     Surface(
       shape = CircleShape,
-      color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+      color = com.example.ui.shell.glassSurfaceColor(false),
       border = glassBorder(),
       shadowElevation = 2.dp,
       modifier =

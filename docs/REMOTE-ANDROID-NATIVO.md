@@ -88,7 +88,12 @@ que o vidro.
 Canais **Estável / Teste / Alpha**, APK + SHA-256 na mesma release,
 conferência fail-closed antes de instalar, `PackageInstaller`, aviso
 discreto com "Novidades", nunca atualizar durante reunião, download
-só Wi-Fi por padrão. `versionCode` monotônico por build em todos os
+só Wi-Fi por padrão. Bloco 14: canal e "verificar agora" alcançáveis nas
+configurações (tela inicial e sessão), aviso também dentro da sessão
+(fora da reunião), check ao abrir/retornar e periódico de 6 h com o app
+aberto, "Depois" reavisa em 3 dias; o painel web ganhou o mesmo aviso
+automático por toast com "Baixar e instalar" (confirmação, nunca
+durante a reunião). `versionCode` monotônico por build em todos os
 canais (`MP_BUILD_SEQ=${{ github.run_number }}`, contrato em
 `apps/android-native/KEYSTORE.md`) e **sem oferta de downgrade** (o
 Android recusa versionCode menor): voltar de Teste/Alpha ao Estável

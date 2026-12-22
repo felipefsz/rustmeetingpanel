@@ -31,8 +31,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +46,7 @@ import com.example.R
 import com.example.core.RemoteSession
 import com.example.core.RemoteState
 import com.example.core.liveSettingsBody
+import com.example.core.UpdateChannel
 import com.example.core.meetingTypeBody
 import com.example.ui.LanguageSelector
 import com.example.ui.shell.PanelSegmentedControl
@@ -51,6 +54,8 @@ import com.example.ui.shell.glassBorder
 import com.example.ui.str
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.PanelRadius
+import com.example.ui.update.UpdateSection
+import com.example.update.UpdateUiState
 
 /**
  * Folha unificada de Configurações e Informações (preferências do celular +
@@ -79,6 +84,13 @@ internal fun RemoteSettingsInfoSheet(
   onScanNewQr: () -> Unit,
   onChangePc: () -> Unit,
   onDismiss: () -> Unit,
+  // Atualização do app (canal próprio do celular; o do servidor é só-PC).
+  updateState: UpdateUiState? = null,
+  onSelectUpdateChannel: (UpdateChannel) -> Unit = {},
+  onToggleUpdateWifiOnly: (Boolean) -> Unit = {},
+  onCheckUpdateNow: () -> Unit = {},
+  onOpenUpdateOffer: () -> Unit = {},
+  onRefreshInstallPermission: () -> Unit = {},
 ) {
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
@@ -88,6 +100,12 @@ internal fun RemoteSettingsInfoSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
+    // Sheet é outra janela: sem re-prover, stringResource dentro dele
+    // (ex.: seção de atualização) volta ao idioma do sistema.
+    CompositionLocalProvider(
+      LocalContext provides context,
+      LocalConfiguration provides context.resources.configuration,
+    ) {
     Column(
       Modifier
         .fillMaxWidth()
@@ -182,6 +200,25 @@ internal fun RemoteSettingsInfoSheet(
         }
       }
 
+      if (updateState != null) {
+        Card(
+          shape = RoundedCornerShape(PanelRadius.card),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          border = glassBorder(),
+          modifier = Modifier.fillMaxWidth().testTag("settings_app_update_section"),
+        ) {
+          UpdateSection(
+            state = updateState,
+            onRefreshInstallPermission = onRefreshInstallPermission,
+            onSelectChannel = onSelectUpdateChannel,
+            onToggleWifiOnly = onToggleUpdateWifiOnly,
+            onCheckNow = onCheckUpdateNow,
+            onOpenOffer = onOpenUpdateOffer,
+            modifier = Modifier.padding(16.dp),
+          )
+        }
+      }
+
       if (st != null) {
         SectionTitle(context.str(R.string.settings_panel_live_section))
         Card(
@@ -245,6 +282,45 @@ internal fun RemoteSettingsInfoSheet(
               itemTestTags = listOf("settings_cover_weekend_pub", "settings_cover_weekend_banner"),
               enabled = canOperate,
             )
+
+            // Exibição padrão da capa + texto do ano
+            Text(context.str(R.string.settings_cover_display_mode), fontWeight = FontWeight.SemiBold)
+            SettingsBody(context.str(R.string.settings_cover_display_body))
+            val coverDisplayModes = listOf(
+              "cover-yeartext" to R.string.settings_cover_display_both,
+              "cover" to R.string.settings_cover_display_cover,
+              "yeartext" to R.string.settings_cover_display_year,
+            )
+            PanelSegmentedControl(
+              labels = coverDisplayModes.map { context.str(it.second) },
+              selectedIndex = coverDisplayModes.indexOfFirst { it.first == st.coverDisplayMode }.coerceAtLeast(0),
+              onSelect = { idx ->
+                post("/api/settings", liveSettingsBody { put("coverDisplayMode", coverDisplayModes[idx].first) }, null)
+              },
+              itemTestTags = listOf("settings_cover_display_both", "settings_cover_display_cover", "settings_cover_display_year"),
+              enabled = canOperate,
+            )
+            MergedSwitchRow(
+              title = context.str(R.string.settings_yeartext_enabled),
+              body = context.str(R.string.settings_yeartext_enabled_body),
+              checked = st.coverYearTextEnabled,
+              enabled = canOperate,
+              onCheckedChange = { v ->
+                post("/api/settings", liveSettingsBody { put("coverYearTextEnabled", v) }, null)
+              },
+              testTag = "settings_yeartext_enabled_switch",
+            )
+            SettingsStepper(
+              label = context.str(R.string.settings_yeartext_delay),
+              value = st.coverYearTextDelaySeconds,
+              range = 3..120,
+              enabled = canOperate,
+              testTagPrefix = "settings_yeartext_delay",
+              onChange = { next ->
+                post("/api/settings", liveSettingsBody { put("coverYearTextDelaySeconds", next) }, null)
+              },
+            )
+            SettingsBody(context.str(R.string.settings_yeartext_delay_body))
 
             // Próxima deixa
             Text(context.str(R.string.settings_next_cue), fontWeight = FontWeight.SemiBold)
@@ -402,6 +478,23 @@ internal fun RemoteSettingsInfoSheet(
         }
       }
 
+      SectionTitle(context.str(R.string.settings_pc_only_section))
+      Card(
+        shape = RoundedCornerShape(PanelRadius.card),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = glassBorder(),
+        modifier = Modifier.fillMaxWidth().testTag("settings_pc_only_section"),
+      ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          SettingsBody(context.str(R.string.settings_pc_only_body))
+          Text(
+            context.str(R.string.settings_pc_only_items),
+            style = MaterialTheme.typography.bodyMedium,
+          )
+          SettingsBody(context.str(R.string.settings_pc_only_operate_note))
+        }
+      }
+
       SectionTitle(context.str(R.string.remote_settings_info_section))
       Card(
         shape = RoundedCornerShape(PanelRadius.card),
@@ -485,10 +578,48 @@ internal fun RemoteSettingsInfoSheet(
         Text(context.str(R.string.more_switch_pc))
       }
     }
+    }
   }
 }
 
 
+
+@Composable
+private fun SettingsStepper(
+  label: String,
+  value: Int,
+  range: IntRange,
+  enabled: Boolean,
+  testTagPrefix: String,
+  onChange: (Int) -> Unit,
+) {
+  Row(
+    Modifier.fillMaxWidth().heightIn(min = 48.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Text(label, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+    FilledTonalIconButton(
+      onClick = { onChange((value - 1).coerceIn(range)) },
+      enabled = enabled && value > range.first,
+      modifier = Modifier.size(48.dp).testTag("${testTagPrefix}_minus"),
+    ) {
+      Icon(Icons.Rounded.Remove, contentDescription = "-1s")
+    }
+    Text(
+      "${value}s",
+      style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+      fontWeight = FontWeight.Bold,
+    )
+    FilledTonalIconButton(
+      onClick = { onChange((value + 1).coerceIn(range)) },
+      enabled = enabled && value < range.last,
+      modifier = Modifier.size(48.dp).testTag("${testTagPrefix}_plus"),
+    ) {
+      Icon(Icons.Rounded.Add, contentDescription = "+1s")
+    }
+  }
+}
 
 @Composable
 private fun SettingsBody(text: String) {

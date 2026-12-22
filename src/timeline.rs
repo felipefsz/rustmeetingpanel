@@ -1169,15 +1169,6 @@ pub fn start_closing_comments(state: &mut Value, now: Zoned, new_session_id: &st
     if !unlocked {
         return false;
     }
-    let absorbed = ensure_timeline(state)["closingAbsorbedSeconds"]
-        .as_i64()
-        .unwrap_or(0);
-    if absorbed > 0 {
-        let timeline = ensure_timeline(state);
-        timeline["completedSeconds"] =
-            json!((timeline["completedSeconds"].as_i64().unwrap_or(0) - absorbed).max(0));
-        timeline["closingAbsorbedSeconds"] = json!(0);
-    }
     set_active_event(
         state,
         "closing-comments",
@@ -1487,39 +1478,6 @@ fn complete_segment_inner(state: &mut Value, now: Zoned, song_ended_naturally: b
     timeline["completedItemIds"] = json!(completed);
     if ps(&event, &["kind"]) == "part" {
         timeline["lastCompletedPartId"] = json!(active_id);
-    }
-    // Closing-comments buffer: if the meeting moved past closing
-    // comments without using them, their planned time absorbs an
-    // overrun (e.g. the study ran long) instead of marking the
-    // meeting late. Closing is not marked completed/passed; if the
-    // operator starts them later, the credit is handed back.
-    {
-        let events = schedule(state);
-        if let Some(ci) = events
-            .iter()
-            .position(|e| ps(e, &["id"]) == "closing-comments")
-        {
-            let active_index = events.iter().position(|e| ps(e, &["id"]) == active_id);
-            let already = ensure_timeline(state)["closingAbsorbedSeconds"]
-                .as_i64()
-                .unwrap_or(0);
-            if active_index.is_some_and(|i| i > ci)
-                && !completed.iter().any(|id| id == "closing-comments")
-                && already == 0
-            {
-                let buffer = events[ci]["durationSeconds"].as_i64().unwrap_or(0).max(0);
-                let timeline = ensure_timeline(state);
-                let overrun = (timeline["actualCompletedSeconds"].as_i64().unwrap_or(0)
-                    - timeline["completedSeconds"].as_i64().unwrap_or(0))
-                .max(0);
-                let credit = buffer.min(overrun);
-                if credit > 0 {
-                    timeline["completedSeconds"] =
-                        json!(timeline["completedSeconds"].as_i64().unwrap_or(0) + credit);
-                    timeline["closingAbsorbedSeconds"] = json!(credit);
-                }
-            }
-        }
     }
     match next {
         Some(next) => {
@@ -3123,7 +3081,7 @@ mod tests {
     #[test]
     fn simulate_midweek_and_weekend_flow() {
         // Midweek: temporizador 5 min -> song -> comments only at real
-        // end -> parts -> study overrun absorbed by unused closing.
+        // end -> parts -> study overrun counts like any other part.
         let mut st = state();
         st["settings"]["timelineTimerStepEnabled"] = json!(true);
         sync_schedule(&mut st, &[], "Comentários iniciais");
@@ -3217,8 +3175,13 @@ mod tests {
             now() + SignedDuration::from_secs(260 + 1860 + 180)
         ));
         let tl = &st["operation"]["timeline"];
-        // 60 s overrun absorbed by the 180 s closing buffer.
-        assert_eq!(tl["closingAbsorbedSeconds"], 60);
+        // Study overrun counts: actual exceeds planned by the 60 s
+        // past its end (unused closing comments absorb nothing).
+        assert_eq!(
+            tl["actualCompletedSeconds"].as_i64().unwrap()
+                - tl["completedSeconds"].as_i64().unwrap(),
+            60
+        );
         assert!(!arr(&tl["completedItemIds"])
             .iter()
             .any(|id| s(id) == "closing-comments"));

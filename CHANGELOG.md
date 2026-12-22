@@ -4,6 +4,20 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 14 (reunião + app, teste real do Andrey): timeline auto
+  seleciona a próxima parte ao mostrar/ocultar, com confirmação ao
+  passar para a próxima (estudo bíblico igual às outras partes);
+  título de mídia com descrição mais legível que o rótulo "em
+  exibição"; 5 tamanhos de fonte no painel e no overlay. Android:
+  leitura de QR corrigida e rótulo ao abrir pela câmera; canais de
+  atualização Estável/Teste/Alpha no app e aviso automático (toast)
+  no app e no painel, verificação ao abrir, periódica e manual;
+  configurações distribuídas (painel + app) e em inglês no idioma do
+  app; transparência das barras superior/inferior corrigida e sem
+  gradiente preto no modo claro; lag de navegação/ações reduzido;
+  timers, tempo e volume de mídia sincronizados (card, barra, linha
+  do tempo e partes, com tempo decorrido); preview de mídia em tela
+  cheia igual ao painel; computadores salvos legível.
 - Overlay: sem semana carregada (`meeting=null`) a saída não apaga mais
   — capa, lower thirds, temporizador, QR e mídia continuam no ar
   (antes `render()` retornava antes de `renderSpeakers` e escondia

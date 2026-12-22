@@ -42,11 +42,17 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <intent-filter>
+            <!-- QR pela câmera nativa (Samsung etc.): label no filtro é
+                 o que a câmera/resolver mostra ("Meeting Panel"); sem
+                 ele aparecia só a URL crua, sem rótulo de abrir/conectar.
+                 App Links (autoVerify) não se aplica: scheme próprio e
+                 host é IP da LAN, sem domínio verificável. -->
+            <intent-filter android:label="@string/app_name">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="meetingpanel" />
+                <data android:scheme="meetingpanel" android:host="pair" />
+                <data android:scheme="meetingpanel" android:host="remote" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />

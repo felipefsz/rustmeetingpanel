@@ -60,6 +60,7 @@ class LiveTimerService : Service() {
   @Volatile private var activeAlias: String = ""
   @Volatile private var canOperate: Boolean = false
   @Volatile private var lastSnapshot: LiveTimerSnapshot? = null
+  @Volatile private var lastNotifSignature: String = ""
 
   private val httpClient: OkHttpClient =
     OkHttpClient.Builder()
@@ -338,6 +339,19 @@ class LiveTimerService : Service() {
 
   private fun updateNotification(snapshot: LiveTimerSnapshot?) {
     if (stopped) return
+    // Não renotificar a cada evento SSE (tick do timer = 1/s): o
+    // cronômetro da notificação anda sozinho; só muda quando o
+    // conteúdo visível muda (status/rótulo/papel/base do relógio).
+    val signature =
+      listOf(
+        snapshot?.status, snapshot?.displayMode, snapshot?.durationSeconds,
+        snapshot?.activeOverlayLabel, snapshot?.overlayVisible, canOperate,
+        activeHost, activeAlias,
+        if (snapshot?.isRunning == true) snapshot.startedAtEpochMs
+        else snapshot?.remainingSeconds,
+      ).joinToString("|")
+    if (signature == lastNotifSignature) return
+    lastNotifSignature = signature
     val nm = getSystemService(NotificationManager::class.java) ?: return
     nm.notify(NOTIF_ID, buildNotification(snapshot))
   }

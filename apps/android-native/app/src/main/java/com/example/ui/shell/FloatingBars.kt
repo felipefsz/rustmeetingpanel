@@ -70,7 +70,13 @@ import kotlin.math.roundToInt
 @Composable
 internal fun glassSurfaceColor(reduceTransparency: Boolean): Color {
   val surface = MaterialTheme.colorScheme.surface
-  return if (reduceTransparency) surface else surface.copy(alpha = 0.96f)
+  val ext = LocalMeetingPanelColors.current
+  // Transparência DE VERDADE (antes 0,96 = retângulo/pílula sólida mesmo
+  // com "reduzir transparência" desligado). As barras flutuam SOBRE o
+  // conteúdo (overlay), então o conteúdo aparece atrás; texto segue AA
+  // porque a superfície clara/escura domina o fundo atrás (sem blur).
+  return if (reduceTransparency) surface
+  else surface.copy(alpha = if (ext.isDark) 0.86f else 0.84f)
 }
 
 @Composable
@@ -109,7 +115,7 @@ fun FloatingBackButton(
     color = if (onDark) OverlayScrimDark else glassSurfaceColor(reduceTransparency),
     contentColor = if (onDark) OnOverlayLight else MaterialTheme.colorScheme.onSurface,
     border = glassBorder(onDark = onDark),
-    shadowElevation = 5.dp,
+    shadowElevation = 3.dp,
   ) {
     Box(contentAlignment = Alignment.Center) {
       Icon(
@@ -153,7 +159,7 @@ fun FloatingTopBar(
       shape = RoundedCornerShape(999.dp),
       color = glassSurfaceColor(reduceTransparency),
       border = glassBorder(),
-      shadowElevation = 5.dp,
+      shadowElevation = 3.dp,
     ) {
       Row(
         Modifier.padding(horizontal = 16.dp, vertical = 5.dp).heightIn(min = 48.dp),
@@ -230,7 +236,7 @@ fun FloatingTabBar(
     color = containerColor,
     contentColor = MaterialTheme.colorScheme.onSurface,
     border = glassBorder(),
-    shadowElevation = 8.dp,
+    shadowElevation = 3.dp,
   ) {
     BoxWithConstraints(
       Modifier.fillMaxWidth().padding(5.dp)
@@ -354,7 +360,7 @@ fun FloatingRail(
     color = containerColor,
     contentColor = MaterialTheme.colorScheme.onSurface,
     border = glassBorder(),
-    shadowElevation = 8.dp,
+    shadowElevation = 3.dp,
   ) {
     Box(Modifier.width(80.dp).padding(6.dp)) {
       val itemHeight = 64.dp

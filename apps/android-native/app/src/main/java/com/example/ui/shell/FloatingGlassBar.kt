@@ -79,9 +79,7 @@ fun FloatingGlassBar(
 ) {
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
-  val surface = MaterialTheme.colorScheme.surface
-  // 0.94 = mesma opacidade da tabbar web (contraste AA sobre o conteúdo).
-  val containerColor = if (reduceTransparency) surface else surface.copy(alpha = 0.94f)
+  val containerColor = glassSurfaceColor(reduceTransparency)
   val selectedIndex = TAB_SPECS.indexOfFirst { it.tab == selected }.coerceAtLeast(0)
   val indicatorFraction by
     animateFloatAsState(
@@ -97,7 +95,7 @@ fun FloatingGlassBar(
     color = containerColor,
     contentColor = MaterialTheme.colorScheme.onSurface,
     border = androidx.compose.foundation.BorderStroke(1.dp, ext.hairline),
-    shadowElevation = 10.dp,
+    shadowElevation = 3.dp,
   ) {
     // Altura intrínseca com mínimo 64: fonte grande cresce a barra sem
     // cortar o rótulo nem expandir pra tela toda (fillMaxHeight interno).
@@ -204,13 +202,12 @@ fun MediaLowerSegmented(
 ) {
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
-  val surface = MaterialTheme.colorScheme.surface
   Surface(
     modifier = modifier.consumeTouches().testTag("media_lower_segmented"),
     shape = RoundedCornerShape(999.dp),
-    color = if (reduceTransparency) surface else surface.copy(alpha = 0.94f),
+    color = glassSurfaceColor(reduceTransparency),
     border = androidx.compose.foundation.BorderStroke(1.dp, ext.hairline),
-    shadowElevation = 6.dp,
+    shadowElevation = 3.dp,
   ) {
     Row(modifier = Modifier.padding(4.dp).selectableGroup()) {
       listOf(

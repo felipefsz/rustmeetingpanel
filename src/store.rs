@@ -825,13 +825,13 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
         enum_field(
             settings,
             "panelScale",
-            &["small", "normal", "large"],
+            &["xsmall", "small", "normal", "large", "xlarge"],
             "normal",
         );
         enum_field(
             settings,
             "overlayScale",
-            &["small", "normal", "large"],
+            &["xsmall", "small", "normal", "large", "xlarge"],
             "normal",
         );
         if let Some(order) = settings["sectionOrder"].as_array_mut() {

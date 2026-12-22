@@ -10,6 +10,11 @@ import com.example.core.UpdateChannel
 import com.example.core.UpdateOffer
 import com.example.core.backActionFor
 import com.example.core.canInstallNow
+import com.example.core.DISMISSED_UPDATE_REOFFER_MS
+import com.example.core.AUTO_UPDATE_CHECK_INTERVAL_MS
+import com.example.core.isMeetingActiveForUpdate
+import com.example.core.shouldReofferDismissedUpdate
+import com.example.core.isAutoUpdateCheckDue
 import com.example.core.canShowUpdateBanner
 import com.example.core.isAllowedDownloadUrl
 import com.example.core.isUpdateOffered
@@ -135,6 +140,31 @@ class UpdatePolicyTest {
     assertFalse(canShowUpdateBanner(null, "", o))
     assertFalse(canShowUpdateBanner(false, o.identity, o))
     assertFalse(canShowUpdateBanner(false, "", null))
+  }
+
+  @Test
+  fun autoCheckCadenceAndReoffer() {
+    val now = 1_000_000_000_000L
+    assertTrue(isAutoUpdateCheckDue(0L, now))
+    assertFalse(isAutoUpdateCheckDue(now - AUTO_UPDATE_CHECK_INTERVAL_MS + 1, now))
+    assertTrue(isAutoUpdateCheckDue(now - AUTO_UPDATE_CHECK_INTERVAL_MS, now))
+    assertTrue(isAutoUpdateCheckDue(now - 3 * AUTO_UPDATE_CHECK_INTERVAL_MS, now))
+    // "Depois" reaparece em 3 dias; dispensa antiga sem data reoferece 1x.
+    assertTrue(shouldReofferDismissedUpdate(0L, now))
+    assertFalse(shouldReofferDismissedUpdate(now - DISMISSED_UPDATE_REOFFER_MS + 1, now))
+    assertTrue(shouldReofferDismissedUpdate(now - DISMISSED_UPDATE_REOFFER_MS, now))
+  }
+
+  @Test
+  fun meetingActiveForUpdateGate() {
+    assertFalse(isMeetingActiveForUpdate("idle", timerRunning = false))
+    assertFalse(isMeetingActiveForUpdate("complete", timerRunning = false))
+    assertFalse(isMeetingActiveForUpdate(null, timerRunning = false))
+    assertTrue(isMeetingActiveForUpdate("running", timerRunning = false))
+    assertTrue(isMeetingActiveForUpdate("paused", timerRunning = false))
+    assertTrue(isMeetingActiveForUpdate("waiting", timerRunning = false))
+    assertTrue(isMeetingActiveForUpdate("idle", timerRunning = true))
+    assertTrue(isMeetingActiveForUpdate("fase-nova", timerRunning = false))
   }
 
   @Test

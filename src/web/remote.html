@@ -2064,9 +2064,33 @@ function guidedStepFor() {
     sub: target ? (target.title || "Parte") : "Nenhuma — fim do programa",
     disabled: !target };
 }
+// Next real timeline step after a part (remote mirror of the panel).
+function nextTimelineItemRemote(id) {
+  const items = timelineItemsRemote();
+  const idx = items.findIndex((i) => i.id === String(id || ""));
+  if (idx < 0) return null;
+  return items.slice(idx + 1).find((i) => i.kind !== "placeholder") || null;
+}
+// Passing to the next step asks first: first tap arms the card
+// ("Toque de novo"), second tap within 4 s runs it. Show/hide/update
+// of the current step never asks.
+let guidedConfirmKey = "", guidedConfirmTimer = 0;
+const GUIDED_ADVANCE_KINDS = ["media", "song", "opening", "closing", "part"];
 async function runGuidedStep(btn) {
   const step = guidedStepFor();
   if (!step || step.disabled) return;
+  if (GUIDED_ADVANCE_KINDS.includes(step.kind)) {
+    const key = step.kind + "|" + (step.sub || step.label || "");
+    if (guidedConfirmKey !== key) {
+      guidedConfirmKey = key;
+      clearTimeout(guidedConfirmTimer);
+      guidedConfirmTimer = setTimeout(() => { guidedConfirmKey = ""; render(); }, 4000);
+      render();
+      return;
+    }
+    guidedConfirmKey = "";
+    clearTimeout(guidedConfirmTimer);
+  }
   if (step.kind === "week") { $("chooseWeekBtn").click(); return; }
   if (readonly) { toast("Somente leitura neste aparelho."); return; }
   if (step.kind === "showTimer" || step.kind === "cover") {
@@ -2082,12 +2106,23 @@ async function runGuidedStep(btn) {
     startCommentsRemote(step.kind, btn);
   } else if (step.kind === "updatePart") {
     const target = programParts()[selectedIdx()];
-    if (target) sendScene({ kind: "part", partId: target.id }, btn);
+    if (target) {
+      const nextItem = nextTimelineItemRemote(target.id);
+      if (nextItem) selectedTimelineId = nextItem.id;
+      sendScene({ kind: "part", partId: target.id }, btn);
+    }
   } else if (step.kind === "hidePart") {
     const program = programParts();
     const idx = program.findIndex((part) => part.id === state?.overlay?.activePartId);
+    const nextItem = nextTimelineItemRemote(state?.overlay?.activePartId);
     const hidden = await sendScene({ kind: "hide" }, btn);
-    const next = idx >= 0 ? program[idx + 1] : null;
+    const next = nextItem?.kind === "part"
+      ? program.find((part) => part.id === nextItem.id) || null
+      : !nextItem && idx >= 0 ? program[idx + 1] : null;
+    if (hidden && nextItem && nextItem.kind !== "part") {
+      selectedTimelineId = nextItem.id;
+      render();
+    }
     if (hidden && next) {
       post("/api/action", { action: "select", partId: next.id },
         { button: btn, toastLabel: true,
@@ -2097,7 +2132,11 @@ async function runGuidedStep(btn) {
     }
   } else if (step.kind === "part") {
     const target = programParts()[selectedIdx()] || programParts()[selectedIdx() + 1];
-    if (target) sendScene({ kind: "part", partId: target.id }, btn);
+    if (target) {
+      const nextItem = nextTimelineItemRemote(target.id);
+      if (nextItem) selectedTimelineId = nextItem.id;
+      sendScene({ kind: "part", partId: target.id }, btn);
+    }
   }
 }
 // Temporizador programado igual ao painel: Mostrar -> Iniciar abre a
@@ -2489,8 +2528,13 @@ function render() {
   const behavior = nextCueBehavior();
   const verb = !nextPart ? "" : behavior === "air" ? "exibir" : behavior === "preview" ? "preparar" : "";
   guidedStep = guidedStepFor();
-  $("homeNextKind").textContent = guidedStep.label;
-  $("homeNextLabel").textContent = guidedStep.sub || "";
+  const guidedArmed = guidedConfirmKey
+    && guidedConfirmKey === guidedStep.kind + "|" + (guidedStep.sub || guidedStep.label || "");
+  $("homeNextKind").textContent = guidedArmed
+    ? "Passar para a próxima etapa?" : guidedStep.label;
+  $("homeNextLabel").textContent = guidedArmed
+    ? "Toque de novo: " + (guidedStep.sub || guidedStep.label || "")
+    : guidedStep.sub || "";
   $("homeNext").setAttribute("aria-label",
     guidedStep.label + (guidedStep.sub ? ": " + guidedStep.sub : ""));
   const nextLabel = nextPart

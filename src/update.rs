@@ -181,6 +181,11 @@ const REMOTE_SETTINGS_KEYS: &[&str] = &[
     "timelineAutoPrepare",
     "timelineAutoStartOnHide",
     "lowerThirdTwoLayout",
+    // Bloco 14: capa/texto do ano ao vivo (validação enum/int já existe
+    // no settings_post; sistema segue fora).
+    "coverDisplayMode",
+    "coverYearTextEnabled",
+    "coverYearTextDelaySeconds",
 ];
 
 fn remote_settings_allowed(settings: &Value) -> bool {
@@ -311,8 +316,8 @@ pub async fn settings_post(
             }
             return;
         }
-        enum_field(&settings, state, "panelScale", &["small", "normal", "large"]);
-        enum_field(&settings, state, "overlayScale", &["small", "normal", "large"]);
+        enum_field(&settings, state, "panelScale", &["xsmall", "small", "normal", "large", "xlarge"]);
+        enum_field(&settings, state, "overlayScale", &["xsmall", "small", "normal", "large", "xlarge"]);
         enum_field(&settings, state, "panelTheme", &["light", "dark"]);
         enum_field(&settings, state, "updateChannel", &["stable", "dev", "alpha"]);
         if has(&settings, "sourceLanguage") {
@@ -889,7 +894,9 @@ mod remote_settings_tests {
     #[test]
     fn remote_settings_allowlist_is_minimal() {
         assert!(remote_settings_allowed(
-            &json!({"qrCustomItems": [], "timelineEnabled": true, "lowerThirdTwoLayout": "grid"})
+            &json!({"qrCustomItems": [], "timelineEnabled": true, "lowerThirdTwoLayout": "grid",
+                    "coverDisplayMode": "cover", "coverYearTextEnabled": true,
+                    "coverYearTextDelaySeconds": 10})
         ));
         for key in [
             "lanEnabled",

@@ -4,10 +4,6 @@ import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -52,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.example.ui.shell.glassBorder
+import com.example.ui.shell.glassSurfaceColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,7 +56,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -310,7 +306,7 @@ internal fun PrimaryAction(label: String, sub: String, enabled: Boolean, onClick
 internal fun PersistentNoAirBar(
   state: RemoteState,
   canOperate: Boolean,
-  liveClockText: String,
+  clock: LiveClock,
   canUndo: Boolean,
   reduceTransparency: Boolean,
   onTogglePause: () -> Unit,
@@ -329,27 +325,33 @@ internal fun PersistentNoAirBar(
   val showPauseToggle = canOperate && (hasMedia || state.overlay.mode == "timer" || state.timer.isRunning)
   val isPlayingSomething = if (hasMedia) isVideoPlaying else isTimerRunning
 
+  // Mesma transparência real das outras barras (0,96 era sólido).
   val surfaceColor =
-    if (reduceTransparency) {
-      if (isLive) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant
-    } else {
-      (if (isLive) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant)
-        .copy(alpha = 0.96f)
+    if (isLive) glassSurfaceColor(reduceTransparency)
+    else if (reduceTransparency) MaterialTheme.colorScheme.surfaceVariant
+    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (ext.isDark) 0.78f else 0.72f)
+  // Relógio da barra vem da âncora única (mesma fase do card/timeline);
+  // ler o tick aqui recompõe só esta barra, não a tela.
+  val liveClockText =
+    when {
+      hasMedia -> {
+        val dur = effectiveMediaDurationSeconds(state)
+        val pos = fmt(clock.mediaPositionSeconds(state.overlay.video.currentTimeSeconds).toInt().coerceAtLeast(0))
+        if (dur > 0) "$pos / ${fmt(dur.toInt())}" else pos
+      }
+      state.timer.isRunning -> {
+        val remMs = state.timer.durationSeconds * 1000L - clock.timerElapsedMs(state.timer)
+        if (state.timer.displayMode == "stopwatch") fmt((clock.timerElapsedMs(state.timer) / 1000L).toInt())
+        else if (remMs < 0) "+${fmt((-remMs / 1000L).toInt())}" else fmt((remMs / 1000L).toInt())
+      }
+      state.overlay.visible && state.overlay.mode == "timer" && state.timer.remainingSeconds > 0 ->
+        fmt(state.timer.remainingSeconds)
+      else -> ""
     }
   val borderColor = if (isLive) ext.tealAccent else ext.hairline
 
-  val pulseAlpha by
-    if (isLive) {
-      val transition = rememberInfiniteTransition(label = "livePulse")
-      transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.42f,
-        animationSpec = infiniteRepeatable(tween(900, easing = Ease), RepeatMode.Reverse),
-        label = "pulseAlpha",
-      )
-    } else {
-      androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
-    }
+  // Sem pulso infinito: animação eterna recompunha/desenhava a barra a
+  // cada frame a reunião inteira (lag + bateria). Ponto estático.
 
   val barBorder =
     if (isLive) BorderStroke(1.5.dp, borderColor)
@@ -359,7 +361,7 @@ internal fun PersistentNoAirBar(
     color = surfaceColor,
     contentColor = MaterialTheme.colorScheme.onSurface,
     border = barBorder,
-    shadowElevation = 8.dp,
+    shadowElevation = 3.dp,
     modifier = modifier.fillMaxWidth().testTag("persistent_no_air_bar"),
   ) {
     Row(
@@ -370,7 +372,6 @@ internal fun PersistentNoAirBar(
       Box(
         Modifier
           .size(10.dp)
-          .alpha(if (isLive) pulseAlpha else 1f)
           .clip(CircleShape)
           .background(if (isLive) ext.tealAccent else ext.muted)
       )
@@ -489,7 +490,7 @@ internal data class GuidedStep(
 )
 
 /** Mesmo fluxo guiado do painel/remote web (guidedStepFor). */
-internal fun guidedStep(context: Context, s: RemoteState): GuidedStep {
+internal fun guidedStep(context: Context, s: RemoteState, clock: LiveClock? = null): GuidedStep {
   val ov = s.overlay
   val tl = s.timeline
   val program = s.meeting?.program.orEmpty()
@@ -525,7 +526,7 @@ internal fun guidedStep(context: Context, s: RemoteState): GuidedStep {
     return if (coverOn) mediaStep else GuidedStep("cover", context.str(R.string.guided_show_cover), mediaStep.sub)
   }
   if (tl.activeItemId == "pre-meeting-timer") {
-    return if (tl.phase == "running") GuidedStep("media", mediaStep.label, "${mediaStep.sub} · ${fmt(s.timer.remainingSeconds)}")
+    return if (tl.phase == "running") GuidedStep("media", mediaStep.label, "${mediaStep.sub} · ${fmt(clock?.let { ((s.timer.durationSeconds * 1000L - it.timerElapsedMs(s.timer)) / 1000L).toInt().coerceAtLeast(0) } ?: s.timer.remainingSeconds)}")
     else GuidedStep("startTimer", context.str(R.string.guided_start_timer), "${context.str(R.string.guided_pre_meeting_count)} · ${fmt(s.timer.durationSeconds)}")
   }
   if (tl.phase == "waiting" && tl.schedule.firstOrNull { it.id == tl.activeItemId }?.kind == "song") {
@@ -647,9 +648,13 @@ internal fun runGuided(context: Context, s: RemoteState, post: Poster) {
       selected?.let { post("/api/action", sceneBody("part", it.id), context.str(R.string.notice_part_on_air, it.title)) }
     "hidePart" -> {
       post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
-      val idx = program.indexOfFirst { it.id == s.overlay.activePartId }
-      program.getOrNull(idx + 1)?.let {
-        post("/api/action", JSONObject().putAll("action" to "select", "partId" to it.id), null)
+      // Próximo item da TIMELINE (cântico/finais no meio não são pulados):
+      // só seleciona de verdade se ele for parte.
+      val sched = s.timeline.schedule
+      val curIdx = sched.indexOfFirst { it.partId == s.overlay.activePartId && it.kind == "part" }
+      val next = if (curIdx >= 0) sched.drop(curIdx + 1).firstOrNull { it.kind != "placeholder" } else null
+      if (next?.kind == "part" && next.partId.isNotBlank()) {
+        post("/api/action", JSONObject().putAll("action" to "select", "partId" to next.partId), null)
       }
     }
   }
@@ -682,6 +687,7 @@ internal fun hhmmOf(epochMs: Long): String {
 @Composable
 internal fun GuidedActionButton(
   s: RemoteState,
+  clock: LiveClock? = null,
   pendingPosts: Int = 0,
   calendarJson: JSONObject? = null,
   scheduledZeroAtMs: Long = 0L,
@@ -690,8 +696,9 @@ internal fun GuidedActionButton(
   post: Poster,
 ) {
   val context = LocalContext.current
-  val step = guidedStep(context, s)
+  val step = guidedStep(context, s, clock)
   var askSchedule by remember { mutableStateOf(false) }
+  var askAdvance by remember { mutableStateOf(false) }
   val meetingTime =
     remember(s.settings, calendarJson) {
       val cal = java.util.Calendar.getInstance()
@@ -733,8 +740,35 @@ internal fun GuidedActionButton(
           GuidedTimerStart.ASK_SCHEDULE -> askSchedule = true
         }
       }
+      step.kind in setOf("media", "song", "opening", "closing", "part") -> askAdvance = true
       else -> runGuided(context, s, post)
     }
+  }
+  if (askAdvance) {
+    AlertDialog(
+      onDismissRequest = { askAdvance = false },
+      title = { Text(context.str(R.string.guided_advance_confirm_title)) },
+      text = { Text(context.str(R.string.guided_advance_confirm_body, step.sub)) },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            askAdvance = false
+            // Revalida: outro operador pode ter avançado com o diálogo aberto.
+            val fresh = guidedStep(context, s, clock)
+            if (fresh.kind == step.kind && fresh.targetPartId == step.targetPartId) {
+              runGuided(context, s, post)
+            }
+          },
+          modifier = Modifier.heightIn(min = 48.dp).testTag("guided_advance_confirm"),
+        ) { Text(context.str(R.string.guided_advance_confirm_action)) }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = { askAdvance = false },
+          modifier = Modifier.heightIn(min = 48.dp),
+        ) { Text(context.str(R.string.common_cancel)) }
+      },
+    )
   }
   if (askSchedule) {
     val zeroAt = if (scheduled) scheduledZeroAtMs else targetMs

@@ -72,9 +72,11 @@ body {
 
 /* The TV presets privilege distant legibility while preserving the printed hierarchy. */
 /* Relative to "normal" (= the tuned 1080p size, unchanged). */
+body[data-overlay-scale="xsmall"] { --user-type-scale: 0.72; }
 body[data-overlay-scale="small"] { --user-type-scale: 0.84; }
 body[data-overlay-scale="normal"] { --user-type-scale: 1; }
 body[data-overlay-scale="large"] { --user-type-scale: 1.15; }
+body[data-overlay-scale="xlarge"] { --user-type-scale: 1.32; }
 
 body[data-online-fonts="true"] {
     --sans: "JWNotoSans", "Segoe UI", Arial, sans-serif;
@@ -163,7 +165,7 @@ body[data-online-fonts="true"] {
     max-width: 800px;
     margin: clamp(calc(18px * var(--resolution-scale)), 2.4vh, calc(30px * var(--resolution-scale))) 0 clamp(calc(28px * var(--resolution-scale)), 3.2vh, calc(44px * var(--resolution-scale)));
     font-family: var(--sans);
-    font-size: calc(clamp(calc(58px * var(--resolution-scale)), 5.5vw, calc(100px * var(--resolution-scale))) * var(--user-type-scale));
+    font-size: calc(min(clamp(calc(58px * var(--resolution-scale)), 5.5vw, calc(100px * var(--resolution-scale))) * var(--user-type-scale), 13vh));
     font-weight: 700;
     letter-spacing: -0.025em;
     line-height: 1.04;
@@ -1378,10 +1380,10 @@ body[data-surface="overlay"] .media-title-lower-third {
 .media-title-label {
     overflow: hidden;
     margin: 0;
-    color: var(--media-title-section, var(--cover-teal));
-    font-size: calc(min(calc(23px * var(--resolution-scale)), 1.2vw) * var(--user-type-scale));
+    color: color-mix(in srgb, var(--media-title-section, var(--cover-teal)) 72%, #1a1a1a);
+    font-size: calc(min(calc(27px * var(--resolution-scale)), 1.42vw) * var(--user-type-scale));
     font-weight: 800;
-    letter-spacing: .16em;
+    letter-spacing: .1em;
     line-height: 1.2;
     text-transform: uppercase;
     text-overflow: ellipsis;
@@ -1393,8 +1395,8 @@ body[data-surface="overlay"] .media-title-lower-third {
     max-width: 100%;
     margin: 0;
     overflow: hidden;
-    font-size: calc(min(calc(58px * var(--resolution-scale)), 3vw) * var(--user-type-scale));
-    font-weight: 700;
+    font-size: calc(min(calc(64px * var(--resolution-scale)), 3.35vw) * var(--user-type-scale));
+    font-weight: 750;
     letter-spacing: -0.02em;
     line-height: 1.14;
     overflow-wrap: anywhere;
@@ -1416,9 +1418,9 @@ body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:n
 @media (max-width: 560px) {
     .media-title-lower-third { left: 10px; bottom: 12px; width: fit-content; min-width: min(300px, calc(100vw - 20px)); max-width: calc(100vw - 20px); max-height: min(44dvh, 300px); grid-template-columns: 5px minmax(0, 1fr); }
     .media-title-copy { padding: 10px 12px; }
-    .media-title-label { font-size: calc(10px * var(--type-scale)); }
+    .media-title-label { font-size: calc(9px * var(--type-scale)); }
     .media-title-rule { height: 3px; margin: 6px 0 8px; }
-    .media-title-copy h2 { font-size: calc(21px * var(--type-scale)); -webkit-line-clamp: 5; }
+    .media-title-copy h2 { font-size: calc(23px * var(--type-scale)); -webkit-line-clamp: 5; }
 }
 
 /* Plyr theme — teal */
@@ -1628,10 +1630,10 @@ body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:n
     padding-inline: clamp(14px, 1.7vw, calc(32px * var(--resolution-scale)));
 }
 .media-title-lower-third[data-width-layout="grid"] .media-title-label {
-    font-size: calc(min(calc(38px * var(--resolution-scale)), 2vw) * var(--user-type-scale));
+    font-size: calc(min(calc(33px * var(--resolution-scale)), 1.72vw) * var(--user-type-scale));
 }
 .media-title-lower-third[data-width-layout="grid"] .media-title-copy h2 {
-    font-size: calc(min(calc(70px * var(--resolution-scale)), 3.65vw) * var(--user-type-scale));
+    font-size: calc(min(calc(76px * var(--resolution-scale)), 3.95vw) * var(--user-type-scale));
 }
 /* Manual + grid + a single lower third goes to the right margin too:
    one full-width lane instead of a third of the screen. */

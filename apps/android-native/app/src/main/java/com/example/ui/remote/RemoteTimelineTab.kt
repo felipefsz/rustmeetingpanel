@@ -45,7 +45,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -88,6 +87,7 @@ import org.json.JSONObject
 @Composable
 internal fun TimelineTab(
   s: RemoteState,
+  clock: LiveClock = LiveClock(),
   canOperate: Boolean,
   isTablet: Boolean = false,
   onOpenWeek: () -> Unit = {},
@@ -117,14 +117,9 @@ internal fun TimelineTab(
       resetArmed = false
     }
   }
-  val paceKey = tl.activeItemId + "|" + tl.segmentElapsedSeconds + "|" + tl.phase
-  var paceExtra by remember(paceKey) { mutableIntStateOf(0) }
-  LaunchedEffect(paceKey) {
-    while (tl.phase == "running" || tl.phase == "media") {
-      delay(1000)
-      paceExtra++
-    }
-  }
+  // Mesmo relógio único do card/No ar (antes: delay(1000) próprio com
+  // deriva e fase diferente do timer da parte/comentários).
+  val paceExtra = clock.segmentExtraSeconds(tl.segmentElapsedSeconds)
   val pacing = pacingInfo(s, paceExtra, context.pacingTexts())
   val pendingAuto = pendingAutomation(s, context.pacingTexts())
 
@@ -256,6 +251,7 @@ internal fun TimelineTab(
     if (canOperate) {
       GuidedActionButton(
         s = s,
+        clock = clock,
         pendingPosts = pendingPosts,
         calendarJson = calendarJson,
         scheduledZeroAtMs = scheduledZeroAtMs,

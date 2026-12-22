@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -631,6 +632,8 @@ private fun SavedPcRow(
               text = pc.host,
               style = MaterialTheme.typography.bodySmall,
               color = ext.muted,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
           Text(
@@ -663,15 +666,20 @@ private fun SavedPcRow(
         TextButton(
           onClick = onUnpair,
           enabled = enabled,
+          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
           modifier =
             Modifier
               .minimumInteractiveComponentSize()
               .testTag("unpair_pc_${pc.host}"),
         ) {
+          // softWrap=false: sem isso o botão era espremido pela coluna
+          // do título e "Desparear" quebrava letra a letra (vertical).
           Text(
             text = stringResource(R.string.unpair_pc),
             color = ext.wine,
             fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
           )
         }
       }
@@ -693,6 +701,7 @@ private fun SavedPcRow(
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                softWrap = false,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
               )
             }

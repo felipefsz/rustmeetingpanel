@@ -662,7 +662,9 @@ function fitMediaTitleText() {
     }
     if (title?.textContent.trim()) {
         const base = Number.parseFloat(getComputedStyle(title).fontSize) || 44;
-        const floor = Math.max(13, base * 0.4);
+        const labelSize = label?.textContent.trim()
+            ? Number.parseFloat(getComputedStyle(label).fontSize) || 0 : 0;
+        const floor = Math.min(base, Math.max(15, base * 0.45, labelSize * 1.4));
         let size = base;
         title.style.fontSize = `${size}px`;
         let guard = 0;
@@ -1085,8 +1087,8 @@ function applyAutoResolution() {
         && Math.abs(height - preset[1]) <= preset[1] * 0.02;
     const tweak = preset && !matchesPreset ? preset[2] : 1;
     const resolution = Math.min(2.25, Math.max(0.45, viewport)) * tweak;
-    const user = document.body.dataset.overlayScale === "small" ? 0.84
-        : document.body.dataset.overlayScale === "large" ? 1.15 : 1;
+    const user = { xsmall: 0.72, small: 0.84, normal: 1, large: 1.15, xlarge: 1.32 }
+        [document.body.dataset.overlayScale] || 1;
     document.body.style.setProperty("--resolution-scale", String(resolution));
     document.body.style.setProperty("--user-type-scale", String(user));
     document.body.style.setProperty("--type-scale", String(resolution * user));
@@ -1186,7 +1188,7 @@ function render(nextState) {
     document.body.dataset.performance = performance;
     document.body.dataset.motion = features.animations;
     document.body.dataset.onlineFonts = String(features.onlineFonts);
-    document.body.dataset.overlayScale = ["small", "normal", "large"].includes(nextState.settings?.overlayScale) ? nextState.settings.overlayScale : "normal";
+    document.body.dataset.overlayScale = ["xsmall", "small", "normal", "large", "xlarge"].includes(nextState.settings?.overlayScale) ? nextState.settings.overlayScale : "normal";
     document.body.dataset.outputResolution = ["720p", "1080p", "4k"].includes(nextState.settings?.outputResolution) ? nextState.settings.outputResolution : "auto";
     if (nodes.mediaTitleLowerThird) nodes.mediaTitleLowerThird.dataset.widthLayout = nextState.settings?.lowerThirdTwoLayout === "grid" ? "grid" : "content";
     applyAutoResolution();

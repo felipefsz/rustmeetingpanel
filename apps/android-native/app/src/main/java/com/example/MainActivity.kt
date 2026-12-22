@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
@@ -18,6 +19,7 @@ import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSiz
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -76,8 +78,10 @@ class MainActivity : FragmentActivity() {
     val splashScreen = installSplashScreen()
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
-    // Check discreto e espaçado; nada baixa sem toque (ver UpdateController).
+    // Check discreto e espaçado (abertura + periódico com o app aberto +
+    // retorno em onResume); nada baixa sem toque (ver UpdateController).
     updateController.checkIfStale()
+    updateController.startPeriodicChecks()
     // Splash segura até onboarding E idioma persistido (sem flash de idioma).
     splashScreen.setKeepOnScreenCondition {
       val state = viewModel.uiState.value
@@ -99,10 +103,25 @@ class MainActivity : FragmentActivity() {
         }
       // Idioma do app aplicado no lugar (sem recreate): contexto
       // localizado recompõe as telas; sessão/estado preservados.
+      // Barras do sistema seguem o tema DO APP (não o do sistema):
+      // enableEdgeToEdge() padrão usa o modo do sistema e punha
+      // gradiente/ícones escuros sobre o modo branco do app.
+      SideEffect {
+        val style =
+          if (darkTheme) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+          else SystemBarStyle.light(
+            android.graphics.Color.TRANSPARENT,
+            android.graphics.Color.TRANSPARENT,
+          )
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+      }
       ProvideAppLanguage(uiState.languageChoice ?: "system") {
       MeetingPanelTheme(darkTheme = darkTheme) {
         val updateState by updateController.state.collectAsStateWithLifecycle()
         var showUpdateSheet by remember { mutableStateOf(false) }
+        // Gate real da sessão (null = sem estado do PC, bloqueia instalar);
+        // holder p/ revalidar depois do download com o valor do momento.
+        val sessionMeetingActive = remember { mutableStateOf<Boolean?>(false) }
         val windowSizeClass = calculateWindowSizeClass(this)
         val isTwoPane = windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
 
@@ -198,6 +217,12 @@ class MainActivity : FragmentActivity() {
                   languageChoice = uiState.languageChoice ?: "system",
                   onSelectLanguage = viewModel::setLanguageChoice,
                   onPreviewClick = viewModel::openPreviewSession,
+                  updateState = updateState,
+                  onSelectUpdateChannel = updateController::setChannel,
+                  onToggleUpdateWifiOnly = updateController::setWifiOnly,
+                  onCheckUpdateNow = { updateController.check(force = true) },
+                  onOpenUpdateOffer = { showUpdateSheet = true },
+                  onRefreshInstallPermission = updateController::refreshInstallPermission,
                 )
                 if (
                   canShowUpdateBanner(
@@ -246,6 +271,14 @@ class MainActivity : FragmentActivity() {
                   onSelectTheme = viewModel::setThemeChoice,
                   languageChoice = uiState.languageChoice ?: "system",
                   onSelectLanguage = viewModel::setLanguageChoice,
+                  updateState = updateState,
+                  onOpenUpdateOffer = { showUpdateSheet = true },
+                  onDismissUpdateOffer = updateController::dismissOffer,
+                  onSelectUpdateChannel = updateController::setChannel,
+                  onToggleUpdateWifiOnly = updateController::setWifiOnly,
+                  onCheckUpdateNow = { updateController.check(force = true) },
+                  onRefreshInstallPermission = updateController::refreshInstallPermission,
+                  onMeetingActiveChange = { sessionMeetingActive.value = it },
                 )
               }
             }
@@ -270,16 +303,34 @@ class MainActivity : FragmentActivity() {
                   onSelectTheme = viewModel::setThemeChoice,
                   languageChoice = previewLang,
                   onSelectLanguage = viewModel::setLanguageChoice,
+                  updateState = updateState,
+                  onOpenUpdateOffer = { showUpdateSheet = true },
+                  onDismissUpdateOffer = updateController::dismissOffer,
+                  onSelectUpdateChannel = updateController::setChannel,
+                  onToggleUpdateWifiOnly = updateController::setWifiOnly,
+                  onCheckUpdateNow = { updateController.check(force = true) },
+                  onRefreshInstallPermission = updateController::refreshInstallPermission,
+                  onMeetingActiveChange = { sessionMeetingActive.value = it },
                 )
               }
             }
           }
 
           if (showUpdateSheet && updateState.offer != null) {
+            val inRemoteSession =
+              uiState.route is ShellRoute.RemoteSession ||
+                uiState.route is ShellRoute.PreviewSession
             UpdateSheet(
               state = updateState,
-              meetingActive = false,
-              onInstall = { updateController.downloadAndInstall(meetingActive = false) },
+              meetingActive = if (inRemoteSession) sessionMeetingActive.value else false,
+              onInstall = {
+                updateController.downloadAndInstall(
+                  meetingActive = if (inRemoteSession) sessionMeetingActive.value else false,
+                  revalidateMeetingActive = {
+                    if (inRemoteSession) sessionMeetingActive.value else false
+                  },
+                )
+              },
               onDismiss = { showUpdateSheet = false },
               onRefreshInstallPermission = updateController::refreshInstallPermission,
             )
@@ -288,6 +339,14 @@ class MainActivity : FragmentActivity() {
       }
       }
     }
+  }
+
+  override fun onResume() {
+    super.onResume()
+    // Voltou depois de horas/dias: verifica se a cadência venceu e
+    // reconfere a permissão de instalar (pode ter mudado nas configurações).
+    updateController.checkIfStale()
+    updateController.refreshInstallPermission()
   }
 
   override fun onNewIntent(intent: Intent) {
