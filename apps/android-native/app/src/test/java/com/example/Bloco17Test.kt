@@ -94,8 +94,12 @@ class Bloco17Test {
   }
 
   @Test
-  fun allTabsLightDarkScrolledShots() {
-    for (dark in listOf(false, true)) {
+  fun allTabsLightScrolledShots() = allTabsShots(dark = false)
+
+  @Test
+  fun allTabsDarkScrolledShots() = allTabsShots(dark = true)
+
+  private fun allTabsShots(dark: Boolean) {
       mount(dark)
       val theme = if (dark) "escuro" else "claro"
       for ((tab, name) in
@@ -116,6 +120,5 @@ class Bloco17Test {
         rule.waitForIdle()
         shot("$theme-$name.png")
       }
-    }
   }
 }
