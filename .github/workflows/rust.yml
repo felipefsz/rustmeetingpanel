@@ -261,10 +261,13 @@ jobs:
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
+            set +e
             gradle :app:connectedDebugAndroidTest -PmpEmulatorAbi=true --stacktrace
+            rc=$?
             mkdir -p "$GITHUB_WORKSPACE/emulator-screenshots"
             adb pull /sdcard/Download/MeetingPanelCI "$GITHUB_WORKSPACE/emulator-screenshots/" || echo "::warning::Sem prints do emulador"
-            ls -la "$GITHUB_WORKSPACE/emulator-screenshots" || true
+            ls -laR "$GITHUB_WORKSPACE/emulator-screenshots" || true
+            exit $rc
       - name: Publicar prints do emulador
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
