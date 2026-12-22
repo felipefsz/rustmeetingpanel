@@ -8,11 +8,10 @@ import android.provider.MediaStore
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -39,9 +38,7 @@ class EmulatorFlowTest {
 
   private fun screenshot(name: String) {
     compose.waitForIdle()
-    // Sheet/dialog cria uma segunda raiz; captura a última (a da frente).
-    val roots = compose.onAllNodes(isRoot())
-    val bitmap = roots[roots.fetchSemanticsNodes().lastIndex].captureToImage().asAndroidBitmap()
+    val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       val values =
@@ -93,7 +90,7 @@ class EmulatorFlowTest {
     // configurações (engrenagem no topo), não na tela de conexão.
     compose.onNodeWithTag("home_settings_button").performClick()
     waitTag("open_preview_button")
-    screenshot("03b-configuracoes")
+    // Sem print aqui: sheet cria segunda raiz e captureToImage exige uma só.
     compose.onNodeWithTag("open_preview_button").performScrollTo().performClick()
     waitTag("nav_tab_home")
     compose.onNodeWithTag("home_list").assertIsDisplayed()
