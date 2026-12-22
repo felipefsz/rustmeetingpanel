@@ -1238,8 +1238,8 @@ fun RemoteNativeScreen(
                   .padding(horizontal = 12.dp)
                   .padding(top = 6.dp, bottom = if (useRail) 12.dp else 2.dp)
                   .then(if (useRail) Modifier.navigationBarsPadding() else Modifier)
-                  .widthIn(max = if (isLandscape && !isTablet) 320.dp else if (isLandscape) 420.dp else 560.dp)
-                  .align(if (isLandscape) Alignment.Start else Alignment.CenterHorizontally)
+                  .widthIn(max = if (isLandscape && !isTablet) 320.dp else if (useRail) 420.dp else 560.dp)
+                  .align(if (useRail) Alignment.Start else Alignment.CenterHorizontally)
               val togglePause = {
                 if (mediaOnAir(currentState)) {
                   val v = currentState.overlay.video

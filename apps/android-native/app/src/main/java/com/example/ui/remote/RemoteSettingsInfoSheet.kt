@@ -381,7 +381,7 @@ internal fun RemoteSettingsInfoSheet(
                 enabled = canOperate && st.autoCoverDelaySeconds > 0,
                 modifier = Modifier.size(48.dp).testTag("settings_auto_cover_minus"),
               ) {
-                Icon(Icons.Rounded.Remove, contentDescription = "-${step}s")
+                Icon(Icons.Rounded.Remove, contentDescription = "-1s")
               }
               Text(
                 "${st.autoCoverDelaySeconds}s",
@@ -396,7 +396,7 @@ internal fun RemoteSettingsInfoSheet(
                 enabled = canOperate && st.autoCoverDelaySeconds < 120,
                 modifier = Modifier.size(48.dp).testTag("settings_auto_cover_plus"),
               ) {
-                Icon(Icons.Rounded.Add, contentDescription = "+${step}s")
+                Icon(Icons.Rounded.Add, contentDescription = "+1s")
               }
             }
 
@@ -753,7 +753,7 @@ fun SettingsStepper(
       enabled = enabled && local > range.first,
       modifier = Modifier.size(48.dp).testTag("${testTagPrefix}_minus"),
     ) {
-      Icon(Icons.Rounded.Remove, contentDescription = "-1s")
+      Icon(Icons.Rounded.Remove, contentDescription = "-${step}s")
     }
     Text(
       formatStepperSeconds(local),
@@ -765,7 +765,7 @@ fun SettingsStepper(
       enabled = enabled && local < range.last,
       modifier = Modifier.size(48.dp).testTag("${testTagPrefix}_plus"),
     ) {
-      Icon(Icons.Rounded.Add, contentDescription = "+1s")
+      Icon(Icons.Rounded.Add, contentDescription = "+${step}s")
     }
   }
 }
