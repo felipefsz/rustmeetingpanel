@@ -614,10 +614,14 @@ fn expire_stale_playing(state: &mut Value, now_ms: i64) -> bool {
     let duration = video["duration"].as_f64().unwrap_or(0.0);
     let position = video["currentTime"].as_f64().unwrap_or(0.0);
     let extrapolated = position + stale_ms as f64 / 1000.0;
-    if duration > 0.0 && extrapolated <= duration + 30.0 && stale_ms < 600_000 {
+    // Só expira com prova: posição extrapolada passou do fim (+30s).
+    // Telemetria caída com vídeo longo vivo NUNCA mata a reunião.
+    if duration > 0.0 && extrapolated <= duration + 30.0 {
         return false;
     }
-    if duration <= 0.0 && stale_ms < 180_000 {
+    // Duração desconhecida: só sem nenhum overlay conectado há 10 min
+    // (app morto); com overlay vivo, quem manda é ele.
+    if duration <= 0.0 && (stale_ms < 600_000 || crate::events::overlay_clients() > 0) {
         return false;
     }
     let video_before = state["overlay"]["video"].clone();

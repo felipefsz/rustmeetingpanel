@@ -263,10 +263,18 @@ internal fun SyncedMutedVideo(
   Box(modifier.background(Color(0xFF0E1011)), contentAlignment = Alignment.Center) {
     MediaPreviewImage(host, item)
     if (playable) {
-      var failed by remember(v.sessionId, url) { mutableStateOf(false) }
+      var attempt by remember(v.sessionId, url) { mutableStateOf(0) }
+      var failed by remember(v.sessionId, url, attempt) { mutableStateOf(false) }
+      // Blip de Wi-Fi não condena a sessão: tenta de novo com espera.
+      LaunchedEffect(failed, attempt) {
+        if (failed && attempt < 3) {
+          delay(3_000L * (attempt + 1))
+          attempt += 1
+        }
+      }
       var firstFrame by remember(v.sessionId, url) { mutableStateOf(false) }
       val player =
-        remember(v.sessionId, url) {
+        remember(v.sessionId, url, attempt) {
           runCatching {
             val origin = "http://$host:${TargetResolver.SERVER_PORT}"
             // Cookie SÓ p/ o PC pareado (/cache local); URL externa
@@ -290,7 +298,7 @@ internal fun SyncedMutedVideo(
                 volume = 0f
                 setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
                 val posMs = (clock.mediaPositionSeconds(v.currentTimeSeconds) * 1000).toLong()
-                if (posMs > 0) seekTo(posMs)
+                if (posMs > 0) seekTo(if (v.durationSeconds > 0) posMs.coerceAtMost((v.durationSeconds * 1000).toLong()) else posMs)
                 playWhenReady = v.playing || v.desiredPlaying
                 prepare()
               }
@@ -322,6 +330,9 @@ internal fun SyncedMutedVideo(
           val observer =
             androidx.lifecycle.LifecycleEventObserver { _, event ->
               if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) player.pause()
+              if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                player.playWhenReady = v.playing || v.desiredPlaying
+              }
             }
           lifecycleOwner.lifecycle.addObserver(observer)
           onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }

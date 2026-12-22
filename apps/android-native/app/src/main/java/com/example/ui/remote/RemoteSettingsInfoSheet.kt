@@ -441,19 +441,22 @@ internal fun RemoteSettingsInfoSheet(
             )
             // Bloco 18 paridade: escolher as partes do QR no celular.
             if (st.qrSelectionMode == "selected") {
+              // Otimista: clique rápido não desfaz o anterior antes do SSE.
+              var qrLocal by remember(st.qrPartIds) { mutableStateOf(st.qrPartIds) }
               Text(context.str(R.string.settings_qr_parts), fontWeight = FontWeight.SemiBold)
               if (state?.meeting?.program.isNullOrEmpty()) {
                 SettingsBody(context.str(R.string.settings_qr_parts_empty))
-              } else if (st.qrPartIds.isEmpty()) {
+              } else if (qrLocal.isEmpty()) {
                 SettingsBody(context.str(R.string.settings_qr_parts_none))
               }
               state?.meeting?.program.orEmpty().forEach { part ->
-                val checked = part.id in st.qrPartIds
+                val checked = part.id in qrLocal
                 Row(
                   Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .toggleable(value = checked, enabled = canOperate, role = Role.Checkbox) {
                       val next =
-                        if (checked) st.qrPartIds - part.id else st.qrPartIds + part.id
+                        if (checked) qrLocal - part.id else qrLocal + part.id
+                      qrLocal = next
                       post(
                         "/api/settings",
                         liveSettingsBody {
@@ -539,6 +542,17 @@ internal fun RemoteSettingsInfoSheet(
                 post("/api/settings", liveSettingsBody { put("timelineTimerStepEnabled", v) }, null)
               },
               testTag = "settings_timeline_timer_step_switch",
+            )
+            SettingsStepper(
+              label = context.str(R.string.settings_opening_timer_duration),
+              value = st.timelineOpeningSeconds,
+              range = 30..3600,
+              step = 30,
+              enabled = canOperate,
+              testTagPrefix = "settings_opening_timer_duration",
+              onChange = { next ->
+                post("/api/settings", liveSettingsBody { put("timelineOpeningSeconds", next) }, null)
+              },
             )
             SettingsStepper(
               label = context.str(R.string.settings_opening_comments),

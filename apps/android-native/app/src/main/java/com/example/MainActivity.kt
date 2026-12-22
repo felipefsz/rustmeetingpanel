@@ -214,14 +214,18 @@ class MainActivity : FragmentActivity() {
                   onSelectTab = viewModel::selectHomeTab,
                   onRefreshPreflightClick = { viewModel.refreshPreflight() },
                   onToggleBiometricLock = { enabled ->
-                    // Desativar a trava exige digital/PIN: quem pegou o
-                    // aparelho desbloqueado não pode só desligar a proteção.
-                    if (!enabled && uiState.biometricLockEnabled) {
-                      runWithBiometricIfEnabled(R.string.biometric_prompt_disable_title) {
-                        viewModel.setBiometricLockEnabled(false)
-                      }
+                    // Ligar E desligar a trava exigem digital/PIN.
+                    // Sem credencial no aparelho, desligar é permitido
+                    // com aviso (trava sem digital/PIN não protege nada
+                    // e prenderia o dono); ligar continua barrado na UI.
+                    if (!enabled && !BiometricGate.canAuthenticate(this@MainActivity)) {
+                      viewModel.setBiometricLockEnabled(false)
+                      viewModel.showFeedback(R.string.biometric_unavailable_msg, isError = true)
                     } else {
-                      viewModel.setBiometricLockEnabled(enabled)
+                      runWithBiometricAlways(
+                        if (enabled) R.string.biometric_prompt_enable_title
+                        else R.string.biometric_prompt_disable_title,
+                      ) { viewModel.setBiometricLockEnabled(enabled) }
                     }
                   },
                   languageChoice = uiState.languageChoice ?: "system",
@@ -382,6 +386,20 @@ class MainActivity : FragmentActivity() {
         }
       }
     }
+  }
+
+  private fun runWithBiometricAlways(titleRes: Int, onAuthorized: () -> Unit) {
+    if (!BiometricGate.canAuthenticate(this)) {
+      viewModel.showFeedback(R.string.biometric_unavailable_msg, isError = true)
+      return
+    }
+    BiometricGate.authenticate(
+      activity = this,
+      title = getString(titleRes),
+      subtitle = getString(R.string.biometric_prompt_subtitle),
+      onSuccess = onAuthorized,
+      onFailedOrCancelled = { _ -> },
+    )
   }
 
   private fun runWithBiometricIfEnabled(
