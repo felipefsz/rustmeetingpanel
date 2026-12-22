@@ -4,6 +4,20 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 15 (backend/web/Android): ack de comando em 2 camadas
+  HTTP+SSE — `commandId`/`Idempotency-Key` aplica uma vez (TTL 10 min),
+  resposta com `revision` monotônica e ack compacto opcional
+  (`applied`, sem o estado inteiro; snapshot completo segue pelo SSE
+  na mesma revision), sem migrar para WebSocket; painel/remote mandam
+  set-state absoluto (lower third `set`, sem toggle) e o painel não
+  faz mais o round trip separado de parar o vídeo antes da ação.
+  Timeline: ocultar parte auto-seleciona a próxima no backend e
+  mostrar a próxima avança sem esperar o tempo acabar; parte inserida
+  pelo card de partes pausa o segmento + cronômetro do cartão e, ao
+  ocultar, volta à mesma parte retomando a contagem. Android:
+  otimista + coalescência só de ações absolutas, tick sem recompor a
+  tela, miniplayer mudo sincronizado em todas as abas.
+
 - Bloco 14 (reunião + app, teste real do Andrey): timeline auto
   seleciona a próxima parte ao mostrar/ocultar, com confirmação ao
   passar para a próxima (estudo bíblico igual às outras partes);

@@ -6,6 +6,22 @@ use axum::{body::Bytes, extract::State, http::StatusCode, response::IntoResponse
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+fn ack(
+    outcome: &crate::store::CommandOutcome,
+    command_id: Option<&str>,
+    body: &Value,
+) -> axum::response::Response {
+    use axum::response::IntoResponse as _;
+    Json(crate::store::ack_body(
+        &outcome.state,
+        command_id,
+        outcome.duplicate,
+        outcome.applied_revision,
+        crate::store::compact_ack(body),
+    ))
+    .into_response()
+}
+
 fn error(message: &str) -> impl IntoResponse {
     (
         StatusCode::BAD_REQUEST,
@@ -41,7 +57,7 @@ fn timer_elapsed_ms(timer: &Value, now: &jiff::ZonedDateTime) -> Option<i64> {
 }
 
 /// Retroactive startedAt: resume keeps elapsed/remaining.
-fn timer_start(timer: &mut Value, mode: &str, now: &jiff::ZonedDateTime) {
+pub(crate) fn timer_start(timer: &mut Value, mode: &str, now: &jiff::ZonedDateTime) {
     // Already running: keep the anchor (re-anchoring from the integer
     // display value would drop the sub-second fraction).
     if timer["status"] == "running" && timer_elapsed_ms(timer, now).is_some() {
@@ -88,7 +104,7 @@ fn timer_start(timer: &mut Value, mode: &str, now: &jiff::ZonedDateTime) {
     timer["status"] = json!("running");
 }
 
-fn timer_pause(timer: &mut Value, mode: &str, now: &jiff::ZonedDateTime) {
+pub(crate) fn timer_pause(timer: &mut Value, mode: &str, now: &jiff::ZonedDateTime) {
     if timer["status"] != "running" {
         return;
     }
@@ -183,7 +199,11 @@ fn pre_meeting_explicit_applies(state: &Value) -> bool {
     ) || timeline["activeItemId"].as_str() == Some("pre-meeting-timer")
 }
 
-pub async fn timer(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoResponse {
+pub async fn timer(
+    State(app): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    raw: Bytes,
+) -> impl IntoResponse {
     let body: Value = match serde_json::from_slice(&raw) {
         Ok(v) => v,
         Err(_) => return error("Corpo da solicitação inválido.").into_response(),
@@ -211,9 +231,10 @@ pub async fn timer(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoRes
         },
         _ => return error("Ação de temporizador inválida.").into_response(),
     }
-    let state = app
+    let command_id = crate::store::command_id_from(&body, &headers);
+    let outcome = app
         .store
-        .update(|state| {
+        .update_command_if("timer", command_id.as_deref(), |state| {
             let now = crate::clock::steady_now();
             // Only the first stopwatch start arms the timeline (and shows the
             // cover). Card-timer pause/reset/duration never touch the timeline.
@@ -280,9 +301,10 @@ pub async fn timer(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoRes
             {
                 crate::timeline::sync_schedule(state, &[], "Comentários iniciais");
             }
+            true
         })
         .await;
-    Json(json!({"ok": true, "state": state})).into_response()
+    ack(&outcome, command_id.as_deref(), &body)
 }
 
 pub async fn notification(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoResponse {
@@ -394,7 +416,11 @@ pub fn speaker_air_indices(
     (indices, newly_aired)
 }
 
-pub async fn speaker(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoResponse {
+pub async fn speaker(
+    State(app): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    raw: Bytes,
+) -> impl IntoResponse {
     let body: Value = match serde_json::from_slice(&raw) {
         Ok(v) => v,
         Err(_) => return error("Corpo da solicitação inválido.").into_response(),
@@ -467,7 +493,10 @@ pub async fn speaker(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoR
                 }
             })
             .await;
-        return Json(json!({"ok": true, "state": state})).into_response();
+        // Edit/layout replies stay full-state: the compact applied
+        // projection does not carry speakers/settings.
+        let revision = state["revision"].as_i64().unwrap_or(0);
+        return Json(crate::store::ack_body(&state, None, false, revision, false)).into_response();
     }
     let index = body["index"].as_i64();
     if !is_set && !matches!(index, Some(0..=3)) {
@@ -477,9 +506,10 @@ pub async fn speaker(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoR
         .as_array()
         .map(|a| a.iter().filter_map(Value::as_i64).collect())
         .unwrap_or_default();
-    let state = app
+    let command_id = crate::store::command_id_from(&body, &headers);
+    let outcome = app
         .store
-        .update(|state| {
+        .update_command_if("speaker", command_id.as_deref(), |state| {
             let (indices, newly_aired) = if is_set {
                 speaker_air_indices(state, Some(&requested), None)
             } else {
@@ -501,9 +531,10 @@ pub async fn speaker(State(app): State<Arc<AppState>>, raw: Bytes) -> impl IntoR
             if !indices.is_empty() {
                 overlay["visible"] = json!(false);
             }
+            true
         })
         .await;
-    Json(json!({"ok": true, "state": state})).into_response()
+    ack(&outcome, command_id.as_deref(), &body)
 }
 
 pub fn stop_video(state: &mut Value) {

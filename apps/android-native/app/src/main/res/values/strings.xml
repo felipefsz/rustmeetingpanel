@@ -799,5 +799,18 @@
     <string name="guided_advance_confirm_title">Passar para a próxima etapa?</string>
     <string name="guided_advance_confirm_body">“%1$s” é a próxima etapa da reunião. Passar agora?</string>
     <string name="guided_advance_confirm_action">Passar agora</string>
+    <string name="category_expand_cd">Expandir %1$s</string>
+    <string name="category_collapse_cd">Recolher %1$s</string>
+    <string name="miniplayer_expand_cd">Maximizar mídia no ar</string>
+    <string name="miniplayer_title">Miniplayer</string>
+    <string name="home_timer_card">Relógio da parte</string>
+    <string name="settings_section_security">Segurança e sistema</string>
+    <string name="settings_section_help">Ajuda e prévia</string>
+    <string name="media_zoom_hint">Pinça para ampliar</string>
+    <string name="category_expanded_state">Expandido</string>
+    <string name="category_collapsed_state">Recolhido</string>
+    <string name="media_zoom_in_cd">Ampliar mídia</string>
+    <string name="media_zoom_out_cd">Reduzir mídia</string>
+    <string name="media_zoom_reset_cd">Restaurar zoom da mídia</string>
 </resources>
 

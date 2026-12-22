@@ -156,6 +156,7 @@ internal fun MediaTab(
   var showEditor by remember { mutableStateOf(false) }
   var showOverview by remember { mutableStateOf(false) }
   var fullscreenPreview by remember { mutableStateOf(false) }
+  var fullscreenItem by remember { mutableStateOf<RemoteMediaItem?>(null) }
   var deleteTarget by remember { mutableStateOf<RemoteMediaItem?>(null) }
   var deleting by remember { mutableStateOf(false) }
   var liveConfirm by remember { mutableStateOf<LiveMediaConfirm?>(null) }
@@ -564,7 +565,7 @@ internal fun MediaTab(
             Modifier.fillMaxWidth()
               .height(if (isTablet) 220.dp else 132.dp)
               .background(MediaStageBg)
-              .clickable(onClickLabel = context.str(R.string.media_fullscreen_cd)) { fullscreenPreview = true }
+              .clickable(onClickLabel = context.str(R.string.media_fullscreen_cd)) { fullscreenItem = selected; fullscreenPreview = true }
               .testTag("media_preview_fullscreen_tap")
               .pointerInput(items.size, sel.key) {
                 if (items.size < 2) return@pointerInput
@@ -591,7 +592,7 @@ internal fun MediaTab(
               modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
             ) {
               IconButton(
-                onClick = { fullscreenPreview = true },
+                onClick = { fullscreenItem = selected; fullscreenPreview = true },
                 modifier = Modifier.size(48.dp).testTag("media_preview_fullscreen_button"),
               ) {
                 Icon(
@@ -1067,28 +1068,34 @@ internal fun MediaTab(
   // Preview maximizado (tela cheia, igual painel): toque no preview ou
   // botão ⛶ abre; sair fácil — voltar, botão fechar, arrastar p/ baixo
   // ou toque alterna controles. Tempo/controles na mesma âncora única.
-  if (fullscreenPreview && selected != null) {
-    val sel = selected
+  if (fullscreenPreview && (fullscreenItem ?: selected) != null) {
+    // Foto/mídia fixada na abertura: SSE/seleção não trocam o preview.
+    val sel = fullscreenItem ?: selected!!
     val selOnAir = anyOnAir && (video.sourceId == sel.sourceId || video.sourceId == sel.id)
     var controlsVisible by remember { mutableStateOf(true) }
+    var zoomed by remember { mutableStateOf(false) }
     androidx.compose.ui.window.Dialog(
       onDismissRequest = { fullscreenPreview = false },
       properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
     ) {
       Box(
         Modifier.fillMaxSize().background(Color(0xFF0E1011))
-          .clickable { controlsVisible = !controlsVisible }
-          .pointerInput(Unit) {
-            var totalDrag = 0f
-            detectVerticalDragGestures(
-              onDragStart = { totalDrag = 0f },
-              onVerticalDrag = { _, dragAmount -> totalDrag += dragAmount },
-              onDragEnd = { if (totalDrag > 120f) fullscreenPreview = false },
-            )
+          .clickable { if (!zoomed) controlsVisible = !controlsVisible }
+          .pointerInput(zoomed) {
+            if (!zoomed) {
+              var totalDrag = 0f
+              detectVerticalDragGestures(
+                onDragStart = { totalDrag = 0f },
+                onVerticalDrag = { _, dragAmount -> totalDrag += dragAmount },
+                onDragEnd = { if (totalDrag > 120f) fullscreenPreview = false },
+              )
+            }
           }
           .testTag("media_preview_fullscreen"),
       ) {
-        MediaPreviewImage(host, sel)
+        ZoomableMediaBox(Modifier.fillMaxSize(), onZoomed = { zoomed = it }) {
+          MediaPreviewImage(host, sel)
+        }
         AnimatedVisibility(
           visible = controlsVisible,
           enter = fadeIn(tween(QUICK, easing = Ease)),

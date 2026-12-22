@@ -37,7 +37,8 @@ fn error(message: &str) -> Response {
 }
 
 fn ok(state: Value) -> Response {
-    Json(json!({"ok": true, "state": state})).into_response()
+    let revision = state["revision"].as_i64().unwrap_or(0);
+    Json(crate::store::ack_body(&state, None, false, revision, false)).into_response()
 }
 
 fn guid() -> String {
@@ -338,6 +339,7 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
                 tl["expectedItemId"] = json!(expected_id);
                 tl["pendingPartId"] = json!("");
                 tl["pendingPrepareAt"] = json!("");
+                tl["insertion"] = Value::Null;
                 tl["lastTransitionAt"] = json!(now_local.to_string());
             } else {
                 timeline::reset(state);
@@ -425,8 +427,56 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
                         state["overlay"]["activePartId"] = part["id"].clone();
                         // On the TV the part does not count yet;
                         // it starts when it leaves the overlay.
-                        if !display_only {
-                            let part_id = part["id"].as_str().unwrap_or("").to_string();
+                        let part_id = part["id"].as_str().unwrap_or("").to_string();
+                        if display_only {
+                            // Atualizar over an insertion retargets the
+                            // inserted part; the paused return segment
+                            // and its clock stay exactly as frozen.
+                            // Atualizar back to the return part itself
+                            // ends the insertion (frozen elapsed kept).
+                            if let Some(record) = timeline::insertion(state) {
+                                if record["returnItemId"].as_str() == Some(part_id.as_str()) {
+                                    timeline::set_active_event(
+                                        state,
+                                        &part_id,
+                                        Some("ready"),
+                                        true,
+                                        crate::clock::steady_now(),
+                                        &guid(),
+                                    );
+                                } else {
+                                    timeline::begin_part_insertion(
+                                        state,
+                                        &part_id,
+                                        crate::clock::steady_now(),
+                                    );
+                                }
+                            }
+                        } else if timeline::begin_part_insertion(
+                            state,
+                            &part_id,
+                            crate::clock::steady_now(),
+                        ) {
+                            // Insertion over a counting segment: pause
+                            // the card stopwatch too, resume it when
+                            // the inserted part is hidden again.
+                            if state["timer"]["status"] == "running" {
+                                let mode = state["timer"]["displayMode"]
+                                    .as_str()
+                                    .unwrap_or("timer")
+                                    .to_string();
+                                if mode != "clock" {
+                                    let now = crate::clock::steady_now();
+                                    crate::ops::timer_pause(&mut state["timer"], &mode, &now);
+                                    state["operation"]["timeline"]["insertion"]
+                                        ["cardTimerPaused"] = json!(true);
+                                }
+                            }
+                        } else {
+                            // Normal show / advance to the expected next
+                            // part (completes the counting segment with
+                            // its real elapsed — no waiting for the
+                            // planned time to end).
                             timeline::set_active_event(
                                 state,
                                 &part_id,
@@ -461,17 +511,38 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
                 }
                 "hide" => {
                     let previous_mode = state["overlay"]["mode"].as_str().unwrap_or("").to_string();
+                    let hidden_part_id = if previous_mode == "part" {
+                        state["overlay"]["activePartId"]
+                            .as_str()
+                            .filter(|id| !id.is_empty())
+                            .unwrap_or_else(|| {
+                                state["overlay"]["selectedPartId"].as_str().unwrap_or("")
+                            })
+                            .to_string()
+                    } else {
+                        String::new()
+                    };
                     state["overlay"]["visible"] = json!(false);
                     state["overlay"]["activeSpeakerIndices"] = json!([]);
                     if let Some(overlay) = state["overlay"].as_object_mut() {
                         overlay.remove("coverDisplay");
                     }
                     let now = crate::clock::steady_now();
-                    if previous_mode == "cover" {
+                    if let Some(record) = timeline::finish_part_insertion(state, now.clone()) {
+                        // Inserted part hidden (or cover/media shown
+                        // over it hidden): back to the same part,
+                        // segment + card stopwatch resume where paused.
+                        timeline::resume_insertion_card_timer(state, &record, &now);
+                    } else if previous_mode == "cover" {
                         // Cover removed: opening comments start counting.
                         timeline::start_opening_comments(state, now, &guid());
-                    } else if !timeline::start_part_timer_after_hide(state, now.clone(), &guid()) {
-                        timeline::schedule_preparation_after_hide(state, now);
+                    } else {
+                        if !timeline::start_part_timer_after_hide(state, now.clone(), &guid()) {
+                            timeline::schedule_preparation_after_hide(state, now);
+                        }
+                        // Next step selected at once (all clients agree);
+                        // showing it does not wait for this part's time.
+                        timeline::select_next_after_hide(state, &hidden_part_id);
                     }
                 }
                 _ => {}
@@ -499,7 +570,11 @@ pub async fn rehearsal(State(app): State<Arc<AppState>>, raw: Bytes) -> Response
     ok(state)
 }
 
-pub async fn action(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
+pub async fn action(
+    State(app): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    raw: Bytes,
+) -> Response {
     let body: Value = match serde_json::from_slice(&raw) {
         Ok(v) => v,
         Err(_) => return error("Corpo da solicitação inválido."),
@@ -511,26 +586,38 @@ pub async fn action(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         let mut delegated = body.clone();
         delegated["action"] = json!(stripped);
         let bytes = Bytes::from(serde_json::to_vec(&delegated).unwrap_or_default());
-        return crate::ops::timer(State(app), bytes).await.into_response();
+        return crate::ops::timer(State(app), headers, bytes)
+            .await
+            .into_response();
     }
 
     // One locked pass: apply_action validates against the current state
     // and only mutates on success, so declining here leaves no trace
     // (no revision bump, publish or persist, video untouched).
     let mut failure: Option<&'static str> = None;
-    let (state, _changed) = app
-        .store
-        .update_if(|state| match apply_action(state, &body) {
-            Ok(()) => true,
-            Err(message) => {
-                failure = Some(message);
-                false
-            }
-        })
-        .await;
+    let command_id = crate::store::command_id_from(&body, &headers);
+    let outcome =
+        app.store
+            .update_command_if("action", command_id.as_deref(), |state| match apply_action(
+                state, &body,
+            ) {
+                Ok(()) => true,
+                Err(message) => {
+                    failure = Some(message);
+                    false
+                }
+            })
+            .await;
     match failure {
         Some(message) => error(message),
-        None => ok(state),
+        None => Json(crate::store::ack_body(
+            &outcome.state,
+            command_id.as_deref(),
+            outcome.duplicate,
+            outcome.applied_revision,
+            crate::store::compact_ack(&body),
+        ))
+        .into_response(),
     }
 }
 
@@ -742,5 +829,164 @@ mod tests {
         assert_eq!(state["overlay"]["video"]["playing"], false);
         assert_eq!(state["operation"]["timeline"]["activeItemId"], "p2");
         assert_eq!(state["operation"]["timeline"]["phase"], "ready");
+    }
+    /// p1 shown, hidden (counting), next auto-selected by the backend.
+    fn counting_p1() -> Value {
+        let mut state = fixture();
+        state["timer"] = json!({"status": "idle", "displayMode": "stopwatch",
+            "durationSeconds": 600, "elapsedSeconds": 0, "elapsedMillis": 0,
+            "remainingSeconds": 600, "startedAt": ""});
+        apply_action(&mut state, &json!({"action": "part", "partId": "p1"})).unwrap();
+        apply_action(&mut state, &json!({"action": "hide"})).unwrap();
+        assert_eq!(state["operation"]["timeline"]["phase"], "running");
+        assert_eq!(state["operation"]["timeline"]["activeItemId"], "p1");
+        state
+    }
+
+    #[test]
+    fn hide_auto_selects_next_and_showing_it_advances_without_waiting() {
+        let mut state = counting_p1();
+        // Hide already selected the next part (backend, all clients).
+        assert_eq!(state["overlay"]["selectedPartId"], "p2");
+        // Show the next part while p1 still has planned time left:
+        // p1 completes with its real elapsed, p2 airs ready.
+        apply_action(&mut state, &json!({"action": "part", "partId": "p2"})).unwrap();
+        let tl = &state["operation"]["timeline"];
+        assert_eq!(tl["activeItemId"], "p2");
+        assert_eq!(tl["phase"], "ready");
+        assert!(tl["completedItemIds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|id| id == "p1"));
+        assert!(tl["insertion"].is_null());
+        // Hiding p2 starts its clock and selects p3.
+        apply_action(&mut state, &json!({"action": "hide"})).unwrap();
+        assert_eq!(state["operation"]["timeline"]["phase"], "running");
+        assert_eq!(state["operation"]["timeline"]["activeItemId"], "p2");
+        assert_eq!(state["overlay"]["selectedPartId"], "p3");
+    }
+
+    #[test]
+    fn inserted_part_pauses_segment_and_card_timer_and_hide_returns() {
+        let mut state = counting_p1();
+        // p1 counted 120 s; card stopwatch running alongside.
+        let tl = &mut state["operation"]["timeline"];
+        tl["segmentElapsedSeconds"] = json!(120);
+        tl["activeStartedAt"] = json!(crate::clock::steady_now_iso_frac());
+        state["timer"]["status"] = json!("running");
+        state["timer"]["startedAt"] = json!(crate::clock::steady_now_iso_frac());
+        state["timer"]["elapsedSeconds"] = json!(120);
+        state["timer"]["elapsedMillis"] = json!(120000);
+        // Insert p3 from the Parts card (expected next is p2).
+        apply_action(&mut state, &json!({"action": "part", "partId": "p3"})).unwrap();
+        let tl = &state["operation"]["timeline"];
+        assert_eq!(tl["activeItemId"], "p3");
+        assert_eq!(tl["phase"], "ready");
+        assert_eq!(tl["insertion"]["returnItemId"], "p1");
+        assert_eq!(tl["insertion"]["insertedItemId"], "p3");
+        assert!(tl["insertion"]["segmentElapsedSeconds"].as_i64().unwrap() >= 120);
+        assert!(
+            !tl["completedItemIds"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|id| id == "p1"),
+            "insertion must not complete the paused segment"
+        );
+        assert_eq!(state["timer"]["status"], "paused", "card stopwatch pauses");
+        // Hide the inserted part: same part back, clocks resume.
+        apply_action(&mut state, &json!({"action": "hide"})).unwrap();
+        let tl = &state["operation"]["timeline"];
+        assert!(tl["insertion"].is_null());
+        assert_eq!(tl["activeItemId"], "p1");
+        assert_eq!(tl["phase"], "running");
+        assert!(tl["segmentElapsedSeconds"].as_i64().unwrap() >= 120);
+        assert_eq!(state["overlay"]["selectedPartId"], "p1");
+        assert_eq!(
+            state["timer"]["status"], "running",
+            "card stopwatch resumes"
+        );
+    }
+    /// counting p1 (120 s, card timer running) + p3 inserted over it.
+    fn inserted_p3() -> Value {
+        let mut state = counting_p1();
+        let tl = &mut state["operation"]["timeline"];
+        tl["segmentElapsedSeconds"] = json!(120);
+        tl["activeStartedAt"] = json!(crate::clock::steady_now_iso_frac());
+        state["timer"]["status"] = json!("running");
+        state["timer"]["startedAt"] = json!(crate::clock::steady_now_iso_frac());
+        state["timer"]["elapsedSeconds"] = json!(120);
+        state["timer"]["elapsedMillis"] = json!(120000);
+        apply_action(&mut state, &json!({"action": "part", "partId": "p3"})).unwrap();
+        assert_eq!(
+            state["operation"]["timeline"]["insertion"]["returnItemId"],
+            "p1"
+        );
+        assert_eq!(state["timer"]["status"], "paused");
+        state
+    }
+
+    #[test]
+    fn insertion_escapes_never_leave_a_zombie() {
+        // Show the return part itself: insertion ends, frozen kept.
+        let mut state = inserted_p3();
+        apply_action(&mut state, &json!({"action": "part", "partId": "p1"})).unwrap();
+        let tl = &state["operation"]["timeline"];
+        assert!(tl["insertion"].is_null(), "return part ends insertion");
+        assert_eq!(tl["activeItemId"], "p1");
+        assert_eq!(tl["phase"], "ready");
+        assert!(tl["segmentElapsedSeconds"].as_i64().unwrap() >= 120);
+        assert!(
+            !tl["completedItemIds"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|id| id == "p1"),
+            "returning must not book the paused segment"
+        );
+        assert_eq!(state["timer"]["status"], "running", "card timer resumes");
+        // Hide it: counts again from the frozen elapsed.
+        apply_action(&mut state, &json!({"action": "hide"})).unwrap();
+        assert_eq!(state["operation"]["timeline"]["phase"], "running");
+        assert_eq!(state["operation"]["timeline"]["activeItemId"], "p1");
+
+        // Cover over the inserted part, then hide: still returns.
+        let mut state = inserted_p3();
+        apply_action(&mut state, &json!({"action": "cover"})).unwrap();
+        apply_action(&mut state, &json!({"action": "hide"})).unwrap();
+        let tl = &state["operation"]["timeline"];
+        assert!(tl["insertion"].is_null());
+        assert_eq!(tl["activeItemId"], "p1");
+        assert_eq!(tl["phase"], "running");
+        assert_eq!(state["timer"]["status"], "running");
+
+        // Move on to the expected next part: paused segment is
+        // booked with its frozen elapsed, insertion cleared.
+        let mut state = inserted_p3();
+        // Retargeting to p2 keeps the insertion; advancing the
+        // timeline itself (set_active_event, e.g. song/nextCue-air)
+        // abandons it with booking.
+        assert!(timeline::set_active_event(
+            &mut state,
+            "p2",
+            Some("ready"),
+            true,
+            crate::clock::steady_now(),
+            "sess-test",
+        ));
+        let tl = &state["operation"]["timeline"];
+        assert!(tl["insertion"].is_null());
+        assert_eq!(tl["activeItemId"], "p2");
+        assert!(
+            tl["completedItemIds"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|id| id == "p1"),
+            "abandoned return segment is booked, not lost"
+        );
+        assert!(tl["actualSecondsByItemId"]["p1"].as_i64().unwrap() >= 120);
+        assert_eq!(state["timer"]["status"], "running");
     }
 }

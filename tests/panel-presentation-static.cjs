@@ -71,8 +71,8 @@ lacks("/api/rehearsal", "toggle de ensaio nao volta a UI");
         { id: "pre-meeting-timer", kind: "timer" },
         { id: "song0", kind: "song", occurrence: 0, number: 49 },
         { id: "opening-comments", kind: "opening" },
-        { id: "p1", kind: "part", part: { id: "p1" } },
-        { id: "p2", kind: "part", part: { id: "p2" } },
+        { id: "p1", kind: "part", title: "p1", part: { id: "p1" } },
+        { id: "p2", kind: "part", title: "p2", part: { id: "p2" } },
         { id: "song1", kind: "song", occurrence: 1, number: 10 },
         { id: "study", kind: "part", part: { id: "study" } },
         { id: "closing-comments", kind: "closing" },
@@ -106,8 +106,8 @@ lacks("/api/rehearsal", "toggle de ensaio nao volta a UI");
             hidePartAndSelectNext: async () => {}, showTimelineNextPart: async () => {},
             togglePresentation: async () => {} };
         vm.createContext(ctx);
-        vm.runInContext(`${extract(panel, "nextTimelineStep")};this.step = nextTimelineStep();`, ctx);
-        return ctx.step.label;
+        vm.runInContext(`${extract(panel, "timelineNextPartItem")}\n${extract(panel, "nextTimelineStep")};this.step = nextTimelineStep();`, ctx);
+        return ctx.step;
     };
     const remoteLabel = (state) => {
         const ctx = { state,
@@ -121,7 +121,7 @@ lacks("/api/rehearsal", "toggle de ensaio nao volta a UI");
             mediaOnAir: () => Boolean(state.overlay.visible && state.overlay.mode === "video") };
         vm.createContext(ctx);
         vm.runInContext(`${extract(remote, "guidedStepFor")};this.step = guidedStepFor();`, ctx);
-        return ctx.step.label;
+        return ctx.step;
     };
     // [state, panel label, remote label]
     const cases = [
@@ -140,12 +140,19 @@ lacks("/api/rehearsal", "toggle de ensaio nao volta a UI");
         [makeState("running", "opening-comments", "p1", { visible: false, mode: "cover" }),
             "Mostrar próxima parte", "Mostrar próxima parte"],
     ];
+    // Bloco 15: p1 counting off-overlay -> "Mostrar próxima parte"
+    // targets p2 (expected), never re-shows the counting p1.
+    const counting = makeState("running", "p1", "p2", { visible: false });
+    assert.equal(panelLabel(counting).label, "Mostrar próxima parte");
+    assert.equal(panelLabel(counting).advanceTitle, "p2");
+    assert.equal(remoteLabel(counting).label, "Mostrar próxima parte");
+    assert.equal(remoteLabel(counting).sub, "p2");
     for (const [state, panelExpected, remoteExpected] of cases) {
         const where = `${state.operation.timeline.phase}/${state.operation.timeline.activeItemId}`
             + `->${state.operation.timeline.expectedItemId} visible=${state.overlay.visible}`
             + ` sel=${state.overlay.selectedPartId}`;
-        assert.equal(panelLabel(state), panelExpected, `panel timeline button: ${where}`);
-        assert.equal(remoteLabel(state), remoteExpected, `remote guided button: ${where}`);
+        assert.equal(panelLabel(state).label, panelExpected, `panel timeline button: ${where}`);
+        assert.equal(remoteLabel(state).label, remoteExpected, `remote guided button: ${where}`);
     }
 }
 
@@ -165,4 +172,26 @@ console.log("panel-presentation-static ok");
         "timer sem meeting nao quebra");
     assert(overlay.includes("setPresentationVisibility(Boolean(display.visible), mode,"),
         "visibilidade segue display.visible, nao a semana");
+}
+
+// 7. Bloco 15 ack: commandId + compact ack nos comandos operacionais,
+// set-state absoluto de lower third, sem stop de vídeo redundante.
+{
+    has("function commandBody(body)");
+    has("function renderCommandAck(payload)");
+    has('ack: "compact"');
+    lacks('await videoActionNow("stop");\n        }\n        const endpoint',
+        "stop de vídeo redundante antes da ação voltou");
+    has('commandBody({ action: "set", indices })');
+    lacks('commandBody({ action: "toggle", index })', "toggle relativo de LT voltou");
+    const remote = fs.readFileSync(path.join(__dirname, "..", "src/web/remote.html"), "utf8");
+    assert(remote.includes('ack: "compact"'), "remote sem ack compacto");
+    assert(!remote.includes('body: { action: "toggle"'), "remote toggle relativo voltou");
+    // Miniplayer web (referência): controles completos no painel.
+    const html = fs.readFileSync(path.join(__dirname, "..", "src/web/panel.html"), "utf8");
+    for (const id of ["videoMiniPlayer", "miniPlayPause", "miniRewind10",
+        "miniForward15", "miniProgressInput", "miniVolume", "miniExpand", "miniClose"]) {
+        assert(html.includes(`id="${id}"`), `miniplayer sem ${id}`);
+    }
+    has("function renderVideoHud()");
 }

@@ -83,6 +83,7 @@ import com.example.core.resourceForPart
 import com.example.network.RemoteResponse
 import com.example.ui.OperatePoster
 import com.example.ui.shell.glassBorder
+import com.example.ui.shell.glassSurfaceColor
 import com.example.ui.str
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.PanelRadius
@@ -102,6 +103,7 @@ internal fun PartsTab(
   onUndo: () -> Unit = {},
   onNotice: (String) -> Unit = {},
   operatePost: OperatePoster = { _, _, _ -> Result.success(RemoteResponse(200, JSONObject())) },
+  reduceTransparency: Boolean = false,
   post: Poster,
 ) {
   val context = LocalContext.current
@@ -295,10 +297,18 @@ internal fun PartsTab(
 
   val partsActionBar: @Composable () -> Unit = {
     if (canOperate && selected != null) {
-      Column(Modifier.fillMaxWidth().padding(bottom = bottomPadding)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(ext.hairline))
+      // Mesma transparência glass da nav superior/inferior.
+      Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = glassSurfaceColor(reduceTransparency),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = glassBorder(),
+        shadowElevation = 3.dp,
+        modifier = Modifier.fillMaxWidth().padding(bottom = bottomPadding).testTag("parts_action_bar"),
+      ) {
+      Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
         Row(
-          Modifier.fillMaxWidth().padding(top = 8.dp),
+          Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(6.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -369,6 +379,7 @@ internal fun PartsTab(
             modifier = Modifier.heightIn(min = 48.dp).testTag("parts_next_button"),
           ) { Text(context.str(R.string.parts_next)) }
         }
+      }
       }
     }
   }

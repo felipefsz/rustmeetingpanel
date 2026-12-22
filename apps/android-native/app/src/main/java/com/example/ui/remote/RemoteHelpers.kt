@@ -8,6 +8,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.List
@@ -54,6 +59,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,7 +71,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -326,28 +335,8 @@ internal fun PersistentNoAirBar(
   val isPlayingSomething = if (hasMedia) isVideoPlaying else isTimerRunning
 
   // Mesma transparência real das outras barras (0,96 era sólido).
-  val surfaceColor =
-    if (isLive) glassSurfaceColor(reduceTransparency)
-    else if (reduceTransparency) MaterialTheme.colorScheme.surfaceVariant
-    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (ext.isDark) 0.78f else 0.72f)
-  // Relógio da barra vem da âncora única (mesma fase do card/timeline);
-  // ler o tick aqui recompõe só esta barra, não a tela.
-  val liveClockText =
-    when {
-      hasMedia -> {
-        val dur = effectiveMediaDurationSeconds(state)
-        val pos = fmt(clock.mediaPositionSeconds(state.overlay.video.currentTimeSeconds).toInt().coerceAtLeast(0))
-        if (dur > 0) "$pos / ${fmt(dur.toInt())}" else pos
-      }
-      state.timer.isRunning -> {
-        val remMs = state.timer.durationSeconds * 1000L - clock.timerElapsedMs(state.timer)
-        if (state.timer.displayMode == "stopwatch") fmt((clock.timerElapsedMs(state.timer) / 1000L).toInt())
-        else if (remMs < 0) "+${fmt((-remMs / 1000L).toInt())}" else fmt((remMs / 1000L).toInt())
-      }
-      state.overlay.visible && state.overlay.mode == "timer" && state.timer.remainingSeconds > 0 ->
-        fmt(state.timer.remainingSeconds)
-      else -> ""
-    }
+  // Mesma transparência glass da nav superior/inferior, ao vivo ou não.
+  val surfaceColor = glassSurfaceColor(reduceTransparency)
   val borderColor = if (isLive) ext.tealAccent else ext.hairline
 
   // Sem pulso infinito: animação eterna recompunha/desenhava a barra a
@@ -361,7 +350,7 @@ internal fun PersistentNoAirBar(
     color = surfaceColor,
     contentColor = MaterialTheme.colorScheme.onSurface,
     border = barBorder,
-    shadowElevation = 3.dp,
+    shadowElevation = 6.dp,
     modifier = modifier.fillMaxWidth().testTag("persistent_no_air_bar"),
   ) {
     Row(
@@ -393,17 +382,7 @@ internal fun PersistentNoAirBar(
             maxLines = 1,
             color = if (isLive) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          if (liveClockText.isNotBlank()) {
-            Text(
-              liveClockText,
-              fontSize = 12.sp,
-              fontWeight = FontWeight.Bold,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              color = MaterialTheme.colorScheme.onSurface,
-              style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-            )
-          }
+          NoAirClockText(state, clock, hasMedia)
         }
         Text(
           summary,
@@ -507,7 +486,12 @@ internal fun guidedStep(context: Context, s: RemoteState, clock: LiveClock? = nu
       return GuidedStep("updatePart", context.str(R.string.guided_update_part), context.str(R.string.guided_selected, selected.title), targetPartId = selected.id)
     }
     val idx = program.indexOfFirst { it.id == ov.activePartId }
-    val after = program.getOrNull(idx + 1)
+    // Parte inserida: ocultar volta à parte pausada, não à seguinte.
+    val returnPart =
+      if (tl.insertionInsertedItemId == ov.activePartId)
+        program.firstOrNull { it.id == tl.insertionReturnItemId }
+      else null
+    val after = returnPart ?: program.getOrNull(idx + 1)
     return GuidedStep("hidePart", context.str(R.string.guided_hide_part), after?.let { context.str(R.string.guided_next, it.title) } ?: context.str(R.string.guided_end_program))
   }
   if (tl.phase == "complete") return GuidedStep("done", context.str(R.string.guided_meeting_done), context.str(R.string.guided_timeline_closed), false)
@@ -553,6 +537,51 @@ internal fun guidedStep(context: Context, s: RemoteState, clock: LiveClock? = nu
       if (fromStudy) context.str(R.string.guided_advance_closing) else context.str(R.string.guided_closing_comments_start),
       "${context.str(R.string.guided_after_bible_study)} · ${fmt(tl.schedule[closingIdx].durationSeconds)}",
     )
+  }
+  // Mostrar > ocultar > mostrar próxima: parte ativa da timeline fora
+  // do ar com fase "running" = foi exibida e ocultada. O próximo passo
+  // é o item SEGUINTE da timeline (parte/cântico/finais), nunca a mesma
+  // parte de novo (antes o fallback caía na selecionada = a ocultada).
+  if (tl.phase == "running" && !partOnAir && !mediaOn) {
+    val activeIdx = tl.schedule.indexOfFirst { it.id == tl.activeItemId }
+    val activeSeg = tl.schedule.getOrNull(activeIdx)
+    if (activeSeg?.kind == "part") {
+      val nextSeg = tl.schedule.drop(activeIdx + 1)
+        .firstOrNull { it.kind != "placeholder" && !it.disabled }
+      when (nextSeg?.kind) {
+        "part" -> {
+          val nextPart = program.firstOrNull { it.id == nextSeg.partId }
+          if (nextPart != null) {
+            return GuidedStep(
+              "part",
+              context.str(R.string.guided_show_next_part),
+              nextPart.title,
+              targetPartId = nextPart.id,
+            )
+          }
+        }
+        "song" -> return GuidedStep("song", context.str(R.string.guided_show_media), nextSeg.title)
+        "closing" ->
+          return GuidedStep(
+            "closing",
+            context.str(R.string.guided_closing_comments_start),
+            "${context.str(R.string.guided_after_bible_study)} · ${fmt(nextSeg.durationSeconds)}",
+          )
+        "opening" ->
+          return GuidedStep(
+            "opening",
+            context.str(R.string.guided_opening_comments_start),
+            fmt(nextSeg.durationSeconds),
+          )
+        null ->
+          return GuidedStep(
+            "done",
+            context.str(R.string.guided_meeting_done),
+            context.str(R.string.guided_timeline_closed),
+            false,
+          )
+      }
+    }
   }
   // ready/paused: bloco preparado/congelado (parte fora do ar, pois parte
   // no ar já retornou acima). Oferecer a própria parte, não a "próxima".
@@ -617,6 +646,16 @@ internal fun runGuided(context: Context, s: RemoteState, post: Poster) {
       val seg =
         s.timeline.schedule.firstOrNull { it.id == s.timeline.expectedItemId && it.kind == "song" }
           ?: s.timeline.schedule.firstOrNull { it.id == s.timeline.activeItemId && it.kind == "song" }
+          // Após ocultar a parte, o cântico seguinte não é ativo nem
+          // esperado: é o primeiro cântico depois do item ativo.
+          ?: run {
+            val idx = s.timeline.schedule.indexOfFirst { it.id == s.timeline.activeItemId }
+            if (idx >= 0) {
+              s.timeline.schedule.drop(idx + 1).firstOrNull { it.kind == "song" }
+            } else {
+              null
+            }
+          }
       val song =
         if (seg != null)
           s.meeting?.songs?.firstOrNull { it.number == seg.number && it.occurrence == seg.occurrence }
@@ -648,6 +687,10 @@ internal fun runGuided(context: Context, s: RemoteState, post: Poster) {
       selected?.let { post("/api/action", sceneBody("part", it.id), context.str(R.string.notice_part_on_air, it.title)) }
     "hidePart" -> {
       post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
+      // Inserção: backend já reseleciona a parte pausada; selecionar
+      // a seguinte aqui roubava a seleção do retorno.
+      if (s.timeline.insertionInsertedItemId == s.overlay.activePartId &&
+        s.timeline.insertionInsertedItemId.isNotEmpty()) return
       // Próximo item da TIMELINE (cântico/finais no meio não são pulados):
       // só seleciona de verdade se ele for parte.
       val sched = s.timeline.schedule
@@ -720,7 +763,9 @@ internal fun GuidedActionButton(
   val sub =
     if (scheduled) context.str(R.string.guided_timer_scheduled_sub, hhmmOf(scheduledZeroAtMs))
     else step.sub
-  PrimaryAction(label, sub, step.enabled && pendingPosts == 0) {
+  // Sem travar no ack: otimista+coalescência no post() absorvem toques
+  // repetidos; desabilitar aqui era o clique "morto" (lag percebido).
+  PrimaryAction(label, sub, step.enabled) {
     when {
       step.kind == "week" -> onOpenWeek()
       step.kind == "startTimer" || scheduled -> {
@@ -850,7 +895,7 @@ internal fun NextCueButton(s: RemoteState, pendingPosts: Int = 0, post: Poster) 
         ),
       )
     },
-    enabled = target != null && pendingPosts == 0,
+    enabled = target != null,
     shape = RoundedCornerShape(PanelRadius.button),
     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("next_cue_button"),
   ) {
@@ -915,3 +960,105 @@ internal fun EmptyStateCard(
   }
 }
 
+
+/**
+ * Categoria recolhível (configurações inicial/pareado e cards do
+ * Início): cabeçalho tocável ≥48dp com chevron, conteúdo anima
+ * expand/shrink sem bounce; estado sobrevive a rotação (saveable).
+ */
+@Composable
+internal fun CollapsibleCategory(
+  title: String,
+  testTag: String,
+  initiallyExpanded: Boolean = true,
+  content: @Composable () -> Unit,
+) {
+  val context = LocalContext.current
+  val ext = LocalMeetingPanelColors.current
+  val haptics = LocalHapticFeedback.current
+  var expanded by rememberSaveable(testTag) { mutableStateOf(initiallyExpanded) }
+  Column(Modifier.fillMaxWidth()) {
+    Row(
+      Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .clip(RoundedCornerShape(PanelRadius.button))
+        .semantics(mergeDescendants = true) {
+          role = Role.Button
+          stateDescription =
+            context.str(
+              if (expanded) R.string.category_expanded_state
+              else R.string.category_collapsed_state
+            )
+        }
+        .clickable {
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          expanded = !expanded
+        }
+        .padding(horizontal = 4.dp, vertical = 6.dp)
+        .testTag(testTag),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Box(
+        Modifier.width(18.dp).height(3.dp).clip(RoundedCornerShape(PanelRadius.pill))
+          .background(ext.tealAccent)
+      )
+      Text(
+        title.uppercase(),
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.8.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.weight(1f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Icon(
+        if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+        contentDescription = null,
+        tint = ext.tealAccent,
+      )
+    }
+    AnimatedVisibility(
+      visible = expanded,
+      enter = expandVertically(tween(STANDARD, easing = Ease)) + fadeIn(tween(QUICK, easing = Ease)),
+      exit = shrinkVertically(tween(QUICK, easing = Ease)) + fadeOut(tween(QUICK, easing = Ease)),
+    ) {
+      Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) { content() }
+    }
+  }
+}
+
+/** Folha do relógio da barra No ar: só ela lê o tick. */
+@Composable
+private fun NoAirClockText(state: RemoteState, clock: LiveClock, hasMedia: Boolean) {
+  val liveClockText =
+    when {
+      hasMedia -> {
+        val dur = effectiveMediaDurationSeconds(state)
+        val pos = fmt(clock.mediaPositionSeconds(state.overlay.video.currentTimeSeconds).toInt().coerceAtLeast(0))
+        if (dur > 0) "$pos / ${fmt(dur.toInt())}" else pos
+      }
+      state.timer.isRunning -> {
+        val remMs = state.timer.durationSeconds * 1000L - clock.timerElapsedMs(state.timer)
+        if (state.timer.displayMode == "stopwatch") fmt((clock.timerElapsedMs(state.timer) / 1000L).toInt())
+        else if (remMs < 0) "+${fmt((-remMs / 1000L).toInt())}" else fmt((remMs / 1000L).toInt())
+      }
+      state.overlay.visible && state.overlay.mode == "timer" && state.timer.remainingSeconds > 0 ->
+        fmt(state.timer.remainingSeconds)
+      else -> ""
+    }
+  if (liveClockText.isNotBlank()) {
+    Text(
+      liveClockText,
+      fontSize = 12.sp,
+      fontWeight = FontWeight.Bold,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      color = MaterialTheme.colorScheme.onSurface,
+      style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+    )
+  }
+}

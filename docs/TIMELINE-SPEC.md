@@ -46,6 +46,22 @@ lista se a assinatura `id:order:durationSeconds` mudar.
 - Esconder a parte também pode iniciar o timer dela
   (`timelineAutoStartOnHide`) com a duração oficial; re-esconder a mesma
   parte já cronometrada não reinicia.
+- Ocultar a parte **auto-seleciona a próxima etapa no backend**
+  (`select_next_after_hide`, bloco 15 — painel/remote/app concordam):
+  parte seguinte vira `selectedPartId` na hora; cântico/comentários
+  seguintes não são pulados (pré-seleção tracejada no cliente).
+  Mostrar a próxima parte com a atual ainda contando **avança sem
+  esperar o tempo planejado**: o segmento atual conclui com o real
+  decorrido (`set_active_event`) e a próxima entra `ready`.
+- **Inserção via card de partes** (bloco 15): mostrar uma parte que
+  não é a que está contando nem a próxima esperada pausa o segmento
+  atual (relógio da timeline congela em `insertion.segmentElapsedSeconds`
+  e o cronômetro do cartão pausa junto, se estava rodando) sem concluir
+  nem contabilizar nada; ocultar a parte inserida **volta à mesma
+  parte**, reselecionada, com os dois relógios retomando de onde
+  pararam. Trocar a parte inserida (Atualizar/outra escolha) mantém o
+  mesmo retorno. Cântico contando não pausa (conta pelo vídeo, acoplamento
+  de mídia existente).
 
 ## Cântico (mídia)
 Segmento de cântico conta desde o play, dirigido pelo vídeo real do

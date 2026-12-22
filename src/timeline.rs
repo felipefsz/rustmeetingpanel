@@ -653,6 +653,11 @@ pub fn default_timeline() -> Value {
         "lastTransitionAt": "",
         "lastCompletedPartId": "", "mediaSessionId": "", "completedItemIds": [],
         "actualSecondsByItemId": {},
+        // Part inserted over a counting segment (bloco 15): null, or
+        // {returnItemId, insertedItemId, expectedItemId, anchorPartId,
+        //  segmentElapsedSeconds, cardTimerPaused}. Hiding the inserted
+        // part resumes the return segment where it froze.
+        "insertion": null,
     })
 }
 
@@ -835,6 +840,17 @@ pub fn sync_schedule(state: &mut Value, catalog: &[Value], opening_label: &str) 
     let changed = !(signature(&old) == signature(&new) && old.len() == new.len());
     if changed {
         ensure_timeline(state)["schedule"] = Value::Array(new.clone());
+        // Week/type/congregation change: an insertion pointing at
+        // segments that no longer exist must not survive as a zombie
+        // (hide would yank the timeline back to a vanished part).
+        if let Some(record) = insertion(state) {
+            let alive = |id: &str| new.iter().any(|e| ps(e, &["id"]) == id);
+            if !alive(&ps(&record, &["returnItemId"])) || !alive(&ps(&record, &["insertedItemId"]))
+            {
+                ensure_timeline(state)["insertion"] = Value::Null;
+                resume_insertion_card_timer(state, &record, &crate::clock::steady_now());
+            }
+        }
     }
     // Idle timeline: the opening song is the pre-selected item (media
     // shortcut + pre-meeting countdown flow starts from it).
@@ -889,6 +905,35 @@ pub fn set_active_event(
     let Some(event) = event(state, item_id) else {
         return false;
     };
+    // Live insertion (bloco 15) must never become a zombie: moving
+    // the timeline anywhere other than the inserted part resolves it
+    // here, whoever the caller is (part show, nextCue-air, song
+    // media, closing/opening start, preparation).
+    let mut restore_insertion: Option<Value> = None;
+    if let Some(record) = insertion(state) {
+        let return_id = ps(&record, &["returnItemId"]);
+        let inserted_id = ps(&record, &["insertedItemId"]);
+        if item_id == return_id {
+            // Operator went back to the paused part itself: it airs /
+            // counts again with its frozen elapsed (applied below,
+            // after the normal segment reset), nothing is booked.
+            ensure_timeline(state)["insertion"] = Value::Null;
+            resume_insertion_card_timer(state, &record, &now);
+            restore_insertion = Some(record);
+        } else if item_id != inserted_id {
+            // Operator moved on (next step, song, comments): book the
+            // paused segment with its frozen elapsed instead of
+            // losing it, then proceed to the requested item.
+            ensure_timeline(state)["insertion"] = Value::Null;
+            let timeline = ensure_timeline(state);
+            timeline["activeItemId"] = json!(return_id);
+            timeline["phase"] = json!("running");
+            timeline["segmentElapsedSeconds"] = record["segmentElapsedSeconds"].clone();
+            timeline["activeStartedAt"] = json!(iso(&now));
+            complete_segment(state, now.clone());
+            resume_insertion_card_timer(state, &record, &now);
+        }
+    }
     // Switching away from a counting segment completes it with its real
     // elapsed time (comments -> song play, part -> next part/song). The
     // timeline clock is its own; the card timer never completes segments.
@@ -973,6 +1018,12 @@ pub fn set_active_event(
     }
     timeline["phase"] = json!(phase);
     timeline["lastTransitionAt"] = json!(iso(&now));
+    if let Some(record) = restore_insertion {
+        let timeline = ensure_timeline(state);
+        timeline["segmentElapsedSeconds"] = record["segmentElapsedSeconds"].clone();
+        timeline["expectedItemId"] = record["expectedItemId"].clone();
+        timeline["anchorPartId"] = record["anchorPartId"].clone();
+    }
     true
 }
 
@@ -1873,6 +1924,171 @@ pub fn start_part_timer_after_hide(state: &mut Value, now: Zoned, new_session_id
         ensure_timeline(state)["sessionId"] = json!("");
     }
     set_active_event(state, &part_id, Some("running"), true, now, new_session_id)
+}
+
+/// The live insertion record, if a part is showing over a paused
+/// counting segment.
+pub fn insertion(state: &Value) -> Option<Value> {
+    let record = &state["operation"]["timeline"]["insertion"];
+    if record.is_object() && !ps(record, &["returnItemId"]).is_empty() {
+        Some(record.clone())
+    } else {
+        None
+    }
+}
+
+/// Showing a part that is neither the counting segment nor the
+/// expected next step is an INSERTION (operator pulled another part
+/// from the Parts card mid-segment): freeze the counting segment
+/// (its clock pauses, nothing is completed/booked) and remember
+/// where to return. Showing the expected next part is an advance
+/// instead — `set_active_event` completes the current segment with
+/// its real elapsed, so the next part can air without waiting for
+/// the planned time to end. Returns true when an insertion began
+/// (or was retargeted to another inserted part, keeping the
+/// original return segment).
+pub fn begin_part_insertion(state: &mut Value, inserted_id: &str, now: Zoned) -> bool {
+    if !enabled(state) || inserted_id.trim().is_empty() {
+        return false;
+    }
+    ensure_timeline(state);
+    if let Some(mut record) = insertion(state) {
+        // Already inserted: swapping the inserted part (Atualizar /
+        // another pick) keeps the same paused return segment.
+        if ps(&record, &["returnItemId"]) == inserted_id {
+            return false; // return part itself: caller ends it via set_active_event
+        }
+        record["insertedItemId"] = json!(inserted_id);
+        let expected = next_event(state, inserted_id)
+            .map(|e| ps(&e, &["id"]))
+            .unwrap_or_default();
+        let timeline = ensure_timeline(state);
+        timeline["insertion"] = record;
+        timeline["activeItemId"] = json!(inserted_id);
+        timeline["expectedItemId"] = json!(expected);
+        timeline["phase"] = json!("ready");
+        timeline["activeStartedAt"] = json!("");
+        timeline["segmentElapsedSeconds"] = json!(0);
+        timeline["pendingPartId"] = json!("");
+        timeline["pendingPrepareAt"] = json!("");
+        timeline["lastTransitionAt"] = json!(iso(&now));
+        return true;
+    }
+    let timeline = &state["operation"]["timeline"];
+    if ps(timeline, &["phase"]) != "running" {
+        return false;
+    }
+    let active_id = ps(timeline, &["activeItemId"]);
+    let expected_id = ps(timeline, &["expectedItemId"]);
+    if active_id.is_empty() || active_id == inserted_id || expected_id == inserted_id {
+        return false;
+    }
+    // Only a counting part/comments segment pauses; a song counts
+    // from its video and keeps the existing media coupling.
+    let Some(active) = event(state, &active_id) else {
+        return false;
+    };
+    if !matches!(
+        ps(&active, &["kind"]).as_str(),
+        "part" | "opening" | "closing"
+    ) {
+        return false;
+    }
+    if event(state, inserted_id).is_none() {
+        return false;
+    }
+    let frozen = elapsed_seconds(state, &now);
+    let anchor = ps(&state["operation"]["timeline"], &["anchorPartId"]);
+    let inserted_expected = next_event(state, inserted_id)
+        .map(|e| ps(&e, &["id"]))
+        .unwrap_or_default();
+    let timeline = ensure_timeline(state);
+    timeline["insertion"] = json!({
+        "returnItemId": active_id,
+        "insertedItemId": inserted_id,
+        "expectedItemId": expected_id,
+        "anchorPartId": anchor,
+        "segmentElapsedSeconds": frozen,
+        "cardTimerPaused": false,
+    });
+    timeline["activeItemId"] = json!(inserted_id);
+    timeline["expectedItemId"] = json!(inserted_expected);
+    timeline["phase"] = json!("ready");
+    timeline["activeStartedAt"] = json!("");
+    timeline["segmentElapsedSeconds"] = json!(0);
+    timeline["pendingPartId"] = json!("");
+    timeline["pendingPrepareAt"] = json!("");
+    timeline["lastTransitionAt"] = json!(iso(&now));
+    true
+}
+
+/// Resume the card stopwatch an insertion paused (only if it is
+/// still paused — an operator pause in between wins).
+pub fn resume_insertion_card_timer(state: &mut Value, record: &Value, now: &Zoned) {
+    if record["cardTimerPaused"] == true && state["timer"]["status"] == "paused" {
+        let mode = state["timer"]["displayMode"]
+            .as_str()
+            .unwrap_or("timer")
+            .to_string();
+        if mode != "clock" {
+            crate::ops::timer_start(&mut state["timer"], &mode, now);
+        }
+    }
+}
+
+/// Hiding the inserted part returns to the paused segment: same
+/// part selected again, its clock resumes from the frozen elapsed
+/// (the insertion time never counted for it, and the inserted part
+/// books nothing). Returns the insertion record when it applied.
+pub fn finish_part_insertion(state: &mut Value, now: Zoned) -> Option<Value> {
+    // Any hide while an insertion is live returns to the paused
+    // segment — including after cover/timer/QR/lower/media was shown
+    // over the inserted part. Guarding on mode/activePartId left the
+    // insertion as a zombie in exactly those escapes (the return
+    // segment and its card timer stayed frozen forever). Moving the
+    // timeline on instead resolves the insertion in set_active_event.
+    let record = insertion(state)?;
+    let return_id = ps(&record, &["returnItemId"]);
+    let timeline = ensure_timeline(state);
+    timeline["insertion"] = Value::Null;
+    timeline["activeItemId"] = json!(return_id);
+    timeline["expectedItemId"] = record["expectedItemId"].clone();
+    timeline["anchorPartId"] = record["anchorPartId"].clone();
+    timeline["segmentElapsedSeconds"] = record["segmentElapsedSeconds"].clone();
+    timeline["phase"] = json!("running");
+    timeline["activeStartedAt"] = json!(iso(&now));
+    timeline["pendingPartId"] = json!("");
+    timeline["pendingPrepareAt"] = json!("");
+    timeline["lastTransitionAt"] = json!(iso(&now));
+    // Back to the same part: it is the selected one again (never
+    // auto-advance past it on this hide).
+    if event(state, &return_id).is_some_and(|e| ps(&e, &["kind"]) == "part") {
+        state["overlay"]["selectedPartId"] = json!(return_id);
+        state["overlay"]["activePartId"] = json!(return_id);
+    }
+    Some(record)
+}
+
+/// After hiding a part scene, the next timeline step is already
+/// selected (backend, so panel/remote/Android agree): a following
+/// part becomes `selectedPartId` at once — showing it next never
+/// waits for the hidden part's planned time. A following song or
+/// comments step is NOT jumped over; selection stays put and the
+/// clients pre-select that step dashed.
+pub fn select_next_after_hide(state: &mut Value, hidden_part_id: &str) -> bool {
+    if hidden_part_id.trim().is_empty() || insertion(state).is_some() {
+        return false;
+    }
+    ensure_timeline(state);
+    let Some(next) = next_event(state, hidden_part_id) else {
+        return false;
+    };
+    if ps(&next, &["kind"]) != "part" {
+        return false;
+    }
+    state["overlay"]["selectedPartId"] = json!(ps(&next, &["id"]));
+    state["overlay"]["studyMaterialIndex"] = json!(0);
+    true
 }
 
 // ---- Song media coupling (TimelineMedia.ps1) ----

@@ -67,6 +67,12 @@ import kotlin.math.roundToInt
  * - Altura intrínseca (nunca fixa): cresce sob fonte grande (1,3×+) sem cortar rótulos.
  * - TalkBack natural: Role.Tab + estado selecionado + rótulo mesclado.
  */
+/** Alpha ÚNICO do glass: nav superior, inferior, rail, No ar/miniplayer
+ * e barra de ações das Partes com a MESMA transparência. */
+// 0,85 sem blur = texto atras legivel/fantasma sobre os rotulos
+// (prints bloco 15); 0,93 mantem translucidez sem ghosting (AA).
+internal const val GLASS_ALPHA = 0.93f
+
 @Composable
 internal fun glassSurfaceColor(reduceTransparency: Boolean): Color {
   val surface = MaterialTheme.colorScheme.surface
@@ -76,7 +82,7 @@ internal fun glassSurfaceColor(reduceTransparency: Boolean): Color {
   // conteúdo (overlay), então o conteúdo aparece atrás; texto segue AA
   // porque a superfície clara/escura domina o fundo atrás (sem blur).
   return if (reduceTransparency) surface
-  else surface.copy(alpha = if (ext.isDark) 0.86f else 0.84f)
+  else surface.copy(alpha = GLASS_ALPHA)
 }
 
 @Composable
@@ -115,7 +121,7 @@ fun FloatingBackButton(
     color = if (onDark) OverlayScrimDark else glassSurfaceColor(reduceTransparency),
     contentColor = if (onDark) OnOverlayLight else MaterialTheme.colorScheme.onSurface,
     border = glassBorder(onDark = onDark),
-    shadowElevation = 3.dp,
+    shadowElevation = 6.dp,
   ) {
     Box(contentAlignment = Alignment.Center) {
       Icon(
@@ -159,7 +165,7 @@ fun FloatingTopBar(
       shape = RoundedCornerShape(999.dp),
       color = glassSurfaceColor(reduceTransparency),
       border = glassBorder(),
-      shadowElevation = 3.dp,
+      shadowElevation = 6.dp,
     ) {
       Row(
         Modifier.padding(horizontal = 16.dp, vertical = 5.dp).heightIn(min = 48.dp),
@@ -227,7 +233,7 @@ fun FloatingTabBar(
     animateFloatAsState(
       targetValue = selectedIndex.coerceIn(0, items.lastIndex.coerceAtLeast(0)).toFloat(),
       animationSpec =
-        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
       label = "floatingThumb",
     )
   Surface(
@@ -236,7 +242,7 @@ fun FloatingTabBar(
     color = containerColor,
     contentColor = MaterialTheme.colorScheme.onSurface,
     border = glassBorder(),
-    shadowElevation = 3.dp,
+    shadowElevation = 6.dp,
   ) {
     BoxWithConstraints(
       Modifier.fillMaxWidth().padding(5.dp)
@@ -351,7 +357,7 @@ fun FloatingRail(
     animateFloatAsState(
       targetValue = selectedIndex.coerceIn(0, items.lastIndex.coerceAtLeast(0)).toFloat(),
       animationSpec =
-        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
       label = "floatingRailThumb",
     )
   Surface(
@@ -360,7 +366,7 @@ fun FloatingRail(
     color = containerColor,
     contentColor = MaterialTheme.colorScheme.onSurface,
     border = glassBorder(),
-    shadowElevation = 3.dp,
+    shadowElevation = 6.dp,
   ) {
     Box(Modifier.width(80.dp).padding(6.dp)) {
       val itemHeight = 64.dp
@@ -469,7 +475,7 @@ fun PanelSegmentedControl(
     animateFloatAsState(
       targetValue = safeIndex.toFloat(),
       animationSpec =
-        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
       label = "segmentedThumb",
     )
   val innerRadius = (cornerRadius - 3.dp).coerceAtLeast(6.dp)
@@ -525,8 +531,11 @@ fun PanelSegmentedControl(
             ) {
               Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
+                style =
+                  if (labels.size >= 3) MaterialTheme.typography.labelMedium
+                  else MaterialTheme.typography.labelLarge,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                 color = labelColor,

@@ -1103,6 +1103,130 @@ pub struct Store {
     persist_notify: Arc<Notify>,
     loaded_ok: bool,
     published: watch::Sender<Arc<Published>>,
+    /// Applied operational command ids (ack/idempotency, bloco 15):
+    /// commandId -> (revision it produced, when). Checked and recorded
+    /// only while the state write lock is held, so a retry racing the
+    /// original can never apply twice (speaker-toggle flipping back,
+    /// nextCue advancing twice). In-memory only: a server restart
+    /// forgets ids, which is safe — the client re-reads state on
+    /// reconnect before issuing new commands.
+    commands: std::sync::Mutex<std::collections::HashMap<String, (i64, std::time::Instant)>>,
+}
+
+/// Outcome of `Store::update_command_if`.
+pub struct CommandOutcome {
+    pub state: Value,
+    /// The mutation ran and bumped the revision.
+    pub changed: bool,
+    /// This commandId had already been applied; nothing ran again.
+    pub duplicate: bool,
+    /// Revision the command produced (for a duplicate, the revision
+    /// of the original application — the client confirms against it
+    /// and the SSE stream, which carries the same revision).
+    pub applied_revision: i64,
+}
+
+/// A client command id worth deduplicating: bounded, opaque token.
+/// Anything else is treated as "no id" (legacy clients keep working,
+/// just without dedupe) instead of failing the command.
+fn valid_command_id(id: &str) -> bool {
+    (8..=64).contains(&id.len())
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+pub fn command_id(body: &Value) -> Option<String> {
+    body.get("commandId")
+        .and_then(Value::as_str)
+        .filter(|id| valid_command_id(id))
+        .map(str::to_string)
+}
+
+/// Body `commandId` or the standard `Idempotency-Key` header
+/// (external controllers / Stream Deck): same dedupe registry, TTL
+/// 10 min, checked+recorded under the state lock.
+pub fn command_id_from(body: &Value, headers: &axum::http::HeaderMap) -> Option<String> {
+    command_id(body).or_else(|| {
+        headers
+            .get("idempotency-key")
+            .and_then(|value| value.to_str().ok())
+            .filter(|id| valid_command_id(id))
+            .map(str::to_string)
+    })
+}
+
+/// Command ack body (additive over the frozen contract): the classic
+/// `{ok,state}` plus top-level `revision`/`commandId`/`duplicate`, or
+/// with `ack:"compact"` in the request a small `applied` projection
+/// (what the operator just changed) instead of the whole state — the
+/// full snapshot still arrives over SSE at the same revision, so the
+/// click confirms fast even with a large meeting on a slow LAN.
+pub fn ack_body(
+    state: &Value,
+    command_id: Option<&str>,
+    duplicate: bool,
+    applied_revision: i64,
+    compact: bool,
+) -> Value {
+    // `revision` always describes the state/projection in THIS body
+    // (a duplicate returns the current state, which may be newer than
+    // the original application); `appliedRevision` is the revision
+    // the command itself produced. Clients confirm convergence
+    // against `revision`/SSE and never merge a projection labelled
+    // with an older revision than its contents.
+    let revision = state["revision"].as_i64().unwrap_or(applied_revision);
+    let mut body = json!({
+        "ok": true,
+        "revision": revision,
+        "appliedRevision": applied_revision,
+        "duplicate": duplicate,
+    });
+    if let Some(id) = command_id {
+        body["commandId"] = json!(id);
+    }
+    if compact {
+        let overlay = &state["overlay"];
+        let timeline = &state["operation"]["timeline"];
+        body["applied"] = json!({
+            "revision": revision,
+            "overlay": {
+                "visible": overlay["visible"],
+                "mode": overlay["mode"],
+                "selectedPartId": overlay["selectedPartId"],
+                "activePartId": overlay["activePartId"],
+                "activeSpeakerIndex": overlay["activeSpeakerIndex"],
+                "activeSpeakerIndices": overlay["activeSpeakerIndices"],
+                "studyMaterialIndex": overlay["studyMaterialIndex"],
+                "coverDisplay": overlay["coverDisplay"],
+                "resource": overlay["resource"],
+                "video": pick(&overlay["video"], &[
+                    "url", "title", "playing", "status", "sessionId",
+                    "mediaType", "duration", "currentTime", "volume",
+                    "showTitle", "sourceId",
+                ]),
+            },
+            "timeline": pick(timeline, &[
+                "phase", "activeItemId", "expectedItemId", "anchorPartId",
+                "segmentElapsedSeconds", "activeStartedAt",
+                "pendingPartId", "pendingPrepareAt", "insertion",
+                "completedItemIds", "lastCompletedItemId",
+            ]),
+            "timer": pick(&state["timer"], &[
+                "status", "displayMode", "durationSeconds",
+                "remainingSeconds", "elapsedSeconds", "elapsedMillis",
+                "startedAt",
+            ]),
+        });
+    } else {
+        body["state"] = state.clone();
+    }
+    body
+}
+
+/// `ack:"compact"` opt-in from the request body.
+pub fn compact_ack(body: &Value) -> bool {
+    body.get("ack").and_then(Value::as_str) == Some("compact")
 }
 
 /// Coalescing window: a burst of mutations (drag, tick + action) lands
@@ -1167,6 +1291,7 @@ impl Store {
             persist_notify: Arc::new(Notify::new()),
             loaded_ok,
             published,
+            commands: std::sync::Mutex::new(std::collections::HashMap::new()),
         };
         if loaded_ok {
             tokio::spawn(persist_writer(
@@ -1245,10 +1370,64 @@ impl Store {
     /// persist. For idempotent reports (repeated playback error) where
     /// a pre-check outside the lock would race a concurrent duplicate.
     pub async fn update_if<F: FnOnce(&mut Value) -> bool>(&self, mutate: F) -> (Value, bool) {
-        let (snapshot, changed) = {
+        let outcome = self.update_command_if("", None, mutate).await;
+        (outcome.state, outcome.changed)
+    }
+
+    /// `update_if` with command idempotency: a `command_id` already
+    /// applied (retry after a timeout, double tap re-sent by the
+    /// queue) returns the current state with `duplicate: true` and
+    /// runs nothing — no second toggle/advance, no revision bump.
+    /// The check and the record happen under the state write lock,
+    /// so concurrent duplicates serialize instead of racing. A
+    /// declined mutation (validation error) does NOT burn the id:
+    /// the client may fix the request and reuse it.
+    pub async fn update_command_if<F: FnOnce(&mut Value) -> bool>(
+        &self,
+        scope: &str,
+        command_id: Option<&str>,
+        mutate: F,
+    ) -> CommandOutcome {
+        // Registry keys are scoped per endpoint: the same id sent to
+        // /api/timer and /api/action is two commands, not a duplicate
+        // of the wrong one (the ack still echoes the client's id).
+        let registry_key = command_id.map(|id| format!("{scope}:{id}"));
+        let command_id = registry_key.as_deref();
+        let (snapshot, changed, duplicate, applied_revision) = {
             let mut guard = self.state.write().await;
+            if let Some(id) = command_id {
+                let mut commands = self
+                    .commands
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                // TTL enforced on read too: an id reused after 10 min
+                // (e.g. a fixed Stream Deck key) applies again instead
+                // of being a duplicate forever until the next insert
+                // happens to prune it.
+                if commands
+                    .get(id)
+                    .is_some_and(|(_, at)| at.elapsed() >= Duration::from_secs(600))
+                {
+                    commands.remove(id);
+                }
+                if let Some((revision, _)) = commands.get(id) {
+                    let applied = *revision;
+                    return CommandOutcome {
+                        state: guard.clone(),
+                        changed: false,
+                        duplicate: true,
+                        applied_revision: applied,
+                    };
+                }
+            }
             if !mutate(&mut guard) {
-                return (guard.clone(), false);
+                let revision = guard["revision"].as_i64().unwrap_or(0);
+                return CommandOutcome {
+                    state: guard.clone(),
+                    changed: false,
+                    duplicate: false,
+                    applied_revision: revision,
+                };
             }
             // Rehearsal gate: nothing reaches the real overlay, whoever
             // wrote visible=true (action, timeline, video, auto-cover).
@@ -1258,11 +1437,37 @@ impl Store {
             }
             let revision = guard.get("revision").and_then(Value::as_i64).unwrap_or(0) + 1;
             guard["revision"] = Value::from(revision);
-            (guard.clone(), true)
+            if let Some(id) = command_id {
+                let mut commands = self
+                    .commands
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                // Bounded registry: 10 min is far beyond any retry
+                // window; cap keeps a hostile/buggy client from
+                // growing it without limit.
+                let now = std::time::Instant::now();
+                commands.retain(|_, (_, at)| now.duration_since(*at) < Duration::from_secs(600));
+                if commands.len() >= 512 {
+                    if let Some(oldest) = commands
+                        .iter()
+                        .min_by_key(|(_, (_, at))| *at)
+                        .map(|(key, _)| key.clone())
+                    {
+                        commands.remove(&oldest);
+                    }
+                }
+                commands.insert(id.to_string(), (revision, now));
+            }
+            (guard.clone(), true, false, revision)
         };
         self.publish(&snapshot, true);
         self.queue_persist(&snapshot).await;
-        (snapshot, changed)
+        CommandOutcome {
+            state: snapshot,
+            changed,
+            duplicate,
+            applied_revision,
+        }
     }
 
     /// Mutate without revision bump or persistence (video telemetry sync).
@@ -1985,6 +2190,95 @@ mod tests {
         )
         .unwrap();
         assert_eq!(on_disk["overlay"]["mode"], "timer");
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+    }
+    #[tokio::test]
+    async fn command_id_applies_once_and_ack_confirms_revision() {
+        let dir = std::env::temp_dir().join(format!("mp-store-ack-{}", std::process::id()));
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+        let store = Store::load(&dir).await;
+        let toggle = |state: &mut Value| {
+            let on = state["overlay"]["visible"] == true;
+            state["overlay"]["visible"] = json!(!on);
+            true
+        };
+        let first = store
+            .update_command_if("test", Some("cmd-test-1"), toggle)
+            .await;
+        assert!(first.changed && !first.duplicate);
+        assert_eq!(first.state["overlay"]["visible"], true);
+        // Retry with the same id: nothing runs, no revision bump.
+        let retry = store
+            .update_command_if("test", Some("cmd-test-1"), toggle)
+            .await;
+        assert!(retry.duplicate && !retry.changed);
+        assert_eq!(retry.applied_revision, first.applied_revision);
+        assert_eq!(retry.state["overlay"]["visible"], true, "toggle não volta");
+        assert_eq!(retry.state["revision"], first.state["revision"]);
+        // A declined command does not burn its id.
+        let declined = store
+            .update_command_if("test", Some("cmd-test-2"), |_| false)
+            .await;
+        assert!(!declined.changed && !declined.duplicate);
+        let applied = store
+            .update_command_if("test", Some("cmd-test-2"), toggle)
+            .await;
+        assert!(applied.changed && !applied.duplicate);
+        // Ack shapes: full keeps the frozen {ok,state}; compact swaps
+        // state for the small applied projection, same revision.
+        let full = ack_body(
+            &applied.state,
+            Some("cmd-test-2"),
+            false,
+            applied.applied_revision,
+            false,
+        );
+        assert_eq!(full["ok"], true);
+        assert_eq!(full["revision"], applied.applied_revision);
+        assert_eq!(full["commandId"], "cmd-test-2");
+        assert!(full["state"].is_object());
+        let compact = ack_body(
+            &applied.state,
+            Some("cmd-test-2"),
+            false,
+            applied.applied_revision,
+            true,
+        );
+        assert!(compact.get("state").is_none());
+        assert_eq!(compact["applied"]["revision"], applied.applied_revision);
+        assert_eq!(compact["applied"]["overlay"]["visible"], false);
+        assert!(
+            serde_json::to_string(&compact).unwrap().len()
+                < serde_json::to_string(&full).unwrap().len()
+        );
+        // Duplicate ack: body revision = current state revision,
+        // appliedRevision = the revision the command produced.
+        let dup = store
+            .update_command_if("test", Some("cmd-test-1"), toggle)
+            .await;
+        assert!(dup.duplicate);
+        let dup_ack = ack_body(
+            &dup.state,
+            Some("cmd-test-1"),
+            true,
+            dup.applied_revision,
+            true,
+        );
+        assert_eq!(dup_ack["revision"], dup.state["revision"]);
+        assert_eq!(dup_ack["appliedRevision"], first.applied_revision);
+        assert_eq!(dup_ack["applied"]["revision"], dup.state["revision"]);
+        // Same id under another scope is a different command.
+        let other = store
+            .update_command_if("other", Some("cmd-test-1"), toggle)
+            .await;
+        assert!(other.changed && !other.duplicate);
+        // Invalid ids are "no id", never an error.
+        assert_eq!(command_id(&json!({"commandId": "x"})), None);
+        assert_eq!(command_id(&json!({"commandId": "bad id!"})), None);
+        assert_eq!(
+            command_id(&json!({"commandId": "panel-abc123"})).as_deref(),
+            Some("panel-abc123")
+        );
         let _ = tokio::fs::remove_dir_all(&dir).await;
     }
 }

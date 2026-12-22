@@ -1324,7 +1324,7 @@ function undoSteps(prev) {
       steps.push({ path: "/api/action", body: { action: "part", partId: prev.activePartId || prev.selectedPartId } });
     } else if (!prev.visible && prev.activeSpeakerIndices.length) {
       steps.push({ path: "/api/action", body: { action: "hide" } });
-      prev.activeSpeakerIndices.forEach((index) => steps.push({ path: "/api/speaker", body: { action: "toggle", index } }));
+      steps.push({ path: "/api/speaker", body: { action: "set", indices: prev.activeSpeakerIndices } });
     } else {
       // Nada visível antes (vídeo não volta): só ocultar o que entrou.
       steps.push({ path: "/api/action", body: { action: "hide" } });
@@ -1343,21 +1343,45 @@ async function undoTo(prev) {
   }
   toast("Desfeito.", { ok: true, duration: 3000 });
 }
+let commandSeq = 0;
 async function executeJob(job) {
   const prev = overlaySnapshot();
   const plan = job.opts.plan ? job.opts.plan() : { body: job.body };
   if (plan.patch && state?.overlay) { Object.assign(state.overlay, plan.patch); render(); }
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), job.opts.timeoutMs || 8000);
+  // Command ack (bloco 15): operational commands get a unique
+  // commandId at send time (server applies each id once; retry
+  // cannot toggle/advance twice) + compact applied projection.
+  // Speaker edit/layout stay full-state (projection lacks them).
+  const ackable = ["/api/action", "/api/timer", "/api/speaker"].includes(job.path)
+    && !["update", "layout"].includes(plan.body?.action);
+  const body = ackable ? { ...plan.body, ack: "compact",
+    commandId: `remote-${Date.now().toString(36)}-${++commandSeq}-${Math.random().toString(36).slice(2, 8)}` }
+    : plan.body;
   try {
     const r = await fetch(job.path, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(plan.body), signal: ctl.signal
+      body: JSON.stringify(body), signal: ctl.signal
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) { const e = new Error(MobileKit.errorText(data)); e.status = r.status; throw e; }
-    const next = data.state || data;
-    if (next && typeof next === "object" && "revision" in next) apply(next);
+    if (data.applied && state && Number(data.revision) >= revision) {
+      // Confirm from the ack now; full snapshot follows over SSE at
+      // the same revision (local revision not bumped, so it renders).
+      const applied = data.applied;
+      state = { ...state,
+        overlay: { ...state.overlay, ...(applied.overlay || {}),
+          video: { ...(state.overlay?.video || {}), ...(applied.overlay?.video || {}) } },
+        operation: { ...(state.operation || {}),
+          timeline: { ...(state.operation?.timeline || {}), ...(applied.timeline || {}) } },
+        timer: { ...(state.timer || {}), ...(applied.timer || {}) } };
+      if (applied.overlay && !("coverDisplay" in applied.overlay)) delete state.overlay.coverDisplay;
+      render();
+    } else {
+      const next = data.state || data;
+      if (next && typeof next === "object" && "revision" in next) apply(next);
+    }
     navigator.vibrate?.(10);
     if (job.opts.undo && plan.label) {
       if (snapKey(overlaySnapshot()) !== snapKey(prev)) {
@@ -2059,7 +2083,13 @@ function guidedStepFor() {
     return { kind: "song", label: "Exibir mídia", item: songItem,
       sub: song ? (song.title || "Cântico " + song.number) : "Sem cântico carregado" };
   }
-  const target = program[selectedIdx()] || nextPart;
+  // While a part counts off-overlay, the selected/active part is
+  // already happening: the next is the expected step (showing it
+  // advances without waiting for the planned time to end).
+  const countingPart = phase === "running" && active?.kind === "part";
+  const expectedPart = expected?.kind === "part"
+    ? program.find((part) => part.id === expected.id) : null;
+  const target = (countingPart && expectedPart) || program[selectedIdx()] || nextPart;
   return { kind: "part", label: "Mostrar próxima parte",
     sub: target ? (target.title || "Parte") : "Nenhuma — fim do programa",
     disabled: !target };
@@ -2114,8 +2144,18 @@ async function runGuidedStep(btn) {
   } else if (step.kind === "hidePart") {
     const program = programParts();
     const idx = program.findIndex((part) => part.id === state?.overlay?.activePartId);
-    const nextItem = nextTimelineItemRemote(state?.overlay?.activePartId);
+    const insertion = state?.operation?.timeline?.insertion;
+    const hidingInsertion = insertion?.insertedItemId
+      && insertion.insertedItemId === state?.overlay?.activePartId;
+    const nextItem = hidingInsertion ? null
+      : nextTimelineItemRemote(state?.overlay?.activePartId);
     const hidden = await sendScene({ kind: "hide" }, btn);
+    if (hidden && hidingInsertion) {
+      // Back to the paused part (backend already reselected it).
+      selectedTimelineId = insertion.returnItemId || "";
+      render();
+      return;
+    }
     const next = nextItem?.kind === "part"
       ? program.find((part) => part.id === nextItem.id) || null
       : !nextItem && idx >= 0 ? program[idx + 1] : null;
@@ -2123,7 +2163,9 @@ async function runGuidedStep(btn) {
       selectedTimelineId = nextItem.id;
       render();
     }
-    if (hidden && next) {
+    if (hidden && next && state?.overlay?.selectedPartId !== next.id) {
+      // Backend already auto-selects the next part on hide; only
+      // post the select when it did not (older server / song step).
       post("/api/action", { action: "select", partId: next.id },
         { button: btn, toastLabel: true,
           plan: () => ({ body: { action: "select", partId: next.id },
@@ -2131,7 +2173,14 @@ async function runGuidedStep(btn) {
             label: "Selecionada: " + (next.title || "Parte") }) });
     }
   } else if (step.kind === "part") {
-    const target = programParts()[selectedIdx()] || programParts()[selectedIdx() + 1];
+    const tl = state?.operation?.timeline || {};
+    const items = timelineItemsRemote();
+    const activeItem = items.find((i) => i.id === tl.activeItemId);
+    const expectedItem = items.find((i) => i.id === tl.expectedItemId);
+    const target = (tl.phase === "running" && activeItem?.kind === "part"
+        && expectedItem?.kind === "part"
+        ? programParts().find((part) => part.id === expectedItem.id) : null)
+      || programParts()[selectedIdx()] || programParts()[selectedIdx() + 1];
     if (target) {
       const nextItem = nextTimelineItemRemote(target.id);
       if (nextItem) selectedTimelineId = nextItem.id;
@@ -3591,7 +3640,7 @@ function renderSpeakers(ov, activeIdx) {
             const cur = state?.overlay?.activeSpeakerIndices || [];
             const nextIdx = cur.includes(i) ? cur.filter((x) => x !== i) : [...cur, i].sort((a, b) => a - b);
             return {
-              body: { action: "toggle", index: i },
+              body: { action: "set", indices: nextIdx },
               patch: nextIdx.length ? { activeSpeakerIndices: nextIdx, visible: false } : { activeSpeakerIndices: nextIdx }
             };
           }

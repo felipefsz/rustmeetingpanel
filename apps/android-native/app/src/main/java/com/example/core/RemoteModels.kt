@@ -307,6 +307,10 @@ data class RemoteTimeline(
   val actualCompletedSeconds: Int = 0,
   val unknownSegmentCount: Int = 0,
   val pendingCoverAt: String = "",
+  // Inserção (bloco 15): parte exibida sobre segmento pausado;
+  // ocultar volta à parte de retorno, não avança.
+  val insertionReturnItemId: String = "",
+  val insertionInsertedItemId: String = "",
 )
 
 data class RemoteTimer(
@@ -698,6 +702,8 @@ data class RemoteState(
         actualCompletedSeconds = t.int("actualCompletedSeconds"),
         unknownSegmentCount = t.int("unknownSegmentCount"),
         pendingCoverAt = t.str("pendingCoverAt"),
+        insertionReturnItemId = t.optJSONObject("insertion")?.optString("returnItemId") ?: "",
+        insertionInsertedItemId = t.optJSONObject("insertion")?.optString("insertedItemId") ?: "",
         schedule =
           t.objects("schedule").mapIndexed { index, s ->
             RemoteTimelineSegment(

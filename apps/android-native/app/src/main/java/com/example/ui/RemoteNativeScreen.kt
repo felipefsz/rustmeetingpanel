@@ -81,6 +81,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -101,6 +102,8 @@ import com.example.core.RemoteResource
 import com.example.core.RemoteSession
 import com.example.core.RemoteSpeaker
 import com.example.core.RemoteState
+import com.example.core.PendingAckTracker
+import com.example.core.PostCoalescing
 import com.example.core.UpdateChannel
 import com.example.core.canShowUpdateBanner
 import com.example.core.isMeetingActiveForUpdate
@@ -118,6 +121,7 @@ import com.example.ui.remote.HomeTab
 import com.example.ui.remote.LiveClock
 import com.example.ui.remote.LowerThirdSheet
 import com.example.ui.remote.MediaTab
+import com.example.ui.remote.MiniPlayerBar
 import com.example.ui.remote.MoreTab
 import com.example.ui.remote.NativeTab
 import com.example.ui.remote.PartsTab
@@ -153,6 +157,7 @@ import com.example.update.UpdateUiState
 import com.example.ui.theme.ensureContrast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -198,6 +203,7 @@ fun RemoteNativeScreen(
   val scope = rememberCoroutineScope()
   var state by remember(host) { mutableStateOf(previewState) }
   var lastStateJson by remember(host) { mutableStateOf<JSONObject?>(null) }
+  var lastFingerprint by remember(host) { mutableStateOf<String?>(null) }
   var session by
     remember(host) {
       mutableStateOf(
@@ -313,6 +319,10 @@ fun RemoteNativeScreen(
     onDispose { if (previewState == null) LiveTimerService.stop(context) }
   }
 
+  // Relógio vivo ÚNICO (declarado cedo: o SSE reconcilia mesmo quando
+  // só o tick mudou e a tela não recompõe).
+  val liveClock = remember(host) { LiveClock() }
+
   // Revalidação de sessão/papel: entrada, reconexão, a cada 60 s e após 401/403.
   val sessionMutex = remember { Mutex() }
   suspend fun revalidateSession() {
@@ -345,6 +355,15 @@ fun RemoteNativeScreen(
     }
   }
 
+  // Coalescência/duplicata (bloco 15): geração por chave — toque novo
+  // substitui o ainda enfileirado; idêntico em <400 ms é duplicata.
+  val postGenerations = remember { mutableMapOf<String, Int>() }
+  val pendingAcks = remember { PendingAckTracker() }
+  var lastSseRevision by remember(host) { mutableLongStateOf(0L) }
+  var commandSeq by remember { mutableLongStateOf(0L) }
+  var lastPostSignature by remember { mutableStateOf<String?>(null) }
+  var lastPostAtMs by remember { mutableLongStateOf(0L) }
+
   fun post(path: String, body: JSONObject, okMsg: String? = null) {
     if (effectiveConnection == RemoteConnection.DOWN) {
       showNotice(context.str(R.string.notice_no_connection_action))
@@ -354,40 +373,91 @@ fun RemoteNativeScreen(
       showNotice(context.str(R.string.notice_view_only_device))
       return
     }
+    val nowMs = SystemClock.elapsedRealtime()
+    val signature = PostCoalescing.signature(path, body)
+    if (
+      !PostCoalescing.isRelativeAction(path, body) &&
+        PostCoalescing.isDuplicate(lastPostSignature, lastPostAtMs, signature, nowMs)
+    ) {
+      return // clique repetido: já está a caminho, não enfileira de novo
+    }
+    lastPostSignature = signature
+    lastPostAtMs = nowMs
     val prev = state?.let { overlaySnapshot(it) }
+    val prevState = state
+    // Otimista imediato: UI responde no toque, ack confirma depois.
+    if (prevState != null) {
+      state = applyLocalPreviewAction(prevState, path, body)
+    }
+    if (okMsg != null && path in setOf("/api/action", "/api/speaker")) {
+      undoPrev = prev
+      undoRevision++
+    }
+    val key = PostCoalescing.coalesceKey(path, body)
+    val generation =
+      if (key == null) 0
+      else synchronized(postGenerations) {
+        val next = (postGenerations[key] ?: 0) + 1
+        postGenerations[key] = next
+        next
+      }
+    val commandId = "mp-${SystemClock.elapsedRealtime()}-${++commandSeq}"
+    val wireBody =
+      if (path in orderedPaths) {
+        JSONObject(body.toString()).put("ack", "compact").put("commandId", commandId)
+      } else {
+        body
+      }
     pendingPosts++
     scope.launch {
+      var awaitingSse = false
       try {
         mutexFor(path).withLock {
-          if (previewState != null) {
-            state = state?.let { cur -> applyLocalPreviewAction(cur, path, body) }
-            if (okMsg != null) {
-              showNotice(okMsg)
-              if (path in setOf("/api/action", "/api/speaker")) {
-                undoPrev = prev
-                undoRevision++
-              }
-            }
+          // Substituído por toque mais novo enquanto esperava na fila:
+          // não vai pra rede (era o lag de vários cliques).
+          if (
+            key != null &&
+              synchronized(postGenerations) { postGenerations[key] } != generation
+          ) {
             return@withLock
           }
-          api.post(host, path, body)
-            .onSuccess {
-              if (okMsg != null) {
-                showNotice(okMsg)
-                if (path in setOf("/api/action", "/api/speaker")) {
-                  undoPrev = prev
-                  undoRevision++
+          if (previewState != null) {
+            if (okMsg != null) showNotice(okMsg)
+            return@withLock
+          }
+          api.post(host, path, wireBody)
+            .onSuccess { response ->
+              if (okMsg != null) showNotice(okMsg)
+              val ackRevision = response.body?.optLong("revision", 0L) ?: 0L
+              awaitingSse =
+                synchronized(pendingAcks) {
+                  pendingAcks.onAck(commandId, ackRevision, lastSseRevision)
+                }
+              if (awaitingSse) {
+                // Limpa quando o SSE alcançar a revisão do ack (abaixo)
+                // ou no timeout, se o stream cair.
+                scope.launch {
+                  delay(5_000)
+                  if (synchronized(pendingAcks) { pendingAcks.expire(commandId) }) {
+                    pendingPosts = (pendingPosts - 1).coerceAtLeast(0)
+                  }
                 }
               }
             }
             .onFailure {
+              // Rollback só se ninguém mexeu depois do otimista.
+              if (prevState != null && state?.revision == prevState.revision) {
+                state = prevState
+              }
               showNotice(it.userMessage(context, R.string.err_connection_failed))
               undoPrev = null
               if (it is RemoteApiException && it.isUnauthorized) revalidateSession()
             }
         }
       } finally {
-        pendingPosts = (pendingPosts - 1).coerceAtLeast(0)
+        if (!awaitingSse) {
+          pendingPosts = (pendingPosts - 1).coerceAtLeast(0)
+        }
       }
     }
   }
@@ -466,7 +536,17 @@ fun RemoteNativeScreen(
         delay(60_000)
       }
     }
-    api.events(host).collect { json ->
+    // Conflate: coletor lento (parse) descarta estados intermediários,
+    // só o mais novo importa — fila de SSE era lag acumulado.
+    api.events(host).conflate().collect { json ->
+      val sseRevision = json.optLong("revision", 0L)
+      if (sseRevision > lastSseRevision) {
+        lastSseRevision = sseRevision
+        val cleared = synchronized(pendingAcks) { pendingAcks.onSseRevision(sseRevision) }
+        if (cleared > 0) {
+          pendingPosts = (pendingPosts - cleared).coerceAtLeast(0)
+        }
+      }
       if (json.optString("_event") == "video") {
         // Telemetria: só copia os campos do vídeo (antes mutava o JSON
         // e reparseava o state INTEIRO na main a cada telemetria).
@@ -491,8 +571,22 @@ fun RemoteNativeScreen(
         return@collect
       }
       lastStateJson = json
-      // Parse fora da main (JSON grande a cada tick do timer = jank).
+      // Tick de 1 s do timer/timeline/mídia: só o relógio anda (o
+      // LiveClock interpola) — não parseia nem recompõe a tela toda.
+      // Parar o cronômetro muda o status, entra no fingerprint e passa.
+      val fingerprint =
+        withContext(Dispatchers.Default) { PostCoalescing.volatileFingerprint(json) }
+      // Parse fora da main. Tick (fingerprint igual) não troca o
+      // state (sem recompor a tela), mas a âncora reconcilia com o
+      // estado FRESCO: reconciliar com o state velho fazia o relógio
+      // voltar ~2 s a cada tick (serrote) e seek/adjust rodando
+      // nunca corrigia a deriva.
       val parsed = withContext(Dispatchers.Default) { RemoteState.parse(json) }
+      if (fingerprint == lastFingerprint && state != null) {
+        liveClock.reconcile(parsed)
+        return@collect
+      }
+      lastFingerprint = fingerprint
       if (parsed.revision != state?.revision || state == null) state = parsed
     }
   }
@@ -560,7 +654,6 @@ fun RemoteNativeScreen(
   // Relógio vivo ÚNICO (card/No ar/timeline/mídia na mesma fase).
   // O tick é lido só pelas folhas; esta tela não recompõe a cada 250 ms
   // (antes liveClockText recompunha a tela inteira 2×/s).
-  val liveClock = remember(host) { LiveClock() }
   LaunchedEffect(state) {
     liveClock.reconcile(state)
     if (previewState == null) {
@@ -751,16 +844,19 @@ fun RemoteNativeScreen(
             }
           }
 
-          val showNoAir =
-            currentState != null && !pairing && error == null &&
-              (isTablet || (tab != NativeTab.MEDIA && tab != NativeTab.PARTS))
+          // Miniplayer/No ar em TODAS as abas quando ativo (bloco 15).
+          val showNoAir = currentState != null && !pairing && error == null
+          val showMiniPlayer = showNoAir && currentState?.let { mediaOnAir(it) } == true
           // Barras flutuam SOBRE o conteúdo (transparência real): o
           // conteúdo rola atrás e ganha respiro no fim via bottomPadding.
+          val fontExtra =
+            ((LocalDensity.current.fontScale - 1f).coerceAtLeast(0f) * 72f).dp
           val barsInset =
             when {
-              isTablet -> if (showNoAir) 96.dp else 16.dp
-              showNoAir -> 176.dp
-              else -> 104.dp
+              isTablet -> if (showNoAir) 104.dp + fontExtra else 16.dp
+              showMiniPlayer -> 196.dp + fontExtra
+              showNoAir -> 176.dp + fontExtra
+              else -> 104.dp + fontExtra
             }
           Column(
             Modifier.weight(1f).fillMaxSize().statusBarsPadding().imePadding()
@@ -787,35 +883,29 @@ fun RemoteNativeScreen(
               },
             )
 
-            if (!compactHeight) {
+            run {
               FlowRow(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
               ) {
-                val connLabel =
-                  when (effectiveConnection) {
-                    RemoteConnection.LIVE -> context.str(R.string.seal_live)
-                    RemoteConnection.POLLING -> context.str(R.string.seal_updating)
-                    RemoteConnection.DOWN -> context.str(R.string.seal_no_connection)
-                    RemoteConnection.CONNECTING -> context.str(R.string.seal_connecting)
-                  }
-                Seal(connLabel, effectiveConnection != RemoteConnection.DOWN)
-                if (session != null) {
-                  Seal(
-                    if (canOperate) context.str(R.string.seal_operate)
-                    else context.str(R.string.seal_view_only),
-                    canOperate,
-                  )
+                // Sem selos Atualizando/Operação/Enviando (bloco 15):
+                // só conexão problemática, somente-leitura, prévia/ensaio.
+                when (effectiveConnection) {
+                  RemoteConnection.DOWN ->
+                    Seal(context.str(R.string.seal_no_connection), false)
+                  RemoteConnection.CONNECTING ->
+                    Seal(context.str(R.string.seal_connecting), false)
+                  else -> Unit
                 }
-                if (previewState != null) {
+                if (session != null && !canOperate) {
+                  Seal(context.str(R.string.seal_view_only), false)
+                }
+                if (previewState != null && !compactHeight) {
                   Seal(context.str(R.string.seal_preview_mode), false)
                 }
-                if (currentState?.rehearsal == true) {
+                if (currentState?.rehearsal == true && !compactHeight) {
                   Seal(context.str(R.string.seal_rehearsal), false)
-                }
-                if (pendingPosts > 0) {
-                  Seal(stringResource(R.string.pending_sending), true)
                 }
               }
             }
@@ -943,28 +1033,10 @@ fun RemoteNativeScreen(
                   }
 
                 else -> {
-                  AnimatedContent(
-                    targetState = tab,
-                    transitionSpec = {
-                      if (reduceMotion) {
-                        fadeIn(tween(QUICK, easing = Ease))
-                          .togetherWith(fadeOut(tween(QUICK, easing = Ease)))
-                      } else {
-                        val forward = targetState.ordinal >= initialState.ordinal
-                        (fadeIn(tween(STANDARD, easing = Ease)) +
-                          slideInHorizontally(tween(STANDARD, easing = Ease)) { w ->
-                            if (forward) w / 10 else -w / 10
-                          })
-                          .togetherWith(
-                            fadeOut(tween(QUICK, easing = Ease)) +
-                              slideOutHorizontally(tween(QUICK, easing = Ease)) { w ->
-                                if (forward) -w / 14 else w / 14
-                              }
-                          )
-                      }
-                    },
-                    label = "tab",
-                  ) { current ->
+                  // Troca de aba instantânea: AnimatedContent mantinha
+                  // duas abas pesadas compostas = lag nos cliques da nav.
+                  run {
+                    val current = tab
                     when (current) {
                       NativeTab.HOME ->
                         HomeTab(
@@ -1027,6 +1099,7 @@ fun RemoteNativeScreen(
                           onUndo = ::performUndo,
                           onNotice = ::showNotice,
                           operatePost = ::operatePost,
+                          reduceTransparency = reduceTransparency,
                           post = ::post,
                         )
 
@@ -1128,47 +1201,64 @@ fun RemoteNativeScreen(
               Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             ) {
             if (showNoAir && currentState != null) {
-              PersistentNoAirBar(
-                state = currentState,
-                canOperate = canOperate,
-                clock = liveClock,
-                canUndo = undoPrev != null,
-                reduceTransparency = reduceTransparency,
-                onTogglePause = {
-                  if (mediaOnAir(currentState)) {
-                    val v = currentState.overlay.video
-                    post(
-                      "/api/video",
-                      JSONObject().putAll(
-                        "action" to if (v.playing) "pause" else "resume",
-                        "sessionId" to v.sessionId,
-                      ),
-                      null,
-                    )
-                  } else {
-                    val running = currentState.timer.isRunning
-                    post(
-                      "/api/timer",
-                      JSONObject().put("action", if (running) "pause" else "start"),
-                      null,
-                    )
-                  }
-                },
-                onHideLive = {
-                  if (mediaOnAir(currentState)) {
-                    confirmHideLiveMedia = true
-                  } else {
-                    post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
-                  }
-                },
-                onUndo = ::performUndo,
-                modifier = Modifier
+              val barModifier =
+                Modifier
                   .padding(horizontal = 12.dp)
                   .padding(top = 6.dp, bottom = if (isTablet) 12.dp else 2.dp)
                   .then(if (isTablet) Modifier.navigationBarsPadding() else Modifier)
                   .widthIn(max = 560.dp)
-                  .align(Alignment.CenterHorizontally),
-              )
+                  .align(Alignment.CenterHorizontally)
+              val togglePause = {
+                if (mediaOnAir(currentState)) {
+                  val v = currentState.overlay.video
+                  post(
+                    "/api/video",
+                    JSONObject().putAll(
+                      "action" to if (v.playing) "pause" else "resume",
+                      "sessionId" to v.sessionId,
+                    ),
+                    null,
+                  )
+                } else {
+                  val running = currentState.timer.isRunning
+                  post(
+                    "/api/timer",
+                    JSONObject().put("action", if (running) "pause" else "start"),
+                    null,
+                  )
+                }
+              }
+              val hideLive = {
+                if (mediaOnAir(currentState)) {
+                  confirmHideLiveMedia = true
+                } else {
+                  post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
+                }
+              }
+              if (showMiniPlayer) {
+                MiniPlayerBar(
+                  s = currentState,
+                  host = host,
+                  canOperate = canOperate,
+                  clock = liveClock,
+                  reduceTransparency = reduceTransparency,
+                  onTogglePause = togglePause,
+                  onHideLive = hideLive,
+                  modifier = barModifier,
+                )
+              } else {
+                PersistentNoAirBar(
+                  state = currentState,
+                  canOperate = canOperate,
+                  clock = liveClock,
+                  canUndo = undoPrev != null,
+                  reduceTransparency = reduceTransparency,
+                  onTogglePause = togglePause,
+                  onHideLive = hideLive,
+                  onUndo = ::performUndo,
+                  modifier = barModifier,
+                )
+              }
             }
 
             if (!isTablet) {
@@ -1235,7 +1325,7 @@ fun RemoteNativeScreen(
           val connLabel =
             when (effectiveConnection) {
               RemoteConnection.LIVE -> context.str(R.string.seal_live)
-              RemoteConnection.POLLING -> context.str(R.string.seal_updating)
+              RemoteConnection.POLLING -> context.str(R.string.seal_live)
               RemoteConnection.DOWN -> context.str(R.string.seal_no_connection)
               RemoteConnection.CONNECTING -> context.str(R.string.seal_connecting)
             }

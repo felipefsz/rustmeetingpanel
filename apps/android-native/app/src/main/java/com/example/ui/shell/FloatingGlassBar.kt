@@ -85,7 +85,7 @@ fun FloatingGlassBar(
     animateFloatAsState(
       targetValue = selectedIndex.toFloat(),
       animationSpec =
-        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
       label = "shellIndicator",
     )
 
@@ -94,8 +94,8 @@ fun FloatingGlassBar(
     shape = RoundedCornerShape(999.dp),
     color = containerColor,
     contentColor = MaterialTheme.colorScheme.onSurface,
-    border = androidx.compose.foundation.BorderStroke(1.dp, ext.hairline),
-    shadowElevation = 3.dp,
+    border = glassBorder(),
+    shadowElevation = 6.dp,
   ) {
     // Altura intrínseca com mínimo 64: fonte grande cresce a barra sem
     // cortar o rótulo nem expandir pra tela toda (fillMaxHeight interno).
@@ -206,8 +206,8 @@ fun MediaLowerSegmented(
     modifier = modifier.consumeTouches().testTag("media_lower_segmented"),
     shape = RoundedCornerShape(999.dp),
     color = glassSurfaceColor(reduceTransparency),
-    border = androidx.compose.foundation.BorderStroke(1.dp, ext.hairline),
-    shadowElevation = 3.dp,
+    border = glassBorder(),
+    shadowElevation = 6.dp,
   ) {
     Row(modifier = Modifier.padding(4.dp).selectableGroup()) {
       listOf(

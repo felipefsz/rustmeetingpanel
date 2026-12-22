@@ -172,15 +172,16 @@ class ParityLogicTest {
     val steps = undoSteps(prev, cur)
     assertEquals(1, steps.size)
     assertEquals("cover", steps[0].body.optString("action"))
-    // Lower anterior: hide + toggle de cada índice; seleção volta junto.
+    // Lower anterior: hide + set absoluto único; seleção volta junto.
     val prevLt = overlaySnapshot(
       state("""{"phase":"idle","schedule":[]}""", "{}",
         """{"visible":false,"mode":"","selectedPartId":"part-1","activeSpeakerIndices":[0,2]}"""))
     val stepsLt = undoSteps(prevLt, cur)
     assertEquals(
-      listOf("hide", "toggle", "toggle", "select"),
+      listOf("hide", "set", "select"),
       stepsLt.map { it.body.optString("action") },
     )
+    assertEquals("[0,2]", stepsLt[1].body.optJSONArray("indices").toString())
     assertTrue(undoSteps(cur, cur).isEmpty())
   }
 

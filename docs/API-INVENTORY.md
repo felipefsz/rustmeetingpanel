@@ -103,6 +103,29 @@ superfície documentada do Stream Deck.
 | POST | `/api/import-playlist/commit` | `Commit-JwlPlaylistImport` (Playlist.ps1) + `Update-MediaLibrary` | 5 |
 | GET | `/api/preflight` | `Get-PreflightReport` (Operation.ps1) | 6 |
 
+Ack de comando (bloco 15, aditivo — contrato congelado intacto):
+`POST /api/action|/api/timer|/api/speaker` aceitam `commandId` no
+corpo ou header `Idempotency-Key` (token 8–64 `[A-Za-z0-9_-]`); cada
+id aplica **uma vez** (registro em memória, TTL 10 min, teto 512,
+checagem+registro sob o lock do estado — retry após timeout não
+alterna/avança duas vezes; comando recusado por validação não queima
+o id; registro escopado por rota — mesmo id em `/api/timer` e
+`/api/action` são comandos distintos). Resposta ganha `revision`
+(a do estado/projeção devolvido — num duplicado, a atual),
+`appliedRevision` (a que o comando produziu), `commandId` e
+`duplicate` no topo, mantendo `{ok,state}`.
+Com `ack:"compact"` a resposta troca `state` por `applied`
+(overlay/timeline/timer aplicados + revision, ~0,9 KB contra o estado
+inteiro); o snapshot completo segue pelo SSE `/api/events` na mesma
+revision — ack em 2 camadas HTTP+SSE, sem WebSocket (decisão bloco
+15: WS traria dependência/superfície nova sem ganho local mensurável;
+SSE já entrega revision monotônica com coalescência). Clientes devem
+mandar set-state absoluto (ex.: speaker `set` com índices) em vez de
+toggle relativo sempre que o alvo é conhecido. Speaker
+`update|layout` responde sempre full (projeção não cobre
+speakers/settings). `/api/video` fica fora da deduplicação: telemetria
+do overlay é repetida por desenho e já tem ack pequeno próprio.
+
 Erros: exceção vira 400 `{ok,error,errorCode}` (em `/api/video` ganha
 `code`/`field`/`sourceId`); rota conhecida com método errado = 405
 `methodNotAllowed` + `allowedMethods`; `/api/*` desconhecida = 404 JSON.

@@ -125,7 +125,7 @@ internal fun HomeTab(
     contentPadding = PaddingValues(bottom = bottomPadding),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    item {
+    item(key = "k1") {
       androidx.compose.material3.Surface(
         shape = RoundedCornerShape(PanelRadius.card),
         color = MaterialTheme.colorScheme.surface,
@@ -185,10 +185,10 @@ internal fun HomeTab(
       }
     }
     if (meetingIsWeekend(s)) {
-      item { OpeningSongRow(s, onOpenSong) }
+      item(key = "k2") { OpeningSongRow(s, onOpenSong) }
     }
     if (canOperate) {
-      item {
+      item(key = "k3") {
         GuidedActionButton(
           s = s,
           clock = clock,
@@ -200,9 +200,12 @@ internal fun HomeTab(
           post = post,
         )
       }
-      item { NextCueButton(s, pendingPosts, post) }
-      item { SectionTitle(context.str(R.string.home_quick_actions)) }
-      item {
+      item(key = "k4") { NextCueButton(s, pendingPosts, post) }
+      item(key = "k5") {
+        CollapsibleCategory(
+          title = context.str(R.string.home_quick_actions),
+          testTag = "home_quick_actions_category",
+        ) {
         val coverMode = ov.coverDisplay.ifBlank { s.settings.coverDisplayMode }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           listOf(
@@ -228,8 +231,6 @@ internal fun HomeTab(
             )
           }
         }
-      }
-      item {
         Row(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalAlignment = Alignment.CenterVertically,
@@ -287,9 +288,10 @@ internal fun HomeTab(
             modifier = Modifier.weight(1.0f),
           )
         }
+        }
       }
     } else {
-      item {
+      item(key = "k6") {
         Card(
           shape = RoundedCornerShape(PanelRadius.card),
           colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -300,9 +302,23 @@ internal fun HomeTab(
         }
       }
     }
-    item { TimerCard(s, canOperate, post, calendarJson, scheduledZeroAtMs, onSchedule, clock) }
-    item { QuickLowerThirdStrip(s, canOperate, post, onOpenSheet = onOpenLowerSheet, onNotice = onNotice) }
-    item {
+    item(key = "k7") {
+      CollapsibleCategory(
+        title = context.str(R.string.home_timer_card),
+        testTag = "home_timer_category",
+      ) {
+        TimerCard(s, canOperate, post, calendarJson, scheduledZeroAtMs, onSchedule, clock)
+      }
+    }
+    item(key = "k8") {
+      CollapsibleCategory(
+        title = context.str(R.string.lt_section),
+        testTag = "home_lower_category",
+      ) {
+        QuickLowerThirdStrip(s, canOperate, post, onOpenSheet = onOpenLowerSheet, onNotice = onNotice)
+      }
+    }
+    item(key = "k9") {
       OutlinedButton(
         onClick = { goTab(NativeTab.TIMELINE) },
         shape = RoundedCornerShape(PanelRadius.button),
@@ -327,42 +343,9 @@ internal fun TimerCard(
   val haptics = LocalHapticFeedback.current
   val t = s.timer
   var confirmReset by remember { mutableStateOf(false) }
-  // Âncora ÚNICA da tela (LiveClock): mesma fase do card, barra No ar,
-  // timeline e comentários — antes cada um ancorava na montagem e os
-  // segundos viravam fora de sincronia. Ler o tick recompõe só o card.
-  val elapsedSec = clock.timerExtraSeconds(t)
-  val elapsedMs = clock.timerElapsedMs(t)
-
+  // Fatia timer/progresso: só a folha TimerReadoutSlice lê o tick
+  // (4×/s); controles/presets do card não recompõem com o relógio.
   val caps = remember(t.displayMode) { timerModeCapabilities(t.displayMode) }
-
-  val shown =
-    when {
-      caps.isClock -> {
-        val now = Calendar.getInstance()
-        "%02d:%02d:%02d".format(
-          now.get(Calendar.HOUR_OF_DAY),
-          now.get(Calendar.MINUTE),
-          now.get(Calendar.SECOND),
-        )
-      }
-      caps.isStopwatch -> fmt((elapsedMs / 1000L).toInt())
-      else ->
-        fmt(
-          ((t.durationSeconds * 1000L - elapsedMs) / 1000L).toInt().coerceAtLeast(0)
-            .let { if (t.durationSeconds > 0) it else t.remainingSeconds }
-        )
-    }
-
-  val cardOvertime = timerOvertimeSeconds(t, elapsedSec) > 0
-  var wasOvertime by remember(t.durationSeconds, t.displayMode) { mutableStateOf(cardOvertime) }
-  LaunchedEffect(cardOvertime) {
-    if (cardOvertime && !wasOvertime) {
-      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-      delay(140)
-      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-    }
-    wasOvertime = cardOvertime
-  }
   Card(
     shape = RoundedCornerShape(PanelRadius.card),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -375,7 +358,7 @@ internal fun TimerCard(
         Modifier
           .fillMaxWidth()
           .height(2.5.dp)
-          .background(if (cardOvertime) ext.wine else ext.treasures)
+          .background(ext.treasures)
       )
       Column(
         Modifier.fillMaxWidth().padding(16.dp),
@@ -392,56 +375,7 @@ internal fun TimerCard(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontWeight = FontWeight.Bold,
       )
-      val overtime = timerOvertimeSeconds(t, elapsedSec)
-      Text(
-        shown,
-        fontSize = if (caps.isClock) 48.sp else 58.sp,
-        lineHeight = if (caps.isClock) 54.sp else 62.sp,
-        letterSpacing = (-1.6).sp,
-        fontWeight = FontWeight.Bold,
-        fontFamily = DisplayFontFamily,
-        style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
-        color = if (overtime > 0) ext.wine else MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.testTag("timer_readout"),
-      )
-      if (caps.isClock) {
-        Text(
-          stringResource(R.string.timer_clock_hint),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          textAlign = TextAlign.Center,
-        )
-      } else if (caps.isStopwatch && t.durationSeconds > 0) {
-        Text(
-          stringResource(R.string.timer_target_duration, fmt(t.durationSeconds)),
-          style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          textAlign = TextAlign.Center,
-          modifier = Modifier.testTag("stopwatch_target_label"),
-        )
-      }
-      if (overtime > 0) {
-        Text(
-          stringResource(R.string.timer_overtime, fmt(overtime)),
-          color = ext.wine,
-          fontWeight = FontWeight.Bold,
-          style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-        )
-      }
-      if (caps.showProgress && t.durationSeconds > 0) {
-        val currentElapsed =
-          t.durationSeconds - (t.remainingSeconds - if (t.isRunning) elapsedSec else 0)
-        val frac = (currentElapsed.toFloat() / t.durationSeconds).coerceIn(0f, 1f)
-        LinearProgressIndicator(
-          progress = { frac },
-          modifier = Modifier.fillMaxWidth().height(7.dp),
-          color = if (overtime > 0) ext.wine else ext.tealAccent,
-          trackColor = (if (overtime > 0) ext.wine else ext.tealAccent).copy(alpha = 0.14f),
-          strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
-          gapSize = 0.dp,
-          drawStopIndicator = {},
-        )
-      }
+      TimerReadoutSlice(s, clock, caps)
 
       if (canOperate) {
         val timerOnAir = s.overlay.visible && s.overlay.mode == "timer"
@@ -753,5 +687,97 @@ private fun SceneTileButton(
         }
       }
     }
+  }
+}
+
+/** Folha do relógio: única parte do TimerCard que lê o tick. */
+@Composable
+private fun TimerReadoutSlice(
+  s: RemoteState,
+  clock: LiveClock,
+  caps: com.example.core.TimerModeCapabilities,
+) {
+  val ext = LocalMeetingPanelColors.current
+  val haptics = LocalHapticFeedback.current
+  val t = s.timer
+  val elapsedSec = clock.timerExtraSeconds(t)
+  val elapsedMs = clock.timerElapsedMs(t)
+  val shown =
+    when {
+      caps.isClock -> {
+        val now = Calendar.getInstance()
+        "%02d:%02d:%02d".format(
+          now.get(Calendar.HOUR_OF_DAY),
+          now.get(Calendar.MINUTE),
+          now.get(Calendar.SECOND),
+        )
+      }
+      caps.isStopwatch -> fmt((elapsedMs / 1000L).toInt())
+      else ->
+        fmt(
+          ((t.durationSeconds * 1000L - elapsedMs) / 1000L).toInt().coerceAtLeast(0)
+            .let { if (t.durationSeconds > 0) it else t.remainingSeconds }
+        )
+    }
+  val overtime = timerOvertimeSeconds(t, elapsedSec)
+  var wasOvertime by remember(t.durationSeconds, t.displayMode) {
+    mutableStateOf(overtime > 0)
+  }
+  LaunchedEffect(overtime > 0) {
+    if (overtime > 0 && !wasOvertime) {
+      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+      delay(140)
+      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+    wasOvertime = overtime > 0
+  }
+  Text(
+    shown,
+    fontSize = if (caps.isClock) 48.sp else 58.sp,
+    lineHeight = if (caps.isClock) 54.sp else 62.sp,
+    letterSpacing = (-1.6).sp,
+    fontWeight = FontWeight.Bold,
+    fontFamily = DisplayFontFamily,
+    style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
+    color = if (overtime > 0) ext.wine else MaterialTheme.colorScheme.onSurface,
+    modifier = Modifier.testTag("timer_readout"),
+  )
+  if (caps.isClock) {
+    Text(
+      stringResource(R.string.timer_clock_hint),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      textAlign = TextAlign.Center,
+    )
+  } else if (caps.isStopwatch && t.durationSeconds > 0) {
+    Text(
+      stringResource(R.string.timer_target_duration, fmt(t.durationSeconds)),
+      style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      textAlign = TextAlign.Center,
+      modifier = Modifier.testTag("stopwatch_target_label"),
+    )
+  }
+  if (overtime > 0) {
+    Text(
+      stringResource(R.string.timer_overtime, fmt(overtime)),
+      color = ext.wine,
+      fontWeight = FontWeight.Bold,
+      style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+    )
+  }
+  if (caps.showProgress && t.durationSeconds > 0) {
+    val currentElapsed =
+      t.durationSeconds - (t.remainingSeconds - if (t.isRunning) elapsedSec else 0)
+    val frac = (currentElapsed.toFloat() / t.durationSeconds).coerceIn(0f, 1f)
+    LinearProgressIndicator(
+      progress = { frac },
+      modifier = Modifier.fillMaxWidth().height(7.dp),
+      color = if (overtime > 0) ext.wine else ext.tealAccent,
+      trackColor = (if (overtime > 0) ext.wine else ext.tealAccent).copy(alpha = 0.14f),
+      strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
+      gapSize = 0.dp,
+      drawStopIndicator = {},
+    )
   }
 }

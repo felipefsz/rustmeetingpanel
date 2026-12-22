@@ -34,8 +34,15 @@ class MonotonicAnchor {
     neverBackwards: Boolean = false,
   ) {
     if (!initialized || newKey != key || isRunning != running || !isRunning) {
+      // Parar (painel ou app): congela no valor interpolado local quando
+      // o servidor manda só segundos inteiros truncados — antes o
+      // cronômetro voltava até ~1 s ao parar e dessincronizava do
+      // painel. Divergência grande = servidor manda (seek/reset).
+      val freezeAtPredicted =
+        initialized && newKey == key && running && !isRunning &&
+          abs(serverValueMs - valueMs(nowMs)) <= toleranceMs
       key = newKey
-      baseMs = serverValueMs
+      baseMs = if (freezeAtPredicted) valueMs(nowMs) else serverValueMs
       anchorMs = nowMs
       running = isRunning
       initialized = true

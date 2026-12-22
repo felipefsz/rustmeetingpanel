@@ -80,6 +80,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,6 +91,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -111,6 +113,7 @@ import com.example.R
 import com.example.core.UpdateChannel
 import com.example.system.BiometricGate
 import com.example.system.SalaoTileService
+import com.example.ui.remote.CollapsibleCategory
 import com.example.ui.shell.glassBorder
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.PanelMotion
@@ -367,7 +370,7 @@ fun ConnectionScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeSettingsSheet(
+internal fun HomeSettingsSheet(
   uiState: MainUiState,
   biometricSupported: Boolean,
   biometricUnavailableShown: Boolean,
@@ -389,6 +392,7 @@ private fun HomeSettingsSheet(
   onDismiss: () -> Unit,
 ) {
   val ext = LocalMeetingPanelColors.current
+  val context = LocalContext.current
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -396,6 +400,12 @@ private fun HomeSettingsSheet(
     containerColor = MaterialTheme.colorScheme.background,
     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
   ) {
+    // Sheet é outra janela: sem re-prover, stringResource volta ao
+    // idioma do sistema (configurações inicial em PT com app em EN).
+    CompositionLocalProvider(
+      LocalContext provides context,
+      LocalConfiguration provides context.resources.configuration,
+    ) {
     Column(
       modifier =
         Modifier
@@ -412,17 +422,19 @@ private fun HomeSettingsSheet(
         color = MaterialTheme.colorScheme.onBackground,
       )
 
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-          text = stringResource(R.string.settings_section_language).uppercase(),
-          style = MaterialTheme.typography.labelSmall,
-          color = ext.muted,
-          modifier = Modifier.padding(start = 4.dp),
-        )
+      CollapsibleCategory(
+        title = stringResource(R.string.settings_section_language),
+        testTag = "home_settings_category_language",
+      ) {
         LanguageSelector(languageChoice, onSelectLanguage)
       }
 
       if (updateState != null) {
+        CollapsibleCategory(
+          title = stringResource(R.string.update_section_title),
+          testTag = "home_settings_category_update",
+          initiallyExpanded = false,
+        ) {
         UpdateSection(
           state = updateState,
           onRefreshInstallPermission = onRefreshInstallPermission,
@@ -432,8 +444,14 @@ private fun HomeSettingsSheet(
           onOpenOffer = onOpenUpdateOffer,
           modifier = Modifier.testTag("home_settings_update_section"),
         )
+        }
       }
 
+      CollapsibleCategory(
+        title = stringResource(R.string.settings_section_security),
+        testTag = "home_settings_category_security",
+        initiallyExpanded = false,
+      ) {
       SecurityAndSystemCard(
         biometricLockEnabled = uiState.biometricLockEnabled,
         biometricSupported = biometricSupported,
@@ -443,16 +461,27 @@ private fun HomeSettingsSheet(
         onToggleBiometricLock = onToggleBiometricLock,
         onPinQuickTileClick = onPinQuickTileClick,
       )
+      RolesAndSecurityCard()
+      }
 
+      CollapsibleCategory(
+        title = stringResource(R.string.settings_section_diagnostics),
+        testTag = "home_settings_category_diagnostics",
+        initiallyExpanded = false,
+      ) {
       ConnectionTestCard(
         state = uiState.connectionTest,
         enabled = !uiState.isConnecting,
         onRunTest = onRunConnectionTestClick,
         onScanQrClick = onScanQrClick,
       )
+      }
 
-      RolesAndSecurityCard()
-
+      CollapsibleCategory(
+        title = stringResource(R.string.settings_section_help),
+        testTag = "home_settings_category_help",
+        initiallyExpanded = false,
+      ) {
       OutlinedButton(
         onClick = onHelpClick,
         shape = RoundedCornerShape(PanelRadius.button),
@@ -481,6 +510,8 @@ private fun HomeSettingsSheet(
           style = MaterialTheme.typography.labelLarge,
         )
       }
+      }
+    }
     }
   }
 }

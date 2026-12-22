@@ -194,6 +194,8 @@ class ParityUiTest {
     rule.onNodeWithTag("more_open_settings_button").performClick()
     rule.waitForIdle()
     rule.onNodeWithTag("remote_settings_theme_dark").assertIsDisplayed()
+    rule.onNodeWithTag("settings_category_panel").performScrollTo().performClick()
+    rule.mainClock.advanceTimeBy(500); rule.waitForIdle()
     rule.onNodeWithTag("settings_panel_live_section").performScrollTo().assertIsDisplayed()
     rule.onNodeWithTag("settings_auto_cover_minus").performScrollTo().assertIsDisplayed()
     rule.onNodeWithTag("settings_qr_panel_switch").performScrollTo().assertIsDisplayed()

@@ -4303,11 +4303,9 @@ function renderOperationUi() {
 
 async function sendOperationAction(action, extra = {}) {
     const task = enqueuePresentation(async () => {
-        const payload = await request("/api/action", { method: "POST", body: JSON.stringify({ action, ...extra }) });
-        if (!isStateObject(payload?.state)) throw new Error(uiText("invalidServerResponse", "O servidor enviou uma resposta inválida. Tente novamente."));
-        const nextState = requireStatePayload(payload);
-        renderState(nextState);
-        return nextState;
+        const payload = await request("/api/action", { method: "POST", body: JSON.stringify(commandBody({ action, ...extra })) });
+        if (!isStateObject(payload?.state) && !payload?.applied) throw new Error(uiText("invalidServerResponse", "O servidor enviou uma resposta inválida. Tente novamente."));
+        return renderCommandAck(payload);
     });
     try {
         return await task;
@@ -4676,12 +4674,7 @@ function nextTimelineStep() {
     }
     // Part on air already returned above; here nothing of the part
     // scene is on the overlay.
-    const nextPartItem = [items.find((item) => item.id === activeId),
-        items.find((item) => item.id === expectedId)]
-        .find((item) => item?.kind === "part")
-        || items.slice(Math.max(items.findIndex((item) => item.id === activeId),
-            items.findIndex((item) => item.id === expectedId)) + 1)
-            .find((item) => item.kind === "part");
+    const nextPartItem = timelineNextPartItem(items, timeline);
     return { label: uiText("timelineShowNextPart", "Mostrar próxima parte"),
         advance: true, advanceTitle: nextPartItem?.title || "",
         run: showTimelineNextPart };
@@ -4730,15 +4723,26 @@ function runNextTimelineStep() {
 // ready part, expected part, or first part after the active/expected
 // segment) — never the stale selected part. After the middle song
 // that is the study, not the talk again (which cycled back to the song).
+// The part "Mostrar próxima parte" airs: while a segment is
+// counting off-overlay (phase running/media) the ACTIVE part is
+// the one already happening, so the next is the expected step —
+// showing it advances without waiting for the planned time. When
+// a part is merely prepared (ready/waiting) it is the active one.
+function timelineNextPartItem(items, timeline) {
+    const active = items.find((item) => item.id === timeline.activeItemId);
+    const expected = items.find((item) => item.id === timeline.expectedItemId);
+    const counting = ["running", "media"].includes(String(timeline.phase || ""));
+    const ordered = counting ? [expected, active] : [active, expected];
+    return ordered.find((item) => item?.kind === "part" && item.part)
+        || items.slice(Math.max(items.findIndex((item) => item.id === timeline.activeItemId),
+            items.findIndex((item) => item.id === timeline.expectedItemId)) + 1)
+            .find((item) => item.kind === "part" && item.part)
+        || null;
+}
+
 async function showTimelineNextPart() {
     const timeline = state?.operation?.timeline || {};
-    const items = timelineItems();
-    const activeIndex = items.findIndex((item) => item.id === timeline.activeItemId);
-    const expectedIndex = items.findIndex((item) => item.id === timeline.expectedItemId);
-    const target = [items[activeIndex], items[expectedIndex]]
-        .find((item) => item?.kind === "part" && item.part)
-        || items.slice(Math.max(activeIndex, expectedIndex) + 1)
-            .find((item) => item.kind === "part" && item.part);
+    const target = timelineNextPartItem(timelineItems(), timeline);
     if (target?.part) selectProgramPart(target.part);
     await togglePresentation("part");
 }
@@ -6369,6 +6373,42 @@ function requireStatePayload(payload) {
     return payload.state;
 }
 
+// Command ack (bloco 15): operational commands carry a unique
+// commandId (server applies each id once — a retry after timeout
+// cannot toggle/advance twice) and ask for the compact ack: the
+// applied overlay/timeline/timer projection + revision, instead of
+// the whole state. The full snapshot still arrives over SSE at the
+// same revision; merging the ack confirms the click immediately
+// without waiting for it, and keeping the old local revision lets
+// that SSE frame render in full when it lands.
+let commandSeq = 0;
+function commandBody(body) {
+    commandSeq += 1;
+    return { ...body, ack: "compact",
+        commandId: `panel-${Date.now().toString(36)}-${commandSeq}-${Math.random().toString(36).slice(2, 8)}` };
+}
+function renderCommandAck(payload) {
+    if (isStateObject(payload?.state)) {
+        renderState(payload.state);
+        return state;
+    }
+    const applied = payload?.applied;
+    if (!applied || !state) return state;
+    const revision = Number(payload.revision);
+    if (Number.isFinite(revision) && revision < lastKnownRevision) return state;
+    const overlay = { ...state.overlay, ...(applied.overlay || {}) };
+    if (applied.overlay && !("coverDisplay" in applied.overlay)) delete overlay.coverDisplay;
+    if (applied.overlay?.video) {
+        overlay.video = { ...(state.overlay?.video || {}), ...applied.overlay.video };
+    }
+    const merged = { ...state, overlay,
+        operation: { ...(state.operation || {}),
+            timeline: { ...(state.operation?.timeline || {}), ...(applied.timeline || {}) } },
+        timer: { ...(state.timer || {}), ...(applied.timer || {}) } };
+    renderState(merged);
+    return state;
+}
+
 async function loadProjectNotice() {
     try {
         const response = await fetch("/project-notice.txt", { cache: "no-store" });
@@ -6676,22 +6716,28 @@ async function sendOutputActionNow(action, extra = {}) {
     const hidingPartId = action === "hide" && state?.overlay?.visible
         && state.overlay.mode === "part"
         ? String(state.overlay.activePartId || state.overlay.selectedPartId || "") : "";
+    const hidingInsertion = Boolean(hidingPartId
+        && state?.operation?.timeline?.insertion?.insertedItemId === hidingPartId);
     try {
-        // Stopping the video is part of the queued action: doing it
-        // before enqueueing would let a later click overtake this one.
-        if (state?.overlay?.video?.url) {
-            await videoActionNow("stop");
-        }
+        // No separate video-stop round trip first: the server stops
+        // the video atomically inside the same command/revision
+        // (speaker-set only when a card enters the air), so one
+        // request + one SSE frame confirms the click.
         const endpoint = action === "speaker-set" ? "/api/speaker" : "/api/action";
         const requestAction = action === "speaker-set" ? "set" : action;
-        const payload = await request(endpoint, { method: "POST", body: JSON.stringify({ action: requestAction, ...extra }) });
-        const nextState = requireStatePayload(payload);
-        renderState(nextState);
+        const payload = await request(endpoint, { method: "POST", body: JSON.stringify(commandBody({ action: requestAction, ...extra })) });
+        const nextState = renderCommandAck(payload);
         if (action === "part") {
-            autoSelectNextAfterPartShown(extra.partId
-                || nextState.overlay?.activePartId || nextState.overlay?.selectedPartId);
+            // An inserted part does not pre-select its successor:
+            // hiding it returns to the paused segment.
+            if (nextState?.operation?.timeline?.insertion?.insertedItemId
+                !== (extra.partId || nextState.overlay?.activePartId)) {
+                autoSelectNextAfterPartShown(extra.partId
+                    || nextState.overlay?.activePartId || nextState.overlay?.selectedPartId);
+            }
         } else if (hidingPartId) {
-            autoSelectNextAfterPartHidden(hidingPartId);
+            if (hidingInsertion) preselectTimelineItem("");
+            else autoSelectNextAfterPartHidden(hidingPartId);
         }
         return nextState;
     }
@@ -6900,8 +6946,14 @@ function toggleSpeaker(index) {
         const wasActive = getActiveSpeakerIndices().includes(index);
         if (!wasActive && speakerDraftDirty.has(index)) await saveSpeakerNowInQueue(index);
         try {
-            const payload = await request("/api/speaker", { method: "POST", body: JSON.stringify({ action: "toggle", index }) });
-            renderState(requireStatePayload(payload));
+            // Absolute set-state (computed inside the queue), never a
+            // relative toggle: a retry cannot flip the card back.
+            const current = getActiveSpeakerIndices();
+            const indices = current.includes(index)
+                ? current.filter((item) => item !== index)
+                : [...current, index].sort((a, b) => a - b);
+            const payload = await request("/api/speaker", { method: "POST", body: JSON.stringify(commandBody({ action: "set", indices })) });
+            renderCommandAck(payload);
             const active = getActiveSpeakerIndices();
             if (active.includes(index)) notifyKey("lowerThirdOnAir", `Lower third ${index + 1} no ar`, "info", { index: index + 1 });
             else notifyKey("lowerThirdRemoved", "Lower third removida");
@@ -7017,8 +7069,8 @@ async function timerActionNow(action, value, options = {}) {
     try {
         const body = value === undefined ? { action } : { action, value };
         if (options.explicit) body.explicit = true;
-        const payload = await request("/api/timer", { method: "POST", body: JSON.stringify(body) });
-        renderState(requireStatePayload(payload));
+        const payload = await request("/api/timer", { method: "POST", body: JSON.stringify(commandBody(body)) });
+        renderCommandAck(payload);
         if (action === "start") notifyKey("clockStarted", "Relógio iniciado");
         if (action === "pause") notifyKey("clockPaused", "Relógio pausado");
         if (action === "reset") notifyKey("clockReset", "Relógio zerado");

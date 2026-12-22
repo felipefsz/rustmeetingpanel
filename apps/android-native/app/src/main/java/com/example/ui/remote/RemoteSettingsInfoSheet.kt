@@ -140,7 +140,11 @@ internal fun RemoteSettingsInfoSheet(
         }
       }
 
-      SectionTitle(context.str(R.string.remote_settings_controls_section))
+      CollapsibleCategory(
+        title = context.str(R.string.remote_settings_controls_section),
+        testTag = "settings_category_preferences",
+        initiallyExpanded = true,
+      ) {
       Card(
         shape = RoundedCornerShape(PanelRadius.card),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -200,7 +204,13 @@ internal fun RemoteSettingsInfoSheet(
         }
       }
 
+      }
       if (updateState != null) {
+        CollapsibleCategory(
+          title = context.str(R.string.update_section_title),
+          testTag = "settings_category_update",
+          initiallyExpanded = false,
+        ) {
         Card(
           shape = RoundedCornerShape(PanelRadius.card),
           colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -217,10 +227,15 @@ internal fun RemoteSettingsInfoSheet(
             modifier = Modifier.padding(16.dp),
           )
         }
+        }
       }
 
       if (st != null) {
-        SectionTitle(context.str(R.string.settings_panel_live_section))
+        CollapsibleCategory(
+          title = context.str(R.string.settings_panel_live_section),
+          testTag = "settings_category_panel",
+          initiallyExpanded = false,
+        ) {
         Card(
           shape = RoundedCornerShape(PanelRadius.card),
           colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -478,7 +493,12 @@ internal fun RemoteSettingsInfoSheet(
         }
       }
 
-      SectionTitle(context.str(R.string.settings_pc_only_section))
+      }
+      CollapsibleCategory(
+        title = context.str(R.string.settings_pc_only_section),
+        testTag = "settings_category_pc_only",
+        initiallyExpanded = false,
+      ) {
       Card(
         shape = RoundedCornerShape(PanelRadius.card),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -495,7 +515,12 @@ internal fun RemoteSettingsInfoSheet(
         }
       }
 
-      SectionTitle(context.str(R.string.remote_settings_info_section))
+      }
+      CollapsibleCategory(
+        title = context.str(R.string.remote_settings_info_section),
+        testTag = "settings_category_info",
+        initiallyExpanded = false,
+      ) {
       Card(
         shape = RoundedCornerShape(PanelRadius.card),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -554,7 +579,12 @@ internal fun RemoteSettingsInfoSheet(
         }
       }
 
-      SectionTitle(context.str(R.string.remote_settings_actions_section))
+      }
+      CollapsibleCategory(
+        title = context.str(R.string.remote_settings_actions_section),
+        testTag = "settings_category_actions",
+        initiallyExpanded = false,
+      ) {
       OutlinedButton(
         onClick = {
           onDismiss()
@@ -576,6 +606,7 @@ internal fun RemoteSettingsInfoSheet(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("remote_settings_change_pc"),
       ) {
         Text(context.str(R.string.more_switch_pc))
+      }
       }
     }
     }

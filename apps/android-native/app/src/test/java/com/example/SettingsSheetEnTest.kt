@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.example.ui.ProvideAppLanguage
 import com.example.ui.remote.RemoteSettingsInfoSheet
@@ -65,21 +66,28 @@ class SettingsSheetEnTest {
     rule.waitForIdle()
     // Topo: preferências + atualização do app (canal/manual).
     rule.onNodeWithText("Settings & info").performScrollTo().assertIsDisplayed()
-    rule.onNodeWithText("App update").performScrollTo().assertIsDisplayed()
+    // Categorias recolhíveis: expandir atualização/painel/só-PC.
+    rule.onNodeWithTag("settings_category_update").performScrollTo().performClick()
+    rule.mainClock.advanceTimeBy(500); rule.waitForIdle()
+    rule.onAllNodesWithText("App update")[0].performScrollTo().assertIsDisplayed()
     rule.onNodeWithTag("update_channel_stable").assertIsDisplayed()
     rule.onNodeWithTag("update_channel_dev").assertIsDisplayed()
     rule.onNodeWithTag("update_channel_alpha").assertIsDisplayed()
     rule.onNodeWithTag("update_check_now").performScrollTo().assertIsDisplayed()
     // Ajustes do painel ao vivo, incluindo capa/texto do ano.
+    rule.onNodeWithTag("settings_category_panel").performScrollTo().performClick()
+    rule.mainClock.advanceTimeBy(500); rule.waitForIdle()
     rule.onNodeWithText("LIVE PANEL SETTINGS").performScrollTo().assertIsDisplayed()
     rule.onNodeWithText("Default cover display").performScrollTo().assertIsDisplayed()
     rule.onAllNodesWithText("Year text")[0].performScrollTo().assertIsDisplayed()
     // Só-PC explicado, em inglês.
+    rule.onNodeWithTag("settings_category_pc_only").performScrollTo().performClick()
+    rule.mainClock.advanceTimeBy(500); rule.waitForIdle()
     rule.onNodeWithText("COMPUTER ONLY").performScrollTo().assertIsDisplayed()
     rule.onNodeWithTag("settings_pc_only_section").performScrollTo().assertIsDisplayed()
     // Nada de título em PT vazando no sheet.
     rule.onNodeWithText("Configurações e informações").assertDoesNotExist()
-    rule.onNodeWithText("Atualização do app").assertDoesNotExist()
+    rule.onNodeWithText("ATUALIZAÇÃO DO APP").assertDoesNotExist()
     rule.onNodeWithText("Só no computador").assertDoesNotExist()
   }
 }

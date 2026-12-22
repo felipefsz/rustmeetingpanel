@@ -128,17 +128,17 @@ class EnhancementsTest {
     // On HOME, persistent no-air bar is visible
     rule.onNodeWithTag("persistent_no_air_bar").assertIsDisplayed()
 
-    // On MEDIA, persistent no-air bar yields to pinned show/title bar
+    // Bloco 15: No ar/miniplayer em TODAS as abas, inclusive Mídias.
     rule.onNodeWithTag("nav_tab_media").performClick()
     rule.waitForIdle()
-    rule.onNodeWithTag("persistent_no_air_bar").assertDoesNotExist()
+    rule.onNodeWithTag("persistent_no_air_bar").assertIsDisplayed()
     rule.onNodeWithTag("media_show_button").assertIsDisplayed()
     rule.onNodeWithTag("media_title_button").assertIsDisplayed()
 
-    // On PARTS, persistent no-air bar yields to pinned prev/show/next bar
+    // Bloco 15: idem em Partes (barra de ações glass coexiste).
     rule.onNodeWithTag("nav_tab_parts").performClick()
     rule.waitForIdle()
-    rule.onNodeWithTag("persistent_no_air_bar").assertDoesNotExist()
+    rule.onNodeWithTag("persistent_no_air_bar").assertIsDisplayed()
     rule.onNodeWithTag("parts_show_button").assertIsDisplayed()
 
     // On MORE, settings shortcut and keep-screen-on switch exist alongside preserved tags

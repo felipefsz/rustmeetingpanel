@@ -119,11 +119,13 @@ internal fun TimelineTab(
   }
   // Mesmo relógio único do card/No ar (antes: delay(1000) próprio com
   // deriva e fase diferente do timer da parte/comentários).
-  val paceExtra = clock.segmentExtraSeconds(tl.segmentElapsedSeconds)
-  val pacing = pacingInfo(s, paceExtra, context.pacingTexts())
   val pendingAuto = pendingAutomation(s, context.pacingTexts())
 
   val summaryBlock: @Composable () -> Unit = {
+    // Fatia ritmo: tick lido só aqui, não no corpo da aba (lista não
+    // recompõe 4×/s com o relógio).
+    val paceExtra = clock.segmentExtraSeconds(tl.segmentElapsedSeconds)
+    val pacing = pacingInfo(s, paceExtra, context.pacingTexts())
     SectionTitle(context.str(R.string.timeline_title, phaseLabel(context, tl.phase)))
     if (pacing != null) {
       Row(

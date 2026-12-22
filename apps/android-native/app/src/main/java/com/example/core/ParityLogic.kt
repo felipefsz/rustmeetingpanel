@@ -292,10 +292,15 @@ fun undoSteps(prev: OverlaySnapshot, cur: OverlaySnapshot): List<UndoStep> {
           )
       !prev.visible && prev.activeSpeakerIndices.isNotEmpty() -> {
         steps += UndoStep("/api/action", JSONObject().put("action", "hide"))
-        prev.activeSpeakerIndices.forEach { index ->
-          steps +=
-            UndoStep("/api/speaker", JSONObject().put("action", "toggle").put("index", index))
-        }
+        // Set absoluto único (igual remote web): toggles em fila se
+        // coalesciam e o undo restaurava só o último lower.
+        steps +=
+          UndoStep(
+            "/api/speaker",
+            JSONObject()
+              .put("action", "set")
+              .put("indices", JSONArray(prev.activeSpeakerIndices)),
+          )
       }
       else -> steps += UndoStep("/api/action", JSONObject().put("action", "hide"))
     }

@@ -77,7 +77,8 @@
     "check:legacy": "npm run check:ps",
     "test:fault": "node ./tests/fault-injection.cjs",
     "test:perf-local": "node ./tests/perf-local.cjs",
-    "test:media-preview-cache": "node ./tests/media-preview-cache.cjs"
+    "test:media-preview-cache": "node ./tests/media-preview-cache.cjs",
+    "test:command-ack": "node ./tests/command-ack.cjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

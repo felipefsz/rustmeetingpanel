@@ -766,5 +766,18 @@
     <string name="guided_advance_confirm_title">Move to the next step?</string>
     <string name="guided_advance_confirm_body">“%1$s” is the next step of the meeting. Move now?</string>
     <string name="guided_advance_confirm_action">Move now</string>
+    <string name="category_expand_cd">Expand %1$s</string>
+    <string name="category_collapse_cd">Collapse %1$s</string>
+    <string name="miniplayer_expand_cd">Maximize on-air media</string>
+    <string name="miniplayer_title">Miniplayer</string>
+    <string name="home_timer_card">Part clock</string>
+    <string name="settings_section_security">Security &amp; system</string>
+    <string name="settings_section_help">Help &amp; preview</string>
+    <string name="media_zoom_hint">Pinch to zoom</string>
+    <string name="category_expanded_state">Expanded</string>
+    <string name="category_collapsed_state">Collapsed</string>
+    <string name="media_zoom_in_cd">Zoom media in</string>
+    <string name="media_zoom_out_cd">Zoom media out</string>
+    <string name="media_zoom_reset_cd">Reset media zoom</string>
 </resources>
 
