@@ -312,3 +312,58 @@ fun undoSteps(prev: OverlaySnapshot, cur: OverlaySnapshot): List<UndoStep> {
   }
   return steps
 }
+
+// ---- Bloco 13: próxima deixa, seleção da timeline, timer guiado -----------
+
+/**
+ * Alvo do botão Próxima deixa (nextCue do servidor / nextPart do /remote):
+ * parte seguinte à selecionada; sem seleção, a primeira. null = última/sem
+ * programa (botão desabilitado, igual ao remote web).
+ */
+fun nextCueTarget(s: RemoteState): RemotePart? {
+  val program = s.meeting?.program.orEmpty()
+  if (program.isEmpty()) return null
+  val idx = program.indexOfFirst { it.id == s.overlay.selectedPartId }
+  return program.getOrNull(idx + 1)
+}
+
+/**
+ * Segmento pré-selecionado (tracejado do painel): no máximo um. A escolha
+ * explícita do operador (toque) vence; depois o esperado do servidor;
+ * sem bloco ativo, a parte selecionada. Nunca o próprio bloco ativo
+ * (dois coloridos = bug, regra do painel).
+ */
+fun timelinePreselectedId(s: RemoteState, localPickId: String = ""): String {
+  val tl = s.timeline
+  val ids = tl.schedule.map { it.id }.toSet()
+  val selectedSegId =
+    tl.schedule.firstOrNull { it.kind == "part" && it.partId == s.overlay.selectedPartId }?.id
+      .orEmpty()
+  val candidates =
+    listOf(
+      localPickId,
+      tl.expectedItemId,
+      if (tl.activeItemId.isEmpty()) selectedSegId else "",
+    )
+  return candidates.firstOrNull { it.isNotEmpty() && it != tl.activeItemId && it in ids }.orEmpty()
+}
+
+enum class GuidedTimerStart { SHOW_ONLY, START_NOW, ASK_SCHEDULE }
+
+/**
+ * Iniciar temporizador guiado igual painel/remote: relógio só mostra;
+ * com horário de reunião futuro, oferece agora × programado (zerar no
+ * horário); sem horário ou já passou, inicia agora (manual).
+ */
+fun guidedTimerStart(
+  displayMode: String,
+  meetingTargetMs: Long,
+  nowMs: Long,
+  alreadyScheduled: Boolean = false,
+): GuidedTimerStart =
+  when {
+    displayMode == "clock" -> GuidedTimerStart.SHOW_ONLY
+    alreadyScheduled -> GuidedTimerStart.ASK_SCHEDULE
+    meetingTargetMs > nowMs -> GuidedTimerStart.ASK_SCHEDULE
+    else -> GuidedTimerStart.START_NOW
+  }

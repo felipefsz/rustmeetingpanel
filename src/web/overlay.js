@@ -1212,11 +1212,10 @@ function render(nextState) {
     if (/^#[0-9a-f]{6}$/i.test(theme.soft || "")) document.documentElement.style.setProperty("--month-soft", theme.soft);
     if (/^#[0-9a-f]{6}$/i.test(theme.ink || "")) document.documentElement.style.setProperty("--month-ink", theme.ink || title);
     ensureExternalFonts(features.onlineFonts);
-    if (!meeting) {
-        setPresentationVisibility(false, mode, "", features.animations);
-        return;
-    }
-
+    // Sem semana carregada (meeting=null) a saída NÃO apaga: capa,
+    // lower thirds, temporizador, QR e mídia são do overlay, não do
+    // programa. Só o conteúdo da capa/parte depende da reunião — sem
+    // ela, limpa a capa (nunca deixar a semana anterior no ar).
     const coverLabels = {
         midweekLabel: uiText("midweekMeeting", "Midweek Meeting"),
         weekendLabel: uiText("weekendMeeting", "Weekend Meeting"),
@@ -1224,7 +1223,15 @@ function render(nextState) {
         studyText: uiText("studyText", "Study text"),
         meetingWorkbook: uiText("meetingWorkbook", "Meeting workbook")
     };
-    if (window.MeetingCoverRenderer) window.MeetingCoverRenderer.render(nodes.coverScene, meeting, coverLabels);
+    if (!meeting) {
+        for (const selector of ["[data-cover-label]", "[data-cover-date]",
+            "[data-cover-reading-label]", "[data-cover-scripture]", "[data-cover-publication]"]) {
+            const el = nodes.coverScene?.querySelector(selector);
+            if (el) el.textContent = "";
+        }
+        setImage(nodes.coverImage, "");
+    }
+    else if (window.MeetingCoverRenderer) window.MeetingCoverRenderer.render(nodes.coverScene, meeting, coverLabels);
     else {
         document.querySelector(".cover-label").textContent = meeting.type === "weekend" ? coverLabels.weekendLabel : coverLabels.midweekLabel;
         document.querySelector(".cover-reading > p").textContent = meeting.type === "weekend" ? coverLabels.studyText : coverLabels.bibleReading;
@@ -1272,8 +1279,18 @@ function render(nextState) {
         setImage(nodes.partImage, hasPartImage ? savedImagePath : "");
         renderPartInlineQr(display.resource || {}, showPartQr, hasPartImage);
     }
+    if (!part) {
+        // Sem reunião/parte: não deixar a parte anterior na cena.
+        nodes.partSection.textContent = "";
+        nodes.partTitle.textContent = "";
+        nodes.partDuration.textContent = "";
+        nodes.partDetail.textContent = "";
+        nodes.studyCopy.hidden = true;
+        setImage(nodes.partImage, "");
+        renderPartInlineQr({}, false, false);
+    }
     renderYearText(nextState.settings || {});
-    renderTimerScene(nextState.timer || {}, meeting.type);
+    renderTimerScene(nextState.timer || {}, meeting?.type);
     renderQrScene(display.resource || {});
     const hasSpeakers = renderSpeakers(display, nextState.settings || {}, features.animations);
     setPresentationVisibility(Boolean(display.visible), mode, modeSignature({ ...display, mode, yearText: yearTextValue(nextState.settings || {}), timer: nextState.timer, inlineQr: showPartQr, visualKey: `${showPartImage}:${showStudyDetails}` }, meeting, part), features.animations, hasSpeakers);

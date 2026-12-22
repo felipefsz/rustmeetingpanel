@@ -96,6 +96,11 @@ class ParityUiTest {
     rule.waitForIdle()
     rule.onNodeWithTag("lt_quick_strip").assertIsDisplayed()
     rule.onNodeWithTag("lt_slot_card_0").assertIsDisplayed()
+    // Bloco 13: alternar LT é só pelo botão explícito; próxima deixa existe.
+    rule.onNodeWithTag("lt_slot_toggle_0").assertIsDisplayed()
+    rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("next_cue_button"))
+    rule.onNodeWithTag("next_cue_button").assertIsDisplayed()
+    rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("lt_quick_strip"))
     rule.onNodeWithTag("lt_slot_edit_0").performClick()
     rule.waitForIdle()
     rule.onNodeWithTag("lt_edit_sheet").assertIsDisplayed()

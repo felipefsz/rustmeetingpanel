@@ -202,6 +202,7 @@ internal fun RemoteSettingsInfoSheet(
 
             // Tipo de reunião
             Text(context.str(R.string.meeting_type_label), fontWeight = FontWeight.SemiBold)
+            SettingsBody(context.str(R.string.settings_meeting_type_body))
             val meetingModes = listOf(
               "auto" to R.string.meeting_type_auto,
               "midweek" to R.string.meeting_type_midweek,
@@ -224,6 +225,7 @@ internal fun RemoteSettingsInfoSheet(
               "banner" to R.string.settings_cover_banner,
             )
             Text(context.str(R.string.settings_cover_midweek), fontWeight = FontWeight.SemiBold)
+            SettingsBody(context.str(R.string.settings_cover_body))
             PanelSegmentedControl(
               labels = coverModes.map { context.str(it.second) },
               selectedIndex = coverModes.indexOfFirst { it.first == st.coverSourceMidweek }.coerceAtLeast(0),
@@ -246,6 +248,7 @@ internal fun RemoteSettingsInfoSheet(
 
             // Próxima deixa
             Text(context.str(R.string.settings_next_cue), fontWeight = FontWeight.SemiBold)
+            SettingsBody(context.str(R.string.settings_next_cue_body))
             val cueModes = listOf(
               "preview" to R.string.settings_next_cue_preview,
               "air" to R.string.settings_next_cue_air,
@@ -273,7 +276,7 @@ internal fun RemoteSettingsInfoSheet(
               )
               FilledTonalIconButton(
                 onClick = {
-                  val next = (st.autoCoverDelaySeconds - 1).coerceIn(0, 60)
+                  val next = (st.autoCoverDelaySeconds - 1).coerceIn(0, 120)
                   post("/api/settings", liveSettingsBody { put("autoCoverDelaySeconds", next) }, null)
                 },
                 enabled = canOperate && st.autoCoverDelaySeconds > 0,
@@ -288,22 +291,24 @@ internal fun RemoteSettingsInfoSheet(
               )
               FilledTonalIconButton(
                 onClick = {
-                  val next = (st.autoCoverDelaySeconds + 1).coerceIn(0, 60)
+                  val next = (st.autoCoverDelaySeconds + 1).coerceIn(0, 120)
                   post("/api/settings", liveSettingsBody { put("autoCoverDelaySeconds", next) }, null)
                 },
-                enabled = canOperate && st.autoCoverDelaySeconds < 60,
+                enabled = canOperate && st.autoCoverDelaySeconds < 120,
                 modifier = Modifier.size(48.dp).testTag("settings_auto_cover_plus"),
               ) {
                 Icon(Icons.Rounded.Add, contentDescription = "+1s")
               }
             }
 
+            SettingsBody(context.str(R.string.settings_auto_cover_delay_body))
+
             HorizontalDivider(color = ext.hairline)
 
             // QR settings
             MergedSwitchRow(
               title = context.str(R.string.settings_qr_panel),
-              body = context.str(R.string.qr_manager_title),
+              body = context.str(R.string.settings_qr_panel_body),
               checked = st.qrPanelEnabled,
               enabled = canOperate,
               onCheckedChange = { v ->
@@ -313,7 +318,7 @@ internal fun RemoteSettingsInfoSheet(
             )
             MergedSwitchRow(
               title = context.str(R.string.settings_qr_in_part),
-              body = context.str(R.string.part_toggle_qr),
+              body = context.str(R.string.settings_qr_in_part_body),
               checked = st.qrInPartEnabled,
               enabled = canOperate,
               onCheckedChange = { v ->
@@ -322,6 +327,7 @@ internal fun RemoteSettingsInfoSheet(
               testTag = "settings_qr_in_part_switch",
             )
             Text(context.str(R.string.settings_qr_selection_mode), fontWeight = FontWeight.SemiBold)
+            SettingsBody(context.str(R.string.settings_qr_selection_body))
             val qrSelModes = listOf(
               "all" to R.string.settings_qr_mode_all,
               "selected" to R.string.settings_qr_mode_selected,
@@ -335,6 +341,7 @@ internal fun RemoteSettingsInfoSheet(
               enabled = canOperate,
             )
             Text(context.str(R.string.settings_qr_display_mode), fontWeight = FontWeight.SemiBold)
+            SettingsBody(context.str(R.string.settings_qr_display_body))
             val qrDispModes = listOf(
               "detailed" to R.string.settings_qr_display_detailed,
               "simple" to R.string.settings_qr_display_simple,
@@ -353,7 +360,7 @@ internal fun RemoteSettingsInfoSheet(
             // Timeline automation settings
             MergedSwitchRow(
               title = context.str(R.string.settings_timeline_enabled),
-              body = context.str(R.string.tab_timeline),
+              body = context.str(R.string.settings_timeline_enabled_body),
               checked = st.timelineEnabled,
               enabled = canOperate,
               onCheckedChange = { v ->
@@ -363,7 +370,7 @@ internal fun RemoteSettingsInfoSheet(
             )
             MergedSwitchRow(
               title = context.str(R.string.settings_timeline_auto),
-              body = context.str(R.string.pacing_on_time),
+              body = context.str(R.string.settings_timeline_auto_body),
               checked = st.timelineAutomatic,
               enabled = canOperate,
               onCheckedChange = { v ->
@@ -373,7 +380,7 @@ internal fun RemoteSettingsInfoSheet(
             )
             MergedSwitchRow(
               title = context.str(R.string.settings_timeline_prepare),
-              body = context.str(R.string.parts_next),
+              body = context.str(R.string.settings_timeline_prepare_body),
               checked = st.timelineAutoPrepare,
               enabled = canOperate,
               onCheckedChange = { v ->
@@ -383,7 +390,7 @@ internal fun RemoteSettingsInfoSheet(
             )
             MergedSwitchRow(
               title = context.str(R.string.settings_timeline_auto_hide),
-              body = context.str(R.string.home_cover),
+              body = context.str(R.string.settings_timeline_auto_hide_body),
               checked = st.timelineAutoStartOnHide,
               enabled = canOperate,
               onCheckedChange = { v ->
@@ -481,3 +488,13 @@ internal fun RemoteSettingsInfoSheet(
   }
 }
 
+
+
+@Composable
+private fun SettingsBody(text: String) {
+  Text(
+    text,
+    style = MaterialTheme.typography.bodySmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+  )
+}

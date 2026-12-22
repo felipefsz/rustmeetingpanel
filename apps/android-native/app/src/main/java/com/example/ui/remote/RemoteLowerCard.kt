@@ -7,7 +7,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +59,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -624,10 +625,13 @@ internal fun LowerThirdSlotCard(
     modifier =
       Modifier.fillMaxWidth()
         .testTag("lt_slot_card_$index")
-        .combinedClickable(
-          enabled = canOperate,
-          onClick = onToggle,
-          onLongClick = onEdit,
+        // Toque no card NÃO alterna (remote web: só o botão Exibir/Ocultar
+        // alterna; segurar edita). Sem clickable: TalkBack não anuncia o
+        // card como botão nem alterna por acidente.
+        .then(
+          if (canOperate)
+            Modifier.pointerInput(index) { detectTapGestures(onLongPress = { onEdit() }) }
+          else Modifier
         ),
   ) {
     Row(
@@ -673,9 +677,20 @@ internal fun LowerThirdSlotCard(
         )
       }
       if (canOperate) {
+        TextButton(
+          onClick = onToggle,
+          modifier = Modifier.heightIn(min = 48.dp).testTag("lt_slot_toggle_$index"),
+        ) {
+          Text(
+            context.str(if (active) R.string.lt_hide_one else R.string.lt_show),
+            color = actionTint,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+          )
+        }
         IconButton(
           onClick = onEdit,
-          modifier = Modifier.testTag("lt_slot_edit_$index"),
+          modifier = Modifier.size(48.dp).testTag("lt_slot_edit_$index"),
         ) {
           Icon(
             Icons.Rounded.Edit,

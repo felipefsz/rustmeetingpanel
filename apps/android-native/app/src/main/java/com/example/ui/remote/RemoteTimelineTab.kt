@@ -57,6 +57,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +73,7 @@ import com.example.core.RemoteState
 import com.example.core.RemoteTimelineSegment
 import com.example.core.pacingInfo
 import com.example.core.pendingAutomation
+import com.example.core.timelinePreselectedId
 import com.example.ui.pacingTexts
 import com.example.ui.shell.glassBorder
 import com.example.ui.str
@@ -89,6 +93,9 @@ internal fun TimelineTab(
   onOpenWeek: () -> Unit = {},
   pendingPosts: Int = 0,
   bottomPadding: Dp = 16.dp,
+  calendarJson: JSONObject? = null,
+  scheduledZeroAtMs: Long = 0L,
+  onSchedule: (Long) -> Unit = {},
   post: Poster,
 ) {
   val context = LocalContext.current
@@ -96,6 +103,13 @@ internal fun TimelineTab(
   val haptics = LocalHapticFeedback.current
   val tl = s.timeline
   var confirm by remember { mutableStateOf<RemoteTimelineSegment?>(null) }
+  // Pré-seleção local (comentários/cântico não têm campo no servidor):
+  // um só tracejado, igual ao painel; some quando o bloco vira ativo.
+  var localPickId by remember { mutableStateOf("") }
+  val preselectedId = timelinePreselectedId(s, localPickId)
+  LaunchedEffect(tl.activeItemId, tl.sessionId) {
+    if (localPickId == tl.activeItemId) localPickId = ""
+  }
   var resetArmed by remember { mutableStateOf(false) }
   LaunchedEffect(resetArmed) {
     if (resetArmed) {
@@ -240,16 +254,23 @@ internal fun TimelineTab(
       }
     }
     if (canOperate) {
-      val step = guidedStep(context, s)
-      PrimaryAction(step.label, step.sub, step.enabled && pendingPosts == 0) {
-        runGuided(context, s, post)
-      }
+      GuidedActionButton(
+        s = s,
+        pendingPosts = pendingPosts,
+        calendarJson = calendarJson,
+        scheduledZeroAtMs = scheduledZeroAtMs,
+        onSchedule = onSchedule,
+        onOpenWeek = onOpenWeek,
+        post = post,
+      )
+      NextCueButton(s, pendingPosts, post)
     }
   }
 
   val segmentCard: @Composable (RemoteTimelineSegment) -> Unit = { seg ->
     val active = seg.id == tl.activeItemId
-    val expected = seg.id == tl.expectedItemId && !active
+    val expected = seg.id == preselectedId && !active
+    val counting = active && (tl.phase == "running" || tl.phase == "media")
     val done = seg.id in tl.completedItemIds
     val bg by
       animateColorAsState(
@@ -270,7 +291,9 @@ internal fun TimelineTab(
     val subFg = ensureContrast(MaterialTheme.colorScheme.onSurfaceVariant, bg, 4.5f)
     val a11yState =
       when {
-        active -> context.str(R.string.a11y_state_on_air)
+        counting -> context.str(R.string.timeline_counting)
+        active && tl.phase == "paused" -> context.str(R.string.timeline_paused)
+        active -> context.str(R.string.timeline_prepared)
         done -> context.str(R.string.a11y_state_done)
         expected -> context.str(R.string.a11y_state_selected)
         else -> null
@@ -281,30 +304,47 @@ internal fun TimelineTab(
       border =
         when {
           active -> BorderStroke(1.5.dp, ext.tealAccent)
-          expected -> BorderStroke(1.dp, ext.tealAccent.copy(alpha = 0.7f))
+          expected -> BorderStroke(1.5.dp, ext.tealAccent.copy(alpha = 0.7f))
           else -> glassBorder()
         },
       modifier =
         Modifier.fillMaxWidth()
-          .semantics { if (a11yState != null) stateDescription = a11yState }
+          .semantics {
+            role = Role.Button
+            selected = expected
+            if (a11yState != null) stateDescription = a11yState
+          }
           .combinedClickable(
             enabled = canOperate && !seg.disabled,
+            onClickLabel = context.str(R.string.timeline_select_cd),
+            onLongClickLabel =
+              context.str(
+                if (seg.kind == "opening" || seg.kind == "closing")
+                  R.string.timeline_start_timer_cd
+                else R.string.timeline_air_cd
+              ),
             onClick = {
+              // Toque só seleciona (painel/remote): nunca põe no ar nem
+              // inicia timer de comentários. Timer: 1º toque mostra.
               if (!canOperate || seg.disabled) return@combinedClickable
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              localPickId = seg.id
               when (seg.kind) {
-                "part" -> {
-                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                "part" ->
                   post(
                     "/api/action",
                     JSONObject().putAll("action" to "select", "partId" to seg.partId),
                     null,
                   )
-                }
-                "opening", "closing", "timer" -> confirm = seg
+                "timer" ->
+                  if (!(s.overlay.visible && s.overlay.mode == "timer")) {
+                    post("/api/action", sceneBody("timer"), context.str(R.string.notice_timer_on_air))
+                  }
+                else -> Unit // song/opening/closing: só pré-seleciona
               }
             },
             onLongClick = {
-              if (canOperate && !seg.disabled && seg.kind in setOf("part", "opening", "closing", "timer")) {
+              if (canOperate && !seg.disabled && seg.kind in setOf("part", "song", "opening", "closing", "timer")) {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 confirm = seg
               }
@@ -333,7 +373,12 @@ internal fun TimelineTab(
           Text(
             listOfNotNull(
               if (seg.durationKnown) fmt(seg.durationSeconds) else null,
-              if (active) context.str(R.string.timeline_counting) else null,
+              when {
+                counting -> context.str(R.string.timeline_counting)
+                active && tl.phase == "paused" -> context.str(R.string.timeline_paused)
+                active -> context.str(R.string.timeline_prepared)
+                else -> null
+              },
               if (expected) context.str(R.string.timeline_preselected) else null,
               if (done) context.str(R.string.timeline_done) else null,
               if (seg.disabled) context.str(R.string.timeline_disabled_settings) else null,
@@ -358,7 +403,7 @@ internal fun TimelineTab(
         if (active) {
           Icon(
             Icons.Rounded.Check,
-            contentDescription = context.str(R.string.seal_on_air),
+            contentDescription = a11yState,
             tint = ensureContrast(ext.tealAccent, bg, 3.0f),
             modifier = Modifier.padding(end = 16.dp),
           )
@@ -420,7 +465,15 @@ internal fun TimelineTab(
   confirm?.let { seg ->
     AlertDialog(
       onDismissRequest = { confirm = null },
-      title = { Text(context.str(R.string.timeline_put_on_air_q)) },
+      title = {
+        Text(
+          context.str(
+            if (seg.kind == "opening" || seg.kind == "closing")
+              R.string.timeline_start_comments_q
+            else R.string.timeline_put_on_air_q
+          )
+        )
+      },
       text = { Text(seg.title.ifBlank { seg.id }) },
       confirmButton = {
         TextButton(
@@ -441,11 +494,43 @@ internal fun TimelineTab(
                   context.str(R.string.notice_closing_comments),
                 )
               "timer" -> post("/api/action", sceneBody("timer"), context.str(R.string.notice_timer_on_air))
-              else -> post("/api/action", sceneBody("cover"), context.str(R.string.notice_cover_on_air))
+              "song" -> {
+                val song =
+                  listOfNotNull(s.meeting?.openingSong)
+                    .plus(s.meeting?.songs.orEmpty())
+                    .plus(s.meeting?.watchtowerSongs.orEmpty())
+                    .firstOrNull { it.number == seg.number && it.occurrence == seg.occurrence }
+                    ?: s.meeting?.songs?.firstOrNull { it.number == seg.number }
+                if (song != null) {
+                  post(
+                    "/api/video",
+                    JSONObject().putAll(
+                      "action" to "play",
+                      "id" to song.id,
+                      "sourceId" to song.sourceId.ifBlank { song.id },
+                      "url" to song.url.ifBlank { song.videoUrl },
+                      "title" to song.title,
+                      "poster" to song.poster,
+                      "duration" to song.durationSeconds,
+                      "sectionKey" to "song",
+                    ),
+                    song.title,
+                  )
+                }
+              }
+              else -> Unit
             }
             confirm = null
           }
-        ) { Text(context.str(R.string.timeline_put_on_air)) }
+        ) {
+          Text(
+            context.str(
+              if (seg.kind == "opening" || seg.kind == "closing")
+                R.string.timeline_start_timer_cd
+              else R.string.timeline_put_on_air
+            )
+          )
+        }
       },
       dismissButton = {
         TextButton(onClick = { confirm = null }) { Text(context.str(R.string.common_cancel)) }

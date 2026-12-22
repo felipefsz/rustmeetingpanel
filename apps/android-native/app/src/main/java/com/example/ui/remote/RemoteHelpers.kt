@@ -38,7 +38,9 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -52,6 +54,9 @@ import androidx.compose.material3.TextButton
 import com.example.ui.shell.glassBorder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -72,7 +77,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.GuidedTimerStart
 import com.example.core.RemoteState
+import com.example.core.guidedTimerStart
+import com.example.core.meetingTimeToday
+import com.example.core.nextCueTarget
 import com.example.ui.str
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.MeetingPanelColors
@@ -118,6 +127,8 @@ internal fun phaseLabel(context: Context, phase: String): String =
     "complete" -> context.str(R.string.phase_complete)
     "idle" -> context.str(R.string.phase_idle)
     "media" -> context.str(R.string.phase_media)
+    "ready" -> context.str(R.string.phase_ready)
+    "paused" -> context.str(R.string.phase_paused)
     else -> phase
   }
 
@@ -542,6 +553,26 @@ internal fun guidedStep(context: Context, s: RemoteState): GuidedStep {
       "${context.str(R.string.guided_after_bible_study)} · ${fmt(tl.schedule[closingIdx].durationSeconds)}",
     )
   }
+  // ready/paused: bloco preparado/congelado (parte fora do ar, pois parte
+  // no ar já retornou acima). Oferecer a própria parte, não a "próxima".
+  if (tl.phase == "ready" || tl.phase == "paused") {
+    val activeSeg = tl.schedule.firstOrNull { it.id == tl.activeItemId }
+    val activePart =
+      activeSeg?.takeIf { it.kind == "part" }
+        ?.let { seg -> program.firstOrNull { it.id == seg.partId } }
+    if (activePart != null) {
+      val paused = tl.phase == "paused"
+      return GuidedStep(
+        "part",
+        context.str(if (paused) R.string.guided_resume_part else R.string.guided_show_part),
+        context.str(
+          if (paused) R.string.guided_part_paused else R.string.guided_part_prepared,
+          activePart.title,
+        ),
+        targetPartId = activePart.id,
+      )
+    }
+  }
   val expected = tl.schedule.firstOrNull { it.id == tl.expectedItemId }
   val active = tl.schedule.firstOrNull { it.id == tl.activeItemId }
   val songItem =
@@ -580,13 +611,7 @@ internal fun runGuided(context: Context, s: RemoteState, post: Poster) {
   when (step.kind) {
     "showTimer" -> post("/api/action", sceneBody("timer"), context.str(R.string.notice_timer_on_air))
     "cover" -> post("/api/action", sceneBody("cover"), context.str(R.string.notice_cover_on_air))
-    "startTimer" -> {
-      val seconds =
-        if (s.timer.preMeetingExplicit && s.timer.durationSeconds > 0) s.timer.durationSeconds
-        else s.settings.timelineOpeningSeconds.coerceAtLeast(1)
-      post("/api/timer", JSONObject().putAll("action" to "setDuration", "value" to seconds), null)
-      post("/api/timer", JSONObject().put("action", "start"), context.str(R.string.notice_timer_counting))
-    }
+    "startTimer" -> startCountdownNow(context, s, post)
     "media", "song" -> {
       val seg =
         s.timeline.schedule.firstOrNull { it.id == s.timeline.expectedItemId && it.kind == "song" }
@@ -627,6 +652,177 @@ internal fun runGuided(context: Context, s: RemoteState, post: Poster) {
         post("/api/action", JSONObject().putAll("action" to "select", "partId" to it.id), null)
       }
     }
+  }
+}
+
+/** Contagem pré-reunião agora (startCountdownNowRemote): cena + duração + start. */
+internal fun startCountdownNow(context: Context, s: RemoteState, post: Poster) {
+  if (!(s.overlay.visible && s.overlay.mode == "timer")) {
+    post("/api/action", sceneBody("timer"), null)
+  }
+  if (s.timer.displayMode == "clock") return // relógio: só mostra
+  val seconds =
+    if (s.timer.preMeetingExplicit && s.timer.durationSeconds > 0) s.timer.durationSeconds
+    else s.settings.timelineOpeningSeconds.coerceAtLeast(1)
+  post("/api/timer", JSONObject().putAll("action" to "setDuration", "value" to seconds), null)
+  post("/api/timer", JSONObject().put("action", "start"), context.str(R.string.notice_timer_counting))
+}
+
+internal fun hhmmOf(epochMs: Long): String {
+  val cal = java.util.Calendar.getInstance().apply { timeInMillis = epochMs }
+  return "%02d:%02d".format(cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE))
+}
+
+/**
+ * Botão guiado (Início/Timeline) com a escolha programado × manual do
+ * painel/remote: iniciar o temporizador com horário de reunião futuro
+ * abre "agora × programar para zerar no horário"; já programado, o
+ * rótulo mostra o horário e o toque permite iniciar agora/cancelar.
+ */
+@Composable
+internal fun GuidedActionButton(
+  s: RemoteState,
+  pendingPosts: Int = 0,
+  calendarJson: JSONObject? = null,
+  scheduledZeroAtMs: Long = 0L,
+  onSchedule: (Long) -> Unit = {},
+  onOpenWeek: () -> Unit = {},
+  post: Poster,
+) {
+  val context = LocalContext.current
+  val step = guidedStep(context, s)
+  var askSchedule by remember { mutableStateOf(false) }
+  val meetingTime =
+    remember(s.settings, calendarJson) {
+      val cal = java.util.Calendar.getInstance()
+      meetingTimeToday(s.settings, calendarJson, cal.get(java.util.Calendar.DAY_OF_WEEK) - 1)
+    }
+  val targetMs =
+    remember(meetingTime) {
+      meetingTime?.let { hhmm ->
+        java.util.Calendar.getInstance().apply {
+          set(java.util.Calendar.HOUR_OF_DAY, hhmm.take(2).toInt())
+          set(java.util.Calendar.MINUTE, hhmm.drop(3).toInt())
+          set(java.util.Calendar.SECOND, 0)
+          set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+      } ?: 0L
+    }
+  val scheduled = scheduledZeroAtMs > 0L && (step.kind == "startTimer" || step.kind == "showTimer")
+  val label = if (scheduled) context.str(R.string.guided_timer_scheduled) else step.label
+  val sub =
+    if (scheduled) context.str(R.string.guided_timer_scheduled_sub, hhmmOf(scheduledZeroAtMs))
+    else step.sub
+  PrimaryAction(label, sub, step.enabled && pendingPosts == 0) {
+    when {
+      step.kind == "week" -> onOpenWeek()
+      step.kind == "startTimer" || scheduled -> {
+        when (
+          guidedTimerStart(
+            s.timer.displayMode,
+            targetMs,
+            System.currentTimeMillis(),
+            alreadyScheduled = scheduled,
+          )
+        ) {
+          GuidedTimerStart.SHOW_ONLY -> post("/api/action", sceneBody("timer"), context.str(R.string.notice_timer_on_air))
+          GuidedTimerStart.START_NOW -> {
+            onSchedule(0L)
+            startCountdownNow(context, s, post)
+          }
+          GuidedTimerStart.ASK_SCHEDULE -> askSchedule = true
+        }
+      }
+      else -> runGuided(context, s, post)
+    }
+  }
+  if (askSchedule) {
+    val zeroAt = if (scheduled) scheduledZeroAtMs else targetMs
+    AlertDialog(
+      onDismissRequest = { askSchedule = false },
+      title = { Text(context.str(R.string.timer_schedule_choice_title)) },
+      text = { Text(context.str(R.string.timer_schedule_choice_body, hhmmOf(zeroAt))) },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            askSchedule = false
+            onSchedule(0L)
+            startCountdownNow(context, s, post)
+          },
+          modifier = Modifier.heightIn(min = 48.dp).testTag("guided_timer_start_now"),
+        ) { Text(context.str(R.string.timer_start_now)) }
+      },
+      dismissButton = {
+        Row {
+          if (scheduled) {
+            TextButton(
+              onClick = {
+                askSchedule = false
+                onSchedule(0L)
+              },
+              modifier = Modifier.heightIn(min = 48.dp).testTag("guided_timer_cancel_scheduled"),
+            ) { Text(context.str(R.string.timer_cancel_scheduled)) }
+          } else {
+            TextButton(
+              onClick = {
+                askSchedule = false
+                if (!(s.overlay.visible && s.overlay.mode == "timer")) {
+                  post("/api/action", sceneBody("timer"), context.str(R.string.notice_timer_on_air))
+                }
+                onSchedule(targetMs)
+              },
+              modifier = Modifier.heightIn(min = 48.dp).testTag("guided_timer_schedule_later"),
+            ) { Text(context.str(R.string.timer_schedule_later, hhmmOf(targetMs))) }
+          }
+          TextButton(
+            onClick = { askSchedule = false },
+            modifier = Modifier.heightIn(min = 48.dp),
+          ) { Text(context.str(R.string.common_cancel)) }
+        }
+      },
+    )
+  }
+}
+
+/**
+ * Próxima deixa (smartNextCue do painel / nextPart do /remote): respeita
+ * nextCueBehavior — só preparar ou pôr no ar — e nomeia o alvo.
+ * Desabilitado na última parte/sem programa.
+ */
+@Composable
+internal fun NextCueButton(s: RemoteState, pendingPosts: Int = 0, post: Poster) {
+  val context = LocalContext.current
+  val haptics = LocalHapticFeedback.current
+  val target = nextCueTarget(s)
+  val air = s.settings.nextCueBehavior == "air"
+  val label =
+    when {
+      target == null && (s.meeting?.program?.size ?: 0) >= 2 ->
+        context.str(R.string.next_cue_last)
+      target == null -> context.str(R.string.next_cue_unavailable)
+      air -> context.str(R.string.next_cue_air, target.title)
+      else -> context.str(R.string.next_cue_prepare, target.title)
+    }
+  OutlinedButton(
+    onClick = {
+      if (target == null) return@OutlinedButton
+      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+      post(
+        "/api/action",
+        JSONObject().put("action", "nextCue"),
+        context.str(
+          if (air) R.string.next_cue_on_air_notice else R.string.next_cue_prepared_notice,
+          target.title,
+        ),
+      )
+    },
+    enabled = target != null && pendingPosts == 0,
+    shape = RoundedCornerShape(PanelRadius.button),
+    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("next_cue_button"),
+  ) {
+    Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+    Spacer(Modifier.width(8.dp))
+    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
   }
 }
 

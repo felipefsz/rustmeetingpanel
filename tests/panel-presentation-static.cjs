@@ -150,3 +150,19 @@ lacks("/api/rehearsal", "toggle de ensaio nao volta a UI");
 }
 
 console.log("panel-presentation-static ok");
+
+// 6. Overlay sem semana (meeting=null): capa/lower/timer/QR/mídia são do
+// overlay e continuam no ar; render() não pode retornar antes de
+// renderSpeakers/visibilidade (bug: branco/is-hidden com lower ativo).
+{
+    const overlay = fs.readFileSync(path.join(__dirname, "..", "src/web/overlay.js"), "utf8");
+    assert(!overlay.includes("if (!meeting) {\n        setPresentationVisibility(false"),
+        "meeting=null nao apaga a saida");
+    const renderAt = overlay.indexOf("function render(nextState)");
+    const speakersAt = overlay.indexOf("renderSpeakers(display", renderAt);
+    assert(renderAt >= 0 && speakersAt > renderAt, "renderSpeakers alcancavel sem meeting");
+    assert(overlay.includes("renderTimerScene(nextState.timer || {}, meeting?.type);"),
+        "timer sem meeting nao quebra");
+    assert(overlay.includes("setPresentationVisibility(Boolean(display.visible), mode,"),
+        "visibilidade segue display.visible, nao a semana");
+}

@@ -2,7 +2,11 @@ package com.example
 
 import com.example.core.PacingKind
 import com.example.core.RemoteState
+import com.example.core.GuidedTimerStart
 import com.example.core.customTimerSeconds
+import com.example.core.guidedTimerStart
+import com.example.core.nextCueTarget
+import com.example.core.timelinePreselectedId
 import com.example.core.lowerBatchSetBody
 import com.example.core.lowerLayoutBody
 import com.example.core.lowerPositionsBody
@@ -210,5 +214,43 @@ class ParityLogicTest {
     assertTrue(ids.indexOf("seg-p7") < ids.indexOf("closing-comments"))
     assertTrue(ids.indexOf("closing-comments") < ids.indexOf("seg-end-song"))
     assertEquals("seg-end-song", ids.last())
+  }
+
+  @Test
+  fun bloco13NextCuePreselectAndGuidedTimer() {
+    fun cueState(selected: String) = RemoteState.parse(
+      """{"overlay":{"selectedPartId":"$selected"},
+          "meeting":{"program":[{"id":"p1","title":"1"},{"id":"p2","title":"2"}]}}"""
+    )
+    assertEquals("p1", nextCueTarget(cueState(""))?.id) // sem seleção: primeira
+    assertEquals("p2", nextCueTarget(cueState("p1"))?.id)
+    assertNull(nextCueTarget(cueState("p2"))) // última: desabilitado
+    assertNull(nextCueTarget(RemoteState.parse("{}")))
+
+    val sched = """[{"id":"p1","kind":"part","partId":"p1"},
+                    {"id":"p2","kind":"part","partId":"p2"},
+                    {"id":"closing-comments","kind":"closing","partId":""}]"""
+    fun tlState(tl: String, selected: String = "") = RemoteState.parse(
+      """{"operation":{"timeline":$tl},"overlay":{"selectedPartId":"$selected"}}"""
+    )
+    // Toque do operador vence o esperado; nunca o ativo (um só tracejado).
+    val running = tlState(
+      """{"phase":"running","activeItemId":"p1","expectedItemId":"p2","schedule":$sched}""")
+    assertEquals("p2", timelinePreselectedId(running))
+    assertEquals("closing-comments", timelinePreselectedId(running, "closing-comments"))
+    assertEquals("p2", timelinePreselectedId(running, "p1"))
+    // Sem ativo: parte selecionada é a pré-selecionada.
+    val idle = tlState("""{"phase":"idle","schedule":$sched}""", selected = "p2")
+    assertEquals("p2", timelinePreselectedId(idle))
+
+    // Guiado: relógio só mostra; futuro pergunta; passado/sem horário agora.
+    assertEquals(GuidedTimerStart.SHOW_ONLY, guidedTimerStart("clock", 2000, 1000))
+    assertEquals(GuidedTimerStart.ASK_SCHEDULE, guidedTimerStart("timer", 2000, 1000))
+    assertEquals(GuidedTimerStart.START_NOW, guidedTimerStart("timer", 500, 1000))
+    assertEquals(GuidedTimerStart.START_NOW, guidedTimerStart("timer", 0, 1000))
+    assertEquals(
+      GuidedTimerStart.ASK_SCHEDULE,
+      guidedTimerStart("timer", 0, 1000, alreadyScheduled = true),
+    )
   }
 }

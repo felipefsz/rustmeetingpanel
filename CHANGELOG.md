@@ -4,6 +4,21 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Overlay: sem semana carregada (`meeting=null`) a saída não apaga mais
+  — capa, lower thirds, temporizador, QR e mídia continuam no ar
+  (antes `render()` retornava antes de `renderSpeakers` e escondia
+  tudo); capa/parte da semana anterior são limpas, nunca ficam stale.
+- Android bloco 13 (gaps do bloco 12): botão Próxima deixa no Início e
+  na Timeline (preparar × pôr no ar, alvo nomeado, última parte
+  desabilita); seleção da timeline com um só pré-selecionado (toque só
+  seleciona, segurar confirma; comentários iniciam só o timer, cântico
+  não vira capa); temporizador guiado oferece agora × programado para
+  zerar no horário da reunião e mostra o agendamento no rótulo; toque
+  no card de lower third não alterna mais (só o botão Exibir/Ocultar,
+  segurar edita); descrições das configurações ao vivo corrigidas
+  (antes reusavam textos errados); fases ready/paused com rótulo
+  PT/EN no guiado e na timeline (preparado/pausado, não "contando").
+
 - Android bloco 12 (auditoria 1:1): acionamento rápido todo com
   ícone e estado acessível; lower thirds com seleção LT 1–4 fora dos
   cards + Exibir selecionadas e largura seguir tamanho × grade cheia

@@ -120,7 +120,6 @@ internal fun HomeTab(
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
   val ov = s.overlay
-  val step = guidedStep(context, s)
 
   LazyColumn(
     Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("home_list"),
@@ -191,10 +190,17 @@ internal fun HomeTab(
     }
     if (canOperate) {
       item {
-        PrimaryAction(step.label, step.sub, step.enabled && pendingPosts == 0) {
-          if (step.kind == "week") onOpenWeek() else runGuided(context, s, post)
-        }
+        GuidedActionButton(
+          s = s,
+          pendingPosts = pendingPosts,
+          calendarJson = calendarJson,
+          scheduledZeroAtMs = scheduledZeroAtMs,
+          onSchedule = onSchedule,
+          onOpenWeek = onOpenWeek,
+          post = post,
+        )
       }
+      item { NextCueButton(s, pendingPosts, post) }
       item { SectionTitle(context.str(R.string.home_quick_actions)) }
       item {
         val coverMode = ov.coverDisplay.ifBlank { s.settings.coverDisplayMode }

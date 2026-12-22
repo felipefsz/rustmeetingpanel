@@ -943,6 +943,9 @@ fun RemoteNativeScreen(
                           onOpenWeek = { showWeekSheet = true },
                           pendingPosts = pendingPosts,
                           bottomPadding = 16.dp,
+                          calendarJson = calendarJson,
+                          scheduledZeroAtMs = scheduledZeroAtMs,
+                          onSchedule = { scheduledZeroAtMs = it },
                           post = ::post,
                         )
 
@@ -1309,6 +1312,19 @@ private fun applyLocalPreviewAction(
         "part" -> {
           val partId = body.optString("partId", cur.overlay.selectedPartId)
           cur.copy(overlay = cur.overlay.copy(visible = true, mode = "part", activePartId = partId, selectedPartId = partId))
+        }
+        "nextCue" -> {
+          val target = com.example.core.nextCueTarget(cur)
+          if (target == null) cur
+          else if (cur.settings.nextCueBehavior == "air")
+            cur.copy(
+              overlay = cur.overlay.copy(
+                visible = true, mode = "part",
+                activePartId = target.id, selectedPartId = target.id,
+                activeSpeakerIndices = emptyList(),
+              )
+            )
+          else cur.copy(overlay = cur.overlay.copy(selectedPartId = target.id))
         }
         else -> cur
       }
