@@ -38,7 +38,8 @@ val mpBuildSource = buildEnv("MP_BUILD_SOURCE", "stable")
 // chave de TESTE estável versionada (test-signing.keystore, senha pública
 // "android"): mesma assinatura em todo CI/local, então atualiza por cima
 // sem desinstalar. É SÓ teste — qualquer um pode assinar com ela, por isso
-// NÃO é o canal Alpha/oficial. Com secrets, a chave definitiva do Andrey
+// Alimenta só o Alpha DE TESTE rotulado, nunca oficial/Estável/Teste.
+// Com secrets, a chave definitiva do Andrey
 // vence. Chave definitiva nunca vai pro repo (KEYSTORE.md).
 val keystoreProps = Properties().apply {
   val f = rootProject.file("keystore.properties")

@@ -52,6 +52,32 @@ fun canRequestInstalls(context: Context): Boolean =
   Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
     context.packageManager.canRequestPackageInstalls()
 
+/** Instalação atual usa a chave pública de teste? null = não deu pra ler. */
+fun isInstalledTestSigned(context: Context): Boolean? {
+  val pm = context.packageManager
+  val flags =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      PackageManager.GET_SIGNING_CERTIFICATES
+    } else {
+      @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
+    }
+  val info = runCatching { pm.getPackageInfo(context.packageName, flags) }.getOrNull()
+    ?: return null
+  val signatures =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      info.signingInfo?.apkContentsSigners?.toList().orEmpty()
+    } else {
+      @Suppress("DEPRECATION") info.signatures?.toList().orEmpty()
+    }
+  if (signatures.isEmpty()) return null
+  val digests =
+    signatures.map { sig ->
+      MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
+        .joinToString("") { "%02x".format(it) }
+    }.toSet()
+  return digests == setOf(com.example.core.TEST_SIGNING_CERT_SHA256)
+}
+
 /**
  * Baixa, confere SHA-256 (fail-closed) e entrega ao PackageInstaller.
  * Nunca instala em silêncio: o Android pede confirmação do usuário, e a
@@ -103,15 +129,15 @@ class ApkInstaller(private val context: Context) {
         }
         val apk =
           if (offer.isZip) {
-            extractApk(downloaded, File(dir, "update.apk"))
+            extractApk(downloaded, File(dir, "update.apk"), offer.apkEntryName)
               ?: return@withContext InstallOutcome.Refused(
                 R.string.update_alpha_no_apk,
-                UpdateContract.APK_ASSET,
+                offer.apkEntryName,
               )
           } else {
             downloaded
           }
-        verifyArchive(apk)?.let { return@withContext InstallOutcome.Refused(it) }
+        verifyArchive(apk, offer)?.let { return@withContext InstallOutcome.Refused(it) }
         if (!beforeCommit()) {
           return@withContext InstallOutcome.Refused(R.string.update_paused_meeting_started)
         }
@@ -176,11 +202,11 @@ class ApkInstaller(private val context: Context) {
   }
 
   /**
-   * Extrai SOMENTE a entrada de nome exato [UpdateContract.APK_ASSET]
+   * Extrai SOMENTE a entrada de nome exato esperada da oferta
    * (basename, sem `../`): outro .apk qualquer no ZIP não serve, e duas
    * entradas com o nome esperado recusam (ambiguidade).
    */
-  private fun extractApk(zip: File, dest: File): File? {
+  private fun extractApk(zip: File, dest: File, expectedEntryName: String): File? {
     var found = false
     ZipInputStream(FileInputStream(zip)).use { zis ->
       var entry = zis.nextEntry
@@ -188,7 +214,12 @@ class ApkInstaller(private val context: Context) {
         val baseName = entry.name.substringAfterLast('/')
         val isExpected =
           !entry.isDirectory &&
-            baseName == UpdateContract.APK_ASSET &&
+            expectedEntryName in
+              setOf(
+                com.example.core.ALPHA_OFFICIAL_APK_ENTRY,
+                com.example.core.ALPHA_TEST_APK_ENTRY,
+              ) &&
+            baseName == expectedEntryName &&
             !entry.name.contains("..")
         if (isExpected) {
           if (found) return null
@@ -217,7 +248,7 @@ class ApkInstaller(private val context: Context) {
    * não é downgrade e a assinatura bate com a instalada (API 28+).
    * Retorna a mensagem de recusa ou null se estiver tudo certo.
    */
-  private fun verifyArchive(apk: File): Int? {
+  private fun verifyArchive(apk: File, offer: UpdateOffer): Int? {
     val pm = context.packageManager
     val flags =
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -240,6 +271,12 @@ class ApkInstaller(private val context: Context) {
     val archiveCerts = archive.signingCertDigests()
     val installedCerts = installed.signingCertDigests()
     if (archiveCerts.isEmpty() || installedCerts.isEmpty() || archiveCerts != installedCerts) {
+      return R.string.update_signature_mismatch
+    }
+    // Rótulo vira fato: testSigned exige o certificado público de teste;
+    // oferta oficial nunca pode vir assinada com ele.
+    val isTestCert = archiveCerts == setOf(com.example.core.TEST_SIGNING_CERT_SHA256)
+    if (offer.testSigned != isTestCert) {
       return R.string.update_signature_mismatch
     }
     return null

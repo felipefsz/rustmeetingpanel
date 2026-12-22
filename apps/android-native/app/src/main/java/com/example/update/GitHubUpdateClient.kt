@@ -5,7 +5,13 @@ import com.example.R
 import com.example.core.InstalledBuild
 import com.example.core.SemVer
 import com.example.core.UpdateChannel
+import com.example.core.ALPHA_OFFICIAL_APK_ENTRY
+import com.example.core.ALPHA_OFFICIAL_ARTIFACT
+import com.example.core.ALPHA_TEST_APK_ENTRY
+import com.example.core.ALPHA_TEST_ARTIFACT
+import com.example.core.AlphaArtifactCandidate
 import com.example.core.UpdateOffer
+import com.example.core.selectAlphaArtifact
 import com.example.core.isUpdateOffered
 import com.example.core.isValidReleaseTag
 import com.example.core.parseSha256Digest
@@ -23,14 +29,16 @@ import okhttp3.Request
  * Leitura dos canais no GitHub (sem token embutido, igual ao desktop).
  * Contrato com o CI/release (documentado em KEYSTORE.md e no plano):
  * - Estável/Teste: asset `meetingpanel-android.apk` na release vX.Y.Z[-dev.N];
- * - Alpha: artefato `meetingpanel-android-latest` (ZIP com o APK) da run
- *   verde mais nova de rust.yml na main, baixado via nightly.link.
+ * - Alpha: artefato oficial `meetingpanel-android-latest`; sem secrets,
+ *   aceita `meetingpanel-android-debug-signed` da mesma run verde,
+ *   rotulado assinatura de teste (nunca oficial), via nightly.link.
  * Sem asset/artefato Android ainda, o canal responde "nada aqui" — não erro.
  */
 object UpdateContract {
   const val REPO = "felipefsz/rustmeetingpanel"
   const val APK_ASSET = "meetingpanel-android.apk"
-  const val ALPHA_ARTIFACT = "meetingpanel-android-latest"
+  const val ALPHA_ARTIFACT = ALPHA_OFFICIAL_ARTIFACT
+  const val ALPHA_TEST_ARTIFACT_NAME = ALPHA_TEST_ARTIFACT
   const val RELEASES_URL = "https://api.github.com/repos/$REPO/releases?per_page=50"
   const val ACTIONS_RUNS_URL =
     "https://api.github.com/repos/$REPO/actions/workflows/rust.yml/runs" +
@@ -205,7 +213,6 @@ class GitHubUpdateClient(
         }
         .sortedByDescending { it.id }
         .distinctBy { it.id }
-    var fallback: UpdateOffer? = null
     for (run in runs.take(5)) {
       val artifacts =
         try {
@@ -222,41 +229,36 @@ class GitHubUpdateClient(
           continue
         }
       val artifact =
-        artifacts.firstOrNull {
-          it.name == UpdateContract.ALPHA_ARTIFACT && !it.expired && it.size_in_bytes > 0L
-        } ?: continue
+        selectAlphaArtifact(
+          artifacts.map {
+            AlphaArtifactCandidate(it.name, it.size_in_bytes, it.expired, it.digest)
+          }
+        ) ?: continue
+      val testSigned = artifact.name == UpdateContract.ALPHA_TEST_ARTIFACT_NAME
       val offer =
         UpdateOffer(
           channel = UpdateChannel.ALPHA,
           version = "",
           downloadUrl =
-            "https://nightly.link/${UpdateContract.REPO}/actions/runs/${run.id}/${UpdateContract.ALPHA_ARTIFACT}.zip",
-          sizeBytes = artifact.size_in_bytes,
+            "https://nightly.link/${UpdateContract.REPO}/actions/runs/${run.id}/${artifact.name}.zip",
+          sizeBytes = artifact.sizeBytes,
           sha256Hex = parseSha256Digest(artifact.digest),
           publishedAt = run.created_at,
           releaseNotes = "Alpha · run ${run.id} · ${run.head_sha?.take(7).orEmpty()}",
           runId = run.id,
           commitSha = run.head_sha,
           isZip = true,
+          testSigned = testSigned,
+          apkEntryName = if (testSigned) ALPHA_TEST_APK_ENTRY else ALPHA_OFFICIAL_APK_ENTRY,
         )
-      if (offer.sha256Hex != null) {
-        return if (isUpdateOffered(offer, UpdateChannel.ALPHA, installed)) {
-          UpdateCheckResult.Available(offer)
-        } else {
-          UpdateCheckResult.Empty(R.string.update_alpha_latest)
-        }
+      if (!isUpdateOffered(offer, UpdateChannel.ALPHA, installed)) {
+        return UpdateCheckResult.Empty(R.string.update_alpha_latest)
       }
-      if (fallback == null) fallback = offer
+      if (installed.testSigned != null && installed.testSigned != testSigned) {
+        return UpdateCheckResult.Empty(R.string.update_alpha_signature_reinstall)
+      }
+      return UpdateCheckResult.Available(offer)
     }
-    val fb = fallback
-    return when {
-      fb != null && isUpdateOffered(fb, UpdateChannel.ALPHA, installed) ->
-        UpdateCheckResult.Available(fb) // instalar vai recusar sem digest (fail-closed)
-      fb != null -> UpdateCheckResult.Empty(R.string.update_alpha_latest)
-      else ->
-        UpdateCheckResult.Empty(
-          R.string.update_alpha_none
-        )
-    }
+    return UpdateCheckResult.Empty(R.string.update_alpha_none)
   }
 }

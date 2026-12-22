@@ -515,6 +515,8 @@
     <string name="update_no_stable_apk">Nenhuma versão estável com APK publicada ainda.</string>
     <string name="update_no_test_apk">Nenhuma versão de teste com APK publicada ainda. Builds mais novos do código estão no canal Alpha.</string>
     <string name="update_already_latest">Você já está na versão mais recente deste canal.</string>
+    <string name="update_alpha_test_signed">Assinatura de teste (não oficial): só atualiza instalações com a mesma chave de teste.</string>
+    <string name="update_alpha_signature_reinstall">Há Alpha mais novo, mas com outra assinatura: só instalando de novo (desinstalar uma vez) para trocar entre chave de teste e oficial.</string>
     <string name="update_alpha_latest">Você já está na versão Alpha mais recente.</string>
     <string name="update_alpha_none">Nenhuma versão Alpha com APK disponível: nenhuma execução verde recente da main com o artefato Android (pode ter expirado ou o CI ainda não gera). Use o canal Estável.</string>
     <string name="update_no_sha256">O GitHub não publicou o resumo SHA-256 desta versão; atualização recusada.</string>

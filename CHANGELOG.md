@@ -4,6 +4,19 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Nav Android: glass de verdade (alpha 0,80) no topo, inferior,
+  Mídias/Partes e círculos — antes lia como retângulo sólido;
+  selos Prévia/conexão/somente leitura dentro da nav superior, sem
+  fileira extra nem selo Enviando; troca de seção responde no toque
+  e compõe a aba pesada no frame seguinte (toques rápidos não se
+  perdem compondo abas intermediárias).
+- Alpha Android sem secrets: o app aceita o artifact
+  `meetingpanel-android-debug-signed` da run verde da main como
+  Alpha **de teste** (chave pública, rotulado não oficial; oficial
+  `meetingpanel-android-latest` continua vencendo quando existe),
+  com digest SHA-256 e mesma assinatura conferidos. App Windows do
+  servidor: trocar de canal já verifica nele, igual ao painel.
+
 - Bloco 16 (backend/web): parte custom criada/editada/excluída
   durante a reunião entra no schedule/ritmo da timeline na hora
   (inserção sobre segmento contando igual parte oficial, tempo

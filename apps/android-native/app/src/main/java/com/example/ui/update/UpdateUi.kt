@@ -148,7 +148,8 @@ fun UpdateBanner(
           text =
             stringResource(
               R.string.update_banner_body,
-              stringResource(channelLabelRes(state.channel)),
+              stringResource(channelLabelRes(state.channel)) +
+                if (offer.testSigned) " · " + stringResource(R.string.update_alpha_test_signed) else "",
             ),
           style = MaterialTheme.typography.bodyMedium,
           color = ext.muted,
@@ -228,6 +229,14 @@ fun UpdateSheet(
         style = MaterialTheme.typography.bodyMedium,
         color = ext.muted,
       )
+      if (offer.testSigned) {
+        Text(
+          text = stringResource(R.string.update_alpha_test_signed),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.error,
+          modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+      }
       if (offer.releaseNotes.isNotBlank()) {
         Surface(
           shape = MaterialTheme.shapes.small,

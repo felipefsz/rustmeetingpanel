@@ -127,10 +127,14 @@ data class UpdateOffer(
   val commitSha: String? = null,
   /** Alpha baixa ZIP (artefato) e extrai só o APK. */
   val isZip: Boolean = false,
+  /** Alpha de teste: chave pública versionada, nunca assinatura oficial. */
+  val testSigned: Boolean = false,
+  /** Entrada exata esperada dentro do ZIP Alpha. */
+  val apkEntryName: String = "meetingpanel-android.apk",
 ) {
   /** Identidade estável p/ "não avisar de novo desta build". */
   val identity: String
-    get() = "${channel.id}:${runId ?: version}"
+    get() = "${channel.id}:${runId ?: version}:${if (testSigned) "test" else "official"}"
 
   val displayVersion: String
     get() =
@@ -149,6 +153,8 @@ data class InstalledBuild(
   val commitSha: String? = null,
   /** versionCode instalado; 0 = desconhecido (testes). */
   val versionCode: Long = 0L,
+  /** Instalado com a chave pública de teste; null = desconhecido. */
+  val testSigned: Boolean? = null,
 )
 
 /**
@@ -236,3 +242,33 @@ fun isMeetingActiveForUpdate(timelinePhase: String?, timerRunning: Boolean): Boo
 /** Aviso discreto some durante a reunião (só aparece na aba Mais). */
 fun canShowUpdateBanner(meetingActive: Boolean?, dismissedIdentity: String?, offer: UpdateOffer?): Boolean =
   offer != null && meetingActive == false && dismissedIdentity != offer.identity
+
+/** Artefato Alpha vindo da API, forma pura p/ seleção testável. */
+data class AlphaArtifactCandidate(
+  val name: String,
+  val sizeBytes: Long,
+  val expired: Boolean = false,
+  val digest: String? = null,
+)
+
+const val ALPHA_OFFICIAL_ARTIFACT = "meetingpanel-android-latest"
+const val ALPHA_TEST_ARTIFACT = "meetingpanel-android-debug-signed"
+const val ALPHA_OFFICIAL_APK_ENTRY = "meetingpanel-android.apk"
+const val ALPHA_TEST_APK_ENTRY = "meetingpanel-android-debug-signed.apk"
+/** SHA-256 do certificado público de teste (test-signing.keystore.b64). */
+const val TEST_SIGNING_CERT_SHA256 =
+  "9481041447c04bfc034c203e86af812fda05fdac5cff12bf937b5cd229082a54"
+
+/**
+ * Oficial sempre vence. Sem secrets, aceita o artifact de teste da mesma
+ * run verde — claramente testSigned, nunca disfarçado de oficial. Digest
+ * continua obrigatório na instalação (fail-closed no installer).
+ */
+fun selectAlphaArtifact(candidates: List<AlphaArtifactCandidate>): AlphaArtifactCandidate? {
+  val alive =
+    candidates.filter {
+      !it.expired && it.sizeBytes > 0L && parseSha256Digest(it.digest) != null
+    }
+  return alive.firstOrNull { it.name == ALPHA_OFFICIAL_ARTIFACT }
+    ?: alive.firstOrNull { it.name == ALPHA_TEST_ARTIFACT }
+}

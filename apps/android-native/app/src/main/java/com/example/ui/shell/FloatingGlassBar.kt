@@ -113,7 +113,7 @@ fun FloatingGlassBar(
             .width(tabWidth)
             .fillMaxHeight()
             .clip(RoundedCornerShape(999.dp))
-            .background(MaterialTheme.colorScheme.primaryContainer),
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)),
         contentAlignment = Alignment.TopCenter,
       ) {
         // Régua de seleção do painel (inset 0 2px teal da tabbar web).
@@ -220,7 +220,7 @@ fun MediaLowerSegmented(
             Modifier
               .clip(RoundedCornerShape(999.dp))
               .background(
-                if (isSelected) MaterialTheme.colorScheme.primary
+                if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.88f)
                 else androidx.compose.ui.graphics.Color.Transparent
               )
               .heightIn(min = 48.dp)

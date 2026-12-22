@@ -1,5 +1,8 @@
 package com.example
 
+import com.example.core.ALPHA_OFFICIAL_ARTIFACT
+import com.example.core.ALPHA_TEST_ARTIFACT
+import com.example.core.AlphaArtifactCandidate
 import com.example.core.BackAction
 import com.example.core.DigestVerdict
 import com.example.core.InstalledBuild
@@ -20,6 +23,7 @@ import com.example.core.isAllowedDownloadUrl
 import com.example.core.isUpdateOffered
 import com.example.core.isValidReleaseTag
 import com.example.core.parseSha256Digest
+import com.example.core.selectAlphaArtifact
 import com.example.core.verifyDigest
 import com.example.core.webViewNameFor
 import org.junit.Assert.assertEquals
@@ -127,6 +131,19 @@ class UpdatePolicyTest {
     assertFalse(isUpdateOffered(offer(UpdateChannel.ALPHA, "", runId = 10L), UpdateChannel.ALPHA, alphaInstall))
     assertTrue(isUpdateOffered(offer(UpdateChannel.ALPHA, "", runId = 11L), UpdateChannel.ALPHA, alphaInstall))
     assertFalse(isUpdateOffered(offer(UpdateChannel.ALPHA, "", runId = 9L), UpdateChannel.ALPHA, alphaInstall))
+  }
+
+  @Test
+  fun alphaArtifactOfficialWinsAndTestIsFallback() {
+    val digest = "sha256:" + "a".repeat(64)
+    val test = AlphaArtifactCandidate(ALPHA_TEST_ARTIFACT, 10L, digest = digest)
+    val official = AlphaArtifactCandidate(ALPHA_OFFICIAL_ARTIFACT, 10L, digest = digest)
+    assertEquals(official, selectAlphaArtifact(listOf(test, official)))
+    assertEquals(test, selectAlphaArtifact(listOf(test)))
+    assertNull(selectAlphaArtifact(listOf(test.copy(expired = true))))
+    assertNull(selectAlphaArtifact(listOf(official.copy(sizeBytes = 0L))))
+    assertNull(selectAlphaArtifact(listOf(AlphaArtifactCandidate("outro", 10L, digest = digest))))
+    assertNull(selectAlphaArtifact(listOf(test.copy(digest = null))))
   }
 
   @Test

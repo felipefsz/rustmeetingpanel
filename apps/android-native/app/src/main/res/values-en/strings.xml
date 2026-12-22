@@ -484,6 +484,8 @@
     <string name="update_no_stable_apk">No stable version with an APK published yet.</string>
     <string name="update_no_test_apk">No test version with an APK published yet. Newer code builds are in the Alpha channel.</string>
     <string name="update_already_latest">You\'re already on the latest version of this channel.</string>
+    <string name="update_alpha_test_signed">Test signature (not official): only updates installs using the same test key.</string>
+    <string name="update_alpha_signature_reinstall">A newer Alpha exists with a different signature: switching between the test and official keys requires reinstalling once.</string>
     <string name="update_alpha_latest">You\'re already on the latest Alpha build.</string>
     <string name="update_alpha_none">No Alpha build with an APK available: no recent green main run with the Android artifact (it may have expired or CI doesn\'t produce it yet). Use the Stable channel.</string>
     <string name="update_no_sha256">GitHub didn\'t publish the SHA-256 digest for this version; update refused.</string>

@@ -85,6 +85,7 @@ class UpdateController(
       runId = BuildConfig.MP_BUILD_RUN_ID.takeIf { it > 0L },
       commitSha = BuildConfig.MP_BUILD_SHA.takeIf { it.isNotBlank() },
       versionCode = BuildConfig.VERSION_CODE.toLong(),
+      testSigned = isInstalledTestSigned(context),
     )
 
   init {

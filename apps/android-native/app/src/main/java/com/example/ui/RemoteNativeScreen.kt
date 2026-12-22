@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -237,6 +236,17 @@ fun RemoteNativeScreen(
   var confirmHideLiveMedia by remember { mutableStateOf(false) }
   val undoDoneLabel = stringResource(R.string.undo_done)
   var tab by rememberSaveable { mutableStateOf(NativeTab.HOME) }
+  // Perfil troca de secao: compor Midias/Partes na mesma frame do toque
+  // segurava a main thread e toques seguintes pareciam perdidos.
+  // Selecao/thumb respondem ja; conteudo pesado entra no frame seguinte
+  // e toques rapidos cancelam renders intermediarios (so o final compoe).
+  var renderedTab by rememberSaveable { mutableStateOf(NativeTab.HOME) }
+  LaunchedEffect(tab) {
+    if (tab != renderedTab) {
+      delay(16)
+      renderedTab = tab
+    }
+  }
   val connection by api.connection.collectAsState()
   val canOperate = session?.canOperate == true
   val effectiveConnection =
@@ -811,23 +821,25 @@ fun RemoteNativeScreen(
         )
       ) {
         val isTablet = maxWidth >= 600.dp && maxHeight >= 480.dp
-        val compactHeight = maxHeight < 480.dp
         val currentState = state
+        val navBadgeMedia = currentState?.let { mediaOnAir(it) } == true
+        val navBadgeTimeline = currentState?.timeline?.phase == "running"
         val navItems =
-          NativeTab.entries.map { item ->
-            val showBadge =
-              currentState != null &&
+          remember(navBadgeMedia, navBadgeTimeline, context) {
+            NativeTab.entries.map { item ->
+              val showBadge =
                 when (item) {
-                  NativeTab.MEDIA -> mediaOnAir(currentState)
-                  NativeTab.TIMELINE -> currentState.timeline.phase == "running"
+                  NativeTab.MEDIA -> navBadgeMedia
+                  NativeTab.TIMELINE -> navBadgeTimeline
                   else -> false
                 }
-            FloatingTabItem(
-              label = context.str(item.labelRes),
-              icon = item.icon,
-              showBadge = showBadge,
-              testTag = "nav_tab_${item.name.lowercase()}",
-            )
+              FloatingTabItem(
+                label = context.str(item.labelRes),
+                icon = item.icon,
+                showBadge = showBadge,
+                testTag = "nav_tab_${item.name.lowercase()}",
+              )
+            }
           }
 
         Row(Modifier.fillMaxSize()) {
@@ -878,7 +890,18 @@ fun RemoteNativeScreen(
           ) {
             FloatingTopBar(
               title = currentState?.meeting?.label?.ifBlank { "Meeting Panel" } ?: "Meeting Panel",
-              subtitle = host,
+              subtitle =
+                listOf(
+                  host,
+                  when (effectiveConnection) {
+                    RemoteConnection.DOWN -> context.str(R.string.seal_no_connection)
+                    RemoteConnection.CONNECTING -> context.str(R.string.seal_connecting)
+                    else -> ""
+                  },
+                  if (session != null && !canOperate) context.str(R.string.seal_view_only) else "",
+                  if (previewState != null) context.str(R.string.seal_preview_mode) else "",
+                  if (currentState?.rehearsal == true) context.str(R.string.seal_rehearsal) else "",
+                ).filter { it.isNotBlank() }.joinToString(" · "),
               onBack = onChangePc,
               backContentDescription = stringResource(R.string.nav_back_cd),
               reduceTransparency = reduceTransparency,
@@ -897,33 +920,6 @@ fun RemoteNativeScreen(
                 }
               },
             )
-
-            run {
-              FlowRow(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-              ) {
-                // Sem selos Atualizando/Operação/Enviando (bloco 15):
-                // só conexão problemática, somente-leitura, prévia/ensaio.
-                when (effectiveConnection) {
-                  RemoteConnection.DOWN ->
-                    Seal(context.str(R.string.seal_no_connection), false)
-                  RemoteConnection.CONNECTING ->
-                    Seal(context.str(R.string.seal_connecting), false)
-                  else -> Unit
-                }
-                if (session != null && !canOperate) {
-                  Seal(context.str(R.string.seal_view_only), false)
-                }
-                if (previewState != null && !compactHeight) {
-                  Seal(context.str(R.string.seal_preview_mode), false)
-                }
-                if (currentState?.rehearsal == true && !compactHeight) {
-                  Seal(context.str(R.string.seal_rehearsal), false)
-                }
-              }
-            }
 
             AnimatedVisibility(
               effectiveConnection == RemoteConnection.DOWN && currentState != null,
@@ -1051,7 +1047,7 @@ fun RemoteNativeScreen(
                   // Troca de aba instantânea: AnimatedContent mantinha
                   // duas abas pesadas compostas = lag nos cliques da nav.
                   run {
-                    val current = tab
+                    val current = renderedTab
                     when (current) {
                       NativeTab.HOME ->
                         HomeTab(

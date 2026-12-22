@@ -5,7 +5,8 @@ atual. A chave é sua, fica **fora do repo**, com backup. Perder a chave =
 todo mundo reinstala o app do zero (pareamento refeito). A chave definitiva é o seu passo. Exceção única: `test-signing.keystore.b64`
 (chave de TESTE pública em base64, senha `android`) versionada só pra build de teste
 atualizar por cima sem desinstalar — qualquer um assina com ela, nunca
-usar como oficial/Alpha.
+usar como oficial. Sem secrets, ela alimenta o Alpha **de teste**
+rotulado no app; com secrets, o Alpha oficial vence.
 
 ## 1. Decidir o `applicationId` antes de distribuir
 
@@ -41,8 +42,8 @@ Copie `keystore.properties.example` para `keystore.properties` nesta pasta
 (ignorado pelo Git) e preencha caminho/senhas. Sem isso (e sem os secrets
 no CI), `assembleRelease` sai assinado com a **chave de teste estável**
 `test-signing.keystore.b64` (mesma em todo CI/local): atualiza por cima sem
-desinstalar, artifact `meetingpanel-android-debug-signed`, mas **não** é o
-canal Alpha/oficial. Na transição da chave antiga pra esta, desinstala uma
+desinstalar, artifact `meetingpanel-android-debug-signed`, aceito pelo app como
+Alpha **de teste** rotulado (não oficial). Na transição da chave antiga pra esta, desinstala uma
 última vez. Com secrets, a chave definitiva vence automaticamente.
 
 ## 4. CI (GitHub Actions) — contrato que o app espera
@@ -53,7 +54,7 @@ O app (canais Estável/Teste/Alpha, igual ao desktop) lê:
 |---|---|---|
 | Estável | release `vX.Y.Z` | `meetingpanel-android.apk` |
 | Teste | pre-release `vX.Y.Z-dev.N` | `meetingpanel-android.apk` |
-| Alpha | run verde de `rust.yml` na main | artefato `meetingpanel-android-latest` (ZIP com o APK), via nightly.link |
+| Alpha | run verde de `rust.yml` na main | artefato oficial `meetingpanel-android-latest`; sem secrets, `meetingpanel-android-debug-signed` como Alpha de teste rotulado (ZIP com o APK), via nightly.link |
 
 Digest SHA-256 vem da API do GitHub (`digest` do asset/artefato); sem
 digest ou divergente, o app recusa instalar (fail-closed).

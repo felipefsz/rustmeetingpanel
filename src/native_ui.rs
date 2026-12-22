@@ -3439,9 +3439,9 @@ fn channel_name(lang: &str, channel: &str) -> &'static str {
 fn channel_saved_text(lang: &str, channel: &str) -> String {
     let name = channel_name(lang, channel);
     if lang == "en" {
-        format!("Channel changed to {name}. Tap Check for updates to see what it offers.")
+        format!("Channel changed to {name}.")
     } else {
-        format!("Canal alterado para {name}. Toque em Verificar atualização para ver o que ele oferece.")
+        format!("Canal alterado para {name}.")
     }
 }
 
@@ -5203,12 +5203,43 @@ impl Worker {
                 });
                 match result {
                     Ok(_) => {
-                        let text = channel_saved_text(&lang, &channel);
+                        // Igual ao painel: trocar de canal já verifica
+                        // nele. Antes o app só dizia "toque em verificar"
+                        // e um segundo toque/poll podia parecer "não achou"
+                        // enquanto o painel (que salva+verifica) achava.
+                        let saved = channel_saved_text(&lang, &channel);
+                        let checking =
+                            tr(&lang, "Consultando o GitHub…", "Checking GitHub…").to_string();
+                        let channel_for_ui = channel.clone();
                         self.message(generation, move |app| {
-                            app.set_update_channel(SharedString::from(channel.as_str()));
-                            app.set_update_msg(SharedString::from(text));
+                            app.set_update_channel(SharedString::from(channel_for_ui.as_str()));
+                            app.set_update_msg(SharedString::from(format!("{saved} {checking}")));
                             app.set_update_available(false);
                         });
+                        let result = self.guard_running(&lang).and_then(|()| {
+                            self.api(
+                                "GET",
+                                "/api/update/check?force=1",
+                                None,
+                                Duration::from_secs(60),
+                                &lang,
+                            )
+                        });
+                        match result {
+                            Ok(data) => {
+                                let (text, available) = update_check_text(&data, &lang);
+                                self.message(generation, move |app| {
+                                    app.set_update_msg(SharedString::from(text));
+                                    app.set_update_available(available);
+                                });
+                            }
+                            Err(message) => {
+                                self.message(generation, move |app| {
+                                    app.set_update_msg(SharedString::from(message));
+                                    app.set_update_available(false);
+                                });
+                            }
+                        }
                     }
                     Err(message) => {
                         // Canal anterior continua valendo (selecionado
