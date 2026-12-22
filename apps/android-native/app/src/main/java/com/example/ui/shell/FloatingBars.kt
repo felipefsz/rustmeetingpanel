@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -81,8 +82,10 @@ internal fun glassSurfaceColor(reduceTransparency: Boolean): Color {
   // com "reduzir transparência" desligado). As barras flutuam SOBRE o
   // conteúdo (overlay), então o conteúdo aparece atrás; texto segue AA
   // porque a superfície clara/escura domina o fundo atrás (sem blur).
-  return if (reduceTransparency) surface
-  else surface.copy(alpha = GLASS_ALPHA)
+  // Fonte grande: texto atrás é gigante e o fantasma volta mesmo a
+  // 0,93 (prints bloco 16 fonte 2×) — sobe p/ quase sólido só aí.
+  val alpha = if (LocalDensity.current.fontScale > 1.3f) 0.97f else GLASS_ALPHA
+  return if (reduceTransparency) surface else surface.copy(alpha = alpha)
 }
 
 @Composable
@@ -277,10 +280,14 @@ fun FloatingTabBar(
         ) {
           items.forEachIndexed { index, item ->
             val selected = index == selectedIndex
+            // Fonte ≥1,5×: rótulo em 1 linha vira "Rot…/Míd…" ilegível
+            // (320dp então nem se fala). Ícone maior + nome só no
+            // TalkBack, como navs nativas em fonte de acessibilidade.
+            val iconOnly = LocalDensity.current.fontScale >= 1.5f
             val a11yMod =
-              if (item.accessibilityOverride != null) {
+              if (item.accessibilityOverride != null || iconOnly) {
                 Modifier.semantics(mergeDescendants = true) {
-                  contentDescription = item.accessibilityOverride
+                  contentDescription = item.accessibilityOverride ?: item.label
                 }
               } else {
                 Modifier.semantics(mergeDescendants = true) {}
@@ -304,7 +311,7 @@ fun FloatingTabBar(
               Icon(
                 item.icon,
                 contentDescription = null,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(if (iconOnly) 26.dp else 22.dp),
                 tint = if (selected) thumbFg else idleFg,
               )
               if (item.showBadge) {
@@ -317,15 +324,17 @@ fun FloatingTabBar(
                 )
               }
             }
-            Text(
-              item.label,
-              fontSize = 11.5.sp,
-              lineHeight = 14.sp,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-              color = if (selected) thumbFg else idleFg,
-            )
+            if (!iconOnly) {
+              Text(
+                item.label,
+                fontSize = 11.5.sp,
+                lineHeight = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) thumbFg else idleFg,
+              )
+            }
           }
         }
       }

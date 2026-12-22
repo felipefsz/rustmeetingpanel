@@ -123,8 +123,24 @@ SSE já entrega revision monotônica com coalescência). Clientes devem
 mandar set-state absoluto (ex.: speaker `set` com índices) em vez de
 toggle relativo sempre que o alvo é conhecido. Speaker
 `update|layout` responde sempre full (projeção não cobre
-speakers/settings). `/api/video` fica fora da deduplicação: telemetria
-do overlay é repetida por desenho e já tem ack pequeno próprio.
+speakers/settings).
+Bloco 16: `/api/video` entra na deduplicação para os comandos
+operacionais (`play|stop|pause|resume|seek|volume|setTitle`) — retry
+não reinicia a mídia com sessão nova, não sobe `commandRevision` de
+novo (invalidaria a telemetria do dono) nem fecha o segmento duas
+vezes; duplicado é reconhecido antes da guarda de sessão antiga e
+antes de resolver link finder (rede). Mandar `commandId` (ou
+`ack:"compact"`) opta pelo corpo de ack; sem id, a resposta legada
+segue sendo o estado cru, sem wrapper. Telemetria
+(`sync|ended|error`, guardada por sessão+`commandRevision`) e
+`resolve` ficam fora da deduplicação. Toda resposta de ack e o
+evento SSE `video` carregam `serverNow` (ms, frame steady do
+servidor): a âncora de posição da mídia é o par
+`overlay.video.currentTime` @ `telemetryAt` (carimbado pelo servidor
+em play/seek/pause/resume/sync/troca de dono — pause congela na
+posição interpolada), e os clientes interpolam em tempo do servidor
+pelo offset aprendido de `serverNow`/`serverTime` (ping), nunca pelo
+relógio de parede do aparelho.
 
 Erros: exceção vira 400 `{ok,error,errorCode}` (em `/api/video` ganha
 `code`/`field`/`sourceId`); rota conhecida com método errado = 405

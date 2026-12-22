@@ -5,6 +5,7 @@ import android.widget.VideoView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
@@ -83,15 +84,22 @@ import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 /**
- * Zoom pinch (mídia tela cheia e miniplayer maximizado): pinça 1–5×,
- * arrastar quando ampliado, duplo toque alterna 1×/2,5×. [onZoomed]
- * avisa o pai p/ não fechar no arrastar-pra-baixo nem alternar
- * controles enquanto ampliado.
+ * Zoom pinch (mídia tela cheia e miniplayer maximizado): pinça 1–5×
+ * em volta do centroide, arrastar quando ampliado, duplo toque
+ * alterna 1×/2,5× NO PONTO tocado. Bloco 16: toque simples
+ * ([onTap], alternar controles) e arrastar-pra-baixo ([onSwipeDown],
+ * fechar) vivem AQUI, no mesmo dono dos gestos — antes o pai tinha
+ * clickable+drag próprios brigando: duplo toque também alternava os
+ * controles 2×, e o drag de fechar disputava com o pan ampliado
+ * (gate via estado assíncrono do pai). Ampliado: toque simples e
+ * swipe-down desligados, pan é do zoom.
  */
 @Composable
 internal fun ZoomableMediaBox(
   modifier: Modifier = Modifier,
   onZoomed: (Boolean) -> Unit = {},
+  onTap: (() -> Unit)? = null,
+  onSwipeDown: (() -> Unit)? = null,
   content: @Composable () -> Unit,
 ) {
   val context = LocalContext.current
@@ -104,26 +112,58 @@ internal fun ZoomableMediaBox(
     val maxY = boxSize.height * (sc - 1f) / 2f
     return Offset(o.x.coerceIn(-maxX, maxX), o.y.coerceIn(-maxY, maxY))
   }
-  fun setScale(sc: Float) {
-    scale = sc.coerceIn(1f, 5f)
-    offset = if (scale <= 1.01f) Offset.Zero else clampOffset(offset, scale)
+  fun setScale(sc: Float, focal: Offset? = null) {
+    val target = sc.coerceIn(1f, 5f)
+    offset =
+      when {
+        target <= 1.01f -> Offset.Zero
+        focal != null -> {
+          // Mantém o ponto tocado sob o dedo: off = (centro-ponto)*(s-1).
+          val center = Offset(boxSize.width / 2f, boxSize.height / 2f)
+          clampOffset((center - focal) * (target - 1f), target)
+        }
+        else -> clampOffset(offset, target)
+      }
+    scale = target
   }
   LaunchedEffect(scale > 1.01f) { onZoomed(scale > 1.01f) }
-  val state = rememberTransformableState { _, zoomChange, panChange, _ ->
+  val state = rememberTransformableState { centroid, zoomChange, panChange, _ ->
     val newScale = (scale * zoomChange).coerceIn(1f, 5f)
+    val center = Offset(boxSize.width / 2f, boxSize.height / 2f)
+    // Zoom em volta do centroide (antes ignorado: a mídia "pulava"
+    // p/ o centro ao pinçar fora dele).
+    val focalShift = (centroid - center) * (1f - zoomChange)
     scale = newScale
     offset =
-      if (newScale <= 1.01f) Offset.Zero else clampOffset(offset + panChange, newScale)
+      if (newScale <= 1.01f) Offset.Zero
+      else clampOffset(offset + panChange + focalShift, newScale)
   }
   Box(
     modifier
       .onSizeChanged { boxSize = it }
-      // canPan=false em 1x: arrastar-pra-baixo/toque do pai (fechar e
-      // alternar controles) nao sao consumidos pelo zoom.
+      // canPan=false em 1x: arrastar-pra-baixo/toque nao sao
+      // consumidos pelo zoom.
       .transformable(state, canPan = { scale > 1.01f })
-      .pointerInput(Unit) {
+      .pointerInput(onTap != null) {
         detectTapGestures(
-          onDoubleTap = { if (scale > 1.01f) setScale(1f) else setScale(2.5f) }
+          onTap = { if (scale <= 1.01f) onTap?.invoke() },
+          onDoubleTap = { pos ->
+            if (scale > 1.01f) setScale(1f) else setScale(2.5f, focal = pos)
+          },
+        )
+      }
+      .pointerInput(onSwipeDown != null) {
+        if (onSwipeDown == null) return@pointerInput
+        var totalDrag = 0f
+        detectVerticalDragGestures(
+          onDragStart = { totalDrag = 0f },
+          onVerticalDrag = { change, dragAmount ->
+            // Ampliado, o arrasto é pan do zoom — nunca fecha.
+            if (scale > 1.01f) return@detectVerticalDragGestures
+            totalDrag += dragAmount
+            change.consume()
+          },
+          onDragEnd = { if (totalDrag > 120f && scale <= 1.01f) onSwipeDown() },
         )
       }
       .semantics {

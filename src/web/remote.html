@@ -1354,7 +1354,7 @@ async function executeJob(job) {
   // commandId at send time (server applies each id once; retry
   // cannot toggle/advance twice) + compact applied projection.
   // Speaker edit/layout stay full-state (projection lacks them).
-  const ackable = ["/api/action", "/api/timer", "/api/speaker"].includes(job.path)
+  const ackable = ["/api/action", "/api/timer", "/api/speaker", "/api/video"].includes(job.path)
     && !["update", "layout"].includes(plan.body?.action);
   const body = ackable ? { ...plan.body, ack: "compact",
     commandId: `remote-${Date.now().toString(36)}-${++commandSeq}-${Math.random().toString(36).slice(2, 8)}` }
@@ -1366,6 +1366,7 @@ async function executeJob(job) {
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) { const e = new Error(MobileKit.errorText(data)); e.status = r.status; throw e; }
+    noteServerNow(data.serverNow);
     if (data.applied && state && Number(data.revision) >= revision) {
       // Confirm from the ack now; full snapshot follows over SSE at
       // the same revision (local revision not bumped, so it renders).
@@ -1729,15 +1730,30 @@ function transportActive() {
   const ov = state?.overlay || {}, video = ov.video || {};
   return mediaOnAir() && ov.mode === "video" && video.mediaType !== "image";
 }
-// Posição estimada como no painel: telemetria do dono do áudio +
-// tempo decorrido (teto de 6 s sem telemetria nova).
+// Relógio do servidor (bloco 16): a âncora de posição (currentTime
+// em telemetryAt, frame do servidor) é interpolada em tempo do
+// servidor — o relógio do celular pode estar adiantado/atrasado e
+// não pode adiantar nem congelar a posição. Offset aprendido do
+// serverNow (ack/evento video) e do serverTime do ping.
+let serverClockOffsetMs = null;
+function noteServerNow(serverNow) {
+  const ms = Number(serverNow) || 0;
+  if (!ms) return;
+  const offset = ms - Date.now();
+  if (Math.abs(offset) < 7 * 24 * 3600 * 1000) serverClockOffsetMs = offset;
+}
+function serverNowMs() {
+  return serverClockOffsetMs === null ? Date.now() : Date.now() + serverClockOffsetMs;
+}
+// Posição estimada como no painel: âncora do servidor + tempo
+// decorrido em tempo do servidor (teto de 6 s sem telemetria nova).
 function mediaPositionNow() {
   const video = state?.overlay?.video || {};
   const base = Math.max(0, Number(video.currentTime) || 0);
   const duration = Math.max(0, Number(video.duration) || 0);
   if (!video.playing || video.status !== "playing") return duration > 0 ? Math.min(base, duration) : base;
   const age = Number(video.telemetryAt) > 0
-    ? Math.min(6, Math.max(0, (Date.now() - Number(video.telemetryAt)) / 1000)) : 0;
+    ? Math.min(6, Math.max(0, (serverNowMs() - Number(video.telemetryAt)) / 1000)) : 0;
   const position = base + age;
   return duration > 0 ? Math.min(position, duration) : position;
 }
@@ -2907,8 +2923,25 @@ function connectEvents() {
     firstStatePending = false;
     try { apply(JSON.parse(e.data), authoritative ? "authoritative" : undefined); } catch { /* ignore */ }
   });
-  source.addEventListener("video", () => noteActivity(source));
-  source.addEventListener("ping", () => noteActivity(source));
+  source.addEventListener("video", (e) => {
+    noteActivity(source);
+    // Telemetria quieta (sem bump de revision): sem aplicar, a
+    // posição congelava no teto de 6 s até o próximo evento state.
+    try {
+      const payload = JSON.parse(e.data);
+      noteServerNow(payload.serverNow);
+      if (payload.video && state?.overlay
+          && Number(payload.revision || 0) >= revision) {
+        state = { ...state, overlay: { ...state.overlay,
+          video: { ...(state.overlay.video || {}), ...payload.video } } };
+        if (!$("mediaTransport").hidden) renderTransport();
+      }
+    } catch { /* próximo snapshot cura */ }
+  });
+  source.addEventListener("ping", (e) => {
+    noteActivity(source);
+    try { noteServerNow(JSON.parse(e.data)?.serverTime); } catch { /* keepalive */ }
+  });
   source.addEventListener("error", () => {
     if (!sseEverOpened) {
       clearTimeout(watchdog);

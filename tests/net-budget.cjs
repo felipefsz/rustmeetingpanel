@@ -49,9 +49,13 @@ assert.match(read("src/video.rs"), /\{"ok": true, "revision": state\["revision"\
 
 // Consumers extrapolate the heartbeat sample instead of demanding
 // fresh telemetry (timeline server-side, preview/join client-side).
-assert.match(read("src/timeline.rs"), /fn effective_video_position/);
+assert.match(read("src/timeline.rs"), /fn anchored_video_position/);
 assert.match(read("src/web/panel.js"), /Math\.min\(6, elapsed\)/);
-assert.match(overlay, /Math\.min\(6, Math\.max\(0, \(Date\.now\(\) - reportedAt\)/);
+// Bloco 16: interpolation in server time (learned offset), never the
+// device wall clock against the server-stamped anchor.
+assert.match(overlay, /Math\.min\(6, Math\.max\(0, \(serverNowMs\(\) - reportedAt\)/);
+assert.match(read("src/web/remote.html"), /serverNowMs\(\) - Number\(video\.telemetryAt\)/);
+assert.match(read("src/store.rs"), /"serverNow": crate::clock::now_ms\(\)/);
 
 // NET-03: fallback polling backs off with jitter on failure; the
 // ETag/304 path answers without cloning the state.

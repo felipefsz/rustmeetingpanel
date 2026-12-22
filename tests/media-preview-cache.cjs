@@ -60,6 +60,11 @@ assert.match(read("src/refresh.rs"), /body\["force"\]/);
 // serverNow (SSE path), and position extrapolates while playing.
 const isLoopbackHost = eval(`(${lift(panelJs, "isLoopbackHost")})`);
 global.window = { location: { hostname: "127.0.0.1" } };
+// Bloco 16: adoptVideoState interpolates the anchor in server time
+// via the learned offset (noteServerNow/serverNowMs lifted too).
+global.serverClockOffsetMs = null;
+global.noteServerNow = eval(`(${lift(panelJs, "noteServerNow")})`);
+global.serverNowMs = eval(`(${lift(panelJs, "serverNowMs")})`);
 const adoptVideoState = eval(`(${lift(panelJs, "adoptVideoState")})`);
 const videoState = { currentTime: 10, duration: 100, playing: true, status: "playing" };
 const videoPositionNow = eval(`(${lift(panelJs, "videoPositionNow")})`);
@@ -69,6 +74,18 @@ assert(adopted.ageSeconds > 0.5 && adopted.ageSeconds < 1, `age ${adopted.ageSec
 const position = videoPositionNow(adopted);
 assert(position > 10.5 && position < 11.2, `position ${position}`);
 assert.equal(videoPositionNow({ ...adopted, playing: false }), 10);
+// Skewed device clock (1 h behind the server): the anchor age comes
+// from serverNow/offset, not Date.now() — still ~0.7 s, not 0 or 6.
+const serverNow = Date.now() + 3600000;
+const skewed = adoptVideoState(
+  { currentTime: 10, duration: 100, playing: true, status: "playing",
+    telemetryAt: serverNow - 700 }, serverNow);
+assert(skewed.ageSeconds > 0.5 && skewed.ageSeconds < 1, `skew age ${skewed.ageSeconds}`);
+const skewedNext = adoptVideoState(
+  { currentTime: 10, duration: 100, playing: true, status: "playing",
+    telemetryAt: serverNow - 700 });
+assert(skewedNext.ageSeconds > 0.5 && skewedNext.ageSeconds < 1,
+  `learned-offset age ${skewedNext.ageSeconds}`);
 assert.match(panelJs, /Math\.abs\(drift\) > seekThreshold/);
 
 // (e) Deletion warnings: confirm before freeing space, automatic

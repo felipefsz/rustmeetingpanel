@@ -62,6 +62,19 @@ lista se a assinatura `id:order:durationSeconds` mudar.
   pararam. Trocar a parte inserida (Atualizar/outra escolha) mantém o
   mesmo retorno. Cântico contando não pausa (conta pelo vídeo, acoplamento
   de mídia existente).
+- **Parte custom entra no schedule/ritmo na hora** (bloco 16):
+  adicionar/editar/excluir parte em `/api/program` sincroniza o
+  schedule no mesmo lock — antes, parte custom criada durante a
+  reunião ficava fora do schedule (mostrar não pausava/contava como
+  parte oficial inserida e o tempo planejado não entrava no ritmo)
+  até reiniciar/atualizar a semana, e duração editada/exclusão
+  deixavam o schedule velho. Sem ordem editorial, a parte custom
+  ocupa a posição do array do programa: interpolada entre vizinhos
+  ordenados ou, anexada no fim, após o estudo e antes dos
+  comentários finais e do cântico final (meio e fim de semana).
+  Excluir a parte que está contando/esperada não deixa segmento
+  órfão: o segmento excluído não contabiliza, a sessão e os totais
+  concluídos sobrevivem e o esperado é recalculado.
 
 ## Cântico (mídia)
 Segmento de cântico conta desde o play, dirigido pelo vídeo real do

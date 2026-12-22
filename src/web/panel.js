@@ -6382,12 +6382,29 @@ function requireStatePayload(payload) {
 // without waiting for it, and keeping the old local revision lets
 // that SSE frame render in full when it lands.
 let commandSeq = 0;
+// Server-clock offset (bloco 16): the media anchor (currentTime @
+// telemetryAt, server steady frame) is interpolated against server
+// time, never this device's possibly skewed wall clock. Learned
+// from every serverNow (ack, SSE video event, /api/video/state) and
+// the SSE ping serverTime; between samples the local clock only
+// measures elapsed time, which skew cannot distort.
+let serverClockOffsetMs = null;
+function noteServerNow(serverNow) {
+    const ms = Number(serverNow) || 0;
+    if (!ms) return;
+    const offset = ms - Date.now();
+    if (Math.abs(offset) < 7 * 24 * 3600 * 1000) serverClockOffsetMs = offset;
+}
+function serverNowMs() {
+    return serverClockOffsetMs === null ? 0 : Date.now() + serverClockOffsetMs;
+}
 function commandBody(body) {
     commandSeq += 1;
     return { ...body, ack: "compact",
         commandId: `panel-${Date.now().toString(36)}-${commandSeq}-${Math.random().toString(36).slice(2, 8)}` };
 }
 function renderCommandAck(payload) {
+    noteServerNow(payload?.serverNow);
     if (isStateObject(payload?.state)) {
         renderState(payload.state);
         return state;
@@ -6515,7 +6532,8 @@ async function loadState({ force = false, polling = false } = {}) {
 // Live updates ride one SSE connection (/api/events); polling /api/state is
 // only a fallback for backends without SSE (PowerShell) or a dropped stream,
 // so the network tab stays quiet like a normal web app.
-function applyStreamedState(nextState, { authoritative = false } = {}) {
+function applyStreamedState(nextState, { authoritative = false, serverNow = 0 } = {}) {
+    noteServerNow(serverNow);
     if (!isStateObject(nextState)) return;
     pollFailureCount = 0;
     const nextRevision = Number(nextState.revision || 0);
@@ -6529,7 +6547,7 @@ function applyStreamedState(nextState, { authoritative = false } = {}) {
     if (nextRevision === lastKnownRevision) {
         // Same revision: only video telemetry moved (quiet update server-side).
         if (nextState.overlay?.video) {
-            videoState = adoptVideoState(nextState.overlay.video);
+            videoState = adoptVideoState(nextState.overlay.video, serverNow);
             if (state?.overlay) state = { ...state, overlay: { ...state.overlay, video: { ...nextState.overlay.video } } };
             renderVideoHud();
             syncPanelPreview();
@@ -6626,10 +6644,14 @@ function connectEventStream() {
         noteSseActivity(source);
         try {
             const payload = JSON.parse(event.data);
-            applyStreamedState({ revision: payload.revision, overlay: { video: payload.video } });
+            applyStreamedState({ revision: payload.revision, overlay: { video: payload.video } },
+                { serverNow: payload.serverNow });
         } catch (_) { /* next snapshot heals */ }
     });
-    source.addEventListener("ping", () => noteSseActivity(source));
+    source.addEventListener("ping", (event) => {
+        noteSseActivity(source);
+        try { noteServerNow(JSON.parse(event.data)?.serverTime); } catch (_) { /* keepalive only */ }
+    });
     source.addEventListener("error", () => {
         sseConnected = false;
         if (!sseEverOpened) {
@@ -9316,14 +9338,12 @@ function adoptVideoState(video, serverNow = 0) {
     const next = { ...video };
     const reportedAt = Number(next.telemetryAt) || 0;
     next.receivedAt = performance.now();
-    // SSE/state paths carry no serverNow: fall back to the local clock
-    // (panel and server are the same PC in the normal setup). Without
-    // this the preview target was the already-stale telemetry sample,
-    // so the preview sat ~1 s behind the overlay forever (drift stayed
-    // under the seek threshold and was never corrected).
-    // Age from the local wall clock only on loopback (same PC): a LAN
-    // device's skewed clock would fake up to 2 s of preview lead.
-    const now = Number(serverNow) || (isLoopbackHost() ? Date.now() : 0);
+    // Anchor age in server time: the serverNow that rode with this
+    // sample, else the learned server offset (ack/SSE/ping), else —
+    // only on loopback, same PC — the local clock. A LAN device's
+    // skewed wall clock must never fake preview lead/lag (bloco 16).
+    noteServerNow(serverNow);
+    const now = Number(serverNow) || serverNowMs() || (isLoopbackHost() ? Date.now() : 0);
     next.ageSeconds = reportedAt && now ? Math.max(0, Math.min(6, (now - reportedAt) / 1000)) : 0;
     return next;
 }
@@ -9789,9 +9809,13 @@ function videoActionNow(action, params = {}) {
     if (sessionId && action !== "play" && !payload.sessionId) payload.sessionId = sessionId;
     const task = videoCommandQueue.then(async () => {
         try {
-            const next = await request("/api/video", {method:"POST", body:JSON.stringify(payload)});
-            renderState(next);
-            return next;
+            // Bloco 16: same commandId/compact-ack as the other
+            // operational routes — a retry cannot restart the song
+            // or bump commandRevision twice; the full snapshot
+            // follows over SSE at the ack revision.
+            const next = await request("/api/video",
+                {method:"POST", body:JSON.stringify(commandBody(payload))});
+            return renderCommandAck(next);
         } catch (error) {
             notify(error, "error");
             await loadState({force:true});

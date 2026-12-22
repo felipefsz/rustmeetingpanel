@@ -12,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1080,20 +1079,17 @@ internal fun MediaTab(
     ) {
       Box(
         Modifier.fillMaxSize().background(Color(0xFF0E1011))
-          .clickable { if (!zoomed) controlsVisible = !controlsVisible }
-          .pointerInput(zoomed) {
-            if (!zoomed) {
-              var totalDrag = 0f
-              detectVerticalDragGestures(
-                onDragStart = { totalDrag = 0f },
-                onVerticalDrag = { _, dragAmount -> totalDrag += dragAmount },
-                onDragEnd = { if (totalDrag > 120f) fullscreenPreview = false },
-              )
-            }
-          }
           .testTag("media_preview_fullscreen"),
       ) {
-        ZoomableMediaBox(Modifier.fillMaxSize(), onZoomed = { zoomed = it }) {
+        // Gestos num dono só (bloco 16): toque alterna controles,
+        // duplo toque/pinça zoom, arrastar-pra-baixo fecha — sem o
+        // clickable+drag do pai brigando com o zoom.
+        ZoomableMediaBox(
+          Modifier.fillMaxSize(),
+          onZoomed = { zoomed = it },
+          onTap = { controlsVisible = !controlsVisible },
+          onSwipeDown = { fullscreenPreview = false },
+        ) {
           MediaPreviewImage(host, sel)
         }
         AnimatedVisibility(

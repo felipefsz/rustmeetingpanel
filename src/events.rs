@@ -241,24 +241,11 @@ fn publish_audio_owner(app: Arc<AppState>, presence: AudioPresence) {
                     && video["playing"] == true
                     && video["status"] == "playing"
                 {
-                    let now_ms = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_millis() as i64)
-                        .unwrap_or(0);
-                    let reported = video["telemetryAt"].as_i64().unwrap_or(0);
-                    // NET-01: 5 s heartbeat, so extrapolate up to 6 s
-                    // (same cap as timeline.rs), not the old 3 s.
-                    let elapsed = if reported > 0 {
-                        ((now_ms - reported) as f64 / 1000.0).clamp(0.0, 6.0)
-                    } else {
-                        0.0
-                    };
-                    let duration = video["duration"].as_f64().unwrap_or(0.0);
-                    let mut position = video["currentTime"].as_f64().unwrap_or(0.0) + elapsed;
-                    if duration > 0.0 {
-                        position = position.min(duration);
-                    }
-                    video["currentTime"] = serde_json::json!(position);
+                    // Freeze the shared position anchor at the
+                    // handoff instant (one rule, timeline.rs).
+                    let now_ms = crate::clock::now_ms();
+                    video["currentTime"] =
+                        serde_json::json!(crate::timeline::anchored_video_position(video, now_ms));
                     video["telemetryAt"] = serde_json::json!(now_ms);
                 }
                 video["overlayClients"] = serde_json::json!(presence.clients);
@@ -410,10 +397,7 @@ pub async fn events(
                                 .and_then(|token| crate::pairing::authenticate(&app, token))
                                 .and_then(|device| device["role"].as_str().map(str::to_string));
                             reduced = reauth(session.as_deref(), role.as_deref(), reduced)?;
-                            let server_time = std::time::SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .map(|d| d.as_millis() as i64)
-                                .unwrap_or(0);
+                            let server_time = crate::clock::now_ms();
                             let ping = Event::default().event("ping")
                                 .data(format!("{{\"serverTime\":{server_time}}}"));
                             return Some((Ok::<Event, Infallible>(ping), (rx, last, false, reduced, guard)));

@@ -592,10 +592,7 @@ pub async fn video_state(
         )
             .into_response();
     }
-    let server_now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0);
+    let server_now = crate::clock::now_ms();
     let mut payload = payload;
     payload["serverNow"] = json!(server_now);
     ([(axum::http::header::ETAG, etag)], Json(payload)).into_response()

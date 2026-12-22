@@ -351,6 +351,16 @@ pub async fn program(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                 _ => {}
             }
             state["meeting"]["program"] = Value::Array(program);
+            // Bloco 16: the timeline schedule/ritmo must follow the
+            // program edit now, not on the next restart/refresh. A
+            // custom part added mid-meeting was missing from the
+            // schedule, so showing it never paused/booked like an
+            // official inserted part and its planned time stayed out
+            // of the pacing account; an edited duration/title and a
+            // deleted part likewise left the schedule stale (phantom
+            // planned time). sync_schedule also drops a live
+            // insertion whose part just vanished.
+            crate::timeline::sync_schedule(state, &[], "Comentários iniciais");
         })
         .await;
     if state["meeting"].is_object() {

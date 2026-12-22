@@ -78,7 +78,8 @@
     "test:fault": "node ./tests/fault-injection.cjs",
     "test:perf-local": "node ./tests/perf-local.cjs",
     "test:media-preview-cache": "node ./tests/media-preview-cache.cjs",
-    "test:command-ack": "node ./tests/command-ack.cjs"
+    "test:command-ack": "node ./tests/command-ack.cjs",
+    "test:video-command": "node ./tests/video-command-telemetry.cjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

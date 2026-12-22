@@ -275,6 +275,10 @@ fn publish_snapshot(state: &Value) -> Published {
             .into(),
         video_json: serde_json::to_string(&json!({
             "revision": revision,
+            // Server clock at publish: clients interpolate the
+            // position anchor (currentTime @ telemetryAt) against
+            // their learned offset, never their raw wall clock.
+            "serverNow": crate::clock::now_ms(),
             "video": state["overlay"]["video"],
         }))
         .unwrap_or_else(|_| "{}".into())
@@ -284,6 +288,7 @@ fn publish_snapshot(state: &Value) -> Published {
             .into(),
         view_video_json: serde_json::to_string(&json!({
             "revision": revision,
+            "serverNow": crate::clock::now_ms(),
             "video": view_video(state),
         }))
         .unwrap_or_else(|_| "{}".into())
@@ -1181,6 +1186,11 @@ pub fn ack_body(
         "revision": revision,
         "appliedRevision": applied_revision,
         "duplicate": duplicate,
+        // Bloco 16: server clock for the media position anchor —
+        // clients learn their offset from this (and from the SSE
+        // video event / ping) instead of comparing `telemetryAt`
+        // against a possibly skewed device wall clock.
+        "serverNow": crate::clock::now_ms(),
     });
     if let Some(id) = command_id {
         body["commandId"] = json!(id);
@@ -1200,10 +1210,19 @@ pub fn ack_body(
                 "studyMaterialIndex": overlay["studyMaterialIndex"],
                 "coverDisplay": overlay["coverDisplay"],
                 "resource": overlay["resource"],
+                // Position anchor pair (currentTime @ telemetryAt)
+                // plus the fields the panel preview keys on, so a
+                // compact ack interpolates exactly like the SSE
+                // snapshot that follows it (bloco 16).
                 "video": pick(&overlay["video"], &[
-                    "url", "title", "playing", "status", "sessionId",
-                    "mediaType", "duration", "currentTime", "volume",
-                    "showTitle", "sourceId",
+                    "url", "title", "description", "poster", "playing",
+                    "desiredPlaying", "status", "observedStatus",
+                    "sessionId", "commandRevision", "seekRevision",
+                    "seekPosition", "mediaType", "duration",
+                    "currentTime", "telemetryAt", "volume", "showTitle",
+                    "sourceId", "sectionKey", "partId", "error",
+                    "errorCode", "audioOwner", "audioOwnerClientId",
+                    "overlayClients",
                 ]),
             },
             "timeline": pick(timeline, &[
@@ -1372,6 +1391,24 @@ impl Store {
     pub async fn update_if<F: FnOnce(&mut Value) -> bool>(&self, mutate: F) -> (Value, bool) {
         let outcome = self.update_command_if("", None, mutate).await;
         (outcome.state, outcome.changed)
+    }
+
+    /// Applied revision for an already-applied command id, if any.
+    /// Advisory peek for routes with expensive pre-validation
+    /// (/api/video play resolves finder links over the network): a
+    /// retry can ack as duplicate without redoing that work. The
+    /// authoritative check stays inside `update_command_if` under
+    /// the state lock, so a peek racing the original is harmless —
+    /// it simply misses and the locked check decides.
+    pub fn command_applied_revision(&self, scope: &str, command_id: &str) -> Option<i64> {
+        let commands = self
+            .commands
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        commands
+            .get(&format!("{scope}:{command_id}"))
+            .filter(|(_, at)| at.elapsed() < Duration::from_secs(600))
+            .map(|(revision, _)| *revision)
     }
 
     /// `update_if` with command idempotency: a `command_id` already

@@ -39,13 +39,19 @@ fn parse_iso(text: &str) -> Option<Zoned> {
     crate::clock::parse_iso(text)
 }
 
-/// Video position extrapolated from the last telemetry sample
-/// (NET-01: heartbeat every 5 s while playing, silence while paused).
-/// Raw `currentTime` can be ~5 s stale; preparation, completion and
-/// the drift re-anchor must judge where the song is now, not where
-/// the last report left it. Extrapolation caps at 6 s (heartbeat +
-/// slack) so a dead owner cannot run the position away.
-fn effective_video_position(video: &Value, now: &Zoned) -> f64 {
+/// The media position anchor (bloco 16): `overlay.video.currentTime`
+/// is the position that was true at `telemetryAt` (server epoch ms),
+/// stamped by the server on every sample/transition that moves or
+/// freezes it (owner sync, play, seek, pause, resume, owner change).
+/// Consumers interpolate from that pair instead of trusting a stale
+/// `currentTime` or their own skewed wall clock: position at server
+/// time `now_ms`, advancing only while actually playing, capped at
+/// 6 s of silence (NET-01 heartbeat 5 s + slack) so a dead owner
+/// cannot run the position away, and never past the duration. This
+/// is the one server-side copy of that rule (timeline, video
+/// commands, audio-owner handoff); web clients mirror it with the
+/// server-clock offset they learn from `serverNow`/`serverTime`.
+pub fn anchored_video_position(video: &Value, now_ms: i64) -> f64 {
     let current = video["currentTime"].as_f64().unwrap_or(0.0).max(0.0);
     if video["playing"] != true || ps(video, &["status"]) != "playing" {
         return current;
@@ -54,7 +60,7 @@ fn effective_video_position(video: &Value, now: &Zoned) -> f64 {
     if reported_at <= 0 {
         return current;
     }
-    let age = ((now.timestamp().as_millisecond() - reported_at) as f64 / 1000.0).clamp(0.0, 6.0);
+    let age = ((now_ms - reported_at) as f64 / 1000.0).clamp(0.0, 6.0);
     let position = current + age;
     let duration = video["duration"].as_f64().unwrap_or(0.0);
     if duration > 0.0 {
@@ -62,6 +68,10 @@ fn effective_video_position(video: &Value, now: &Zoned) -> f64 {
     } else {
         position
     }
+}
+
+fn effective_video_position(video: &Value, now: &Zoned) -> f64 {
+    anchored_video_position(video, now.timestamp().as_millisecond())
 }
 fn enabled(state: &Value) -> bool {
     state["settings"]["timelineEnabled"] != false && state["settings"]["timelineAutomatic"] != false
@@ -246,11 +256,44 @@ pub fn build_schedule(state: &Value, catalog: &[Value], opening_label: &str) -> 
     }
     let parts = arr(&meeting["program"]);
     let mut events: Vec<Value> = Vec::new();
+    // A part without an editorial order (custom part added by the
+    // operator, bloco 16) sits where the program array puts it:
+    // interpolated between its ordered neighbours, or just after the
+    // last ordered part (before the closing comments at study+0.25
+    // and the closing song) when appended at the end. The old
+    // 1e9+index fallback dropped it after the closing song, outside
+    // the expected flow and the pacing account. With no ordered
+    // part at all (weekend talk/study) the index fallback stands —
+    // the weekend song slots are computed from it.
+    let raw_orders: Vec<Option<f64>> = parts
+        .iter()
+        .map(|part| has_order(part).then(|| order_value(part, 0.0)))
+        .collect();
+    let resolved_orders: Vec<f64> = (0..parts.len())
+        .map(|index| {
+            if let Some(order) = raw_orders[index] {
+                return order;
+            }
+            let prev = (0..index).rev().find_map(|i| raw_orders[i].map(|o| (i, o)));
+            let next = (index + 1..parts.len()).find_map(|i| raw_orders[i].map(|o| (i, o)));
+            match (prev, next) {
+                (Some((pi, po)), Some((ni, no))) => {
+                    po + (no - po) * (index - pi) as f64 / (ni - pi) as f64
+                }
+                (Some((pi, po)), None) => {
+                    let run = parts.len() - pi - 1;
+                    po + 0.25 * (index - pi) as f64 / (run + 1) as f64
+                }
+                (None, Some((ni, no))) => no - 0.25 * (ni - index) as f64 / (ni + 1) as f64,
+                (None, None) => 1_000_000_000.0 + index as f64,
+            }
+        })
+        .collect();
     let mut part_orders: Vec<f64> = Vec::new();
     let mut explicit_order = false;
     for (index, part) in parts.iter().enumerate() {
         explicit_order |= has_order(part);
-        let order = order_value(part, 1_000_000_000.0 + index as f64);
+        let order = resolved_orders[index];
         part_orders.push(order);
         let duration =
             duration_seconds(prop(part, &["duration", "time", "minutes"]).unwrap_or(&Value::Null));
@@ -497,7 +540,10 @@ pub fn build_schedule(state: &Value, catalog: &[Value], opening_label: &str) -> 
                         || title.contains("bible study")
                 })
                 .unwrap_or(parts.len() - 1);
-            let order = part_orders[study_idx] + 0.25;
+            // After the study AND after any part the operator appended
+            // past it (custom part, bloco 16): closing comments close
+            // the parts, the closing song still follows them.
+            let order = part_orders[study_idx].max(part_orders[parts.len() - 1]) + 0.25;
             let label = if opening_label.to_lowercase().contains("opening") {
                 "Closing comments"
             } else {
@@ -849,6 +895,41 @@ pub fn sync_schedule(state: &mut Value, catalog: &[Value], opening_label: &str) 
             {
                 ensure_timeline(state)["insertion"] = Value::Null;
                 resume_insertion_card_timer(state, &record, &crate::clock::steady_now());
+            }
+        }
+        // Bloco 16: program edits sync immediately, so deleting the
+        // counting/expected part must not leave dangling ids — a
+        // running segment whose event vanished could never complete
+        // (complete_segment needs the event) and froze the ritmo.
+        // The deleted segment books nothing (operator removed it);
+        // the session and its completed totals survive, and the
+        // operator picks the next step. A vanished expected/anchor
+        // is recomputed from the surviving active segment.
+        let alive = |id: &str| !id.is_empty() && new.iter().any(|e| ps(e, &["id"]) == id);
+        let active_id = ps(&state["operation"]["timeline"], &["activeItemId"]);
+        if !active_id.is_empty() && !alive(&active_id) {
+            let timeline = ensure_timeline(state);
+            timeline["activeItemId"] = json!("");
+            timeline["expectedItemId"] = json!("");
+            timeline["anchorPartId"] = json!("");
+            timeline["segmentElapsedSeconds"] = json!(0);
+            timeline["activeStartedAt"] = json!("");
+            timeline["pendingPartId"] = json!("");
+            timeline["pendingPrepareAt"] = json!("");
+            if !matches!(ps(timeline, &["phase"]).as_str(), "idle" | "complete" | "") {
+                timeline["phase"] = json!("ready");
+            }
+        } else if !active_id.is_empty() {
+            let expected_id = ps(&state["operation"]["timeline"], &["expectedItemId"]);
+            if !expected_id.is_empty() && !alive(&expected_id) {
+                let next = next_event(state, &active_id)
+                    .map(|e| ps(&e, &["id"]))
+                    .unwrap_or_default();
+                ensure_timeline(state)["expectedItemId"] = json!(next);
+            }
+            let anchor_id = ps(&state["operation"]["timeline"], &["anchorPartId"]);
+            if !anchor_id.is_empty() && !alive(&anchor_id) {
+                ensure_timeline(state)["anchorPartId"] = json!("");
             }
         }
     }
@@ -3424,6 +3505,144 @@ mod tests {
         assert_eq!(
             next_part_event(&st, "official-song:1:10").unwrap()["id"],
             "study"
+        );
+    }
+
+    #[test]
+    fn custom_part_enters_schedule_and_pacing_like_official() {
+        // Bloco 16: custom part appended mid-meeting (no editorial
+        // order, official parts ordered by document position) lands
+        // after the study, before closing comments/song, with its
+        // planned time in the pacing account — not after the
+        // closing song at 1e9+index.
+        let mut st = state();
+        for (i, part) in st["meeting"]["program"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .enumerate()
+        {
+            part["editorialOrder"] = json!(1000 * (i + 1));
+        }
+        st["meeting"]["songs"] = json!([
+            {"number": 153, "occurrence": 1, "duration": 180, "sourceOrder": 9000},
+            {"number": 133, "occurrence": 2, "duration": 190, "sourceOrder": 9500}]);
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        assert!(set_active_event(
+            &mut st,
+            "p1",
+            Some("running"),
+            true,
+            now(),
+            "sess"
+        ));
+        // Operator adds the custom part while p1 counts, then the
+        // program route syncs the schedule (program.rs).
+        st["meeting"]["program"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({
+            "id": "custom-abc", "title": "Anúncio local", "duration": "5 min"}));
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        let ids: Vec<String> = schedule(&st).iter().map(|e| ps(e, &["id"])).collect();
+        let pos = |id: &str| ids.iter().position(|x| x == id).unwrap();
+        assert!(pos("p3") < pos("custom-abc"), "{ids:?}");
+        assert!(pos("custom-abc") < pos("closing-comments"), "{ids:?}");
+        assert!(
+            pos("closing-comments") < pos("official-song:2:133"),
+            "{ids:?}"
+        );
+        let custom = event(&st, "custom-abc").unwrap();
+        assert_eq!(custom["durationSeconds"], 300);
+        assert_eq!(custom["durationKnown"], true);
+        assert_ne!(custom["countsInPacing"], false);
+        // Inserted over counting p1 exactly like an official part:
+        // pauses, hide returns to p1.
+        assert!(begin_part_insertion(
+            &mut st,
+            "custom-abc",
+            now() + SignedDuration::from_secs(120)
+        ));
+        assert_eq!(
+            st["operation"]["timeline"]["insertion"]["returnItemId"],
+            "p1"
+        );
+        assert!(finish_part_insertion(&mut st, now() + SignedDuration::from_secs(420)).is_some());
+        assert_eq!(st["operation"]["timeline"]["activeItemId"], "p1");
+        // Advancing to it in flow books planned+actual like official.
+        assert!(set_active_event(
+            &mut st,
+            "custom-abc",
+            Some("running"),
+            true,
+            now() + SignedDuration::from_secs(420),
+            "sess"
+        ));
+        let planned_before = st["operation"]["timeline"]["completedSeconds"]
+            .as_i64()
+            .unwrap();
+        assert!(complete_segment(
+            &mut st,
+            now() + SignedDuration::from_secs(420 + 330)
+        ));
+        let tl = &st["operation"]["timeline"];
+        assert_eq!(
+            tl["completedSeconds"].as_i64().unwrap() - planned_before,
+            300
+        );
+        assert_eq!(tl["actualSecondsByItemId"]["custom-abc"], 330);
+        // Deleting the counting part leaves no dangling segment.
+        let active = ps(tl, &["activeItemId"]);
+        st["meeting"]["program"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|part| ps(part, &["id"]) != active);
+        // (active here is closing-comments, not a program part; use p2)
+        assert!(set_active_event(
+            &mut st,
+            "p2",
+            Some("running"),
+            true,
+            now() + SignedDuration::from_secs(900),
+            "sess"
+        ));
+        st["meeting"]["program"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|part| ps(part, &["id"]) != "p2");
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        let tl = &st["operation"]["timeline"];
+        assert_eq!(tl["activeItemId"], "");
+        assert_eq!(tl["phase"], "ready");
+        assert!(event(&st, "p2").is_none());
+    }
+
+    #[test]
+    fn custom_part_weekend_before_closing_comments_and_song() {
+        // Weekend parts carry no editorial order; a custom part
+        // appended after the study still closes before the closing
+        // comments and the closing song.
+        let mut st = state();
+        st["meeting"]["type"] = json!("weekend");
+        st["meeting"]["openingSong"] = Value::Null;
+        st["meeting"]["songs"] = json!([]);
+        st["meeting"]["watchtower"] = json!({"songs": [
+            {"number": 10, "occurrence": 1, "duration": 180},
+            {"number": 20, "occurrence": 2, "duration": 190}]});
+        st["meeting"]["program"] = json!([
+            {"id": "talk", "title": "Discurso", "duration": 1800},
+            {"id": "study", "title": "Estudo da Sentinela", "duration": 3600},
+            {"id": "custom-xyz", "title": "Anúncio", "duration": "3 min"}]);
+        let ids: Vec<String> = build_schedule(&st, &[], "Comentários iniciais")
+            .iter()
+            .map(|e| ps(e, &["id"]))
+            .collect();
+        let pos = |id: &str| ids.iter().position(|x| x == id).unwrap();
+        assert!(pos("study") < pos("custom-xyz"), "{ids:?}");
+        assert!(pos("custom-xyz") < pos("closing-comments"), "{ids:?}");
+        assert!(
+            pos("closing-comments") < pos("official-song:2:20"),
+            "{ids:?}"
         );
     }
 }

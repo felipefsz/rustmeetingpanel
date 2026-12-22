@@ -81,6 +81,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.core.QrDecode
+import com.example.core.QrReportGate
 import com.example.network.TargetResolver
 import com.example.ui.shell.FloatingBackButton
 import com.example.ui.theme.LocalMeetingPanelColors
@@ -528,7 +529,8 @@ private fun OnDeviceCameraPreview(
     var boundProvider: ProcessCameraProvider? = null
     var disposed = false
     var lastAnalyzedAt = 0L
-    var lastReported: String? = null
+    // Dedupe com janela + reset ao sair do quadro (bloco 16).
+    val reportGate = QrReportGate()
     var consecutiveFailures = 0
     val inFlight = AtomicBoolean(false)
 
@@ -589,8 +591,8 @@ private fun OnDeviceCameraPreview(
                     )
                   }.getOrNull()
                   imageProxy.close()
-                  if (value != null && value != lastReported && !consumed.get()) {
-                    lastReported = value
+                  if (value == null) reportGate.onEmpty()
+                  else if (reportGate.shouldReport(value, now) && !consumed.get()) {
                     // onQrValue mexe em estado Compose: thread principal.
                     mainExecutor.execute {
                       if (!consumed.get() && onQrValue(value)) consumed.set(true)
@@ -619,9 +621,13 @@ private fun OnDeviceCameraPreview(
                       barcodes.firstNotNullOfOrNull {
                         it.rawValue?.trim()?.takeIf(String::isNotEmpty)
                       }
-                    // Dedupe: mesmo QR inválido não re-dispara a cada quadro.
-                    if (value != null && value != lastReported && !consumed.get()) {
-                      lastReported = value
+                    // Dedupe: mesmo QR não re-dispara a cada quadro;
+                    // sair do quadro libera p/ reportar de novo.
+                    if (value == null) reportGate.onEmpty()
+                    else if (
+                      reportGate.shouldReport(value, System.currentTimeMillis()) &&
+                        !consumed.get()
+                    ) {
                       if (onQrValue(value)) consumed.set(true)
                     }
                   }

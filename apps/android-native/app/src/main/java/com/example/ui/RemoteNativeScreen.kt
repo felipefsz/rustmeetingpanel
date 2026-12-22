@@ -80,6 +80,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -652,14 +653,17 @@ fun RemoteNativeScreen(
   }
 
   // Relógio vivo ÚNICO (card/No ar/timeline/mídia na mesma fase).
-  // O tick é lido só pelas folhas; esta tela não recompõe a cada 250 ms
-  // (antes liveClockText recompunha a tela inteira 2×/s).
-  LaunchedEffect(state) {
-    liveClock.reconcile(state)
-    if (previewState == null) {
-      while (liveClock.needsTick) {
-        delay(250)
-        liveClock.tickMs.longValue = SystemClock.elapsedRealtime()
+  // Bloco 16: loop chaveado só no liga/desliga do tick — chavear no
+  // state reiniciava o delay a cada telemetria SSE; e advanceTick só
+  // escreve o tick quando um segundo visível vira (folhas recompõem
+  // 1×/s, não 4×/s; a tela inteira nunca).
+  LaunchedEffect(state) { liveClock.reconcile(state) }
+  val tickWanted = liveClock.needsTickState.value
+  LaunchedEffect(tickWanted) {
+    if (previewState == null && tickWanted) {
+      while (true) {
+        delay(200)
+        liveClock.advanceTick(SystemClock.elapsedRealtime())
       }
     }
   }
@@ -849,15 +853,26 @@ fun RemoteNativeScreen(
           val showMiniPlayer = showNoAir && currentState?.let { mediaOnAir(it) } == true
           // Barras flutuam SOBRE o conteúdo (transparência real): o
           // conteúdo rola atrás e ganha respiro no fim via bottomPadding.
+          // Inset MEDIDO das barras glass (bloco 16): o chute fixo +
+          // fontExtra errava nos dois sentidos em fonte grande (barra
+          // cresce com título em 2 linhas/rótulos; chute a mais escondia
+          // conteúdo, a menos a barra tampava o último item). Mede a
+          // coluna flutuante real (já inclui navigationBarsPadding) e
+          // usa como respiro do fim das listas; estimativa só no 1º frame.
+          val density = LocalDensity.current
+          var barsMeasuredPx by remember { mutableIntStateOf(0) }
           val fontExtra =
-            ((LocalDensity.current.fontScale - 1f).coerceAtLeast(0f) * 72f).dp
-          val barsInset =
+            ((density.fontScale - 1f).coerceAtLeast(0f) * 72f).dp
+          val barsEstimate =
             when {
               isTablet -> if (showNoAir) 104.dp + fontExtra else 16.dp
               showMiniPlayer -> 196.dp + fontExtra
               showNoAir -> 176.dp + fontExtra
               else -> 104.dp + fontExtra
             }
+          val barsInset =
+            if (barsMeasuredPx > 0) with(density) { barsMeasuredPx.toDp() } + 16.dp
+            else barsEstimate
           Column(
             Modifier.weight(1f).fillMaxSize().statusBarsPadding().imePadding()
           ) {
@@ -1199,6 +1214,8 @@ fun RemoteNativeScreen(
             // Barras flutuantes SOBRE o conteúdo (glass de verdade).
             Column(
               Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .onSizeChanged { barsMeasuredPx = it.height }
+                .testTag("floating_bars_column")
             ) {
             if (showNoAir && currentState != null) {
               val barModifier =

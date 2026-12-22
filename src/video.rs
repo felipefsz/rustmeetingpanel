@@ -1,5 +1,14 @@
 //! POST /api/video — mirrors Invoke-VideoCommand (src/server/Media.ps1).
-//! Success and stale-session guards return the raw state, no wrapper.
+//! Legacy success and stale-session guards return the raw state, no
+//! wrapper. Bloco 16: operational commands (play/stop/pause/resume/
+//! seek/volume/setTitle) accept the same `commandId` /
+//! `Idempotency-Key` dedupe as /api/action|timer|speaker — a retry
+//! after a timeout must not restart the song with a fresh session,
+//! bump `commandRevision` again (invalidating owner telemetry) or
+//! re-close the timeline segment. Sending a command id (or
+//! `ack:"compact"`) opts into the ack body; telemetry reports
+//! (sync/ended/error, session+revision guarded) and resolve stay
+//! outside dedupe, as before.
 
 use crate::{ops::stop_video, timeline, AppState};
 use axum::{
@@ -138,7 +147,11 @@ fn apply_playback_error(video: &mut Value) -> bool {
     true
 }
 
-pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
+pub async fn video(
+    State(app): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    raw: Bytes,
+) -> Response {
     let body: Value = match serde_json::from_slice(&raw) {
         Ok(value) => value,
         Err(_) => return error("Corpo da solicitação inválido.", "", ""),
@@ -149,7 +162,38 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         text(&body["id"])
     };
     let action = text(&body["action"]);
+    // Dedupe scope: operational commands only. Telemetry is already
+    // session+commandRevision guarded and idempotent; resolve has
+    // no state to apply twice.
+    let operational = matches!(
+        action.as_str(),
+        "play" | "stop" | "pause" | "resume" | "seek" | "volume" | "setTitle"
+    );
+    let command_id = if operational {
+        crate::store::command_id_from(&body, &headers)
+    } else {
+        None
+    };
+    let ack = command_id.is_some() || crate::store::compact_ack(&body);
     let current = app.store.snapshot().await;
+    // Retry of an applied command: ack as duplicate before the
+    // stale-session guard (a retried stop's session is already
+    // cleared) and before play validation/resolve (network work a
+    // duplicate must not redo, and whose failure must not turn an
+    // applied play into an error). The locked check in
+    // update_command_if remains authoritative for races.
+    if let Some(id) = &command_id {
+        if let Some(applied) = app.store.command_applied_revision("video", id) {
+            return Json(crate::store::ack_body(
+                &current,
+                Some(id),
+                true,
+                applied,
+                crate::store::compact_ack(&body),
+            ))
+            .into_response();
+        }
+    }
     let video = &current["overlay"]["video"];
     let session = text(&body["sessionId"]);
 
@@ -209,10 +253,7 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         // nowhere near this session's duration; a real end reports
         // currentTime/duration at (or past) the finish.
         if matches!(action.as_str(), "sync" | "ended") {
-            let now_ms = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as i64)
-                .unwrap_or(0);
+            let now_ms = crate::clock::now_ms();
             if !telemetry_position_plausible(video, number(&body["currentTime"]), now_ms) {
                 return Json(current).into_response();
             }
@@ -264,10 +305,10 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                     }
                     video["status"] = json!(status);
                     video["observedStatus"] = json!(status);
-                    video["telemetryAt"] = json!(std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_millis() as i64)
-                        .unwrap_or(0));
+                    // Anchor stamp: currentTime was true at
+                    // telemetryAt (server steady frame); clients
+                    // interpolate from the pair (bloco 16).
+                    video["telemetryAt"] = json!(crate::clock::now_ms());
                 })
                 .await;
             return Json(json!({"ok": true, "revision": state["revision"]})).into_response();
@@ -459,12 +500,8 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
             "overlayClients": crate::events::overlay_clients(),
             "audioOwner": crate::events::audio_owner(),
             "audioOwnerClientId": crate::events::audio_owner_client_id(),
-            "telemetryAt": std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as i64).unwrap_or(0),
-            "sessionStartedAt": std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as i64).unwrap_or(0),
+            "telemetryAt": crate::clock::now_ms(),
+            "sessionStartedAt": crate::clock::now_ms(),
         }));
     }
     match action.as_str() {
@@ -489,9 +526,12 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         }
     }
 
-    let state = app
+    // One locked pass with dedupe (bloco 16): a duplicate commandId
+    // runs nothing — no fresh play session, no second commandRevision
+    // bump, no re-closed song segment.
+    let outcome = app
         .store
-        .update(|state| {
+        .update_command_if("video", command_id.as_deref(), |state| {
             match action.as_str() {
                 "play" => {
                     let new_video = play.clone().unwrap_or(json!({}));
@@ -536,11 +576,25 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                     let v = &mut state["overlay"]["video"];
                     match action.as_str() {
                         "pause" => {
+                            // Freeze the anchor at the interpolated
+                            // position (bloco 16): the last sample can
+                            // be ~5 s old, and pausing on it made the
+                            // displayed position jump backwards until
+                            // the owner's paused sync landed.
+                            let now_ms = crate::clock::now_ms();
+                            v["currentTime"] = json!(timeline::anchored_video_position(v, now_ms));
+                            v["telemetryAt"] = json!(now_ms);
                             v["playing"] = json!(false);
                             v["desiredPlaying"] = json!(false);
                             v["status"] = json!("paused");
+                            v["observedStatus"] = json!("paused");
                         }
                         "resume" => {
+                            // Re-anchor: position stands until the
+                            // owner reports playing again; without
+                            // the stamp, interpolation would add the
+                            // whole paused/loading age on top.
+                            v["telemetryAt"] = json!(crate::clock::now_ms());
                             v["playing"] = json!(true);
                             v["desiredPlaying"] = json!(true);
                             v["status"] = json!("loading");
@@ -558,6 +612,12 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                             }
                             v["currentTime"] = json!(position);
                             v["seekPosition"] = json!(position);
+                            // Anchor the target at now (bloco 16):
+                            // with the old telemetryAt, clients
+                            // interpolated target + up to 6 s of
+                            // sample age and the preview/HUD jumped
+                            // ahead of the seek until the next sync.
+                            v["telemetryAt"] = json!(crate::clock::now_ms());
                             v["seekRevision"] = json!(v["seekRevision"].as_i64().unwrap_or(0) + 1);
                         }
                         _ => {}
@@ -565,9 +625,22 @@ pub async fn video(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                     v["commandRevision"] = json!(v["commandRevision"].as_i64().unwrap_or(0) + 1);
                 }
             }
+            true
         })
         .await;
-    Json(state).into_response()
+    if ack {
+        Json(crate::store::ack_body(
+            &outcome.state,
+            command_id.as_deref(),
+            outcome.duplicate,
+            outcome.applied_revision,
+            crate::store::compact_ack(&body),
+        ))
+        .into_response()
+    } else {
+        // Legacy contract: raw state, no wrapper.
+        Json(outcome.state).into_response()
+    }
 }
 
 #[cfg(test)]

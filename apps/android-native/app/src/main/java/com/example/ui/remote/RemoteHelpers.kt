@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -287,7 +288,8 @@ internal fun PrimaryAction(label: String, sub: String, enabled: Boolean, onClick
         label,
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.Bold,
-        maxLines = 1,
+        // Fonte grande/320dp: ação principal nunca truncada em 1 linha.
+        maxLines = if (LocalDensity.current.fontScale > 1.3f) 2 else 1,
         overflow = TextOverflow.Ellipsis,
       )
       if (sub.isNotBlank()) {
@@ -389,7 +391,7 @@ internal fun PersistentNoAirBar(
           style = MaterialTheme.typography.bodyMedium,
           fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Normal,
           color = MaterialTheme.colorScheme.onSurface,
-          maxLines = 1,
+          maxLines = if (LocalDensity.current.fontScale > 1.3f) 2 else 1,
           overflow = TextOverflow.Ellipsis,
         )
       }

@@ -89,6 +89,14 @@ pub fn steady_now() -> Zoned {
         .unwrap_or(wall)
 }
 
+/// Epoch ms in the steady frame: the media position anchor
+/// (`telemetryAt`) and every `serverNow`/`serverTime` handed to
+/// clients live in this frame, so a PC clock step cannot make the
+/// interpolated position jump (clients only learn the offset).
+pub fn now_ms() -> i64 {
+    steady_now().timestamp().as_millisecond()
+}
+
 pub fn steady_now_iso_frac() -> String {
     iso_frac(&steady_now())
 }

@@ -1420,6 +1420,20 @@ function noteSseActivity(source) {
     armSseWatchdog(source);
 }
 
+// Server-clock offset (bloco 16): join/owner-handoff seeks land on
+// the position anchor (currentTime @ telemetryAt, server frame)
+// interpolated in server time, not this page's wall clock.
+let serverClockOffsetMs = null;
+function noteServerNow(serverNow) {
+    const ms = Number(serverNow) || 0;
+    if (!ms) return;
+    const offset = ms - Date.now();
+    if (Math.abs(offset) < 7 * 24 * 3600 * 1000) serverClockOffsetMs = offset;
+}
+function serverNowMs() {
+    return serverClockOffsetMs === null ? Date.now() : Date.now() + serverClockOffsetMs;
+}
+
 function connectEventStream() {
     if (typeof window.EventSource !== "function") { startFallbackPolling(); return; }
     window.clearTimeout(sseRetryTimer);
@@ -1458,6 +1472,7 @@ function connectEventStream() {
         noteSseActivity(source);
         try {
             const payload = JSON.parse(event.data);
+            noteServerNow(payload.serverNow);
             if (Number(payload.revision || 0) === stateRevision && payload.video && currentState) {
                 currentState = { ...currentState, overlay: { ...currentState.overlay, video: payload.video } };
                 renderVideoState(payload.video,
@@ -1465,7 +1480,10 @@ function connectEventStream() {
             }
         } catch (_) { /* next snapshot heals */ }
     });
-    source.addEventListener("ping", () => noteSseActivity(source));
+    source.addEventListener("ping", (event) => {
+        noteSseActivity(source);
+        try { noteServerNow(JSON.parse(event.data)?.serverTime); } catch (_) { /* keepalive only */ }
+    });
     source.addEventListener("error", () => {
         sseConnected = false;
         noteServerOutage();
@@ -1835,7 +1853,7 @@ function applyVideoCommand(video, force = false) {
                 } else {
                     const reportedAt = Number(video.telemetryAt) || 0;
                     const elapsed = video.playing && video.status === "playing" && reportedAt
-                        ? Math.min(6, Math.max(0, (Date.now() - reportedAt) / 1000)) : 0;
+                        ? Math.min(6, Math.max(0, (serverNowMs() - reportedAt) / 1000)) : 0;
                     target = (Number(video.currentTime) || 0) + elapsed;
                 }
                 target = Math.min(target, overlayVideoElement.duration || Infinity);

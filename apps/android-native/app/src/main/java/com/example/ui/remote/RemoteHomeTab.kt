@@ -6,7 +6,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -207,86 +211,92 @@ internal fun HomeTab(
           testTag = "home_quick_actions_category",
         ) {
         val coverMode = ov.coverDisplay.ifBlank { s.settings.coverDisplayMode }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          listOf(
-            Triple("cover-yeartext", context.str(R.string.home_cover_yeartext_short), Icons.Rounded.AutoStories),
-            Triple("cover", context.str(R.string.home_cover), Icons.Rounded.Image),
-            Triple("yeartext", context.str(R.string.home_yeartext), Icons.Rounded.FormatQuote),
-          ).forEach { (mode, label, icon) ->
+        val timerActive = ov.visible && ov.mode == "timer"
+        val qrActive = ov.visible && ov.mode == "qr"
+        val hideActive = !ov.visible
+        // 320dp ou fonte grande: 2 colunas (3 quebrava "Temporiz/ador"
+        // e "Ocult/ar" nos prints da matriz bloco 16).
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+          val columns =
+            if (maxWidth < 360.dp || LocalDensity.current.fontScale > 1.3f) 2 else 3
+          @OptIn(ExperimentalLayoutApi::class)
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            maxItemsInEachRow = columns,
+          ) {
+            listOf(
+              Triple("cover-yeartext", context.str(R.string.home_cover_yeartext_short), Icons.Rounded.AutoStories),
+              Triple("cover", context.str(R.string.home_cover), Icons.Rounded.Image),
+              Triple("yeartext", context.str(R.string.home_yeartext), Icons.Rounded.FormatQuote),
+            ).forEach { (mode, label, icon) ->
+              SceneTileButton(
+                label = label,
+                icon = icon,
+                accent = ext.treasures,
+                activeFill = MaterialTheme.colorScheme.primary,
+                active = ov.visible && ov.mode == "cover" && coverMode == mode,
+                onClick = {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  if (ov.visible && ov.mode == "cover" && coverMode == mode) {
+                    post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
+                  } else {
+                    post("/api/action", sceneBody("cover", coverDisplay = mode), label)
+                  }
+                },
+                modifier = Modifier.weight(1f),
+              )
+            }
             SceneTileButton(
-              label = label,
-              icon = icon,
-              accent = ext.treasures,
-              activeFill = MaterialTheme.colorScheme.primary,
-              active = ov.visible && ov.mode == "cover" && coverMode == mode,
+              label = when (s.timer.displayMode) {
+                "stopwatch" -> context.str(R.string.timer_stopwatch)
+                "clock" -> context.str(R.string.timer_clock)
+                else -> context.str(R.string.home_timer)
+              },
+              icon = Icons.Rounded.Timer,
+              accent = ext.wine,
+              activeFill = LifeWine,
+              active = timerActive,
               onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                if (ov.visible && ov.mode == "cover" && coverMode == mode) {
+                post("/api/action", sceneBody("timer"), context.str(R.string.notice_timer_on_air))
+              },
+              modifier = Modifier.weight(1f),
+            )
+            SceneTileButton(
+              label = context.str(R.string.home_qr),
+              accent = ext.monthLine,
+              activeFill = MaterialTheme.colorScheme.onSurface,
+              active = qrActive,
+              icon = Icons.Rounded.QrCode2,
+              onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (qrActive) {
                   post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
+                } else if (!ov.resource.hasUrl) {
+                  onOpenQrManager()
                 } else {
-                  post("/api/action", sceneBody("cover", coverDisplay = mode), label)
+                  post("/api/action", sceneBody("qr"), context.str(R.string.notice_qr_on_air))
                 }
+              },
+              onLongClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onOpenQrManager()
+              },
+              modifier = Modifier.weight(1f).testTag("home_qr_button"),
+            )
+            SceneTileButton(
+              label = context.str(R.string.home_hide),
+              icon = Icons.Rounded.VisibilityOff,
+              accent = ext.muted,
+              active = hideActive,
+              onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
               },
               modifier = Modifier.weight(1f),
             )
           }
-        }
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          val timerActive = ov.visible && ov.mode == "timer"
-          val qrActive = ov.visible && ov.mode == "qr"
-          val hideActive = !ov.visible
-          SceneTileButton(
-            label = when (s.timer.displayMode) {
-              "stopwatch" -> context.str(R.string.timer_stopwatch)
-              "clock" -> context.str(R.string.timer_clock)
-              else -> context.str(R.string.home_timer)
-            },
-            icon = Icons.Rounded.Timer,
-            accent = ext.wine,
-            activeFill = LifeWine,
-            active = timerActive,
-            onClick = {
-              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              post("/api/action", sceneBody("timer"), context.str(R.string.notice_timer_on_air))
-            },
-            modifier = Modifier.weight(1.2f),
-          )
-          SceneTileButton(
-            label = context.str(R.string.home_qr),
-            accent = ext.monthLine,
-            activeFill = MaterialTheme.colorScheme.onSurface,
-            active = qrActive,
-            icon = Icons.Rounded.QrCode2,
-            onClick = {
-              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              if (qrActive) {
-                post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
-              } else if (!ov.resource.hasUrl) {
-                onOpenQrManager()
-              } else {
-                post("/api/action", sceneBody("qr"), context.str(R.string.notice_qr_on_air))
-              }
-            },
-            onLongClick = {
-              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-              onOpenQrManager()
-            },
-            modifier = Modifier.weight(1.0f).testTag("home_qr_button"),
-          )
-          SceneTileButton(
-            label = context.str(R.string.home_hide),
-            icon = Icons.Rounded.VisibilityOff,
-            accent = ext.muted,
-            active = hideActive,
-            onClick = {
-              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-              post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
-            },
-            modifier = Modifier.weight(1.0f),
-          )
         }
         }
       }

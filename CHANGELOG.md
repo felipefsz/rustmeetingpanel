@@ -4,6 +4,29 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 16 (backend/web): parte custom criada/editada/excluída
+  durante a reunião entra no schedule/ritmo da timeline na hora
+  (inserção sobre segmento contando igual parte oficial, tempo
+  planejado na conta, posição após o estudo e antes dos comentários
+  finais/cântico final; excluir a parte contando não deixa segmento
+  órfão). `/api/video` ganha a deduplicação `commandId`/
+  `Idempotency-Key` + ack compacto das outras rotas operacionais
+  (retry não reinicia a mídia nem sobe `commandRevision` de novo;
+  sem id, resposta legada crua intacta; telemetria fora, como
+  antes). Âncora de posição da mídia como fonte de verdade do
+  servidor: `currentTime` @ `telemetryAt` carimbado em
+  play/seek/pause/resume/sync (pause congela na posição
+  interpolada, seek não pula +idade da amostra), `serverNow` no ack
+  e no evento SSE `video`, e painel/remote/overlay interpolando em
+  tempo do servidor pelo offset aprendido — remote web passou a
+  aplicar o evento `video` (posição congelava no teto de 6 s).
+- Bloco 16 (Android): tick isolado sem recompor a tela (folhas 1×/s),
+  QR mais leve (recorte central + amostragem, QR invertido) com
+  dedupe por janela/reset ao sair do quadro, inset medido das barras
+  glass, miniplayer com zoom no ponto tocado e gestos num dono só, e
+  matriz 320dp/fonte grande (ações em 2 colunas, nav só ícone com
+  TalkBack, barras quase sólidas em fonte ≥1,5×).
+
 - Bloco 15 (backend/web/Android): ack de comando em 2 camadas
   HTTP+SSE — `commandId`/`Idempotency-Key` aplica uma vez (TTL 10 min),
   resposta com `revision` monotônica e ack compacto opcional
