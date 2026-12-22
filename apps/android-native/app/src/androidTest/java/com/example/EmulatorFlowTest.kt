@@ -86,7 +86,11 @@ class EmulatorFlowTest {
     compose.onNodeWithTag("target_input").assertIsDisplayed()
     screenshot("03-conexao-manual")
 
-    // Prévia da reunião (sem PC): fluxo guiado e abas nativas.
+    // Prévia da reunião (sem PC): o botão fica dentro da sheet de
+    // configurações (engrenagem no topo), não na tela de conexão.
+    compose.onNodeWithTag("home_settings_button").performClick()
+    waitTag("open_preview_button")
+    screenshot("03b-configuracoes")
     compose.onNodeWithTag("open_preview_button").performScrollTo().performClick()
     waitTag("nav_tab_home")
     compose.onNodeWithTag("home_list").assertIsDisplayed()
