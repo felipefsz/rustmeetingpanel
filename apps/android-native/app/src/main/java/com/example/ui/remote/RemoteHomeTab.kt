@@ -495,7 +495,7 @@ internal fun TimerCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
             // Campo e Aplicar na MESMA altura (bloco 22).
-            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            modifier = Modifier.fillMaxWidth().height(56.dp),
           ) {
             OutlinedTextField(
               customMin,
@@ -521,7 +521,7 @@ internal fun TimerCard(
                 }
               },
               shape = RoundedCornerShape(PanelRadius.button),
-              modifier = Modifier.fillMaxHeight().heightIn(min = 48.dp),
+              modifier = Modifier.fillMaxHeight(),
             ) { Text(stringResource(R.string.timer_custom_apply)) }
           }
           if (customError) {

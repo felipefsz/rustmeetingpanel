@@ -214,7 +214,7 @@ class LiveClock {
         ),
       isRunning = mediaRunning && confirmed,
       nowMs = nowMs,
-      toleranceMs = 150L,
+      toleranceMs = 400L,
       neverBackwards = true,
       // Mesma amostra nunca reancora p/ trás (slider de volume);
       // seek sobe seekRevision/telemetryAt e reancora de verdade.

@@ -109,8 +109,8 @@ internal fun TimelineTab(
   // um só tracejado, igual ao painel; some quando o bloco vira ativo.
   var localPickId by remember { mutableStateOf("") }
   val preselectedId = timelinePreselectedId(s, localPickId)
-  LaunchedEffect(tl.activeItemId, tl.sessionId) {
-    if (localPickId == tl.activeItemId) localPickId = ""
+  LaunchedEffect(tl.activeItemId, tl.sessionId, tl.phase) {
+    if (localPickId == tl.activeItemId || tl.phase == "idle") localPickId = ""
   }
   var resetArmed by remember { mutableStateOf(false) }
   LaunchedEffect(resetArmed) {

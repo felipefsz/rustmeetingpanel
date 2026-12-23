@@ -282,10 +282,30 @@ impl Supervisor {
                            // bind do filho, com retry próprio e saída 2/marcador se a
                            // porta for de outro programa (wait_healthy traduz).
                            // Porta ocupada: distingue "já é o Meeting Panel" de outro programa.
-        if health_version(self.config.port).is_some() {
-            let message = "Já há um Meeting Panel rodando nesta porta (fora do supervisor). Feche-o ou use o painel dele.".to_string();
-            self.status = Status::Error(message.clone());
-            return Err(message);
+        if let Some(version) = health_version(self.config.port) {
+            // Pós-update (bloco 23): servidor novo roda --server fora
+            // do supervisor; reabrir o nativo assume: shutdown gracioso
+            // dele (mesma versão) e sobe como filho vigiado. Versão
+            // diferente = handoff, nunca derruba servidor alheio.
+            if version != env!("CARGO_PKG_VERSION") {
+                self.status = Status::HandedOff { version: version.clone() };
+                return Err(format!(
+                    "Servidor v{version} fora do supervisor; feche e abra o Meeting Panel."
+                ));
+            }
+            let _ = http(
+                self.config.port,
+                "POST /api/shutdown HTTP/1.0\r\nHost: 127.0.0.1\r\nX-MeetingPanel-Action: supervisor\r\nContent-Length: 0\r\n\r\n",
+            );
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while health_version(self.config.port).is_some() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            if health_version(self.config.port).is_some() {
+                let message = "Servidor anterior não encerrou para o modo nativo assumir.".to_string();
+                self.status = Status::Error(message.clone());
+                return Err(message);
+            }
         }
         self.status = Status::Starting;
         let mut command = Command::new(&self.config.exe);

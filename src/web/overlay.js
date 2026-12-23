@@ -642,9 +642,9 @@ function fitSectionHeading() {
     heading.classList.add("is-wrapped");
 }
 
-// Media title lower third: max 50vw wide, height free (bloco 22 —
-// metade é só na horizontal). Fonte escolhida é respeitada; só
-// encolhe se o card estouraria a altura da tela, nunca corta letra.
+// Media title: largura até o meio da tela; altura com teto de
+// metade da tela (bloco 23) — texto longo encolhe p/ caber no teto,
+// nunca corta letra nem vira parede.
 let mediaTitleFitSignature = "";
 function fitMediaTitleText() {
     const card = nodes.mediaTitleLowerThird;
@@ -681,10 +681,10 @@ function fitMediaTitleText() {
     }
     if (title?.textContent.trim()) {
         const base = Number.parseFloat(getComputedStyle(title).fontSize) || 44;
-        // Altura livre: encolhe SÓ se estourar a tela (max-height do
-        // CSS). Piso ~metade da fonte cheia mantém leitura em TV; o
-        // rótulo acompanha p/ baixo p/ hierarquia título > rótulo.
-        const floor = Math.min(base, Math.max(15, base * 0.48));
+        // Encolhe até caber no teto de altura (50dvh no CSS). Piso
+        // ~metade da fonte cheia mantém leitura em TV; rótulo
+        // acompanha p/ baixo p/ hierarquia título > rótulo.
+        const floor = Math.min(base, Math.max(12, base * 0.32));
         let size = base;
         title.style.fontSize = `${size}px`;
         const titleLines = () => {
@@ -692,7 +692,7 @@ function fitMediaTitleText() {
             return Math.round(title.scrollHeight / lineHeight);
         };
         let guard = 0;
-        while ((titleLines() > 7
+        while ((titleLines() > 5
             || title.scrollHeight > title.clientHeight + 2
             || card.scrollHeight > card.clientHeight + 2) && size > floor && guard++ < 110) {
             size -= Math.max(0.5, base * 0.02);
@@ -703,9 +703,8 @@ function fitMediaTitleText() {
             const labelTarget = Math.max(10, size / 1.35);
             if (labelSize > labelTarget) label.style.fontSize = `${labelTarget}px`;
         }
-        if (title.scrollHeight > title.clientHeight + 2 || card.scrollHeight > card.clientHeight + 2) {
-            card.style.maxHeight = "calc(100dvh - max(16px, 5vh) - 16px)";
-        }
+        // Sem fallback p/ parede: teto de altura vale sempre; no
+        // piso extremo a fonte já encolheu p/ caber nele.
     }
 }
 
@@ -1895,7 +1894,7 @@ function applyVideoCommand(video, force = false) {
                 }
                 target = Math.min(target, overlayVideoElement.duration || Infinity);
                 const drift = Math.abs((overlayVideoElement.currentTime || 0) - target);
-                if (seekChanged || joining || drift > 0.35) {
+                if (seekChanged || joining || drift > 0.6) {
                     overlayVideoElement.currentTime = target;
                 }
                 appliedSeekRevision = video.seekRevision;
@@ -2087,7 +2086,7 @@ async function sendVideoTelemetry(action = "sync") {
                     sampledAt: Date.now(),
                     duration: Number.isFinite(overlayVideoElement.duration) ? overlayVideoElement.duration : 0,
                     status: currentState?.overlay?.video?.playing && overlayVideoElement.dataset.autoplay === "blocked" ? "awaiting-autoplay"
-                        : overlayVideoElement.readyState < 3 ? "loading" : overlayVideoElement.paused ? "paused" : "playing"
+                        : overlayVideoElement.readyState < 3 && overlayVideoElement.currentTime < 0.5 ? "loading" : overlayVideoElement.paused ? "paused" : "playing"
                 })});
                 if (!response.ok) throw new Error("telemetry rejected");
                 lastVideoTelemetryAt = Date.now();

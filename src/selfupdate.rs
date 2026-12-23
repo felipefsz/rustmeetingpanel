@@ -1380,11 +1380,15 @@ fn rollback(exe: &Path, backup: &Path) -> bool {
     false
 }
 
+/// Args do relançamento pós-update: `--server` explícito. Sem flag o
+/// exe novo nasce supervisor nativo (padrão Windows), bate no lock do
+/// supervisor antigo, sai com código 0 e o apply fazia rollback
+/// ("erro 0", bloco 23). ServerOnly assume porta/instância com retry
+/// enquanto o antigo sai; supervisor antigo declara handoff.
+fn relaunch_args() -> [&'static str; 1] { [crate::supervisor::FLAG_SERVER] }
 fn spawn_panel(exe: &Path, state: &crate::AppState) -> std::io::Result<std::process::Child> {
-    // Sem herdar marcador/pipe/bandeja-off do supervisor: o processo
-    // novo é o servidor normal (com bandeja no Windows), não um filho
-    // vigiando o stdin do supervisor antigo.
     std::process::Command::new(exe)
+        .args(relaunch_args())
         .env_remove(crate::supervisor::ENV_SUPERVISED)
         .env_remove(crate::supervisor::ENV_SECRET)
         .env_remove("MEETINGPANEL_NO_TRAY")
@@ -1663,6 +1667,13 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relaunch_is_server_only() {
+        // Bloco 23: sem --server o exe novo virava supervisor, batia
+        // no lock do antigo, saía 0 e o apply fazia rollback.
+        assert_eq!(relaunch_args(), ["--server"]);
+    }
 
     #[test]
     fn version_compare() {

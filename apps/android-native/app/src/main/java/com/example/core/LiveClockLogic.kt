@@ -204,7 +204,7 @@ fun mediaAnchorBaseMs(
  * > 600 ms, igual ao limiar do seguidor no painel.
  */
 fun playbackSpeedForDrift(driftMs: Long): Float {
-  if (abs(driftMs) <= 100L) return 1.0f
+  if (abs(driftMs) <= 250L) return 1.0f
   // Piso 3% já acima do deadband (crítico UX: 600 ms a 8% puro
   // ainda levava ~7 s); quantizado em passos de 1% p/ não trocar a
   // velocidade a cada tick em decoder fraco (judder).

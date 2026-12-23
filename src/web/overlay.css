@@ -1371,11 +1371,12 @@ body[data-surface="overlay"] .media-title-lower-third {
        senão cobre os textos da imagem. Vale p/ os dois modos de
        largura (seguir texto e grade cheia); a grade do título é
        esta metade. */
-    min-width: min(calc(420px * var(--resolution-scale)), 50vw);
-    max-width: 50vw;
-    /* Altura livre (Andrey, bloco 22): metade é só na horizontal;
-       o card pode passar da metade da altura, até caber na tela. */
-    max-height: calc(100dvh - max(16px, 5vh) - 16px);
+    min-width: min(calc(420px * var(--resolution-scale)), calc(50vw - max(16px, 4vw)));
+    /* Largura: borda direita no meio da tela (margem incluída). */
+    max-width: calc(50vw - max(16px, 4vw));
+    /* Altura limitada (Andrey, bloco 23): comprimento estava certo,
+       altura é que precisava de teto — metade da tela, sem parede. */
+    max-height: min(50dvh, calc(460px * var(--resolution-scale)));
     overflow: hidden;
     background: rgba(255, 255, 255, .96);
     color: var(--month-ink, #222);
@@ -1427,7 +1428,7 @@ body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduce
 }
 body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:not([hidden]) { animation: motion-fade-in var(--motion-duration-quick) var(--motion-ease) both; }
 @media (max-width: 560px) {
-    .media-title-lower-third { left: 10px; bottom: 12px; width: fit-content; min-width: min(300px, 50vw); max-width: 50vw; max-height: calc(100dvh - 28px); grid-template-columns: 5px minmax(0, 1fr); }
+    .media-title-lower-third { left: 10px; bottom: 12px; width: fit-content; min-width: min(300px, calc(50vw - 10px)); max-width: calc(50vw - 10px); max-height: min(50dvh, 320px); grid-template-columns: 5px minmax(0, 1fr); }
     .media-title-copy { padding: 10px 12px; }
     .media-title-label { font-size: calc(9px * var(--type-scale)); }
     .media-title-rule { height: 3px; margin: 6px 0 8px; }
@@ -1597,7 +1598,7 @@ body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:n
     .speaker-scene[data-count="3"] .speaker-stack,
     .speaker-scene[data-count="4"] .speaker-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .speaker-scene[data-layout="manual"] .speaker-stack { grid-template-columns: minmax(0, 1fr); }
-    .media-title-lower-third { width: fit-content; max-width: 50vw; }
+    .media-title-lower-third { width: fit-content; max-width: calc(50vw - max(16px, 4vw)); }
 }
 
 /* Width mode for every division (setting lowerThirdTwoLayout, name kept
@@ -1610,8 +1611,8 @@ body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:n
 .speaker-scene[data-width-layout="grid"] .speaker-card { width: 100%; max-width: 100%; }
 .speaker-scene[data-width-layout="grid"]:not([data-layout="manual"]) .speaker-card { height: 100%; }
 .media-title-lower-third[data-width-layout="grid"] {
-    width: 50vw;
-    max-width: 50vw;
+    width: calc(50vw - max(16px, 4vw));
+    max-width: calc(50vw - max(16px, 4vw));
 }
 /* Grid must not read as an empty strip: type and padding grow with
    the division (the rule already follows the text via fitRuleWidths). */

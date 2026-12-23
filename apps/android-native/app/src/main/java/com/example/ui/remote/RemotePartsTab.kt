@@ -132,7 +132,8 @@ internal fun PartsTab(
     Row(
       Modifier.fillMaxWidth().padding(vertical = 8.dp),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalAlignment = Alignment.CenterVertically,
+      // Base na mesma reta (bloco 23).
+      verticalAlignment = Alignment.Bottom,
     ) {
       OutlinedTextField(
         value = query,
@@ -159,7 +160,7 @@ internal fun PartsTab(
           },
           shape = RoundedCornerShape(PanelRadius.button),
           contentPadding = PaddingValues(horizontal = 12.dp),
-          modifier = Modifier.heightIn(min = 52.dp).testTag("part_add_button"),
+          modifier = Modifier.height(56.dp).testTag("part_add_button"),
         ) {
           Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(4.dp))
@@ -307,7 +308,7 @@ internal fun PartsTab(
     if (canOperate && selected != null) {
       // Sem container: só os botões flutuando sobre a lista.
       Row(
-          Modifier.then(if (isLandscape && !isTablet) Modifier.widthIn(max = 320.dp) else Modifier.fillMaxWidth().widthIn(max = 560.dp)).testTag("parts_action_bar"),
+          Modifier.fillMaxWidth().widthIn(max = if (isLandscape && !isTablet) 440.dp else 560.dp).testTag("parts_action_bar"),
           horizontalArrangement = Arrangement.spacedBy(6.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -352,8 +353,9 @@ internal fun PartsTab(
                 ),
             ),
             shape = RoundedCornerShape(PanelRadius.button),
+            contentPadding = PaddingValues(horizontal = 8.dp),
             modifier = Modifier.weight(1f).heightIn(min = 58.dp).testTag("parts_prev_button"),
-          ) { Text(context.str(R.string.parts_previous)) }
+          ) { Text(context.str(R.string.parts_previous), maxLines = 1, overflow = TextOverflow.Ellipsis) }
           Button(
             onClick = {
               haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -372,10 +374,13 @@ internal fun PartsTab(
               contentColor = bestOnColor(MaterialTheme.colorScheme.primary),
             ),
             shape = RoundedCornerShape(PanelRadius.button),
+            contentPadding = PaddingValues(horizontal = 8.dp),
             modifier = Modifier.weight(1.4f).heightIn(min = 58.dp).testTag("parts_show_button"),
           ) {
             Text(
-              when {
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              text = when {
                 partOnAir && s.overlay.activePartId == selected.id -> context.str(R.string.guided_hide_part)
                 partOnAir -> context.str(R.string.guided_update_part)
                 else -> context.str(R.string.media_show_part)
@@ -403,8 +408,9 @@ internal fun PartsTab(
                 ),
             ),
             shape = RoundedCornerShape(PanelRadius.button),
+            contentPadding = PaddingValues(horizontal = 8.dp),
             modifier = Modifier.weight(1f).heightIn(min = 58.dp).testTag("parts_next_button"),
-          ) { Text(context.str(R.string.parts_next)) }
+          ) { Text(context.str(R.string.parts_next), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
   }
@@ -579,7 +585,9 @@ internal fun PartsTab(
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
           ) {
             Text(
-              when {
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              text = when {
                 isPartLive -> context.str(R.string.guided_hide_part)
                 partOnAir -> context.str(R.string.guided_update_part)
                 else -> context.str(R.string.media_show_part)

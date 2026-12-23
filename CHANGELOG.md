@@ -4,6 +4,16 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 23: update do servidor Windows não faz mais rollback com
+  "erro 0" (relançamento pós-update agora é `--server`, sem disputar
+  o lock do supervisor antigo); título de mídia com largura até o
+  meio da tela e altura limitada a metade (sem parede); vídeo sem
+  engasgo por flap de status/conexão (hold só antes da 1ª
+  confirmação, seek com margem/cooldown, deadband maior), vídeo do
+  celular nasce já na sessão otimista com URL direta; reiniciar
+  reunião otimista no app; alinhamentos Adicionar/busca,
+  Minutos/Aplicar e Anterior/Próxima sem quebra na paisagem.
+
 - CI: testes de eleição de áudio serializados (flake de
   paralelismo nas listas globais derrubava o job Ubuntu).
 

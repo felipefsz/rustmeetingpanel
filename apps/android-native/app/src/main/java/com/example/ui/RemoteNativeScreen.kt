@@ -1564,8 +1564,7 @@ fun RemoteNativeScreen(
                       )
                     },
                     post = ::post,
-                    live = effectiveConnection == RemoteConnection.LIVE ||
-                      effectiveConnection == RemoteConnection.POLLING,
+                    live = effectiveConnection != RemoteConnection.DOWN,
                     modifier = barModifier,
                   )
                 } else {
@@ -1783,6 +1782,16 @@ private fun applyLocalPreviewAction(
             )
           )
         "timer" -> cur.copy(overlay = cur.overlay.copy(visible = true, mode = "timer"))
+        // Reiniciar otimista (bloco 23): sem isto a UI esperava o SSE
+        // (segundos em polling). SSE reconcilia o resto.
+        "timelineReset" -> cur.copy(timeline = cur.timeline.copy(
+          phase = "idle", activeItemId = "", expectedItemId = "",
+          selectedItemId = cur.timeline.schedule
+            .firstOrNull { it.raw.optBoolean("defaultSelected") }?.id ?: "",
+          pendingPartId = "", sessionId = "", pendingCoverAt = "",
+          insertionReturnItemId = "", insertionInsertedItemId = "",
+          elapsedSeconds = 0, completedSeconds = 0, segmentElapsedSeconds = 0,
+          completedItemIds = emptyList(), actualCompletedSeconds = 0))
         "qr" -> cur.copy(overlay = cur.overlay.copy(visible = true, mode = "qr"))
         "select" ->
           cur.copy(overlay = cur.overlay.copy(selectedPartId = body.optString("partId", cur.overlay.selectedPartId)))

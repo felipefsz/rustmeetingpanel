@@ -209,6 +209,7 @@ internal fun MediaTab(
   // Fallback p/ servidor antigo (ignora showTitle no play): setTitle
   // quando a sessão REAL chega — nunca na sessão otimista preview-*.
   var pendingShowTitleForKey by remember { mutableStateOf<String?>(null) }
+  var pendingTitleVisible by remember { mutableStateOf(true) }
   LaunchedEffect(pendingShowTitleForKey) {
     if (pendingShowTitleForKey != null) {
       delay(6_000)
@@ -220,16 +221,22 @@ internal fun MediaTab(
     val target = allItems.firstOrNull { it.key == targetKey } ?: return@LaunchedEffect
     val isNowOnAir = anyOnAir && (video.sourceId == target.sourceId || video.sourceId == target.id)
     if (isNowOnAir && video.sessionId.isNotBlank() && !video.sessionId.startsWith("preview-")) {
+      // Só aplica se o servidor ainda não está no desejo (bloco 23):
+      // fallback cego ressuscitava título que o usuário já tirou.
+      val want = pendingTitleVisible
       pendingShowTitleForKey = null
-      post(
-        "/api/video",
-        JSONObject().putAll(
-          "action" to "setTitle",
-          "visible" to true,
-          "sessionId" to video.sessionId,
-        ),
-        context.str(R.string.media_title_visible),
-      )
+      if (video.showTitle != want) {
+        post(
+          "/api/video",
+          JSONObject().putAll(
+            "action" to "setTitle",
+            "visible" to want,
+            "sessionId" to video.sessionId,
+          ),
+          if (want) context.str(R.string.media_title_visible)
+          else context.str(R.string.media_state_title_hidden),
+        )
+      }
     }
   }
 
@@ -240,8 +247,25 @@ internal fun MediaTab(
     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     if (!itemOnAir) {
       pendingShowTitleForKey = item.key
+      pendingTitleVisible = true
       playItem(item, showTitle = true)
+    } else if (video.sessionId.startsWith("preview-")) {
+      // Sessão otimista: setTitle com preview-* não pousa no servidor;
+      // guarda o desejo p/ aplicar na sessão real (tirar incluído).
+      pendingShowTitleForKey = item.key
+      pendingTitleVisible = visible
+      post(
+        "/api/video",
+        JSONObject().putAll(
+          "action" to "setTitle",
+          "visible" to visible,
+          "sessionId" to video.sessionId,
+        ),
+        if (visible) context.str(R.string.media_title_visible)
+        else context.str(R.string.media_state_title_hidden),
+      )
     } else {
+      pendingShowTitleForKey = null
       post(
         "/api/video",
         JSONObject().putAll(

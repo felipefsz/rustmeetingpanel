@@ -319,6 +319,13 @@ pub async fn video(
                     {
                         return;
                     }
+                    // Anti-flap (bloco 23): dip de buffer do dono não
+                    // rebaixa playing->loading; loading só no início.
+                    let status = if status == "loading"
+                        && text(&video["status"]) == "playing"
+                        && current_time > number(&video["currentTime"]) + 0.25 {
+                        "playing".to_string()
+                    } else { status };
                     video["currentTime"] = json!(current_time);
                     if duration > 0.0 {
                         video["duration"] = json!(duration);

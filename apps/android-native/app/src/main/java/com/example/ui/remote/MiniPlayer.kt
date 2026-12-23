@@ -277,6 +277,7 @@ internal class SyncedPlayerHolder {
   var playable by mutableStateOf(false)
   var attempt by mutableStateOf(0)
   var sessionKey: String = ""
+  var seekPending: Boolean = false
 }
 
 @Composable
@@ -299,21 +300,32 @@ internal fun rememberSyncedMutedPlayer(
   // ainda não resolvida: espera a sessão real do servidor.
   val playable =
     !item.isImage && url.startsWith("http") && !url.contains("preview://") &&
-      !v.sessionId.startsWith("preview-") && !url.contains("lank=")
+      !url.contains("lank=") &&
+      // Otimista com URL direta já toca (bloco 23): esperar a sessão
+      // real deixava só pôster por segundos. Finder (lank=) continua fora.
+      (!v.sessionId.startsWith("preview-") || url.contains("/cache/") ||
+        url.substringBefore('?').let { it.endsWith(".mp4") || it.endsWith(".m4v") || it.endsWith(".webm") })
   SideEffect { holder.playable = playable }
   // Nova sessão/URL zera tentativa/frame antes de criar o player
   // (mesma sessão maximizando, não — é o mesmo player).
   val sessionKey = "${v.sessionId}|$url"
   if (holder.sessionKey != sessionKey) {
+    val sameUrl = holder.sessionKey.substringAfter('|', "") == url
     holder.sessionKey = sessionKey
-    holder.attempt = 0
-    holder.failed = false
-    holder.firstFrame = false
+    // Mesma URL, sessão nova (real pós-otimista ou replay): player
+    // fica (sem rebuffer), mas falha/frame resetam e o loop busca a
+    // âncora — senão replay nascia no fim e falha condenava a real.
+    if (!sameUrl || holder.failed) {
+      holder.attempt = 0
+      holder.failed = false
+      holder.firstFrame = false
+    }
+    holder.seekPending = true
   }
   // Blip de Wi-Fi não condena a sessão: tenta de novo com espera.
   LaunchedEffect(holder.failed, holder.attempt, live) {
     if (live && holder.failed && holder.attempt < 3) {
-      delay(3_000L * (holder.attempt + 1))
+      delay(if (holder.attempt == 0) 800L else 3_000L * holder.attempt)
       holder.firstFrame = false
       holder.attempt += 1
       holder.failed = false
@@ -323,7 +335,7 @@ internal fun rememberSyncedMutedPlayer(
     if (!playable) {
       null
     } else {
-      remember(v.sessionId, url, holder.attempt) {
+      remember(url, holder.attempt) {
         runCatching {
           val origin = "http://$host:${TargetResolver.SERVER_PORT}"
           // Cookie SÓ p/ o PC pareado (/cache local); URL externa
@@ -442,6 +454,8 @@ internal fun rememberSyncedMutedPlayer(
       var overThresholdChecks = 0
       var lastSeekAtMs = 0L
       var wasConfirmed = false
+      var everConfirmed = false
+      var heldSession = ""
       var unconfirmedSinceMs = 0L
       while (true) {
         delay(250)
@@ -464,6 +478,16 @@ internal fun rememberSyncedMutedPlayer(
           (clock.mediaPositionSeconds(sessionNow, serverSecondsNow) * 1000).toLong()
             .coerceIn(0L, player.duration)
         val driftMs = player.currentPosition - targetMs
+        if (holder.seekPending) {
+          holder.seekPending = false
+          if (kotlin.math.abs(driftMs) > 250L &&
+            (driftMs > 0 || targetMs <= player.bufferedPosition - 2_000L)
+          ) {
+            player.setPlaybackSpeed(1.0f)
+            player.seekTo(targetMs)
+            continue
+          }
+        }
         if (!playingNow) {
           overThresholdChecks = 0
           if (kotlin.math.abs(driftMs) > 200L) {
@@ -478,7 +502,11 @@ internal fun rememberSyncedMutedPlayer(
         // (sem overlay/painel), solta: vídeo no app não pode
         // ficar preso esperando telemetria que não vem; quando
         // confirmar, o join-seek pousa na âncora.
-        if (playingNow && !confirmedNow) {
+        if (heldSession != sessionNow) { heldSession = sessionNow; everConfirmed = false }
+        if (confirmedNow) everConfirmed = true
+        // Hold só antes da 1ª confirmação da sessão (bloco 23): flap
+        // loading depois não pausa nem rearma join-seek (engasgo).
+        if (playingNow && !confirmedNow && !everConfirmed && holder.firstFrame) {
           if (unconfirmedSinceMs == 0L) unconfirmedSinceMs = android.os.SystemClock.elapsedRealtime()
           val heldMs = android.os.SystemClock.elapsedRealtime() - unconfirmedSinceMs
           player.playWhenReady = heldMs > 6_000L
@@ -487,16 +515,14 @@ internal fun rememberSyncedMutedPlayer(
         }
         unconfirmedSinceMs = 0L
         if (playingNow && !player.playWhenReady) player.playWhenReady = true
-        if (!confirmedNow || !player.playWhenReady) {
-          wasConfirmed = false
-          continue
-        }
+        if (!player.playWhenReady) continue
+        if (!confirmedNow && !everConfirmed) continue
         val nowMs = android.os.SystemClock.elapsedRealtime()
         // Confirmação acabou de chegar (overlay saiu do loading):
         // join-seek se fora > 250 ms, sem esperar a velocidade.
         if (!wasConfirmed && kotlin.math.abs(driftMs) > 250L &&
-          nowMs - lastSeekAtMs >= 4_000L &&
-          (driftMs > 0 || targetMs <= player.bufferedPosition)
+          nowMs - lastSeekAtMs >= 8_000L &&
+          (driftMs > 0 || targetMs <= player.bufferedPosition - 2_000L)
         ) {
           wasConfirmed = true
           lastSeekAtMs = nowMs
@@ -512,9 +538,9 @@ internal fun rememberSyncedMutedPlayer(
         overThresholdChecks = if (wantSeek) overThresholdChecks + 1 else 0
         val seekAllowed =
           wantSeek &&
-            (overThresholdChecks >= 2 || kotlin.math.abs(driftMs) > 1_200L) &&
-            nowMs - lastSeekAtMs >= 4_000L &&
-            (driftMs > 0 || targetMs <= player.bufferedPosition)
+            (overThresholdChecks >= 4 || kotlin.math.abs(driftMs) > 1_200L) &&
+            nowMs - lastSeekAtMs >= 8_000L &&
+            (driftMs > 0 || targetMs <= player.bufferedPosition - 2_000L)
         if (seekAllowed) {
           lastSeekAtMs = nowMs
           overThresholdChecks = 0
@@ -551,9 +577,6 @@ internal fun SyncedMutedVideo(
     remember(v.sessionId, v.sourceId, v.url, v.title, v.poster) { onAirMediaItem(s) }
   val player = holder.player
   Box(modifier.background(Color(0xFF0E1011)), contentAlignment = Alignment.Center) {
-    if (!holder.firstFrame || holder.failed || !holder.playable || player == null) {
-      MediaPreviewImage(host, item)
-    }
     if (holder.playable && player != null && !holder.failed) {
       AndroidView(
         factory = { ctx ->
@@ -567,11 +590,13 @@ internal fun SyncedMutedVideo(
         },
         update = { if (it.player !== player) it.player = player },
         onRelease = { it.player = null },
-        modifier =
-          Modifier.fillMaxSize()
-            .graphicsLayer { alpha = if (holder.firstFrame) 1f else 0f }
-            .testTag("miniplayer_video"),
+        modifier = Modifier.fillMaxSize().testTag("miniplayer_video"),
       )
+    }
+    // Pôster POR CIMA até o 1º frame (bloco 23): alpha 0 sobre
+    // SurfaceView às vezes nunca renderizava o frame.
+    if (!holder.firstFrame || holder.failed || !holder.playable || player == null) {
+      MediaPreviewImage(host, item)
     }
   }
 }

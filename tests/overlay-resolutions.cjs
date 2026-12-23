@@ -225,13 +225,14 @@ const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160
           const tag = `mediaTitle ${vname}/${layout}/${kind}`;
           assert.equal(m.layout, layout, `${tag}: layout aplicado`);
           assert.ok(m.cardW <= m.W / 2 + 1, `${tag}: card ${Math.round(m.cardW)}px <= 50vw (${m.W / 2}px)`);
-          assert.ok(m.right <= m.W + 2 && m.bottom <= height + 2, `${tag}: dentro da tela`);
+          assert.ok(m.right <= m.W / 2 + 2 && m.bottom <= height + 2, `${tag}: borda direita no meio da tela (${Math.round(m.right)}px)`);
+          assert.ok(m.cardH <= height / 2 + 2, `${tag}: altura limitada a metade (${Math.round(m.cardH)}px)`);
           assert.ok(!m.clipped, `${tag}: sem corte de letras`);
           assert.ok(m.titleFont > m.labelFont, `${tag}: hierarquia título ${m.titleFont} > rótulo ${m.labelFont}`);
-          if (layout === "grid") assert.ok(Math.abs(m.cardW - m.W / 2) <= 2, `${tag}: grade cheia = metade (${Math.round(m.cardW)}px)`);
+          if (layout === "grid") assert.ok(Math.abs(m.right - m.W / 2) <= 2, `${tag}: grade cheia termina no meio (${Math.round(m.right)}px)`);
           if (kind === "curto" && layout === "content") assert.ok(m.cardW < m.W / 2 - 40, `${tag}: segue o texto, não estica (${Math.round(m.cardW)}px)`);
-          // Altura livre: longo cresce p/ cima (mais linhas), sem
-          // teto de metade da altura e sem cortar (bloco 22).
+          // Altura limitada (bloco 23): longo encolhe p/ caber no
+          // teto de metade da altura, sem cortar nem virar parede.
           if (kind === "longo") assert.ok(m.lines >= 3, `${tag}: texto longo em ${m.lines} linhas (fonte ${m.titleFont}px, altura ${Math.round(m.cardH)}px)`);
           fonts[`${layout}/${kind}`] = m.titleFont;
           if (process.env.MEDIA_TITLE_SCREENSHOT_DIR) {
@@ -239,16 +240,16 @@ const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160
           }
           await page.close();
         }
-        // Fonte escolhida respeitada: longo não encolhe p/ caber em
-        // poucas linhas (só encolheria se estourasse a tela).
-        assert.ok(fonts[`${layout}/longo`] >= fonts[`${layout}/curto`] * 0.85,
+        // Fonte do longo encolhe só o bastante p/ o teto de altura,
+        // mantendo leitura em TV (piso ~55% neste texto).
+        assert.ok(fonts[`${layout}/longo`] >= fonts[`${layout}/curto`] * 0.55,
           `mediaTitle ${vname}/${layout}: fonte respeitada no texto longo (${fonts[`${layout}/curto`]} -> ${fonts[`${layout}/longo`]})`);
       }
     }
     widthLayout = "content";
     mediaTitle = "";
     assert.deepEqual(errors, [], `no page errors (${errors.join("; ")})`);
-    console.log("Overlay resolution checks passed (720p, 1080p, 4K, ultrawide, portrait × cover/part/QR/clock/4 speakers/media title + title 50vw-only-horizontal/content/grid/height-free).");
+    console.log("Overlay resolution checks passed (720p, 1080p, 4K, ultrawide, portrait × cover/part/QR/clock/4 speakers/media title + title half-width/height-capped/content/grid).");
   } finally {
     await browser.close();
     server.close();

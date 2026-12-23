@@ -1518,7 +1518,7 @@ window.setInterval(() => {
         currentTime: element.currentTime || 0,
         sampledAt: Date.now(),
         duration: Number.isFinite(element.duration) ? element.duration : 0,
-        status: element.readyState < 3 ? "loading" : element.paused ? "paused" : "playing"
+        status: element.readyState < 3 && element.currentTime < 0.5 ? "loading" : element.paused ? "paused" : "playing"
     }) }).then(() => {
         panelTelemetryKey = key;
         panelTelemetryAt = Date.now();
