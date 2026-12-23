@@ -1,5 +1,8 @@
 # Testes por categoria
 
+Nota: testes Rust que mexem em estado global compartilhado rodam
+serializados (trava própria), p/ não flakarem em paralelo no CI.
+
 Suíte permanente (não há testes temporários versionados; rascunho de teste vai
 para `tests/scratch/` e não é commitado). Scripts em `package.json`.
 
