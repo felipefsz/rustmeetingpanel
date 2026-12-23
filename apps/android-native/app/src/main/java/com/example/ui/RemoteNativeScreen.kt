@@ -775,7 +775,10 @@ fun RemoteNativeScreen(
   LaunchedEffect(connection) {
     if (previewState != null) return@LaunchedEffect
     when (connection) {
-      RemoteConnection.DOWN -> wasDown = true
+      RemoteConnection.DOWN -> {
+        wasDown = true
+        liveClock.freezeMedia()
+      }
       RemoteConnection.LIVE, RemoteConnection.POLLING ->
         if (wasDown) {
           wasDown = false
@@ -1559,6 +1562,8 @@ fun RemoteNativeScreen(
                       )
                     },
                     post = ::post,
+                    live = effectiveConnection == RemoteConnection.LIVE ||
+                      effectiveConnection == RemoteConnection.POLLING,
                     modifier = barModifier,
                   )
                 } else {

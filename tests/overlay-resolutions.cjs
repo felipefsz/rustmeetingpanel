@@ -62,7 +62,7 @@ const scenes = {
   clock: () => setState({ mode: "timer" }, { displayMode: "clock" }),
   speakers4: () => setState({ visible: false, mode: "cover", activeSpeakerIndices: [0, 1, 2, 3] }),
   // Título de mídia bem longo (perto do limite de 180 do editor):
-  // card nunca passa de 50vw e a fonte diminui sozinha.
+  // card nunca passa de 50vw (horizontal); altura livre (bloco 22).
   mediaTitle: () => setState({ mode: "image", video: { mediaType: "image", url: "/part-test.svg", sessionId: "mt1", showTitle: true, sectionKey: "ministry", title: mediaTitle || "Como a confiança em Jeová ajuda a família a enfrentar tempos difíceis sem perder a alegria, a paz interior e a esperança nas promessas do Reino de Deus para o futuro" } })
 };
 const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160], ["ultrawide", 3440, 1440], ["retrato", 1080, 1920]];
@@ -188,7 +188,7 @@ const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160
     outputResolution = "auto";
     // Título da mídia: mesma configuração das lower thirds
     // (content = segue o texto, grid = grade cheia), mas nunca
-    // além de metade da tela; texto longo encolhe a fonte.
+    // além de metade da LARGURA; altura livre, fonte respeitada.
     const longTitle = "Como a confiança em Jeová ajuda a família a enfrentar tempos difíceis sem perder a alegria, a paz interior e a esperança nas promessas do Reino de Deus para o futuro";
     for (const [vname, width, height] of [["1080p", 1920, 1080], ["720p", 1280, 720], ["retrato", 1080, 1920], ["estreito", 800, 600]]) {
       const fonts = {};
@@ -230,21 +230,25 @@ const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160
           assert.ok(m.titleFont > m.labelFont, `${tag}: hierarquia título ${m.titleFont} > rótulo ${m.labelFont}`);
           if (layout === "grid") assert.ok(Math.abs(m.cardW - m.W / 2) <= 2, `${tag}: grade cheia = metade (${Math.round(m.cardW)}px)`);
           if (kind === "curto" && layout === "content") assert.ok(m.cardW < m.W / 2 - 40, `${tag}: segue o texto, não estica (${Math.round(m.cardW)}px)`);
-          if (kind === "longo") assert.ok(m.lines <= 4, `${tag}: texto longo em ${m.lines} linhas (fonte ${m.titleFont}px)`);
+          // Altura livre: longo cresce p/ cima (mais linhas), sem
+          // teto de metade da altura e sem cortar (bloco 22).
+          if (kind === "longo") assert.ok(m.lines >= 3, `${tag}: texto longo em ${m.lines} linhas (fonte ${m.titleFont}px, altura ${Math.round(m.cardH)}px)`);
           fonts[`${layout}/${kind}`] = m.titleFont;
           if (process.env.MEDIA_TITLE_SCREENSHOT_DIR) {
             await page.screenshot({ path: path.join(process.env.MEDIA_TITLE_SCREENSHOT_DIR, `media-title-${vname}-${layout}-${kind}.png`) });
           }
           await page.close();
         }
-        assert.ok(fonts[`${layout}/longo`] < fonts[`${layout}/curto`] * 0.85,
-          `mediaTitle ${vname}/${layout}: fonte diminui no texto longo (${fonts[`${layout}/curto`]} -> ${fonts[`${layout}/longo`]})`);
+        // Fonte escolhida respeitada: longo não encolhe p/ caber em
+        // poucas linhas (só encolheria se estourasse a tela).
+        assert.ok(fonts[`${layout}/longo`] >= fonts[`${layout}/curto`] * 0.85,
+          `mediaTitle ${vname}/${layout}: fonte respeitada no texto longo (${fonts[`${layout}/curto`]} -> ${fonts[`${layout}/longo`]})`);
       }
     }
     widthLayout = "content";
     mediaTitle = "";
     assert.deepEqual(errors, [], `no page errors (${errors.join("; ")})`);
-    console.log("Overlay resolution checks passed (720p, 1080p, 4K, ultrawide, portrait × cover/part/QR/clock/4 speakers/media title + title 50vw/content/grid/long-text shrink).");
+    console.log("Overlay resolution checks passed (720p, 1080p, 4K, ultrawide, portrait × cover/part/QR/clock/4 speakers/media title + title 50vw-only-horizontal/content/grid/height-free).");
   } finally {
     await browser.close();
     server.close();

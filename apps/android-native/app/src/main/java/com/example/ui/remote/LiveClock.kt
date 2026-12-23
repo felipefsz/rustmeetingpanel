@@ -88,6 +88,23 @@ class LiveClock {
     video, mediaRunning, serverNowMs, nowMs,
   )
 
+  /**
+   * Conexão caiu (DOWN): congela a âncora de mídia no valor atual —
+   * sem isto a minutagem extrapolava p/ sempre com o servidor
+   * desligado (bloco 22). Ao voltar, a telemetria/state fresco
+   * reancora e o player faz join-seek único.
+   */
+  fun freezeMedia(nowMs: Long = SystemClock.elapsedRealtime()) {
+    if (mediaAnchor.key.isEmpty() || !mediaAnchor.running) return
+    mediaAnchor.reconcile(
+      newKey = mediaAnchor.key,
+      serverValueMs = mediaAnchor.valueMs(nowMs),
+      isRunning = false,
+      nowMs = nowMs,
+    )
+    advanceTick(nowMs, force = true)
+  }
+
   /** Telemetria SSE `video`: só a âncora de mídia (+ offset). */
   fun reconcileTelemetry(
     video: RemoteVideo,

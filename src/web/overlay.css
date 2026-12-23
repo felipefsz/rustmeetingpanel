@@ -1373,7 +1373,9 @@ body[data-surface="overlay"] .media-title-lower-third {
        esta metade. */
     min-width: min(calc(420px * var(--resolution-scale)), 50vw);
     max-width: 50vw;
-    max-height: min(50dvh, calc(420px * var(--resolution-scale)));
+    /* Altura livre (Andrey, bloco 22): metade é só na horizontal;
+       o card pode passar da metade da altura, até caber na tela. */
+    max-height: calc(100dvh - max(16px, 5vh) - 16px);
     overflow: hidden;
     background: rgba(255, 255, 255, .96);
     color: var(--month-ink, #222);
@@ -1411,7 +1413,6 @@ body[data-surface="overlay"] .media-title-lower-third {
     line-height: 1.14;
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 6;
 }
 body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-accent { animation: lower-third-bar-in var(--motion-duration-standard) var(--motion-ease) both; }
 body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) { animation: lower-third-card-build-in var(--motion-duration-lower-third) var(--motion-delay-lower-third) var(--motion-ease-lower-build) backwards; }
@@ -1426,11 +1427,11 @@ body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduce
 }
 body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:not([hidden]) { animation: motion-fade-in var(--motion-duration-quick) var(--motion-ease) both; }
 @media (max-width: 560px) {
-    .media-title-lower-third { left: 10px; bottom: 12px; width: fit-content; min-width: min(300px, 50vw); max-width: 50vw; max-height: min(44dvh, 300px); grid-template-columns: 5px minmax(0, 1fr); }
+    .media-title-lower-third { left: 10px; bottom: 12px; width: fit-content; min-width: min(300px, 50vw); max-width: 50vw; max-height: calc(100dvh - 28px); grid-template-columns: 5px minmax(0, 1fr); }
     .media-title-copy { padding: 10px 12px; }
     .media-title-label { font-size: calc(9px * var(--type-scale)); }
     .media-title-rule { height: 3px; margin: 6px 0 8px; }
-    .media-title-copy h2 { font-size: calc(23px * var(--type-scale)); -webkit-line-clamp: 5; }
+    .media-title-copy h2 { font-size: calc(23px * var(--type-scale)); }
 }
 
 /* Plyr theme — teal */

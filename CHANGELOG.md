@@ -4,12 +4,31 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
-- Título de mídia no overlay nunca passa de metade da tela
-  (50vw) nos dois modos de largura das lower thirds (seguir o
-  texto ou grade cheia — a grade do título é essa metade), p/
-  não cobrir os textos da imagem; título longo diminui a fonte
-  sozinho até caber em ~3 linhas (rótulo acompanha p/ baixo,
-  hierarquia título > rótulo mantida), sem cortar letras.
+- Título de mídia no overlay nunca passa de metade da tela na
+  horizontal (50vw) nos dois modos de largura das lower thirds
+  (seguir o texto ou grade cheia — a grade do título é essa
+  metade), p/ não cobrir os textos da imagem. Altura livre
+  (bloco 22): pode passar da metade da altura, como antes, e a
+  fonte escolhida é respeitada — só encolhe se estouraria a
+  tela, sem cortar letras.
+
+- Bloco 22: vídeo do app sincronizado com painel/overlay e
+  parado sem servidor. Causas: a projeção só-ver apagava a
+  âncora (`currentTime`/`duration`/`status`/`desiredPlaying`
+  não iam no snapshot/SSE — miniplayer nascia em 0:00 e nunca
+  confirmava reprodução), o player nascia na amostra crua do
+  heartbeat (até ~5 s atrás + carga) e o join-seek do listener
+  disparava em todo READY (seek fora do buffer = rebuffer =
+  deriva de novo, recarregando só no celular). Agora a âncora
+  vai completa p/ só-ver, o player nasce na posição
+  extrapolada (`currentTime @ telemetryAt` até o `serverNow`),
+  join-seek é único no loop de sync (histerese/cooldown/gate
+  de buffer) e, com a conexão DOWN, o player pausa e a
+  minutagem congela em vez de tocar até o fim sem servidor;
+  ao voltar, re-sincroniza com join-seek único. Anterior/
+  Próxima de Partes na mesma distância do No ar que Atualizar
+  mídia/título, e campo Minutos + botão Aplicar na mesma
+  altura.
 
 - Cântico inicial do fim de semana no app: catálogo sem teto
   fixo de 160 (o oficial já passou disso) e o cântico escolhido

@@ -93,6 +93,7 @@ import com.example.R
 import com.example.core.RemoteMediaItem
 import com.example.core.RemoteState
 import com.example.core.MEDIA_SEEK_DRIFT_MS
+import com.example.core.mediaAnchorBaseMs
 import com.example.core.mediaExtrapolates
 import com.example.core.playbackSpeedForDrift
 import com.example.network.TargetResolver
@@ -283,6 +284,10 @@ internal fun rememberSyncedMutedPlayer(
   host: String,
   s: RemoteState,
   clock: LiveClock,
+  // Servidor alcançável (SSE/polling vivos). DOWN: pausa e congela —
+  // antes o state velho mantinha playing=true e o vídeo tocava até o
+  // fim sem servidor (bloco 22).
+  live: Boolean = true,
 ): SyncedPlayerHolder {
   val context = LocalContext.current
   val v = s.overlay.video
@@ -306,8 +311,8 @@ internal fun rememberSyncedMutedPlayer(
     holder.firstFrame = false
   }
   // Blip de Wi-Fi não condena a sessão: tenta de novo com espera.
-  LaunchedEffect(holder.failed, holder.attempt) {
-    if (holder.failed && holder.attempt < 3) {
+  LaunchedEffect(holder.failed, holder.attempt, live) {
+    if (live && holder.failed && holder.attempt < 3) {
       delay(3_000L * (holder.attempt + 1))
       holder.firstFrame = false
       holder.attempt += 1
@@ -354,15 +359,25 @@ internal fun rememberSyncedMutedPlayer(
                 trackSelectionParameters.buildUpon()
                   .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, true)
                   .build()
-              // 1ª carga já na posição da âncora: setMediaItem com
-              // startMs, sem seek+prepare duplo.
-              val posMs = (clock.mediaPositionSeconds(v.sessionId, v.currentTimeSeconds) * 1000).toLong()
+              // 1ª carga já na posição da âncora EXTRAPOLADA
+              // (currentTime @ telemetryAt -> serverNow): a âncora do
+              // LiveClock pode ainda não ter reconciliado nesta
+              // composição e o fallback cru nascia até ~5 s atrás
+              // (heartbeat do dono) + tempo de carga (bloco 22).
+              val posMs =
+                maxOf(
+                  (clock.mediaPositionSeconds(v.sessionId, v.currentTimeSeconds) * 1000).toLong(),
+                  mediaAnchorBaseMs(
+                    v.currentTimeSeconds, v.telemetryAtMs, s.serverNowMs,
+                    mediaExtrapolates(v.playing, v.status),
+                  ),
+                )
               val startMs =
                 if (v.durationSeconds > 0)
                   posMs.coerceIn(0L, (v.durationSeconds * 1000).toLong())
                 else posMs.coerceAtLeast(0L)
               setMediaItem(androidx.media3.common.MediaItem.fromUri(url), startMs)
-              playWhenReady = v.playing || v.desiredPlaying
+              playWhenReady = live && (v.playing || v.desiredPlaying)
               prepare()
             }
         }.getOrElse { null }
@@ -370,7 +385,8 @@ internal fun rememberSyncedMutedPlayer(
     }
   holder.player = player
   if (player != null) {
-    val playingNow by rememberUpdatedState(v.playing || v.desiredPlaying)
+    val playingNow by rememberUpdatedState(live && (v.playing || v.desiredPlaying))
+    val liveNow by rememberUpdatedState(live)
     // Reprodução confirmada pelo dono (igual ao painel): só então a
     // âncora anda e o player persegue; em loading a posição do
     // servidor está congelada e persegui-la gerava seek p/ trás.
@@ -388,22 +404,6 @@ internal fun rememberSyncedMutedPlayer(
             holder.firstFrame = true
           }
 
-          override fun onPlaybackStateChanged(state: Int) {
-            // Join-seek (bloco 20): o buffer inicial congela o
-            // player no startMs enquanto o overlay anda; ao ficar
-            // pronto, pousa direto na âncora se fora > 250 ms em
-            // vez de convergir na velocidade por ~20 s. Pôster
-            // cobre até o 1º frame, então não pisca posição errada.
-            if (state != androidx.media3.common.Player.STATE_READY) return
-            if (!confirmedNow || player.duration <= 0) return
-            val targetMs =
-              (clock.mediaPositionSeconds(sessionNow, serverSecondsNow) * 1000).toLong()
-                .coerceIn(0L, player.duration)
-            if (kotlin.math.abs(player.currentPosition - targetMs) > 250L) {
-              player.setPlaybackSpeed(1.0f)
-              player.seekTo(targetMs)
-            }
-          }
         }
       player.addListener(listener)
       onDispose {
@@ -445,6 +445,15 @@ internal fun rememberSyncedMutedPlayer(
       var unconfirmedSinceMs = 0L
       while (true) {
         delay(250)
+        // Sem servidor: pausa, não persegue âncora velha e arma o
+        // join-seek único p/ quando voltar (bloco 22).
+        if (!liveNow) {
+          if (player.playWhenReady) player.pause()
+          wasConfirmed = false
+          unconfirmedSinceMs = 0L
+          overThresholdChecks = 0
+          continue
+        }
         // Buffering: a posição local congela por rede, não por
         // deriva — corrigir aqui virava seek em loop.
         if (player.duration <= 0 ||
@@ -580,6 +589,7 @@ internal fun MiniPlayerBar(
   // preview de Mídias); defaults vazios p/ previews/testes.
   onSeek: (Double) -> Unit = {},
   post: Poster? = null,
+  live: Boolean = true,
 ) {
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
@@ -587,7 +597,7 @@ internal fun MiniPlayerBar(
   val v = s.overlay.video
   var maximized by remember { mutableStateOf(false) }
   // Player único thumb/tela cheia (maximizar não recria nem rebuffera).
-  val syncedPlayer = rememberSyncedMutedPlayer(host, s, clock)
+  val syncedPlayer = rememberSyncedMutedPlayer(host, s, clock, live)
 
   Surface(
     shape = RoundedCornerShape(22.dp),

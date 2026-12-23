@@ -500,7 +500,7 @@ internal fun PartsTab(
         partsList(Modifier.fillMaxSize())
         Box(
           Modifier.align(if (isLandscape && !isTablet) Alignment.BottomEnd else Alignment.BottomCenter)
-            .then(if (isLandscape && !isTablet) Modifier.padding(end = 12.dp, bottom = 12.dp) else Modifier.fillMaxWidth().padding(bottom = bottomPadding + 8.dp))
+            .then(if (isLandscape && !isTablet) Modifier.padding(end = 12.dp, bottom = 12.dp) else Modifier.fillMaxWidth().padding(bottom = bottomPadding - 16.dp)) // mesma distância do No ar que Atualizar mídia/título (bloco 22)
         ) { FloatingActionBarEntrance { partsActionBar() } }
       }
     }

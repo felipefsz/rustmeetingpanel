@@ -201,7 +201,10 @@ pub fn view_projection(state: &Value) -> Value {
 }
 
 /// The overlay video as a view device may see it (title/playing for the
-/// on-air seal and song list; no poster/description/volume telemetry).
+/// on-air seal and song list; no poster/description/volume). A âncora
+/// de posição (currentTime/duration/status/desiredPlaying) VAI junto:
+/// sem ela o miniplayer só-ver nascia em 0:00, nunca confirmava
+/// reprodução e tocava dessincronizado do painel (bloco 22).
 fn view_video(state: &Value) -> Value {
     pick(
         &state["overlay"]["video"],
@@ -215,6 +218,10 @@ fn view_video(state: &Value) -> Value {
             "mediaType",
             "telemetryAt",
             "seekRevision",
+            "currentTime",
+            "duration",
+            "status",
+            "desiredPlaying",
         ],
     )
 }
@@ -2118,7 +2125,9 @@ mod tests {
         state["overlay"]["video"] = json!({"url": "/cache/song.mp4",
             "poster": "/cache/poster.jpg", "title": "Cântico 49",
             "description": "descricao", "playing": true, "volume": 80,
-            "sourceId": "song:0:49", "sessionId": "sess-1", "currentTime": 12});
+            "sourceId": "song:0:49", "sessionId": "sess-1", "currentTime": 12,
+            "duration": 217, "status": "playing", "desiredPlaying": true,
+            "telemetryAt": 123456, "seekRevision": 3});
         state["timer"]["status"] = json!("running");
         state["timer"]["startedAt"] = json!("2026-12-15T19:30:00-03:00");
         state["meeting"] = json!({
@@ -2191,7 +2200,6 @@ mod tests {
             "poster.jpg",
             "descricao",
             "volume",
-            "currentTime",
             "startup",
             "sourceUrl",
             "bibleReading",
@@ -2225,6 +2233,11 @@ mod tests {
         assert_eq!(view["meeting"]["type"], "weekend");
         assert_eq!(view["overlay"]["activeSpeakerIndices"], json!([0]));
         assert_eq!(view["overlay"]["video"]["title"], "Cântico 49");
+        // Âncora completa p/ o miniplayer só-ver sincronizar (bloco 22).
+        assert_eq!(view["overlay"]["video"]["currentTime"], 12);
+        assert_eq!(view["overlay"]["video"]["duration"], 217);
+        assert_eq!(view["overlay"]["video"]["status"], "playing");
+        assert_eq!(view["overlay"]["video"]["desiredPlaying"], true);
         assert_eq!(view["overlay"]["video"]["sessionId"], "sess-1");
         assert_eq!(view["timer"]["status"], "running");
         assert_eq!(view["timer"]["startedAt"], "2026-12-15T19:30:00-03:00");
@@ -2239,6 +2252,8 @@ mod tests {
         assert!(published.video_json.contains("poster.jpg"));
         assert!(!published.view_video_json.contains("poster"));
         assert!(published.view_video_json.contains("Cântico 49"));
+        assert!(published.view_video_json.contains("\"currentTime\":12"));
+        assert!(published.view_video_json.contains("\"status\":\"playing\""));
 
         // No meeting / no profile yet: shape remote.html expects.
         let empty = view_projection(&default_state());

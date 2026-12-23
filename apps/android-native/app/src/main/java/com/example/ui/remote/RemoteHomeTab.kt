@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -492,7 +495,8 @@ internal fun TimerCard(
           Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
+            // Campo e Aplicar na MESMA altura (bloco 22).
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
           ) {
             OutlinedTextField(
               customMin,
@@ -502,7 +506,7 @@ internal fun TimerCard(
               singleLine = true,
               shape = RoundedCornerShape(PanelRadius.button),
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-              modifier = Modifier.weight(1f),
+              modifier = Modifier.weight(1f).fillMaxHeight(),
             )
             OutlinedButton(
               onClick = {
@@ -518,7 +522,7 @@ internal fun TimerCard(
                 }
               },
               shape = RoundedCornerShape(PanelRadius.button),
-              modifier = Modifier.heightIn(min = 48.dp),
+              modifier = Modifier.fillMaxHeight().heightIn(min = 48.dp),
             ) { Text(stringResource(R.string.timer_custom_apply)) }
           }
           if (customError) {
