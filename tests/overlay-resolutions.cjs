@@ -44,12 +44,14 @@ const meeting = {
 let revision = 0;
 let state;
 let outputResolution = "auto";
+let widthLayout = "content";
+let mediaTitle = "";
 function setState(overlay, timer) {
   revision += 1;
   state = {
     revision,
     overlay: { visible: true, mode: "cover", performanceMode: "low", selectedPartId: "p1", speakers, activeSpeakerIndices: [], ...overlay },
-    settings: { sourceLanguage: "pt", outputResolution },
+    settings: { sourceLanguage: "pt", outputResolution, lowerThirdTwoLayout: widthLayout },
     meeting, timer: timer || { displayMode: "timer", remainingSeconds: 300 }, lastError: ""
   };
 }
@@ -58,7 +60,10 @@ const scenes = {
   part: () => setState({ mode: "part" }),
   qr: () => setState({ mode: "qr", resource: { label: "Material para leitura complementar", title: "Um título de material muito longo que precisa caber na tela sem cortar nenhuma palavra", subtitle: "Subtítulo também bem longo para forçar o ajuste de fonte e conferir a área segura da cena do QR", url: "https://www.jw.org/pt/biblioteca/revistas/despertai-no4-2026/como-a-biblia-mudou-minha-vida/", caption: "Leia no JW.ORG" } }),
   clock: () => setState({ mode: "timer" }, { displayMode: "clock" }),
-  speakers4: () => setState({ visible: false, mode: "cover", activeSpeakerIndices: [0, 1, 2, 3] })
+  speakers4: () => setState({ visible: false, mode: "cover", activeSpeakerIndices: [0, 1, 2, 3] }),
+  // Título de mídia bem longo (perto do limite de 180 do editor):
+  // card nunca passa de 50vw e a fonte diminui sozinha.
+  mediaTitle: () => setState({ mode: "image", video: { mediaType: "image", url: "/part-test.svg", sessionId: "mt1", showTitle: true, sectionKey: "ministry", title: mediaTitle || "Como a confiança em Jeová ajuda a família a enfrentar tempos difíceis sem perder a alegria, a paz interior e a esperança nas promessas do Reino de Deus para o futuro" } })
 };
 const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160], ["ultrawide", 3440, 1440], ["retrato", 1080, 1920]];
 
@@ -88,7 +93,7 @@ const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160
             docY: document.documentElement.scrollHeight - innerHeight,
             els: []
           };
-          const sel = ".scene h1,.scene h2,.scene p,.scene output,.scene figure,.speaker-card,.qr-card,.timer-layout,.cover-copy,.part-copy,.part-image-wrap,.section-heading";
+          const sel = ".scene h1,.scene h2,.scene p,.scene output,.scene figure,.speaker-card,.media-title-lower-third,.qr-card,.timer-layout,.cover-copy,.part-copy,.part-image-wrap,.section-heading";
           for (const el of document.querySelectorAll(sel)) {
             const cs = getComputedStyle(el);
             if (cs.display === "none" || cs.visibility === "hidden") continue;
@@ -181,8 +186,65 @@ const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160
       await page.close();
     }
     outputResolution = "auto";
+    // Título da mídia: mesma configuração das lower thirds
+    // (content = segue o texto, grid = grade cheia), mas nunca
+    // além de metade da tela; texto longo encolhe a fonte.
+    const longTitle = "Como a confiança em Jeová ajuda a família a enfrentar tempos difíceis sem perder a alegria, a paz interior e a esperança nas promessas do Reino de Deus para o futuro";
+    for (const [vname, width, height] of [["1080p", 1920, 1080], ["720p", 1280, 720], ["retrato", 1080, 1920], ["estreito", 800, 600]]) {
+      const fonts = {};
+      for (const layout of ["content", "grid"]) {
+        for (const [kind, text] of [["curto", "Imagem da semana"], ["longo", longTitle]]) {
+          widthLayout = layout;
+          mediaTitle = text;
+          scenes.mediaTitle();
+          const page = await browser.newPage({ viewport: { width, height } });
+          page.on("pageerror", (e) => errors.push(`mediaTitle ${vname}/${layout}/${kind}: ${e}`));
+          await page.route("**/api/**", async (route) => {
+            const url = new URL(route.request().url()).pathname;
+            const body = url === "/api/health" ? { ok: true, appName: "Meeting Panel", releaseVersion: "2.5.0" } : url === "/api/state" ? state : { ok: true, state };
+            await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+          });
+          await page.goto(`${base}/overlay.html`, { waitUntil: "domcontentloaded" });
+          await page.waitForFunction(() => !document.querySelector("#mediaTitleLowerThird").hidden);
+          await page.waitForTimeout(650);
+          const m = await page.evaluate(() => {
+            const card = document.querySelector("#mediaTitleLowerThird");
+            const title = document.querySelector("#mediaImageTitle");
+            const label = document.querySelector("#mediaTitleSection");
+            const r = card.getBoundingClientRect();
+            const lineHeight = Number.parseFloat(getComputedStyle(title).lineHeight);
+            return {
+              W: innerWidth, cardW: r.width, cardH: r.height, right: r.right, bottom: r.bottom,
+              layout: card.dataset.widthLayout,
+              titleFont: Number.parseFloat(getComputedStyle(title).fontSize),
+              labelFont: Number.parseFloat(getComputedStyle(label).fontSize),
+              lines: Math.round(title.scrollHeight / lineHeight),
+              clipped: title.scrollHeight > title.clientHeight + 2 || card.scrollHeight > card.clientHeight + 2
+            };
+          });
+          const tag = `mediaTitle ${vname}/${layout}/${kind}`;
+          assert.equal(m.layout, layout, `${tag}: layout aplicado`);
+          assert.ok(m.cardW <= m.W / 2 + 1, `${tag}: card ${Math.round(m.cardW)}px <= 50vw (${m.W / 2}px)`);
+          assert.ok(m.right <= m.W + 2 && m.bottom <= height + 2, `${tag}: dentro da tela`);
+          assert.ok(!m.clipped, `${tag}: sem corte de letras`);
+          assert.ok(m.titleFont > m.labelFont, `${tag}: hierarquia título ${m.titleFont} > rótulo ${m.labelFont}`);
+          if (layout === "grid") assert.ok(Math.abs(m.cardW - m.W / 2) <= 2, `${tag}: grade cheia = metade (${Math.round(m.cardW)}px)`);
+          if (kind === "curto" && layout === "content") assert.ok(m.cardW < m.W / 2 - 40, `${tag}: segue o texto, não estica (${Math.round(m.cardW)}px)`);
+          if (kind === "longo") assert.ok(m.lines <= 4, `${tag}: texto longo em ${m.lines} linhas (fonte ${m.titleFont}px)`);
+          fonts[`${layout}/${kind}`] = m.titleFont;
+          if (process.env.MEDIA_TITLE_SCREENSHOT_DIR) {
+            await page.screenshot({ path: path.join(process.env.MEDIA_TITLE_SCREENSHOT_DIR, `media-title-${vname}-${layout}-${kind}.png`) });
+          }
+          await page.close();
+        }
+        assert.ok(fonts[`${layout}/longo`] < fonts[`${layout}/curto`] * 0.85,
+          `mediaTitle ${vname}/${layout}: fonte diminui no texto longo (${fonts[`${layout}/curto`]} -> ${fonts[`${layout}/longo`]})`);
+      }
+    }
+    widthLayout = "content";
+    mediaTitle = "";
     assert.deepEqual(errors, [], `no page errors (${errors.join("; ")})`);
-    console.log("Overlay resolution checks passed (720p, 1080p, 4K, ultrawide, portrait × cover/part/QR/clock/4 speakers).");
+    console.log("Overlay resolution checks passed (720p, 1080p, 4K, ultrawide, portrait × cover/part/QR/clock/4 speakers/media title + title 50vw/content/grid/long-text shrink).");
   } finally {
     await browser.close();
     server.close();

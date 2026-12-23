@@ -1,6 +1,8 @@
 package com.example
 
 import com.example.core.RemoteState
+import com.example.core.applyOpeningSongChoice
+import com.example.core.displaySongs
 import com.example.core.calendarMarks
 import com.example.core.filterCatalog
 import com.example.core.findSavedMedia
@@ -135,6 +137,47 @@ class OperateLogicTest {
         "watchtower":{"songs":[{"number":10,"title":"Cântico 10"}]}},
         "overlay":{},"timer":{},"operation":{},"settings":{}}""")
     assertFalse(meetingIsWeekend(mid))
+  }
+
+  @Test
+  fun songCatalogHasNoFixedCapAndChosenOpeningAppears() {
+    // Catálogo oficial cresce além de 160 (164 hoje): nada de teto fixo.
+    val songsJson =
+      (1..200).joinToString(",") { "{\"number\":$it,\"title\":\"Cântico $it\"}" }
+    val catalog = parseSongCatalog(JSONObject("{\"songs\":[$songsJson]}"))
+    assertEquals(200, catalog.size)
+    assertEquals(200, filterCatalog(catalog, "").size)
+    assertEquals(listOf(164), filterCatalog(catalog, "164").map { it.number })
+    assertEquals(200, catalog.last().number)
+
+    // Fim de semana: escolhido (164) só vive em openingSong, sem id —
+    // tem de aparecer primeiro na lista de cânticos, com ids da biblioteca.
+    val weekend = state(
+      """{"meeting":{"type":"weekend","year":2026,"week":51,"program":[],
+        "openingSong":{"number":164,"title":"Cântico 164. Confio em Ti","videoUrl":"https://x/164.mp4","occurrence":0},
+        "watchtower":{"songs":[{"number":10,"occurrence":1,"title":"Cântico 10"},
+                               {"number":164,"occurrence":2,"title":"Cântico 164. Confio em Ti"}]}},
+        "overlay":{},"timer":{},"operation":{},"settings":{}}""")
+    val shown = displaySongs(weekend)
+    assertEquals(listOf(164, 10, 164), shown.map { it.number })
+    assertEquals(listOf(0, 1, 2), shown.map { it.occurrence })
+    assertEquals("official-song:0:164", shown[0].id)
+    assertEquals("song:0:164", shown[0].sourceId)
+
+    // Meio de semana: openingSong repete songs[0] (occurrence 1), sem duplicar.
+    val midweek = state(
+      """{"meeting":{"type":"midweek","program":[],
+        "openingSong":{"number":22,"occurrence":0,"title":"Cântico 22"},
+        "songs":[{"number":22,"occurrence":1,"title":"Cântico 22"},
+                 {"number":30,"occurrence":2,"title":"Cântico 30"}]},
+        "overlay":{},"timer":{},"operation":{},"settings":{}}""")
+    assertEquals(listOf(22, 30), displaySongs(midweek).map { it.number })
+
+    // Escolha local (preview): aparece na hora; 0 volta à programação.
+    val chosen = applyOpeningSongChoice(weekend, 161)
+    assertEquals(161, chosen.meeting!!.openingSong!!.number)
+    assertEquals(161, displaySongs(chosen).first().number)
+    assertNull(applyOpeningSongChoice(chosen, 0).meeting!!.openingSong)
   }
 
   @Test

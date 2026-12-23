@@ -642,10 +642,9 @@ function fitSectionHeading() {
     heading.classList.add("is-wrapped");
 }
 
-// Media title lower third had no fit at all: the nowrap label ellipsized
-// and the 6-line clamp cut long titles in portrait/half-screen sources.
-// Shrink label/title first; only at the floor let the label wrap and
-// the card grow, so letters are never cut.
+// Media title lower third (max 50vw wide): shrink label/title first —
+// long titles step down toward ~3 lines — and only at the floor let
+// the label wrap and the card grow, so letters are never cut.
 let mediaTitleFitSignature = "";
 function fitMediaTitleText() {
     const card = nodes.mediaTitleLowerThird;
@@ -657,6 +656,7 @@ function fitMediaTitleText() {
     // e o fit encolhia de novo — título nascia grande e diminuía.
     const signature = [label?.textContent || "", title?.textContent || "",
         window.innerWidth, window.innerHeight, getUserScale(),
+        document.body.dataset.outputResolution || "",
         card.dataset.widthLayout || "", card.dataset.section || ""].join("|");
     if (signature === mediaTitleFitSignature && card.clientWidth > 0) return;
     mediaTitleFitSignature = signature;
@@ -681,16 +681,31 @@ function fitMediaTitleText() {
     }
     if (title?.textContent.trim()) {
         const base = Number.parseFloat(getComputedStyle(title).fontSize) || 44;
-        const labelSize = label?.textContent.trim()
-            ? Number.parseFloat(getComputedStyle(label).fontSize) || 0 : 0;
-        const floor = Math.min(base, Math.max(15, base * 0.45, labelSize * 1.4));
+        // O card tem no máximo 50vw (ver overlay.css): texto longo
+        // diminui sozinho até caber em ~3 linhas, em vez de só
+        // encolher quando o clamp de 6 linhas já cortava. O piso
+        // (~metade da fonte cheia) mantém leitura em TV; o rótulo
+        // acompanha p/ baixo quando preciso, p/ a hierarquia
+        // título > rótulo não travar o encolhimento (antes o piso
+        // era rótulo*1.4 e título longo mal diminuía).
+        const floor = Math.min(base, Math.max(15, base * 0.48));
+        const titleLines = () => {
+            const lineHeight = Number.parseFloat(getComputedStyle(title).lineHeight) || size * 1.14;
+            return Math.round(title.scrollHeight / lineHeight);
+        };
         let size = base;
         title.style.fontSize = `${size}px`;
         let guard = 0;
-        while ((title.scrollHeight > title.clientHeight + 2
+        while ((titleLines() > 3
+            || title.scrollHeight > title.clientHeight + 2
             || card.scrollHeight > card.clientHeight + 2) && size > floor && guard++ < 110) {
             size -= Math.max(0.5, base * 0.02);
             title.style.fontSize = `${size}px`;
+        }
+        if (label?.textContent.trim()) {
+            const labelSize = Number.parseFloat(getComputedStyle(label).fontSize) || 0;
+            const labelTarget = Math.max(10, size / 1.35);
+            if (labelSize > labelTarget) label.style.fontSize = `${labelTarget}px`;
         }
         if (title.scrollHeight > title.clientHeight + 2 || card.scrollHeight > card.clientHeight + 2) {
             title.style.setProperty("-webkit-line-clamp", "none");

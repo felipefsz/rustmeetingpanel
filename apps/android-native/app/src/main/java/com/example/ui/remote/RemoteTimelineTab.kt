@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.PacingKind
 import com.example.core.RemoteState
+import com.example.core.displaySongs
 import com.example.core.RemoteTimelineSegment
 import com.example.core.pacingInfo
 import com.example.core.pendingAutomation
@@ -495,11 +496,9 @@ internal fun TimelineTab(
               "timer" -> post("/api/action", sceneBody("timer"), context.str(R.string.notice_timer_on_air))
               "song" -> {
                 val song =
-                  listOfNotNull(s.meeting?.openingSong)
-                    .plus(s.meeting?.songs.orEmpty())
-                    .plus(s.meeting?.watchtowerSongs.orEmpty())
+                  displaySongs(s)
                     .firstOrNull { it.number == seg.number && it.occurrence == seg.occurrence }
-                    ?: s.meeting?.songs?.firstOrNull { it.number == seg.number }
+                    ?: displaySongs(s).firstOrNull { it.number == seg.number }
                 if (song != null) {
                   post(
                     "/api/video",

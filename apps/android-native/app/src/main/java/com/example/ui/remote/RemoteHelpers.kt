@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.GuidedTimerStart
+import com.example.core.displaySongs
 import com.example.core.RemoteState
 import com.example.core.guidedTimerStart
 import com.example.core.meetingTimeToday
@@ -742,9 +743,8 @@ internal fun runGuided(context: Context, s: RemoteState, post: Poster) {
           }
       val song =
         if (seg != null)
-          s.meeting?.songs?.firstOrNull { it.number == seg.number && it.occurrence == seg.occurrence }
-            ?: s.meeting?.watchtowerSongs?.firstOrNull { it.number == seg.number }
-            ?: s.meeting?.songs?.firstOrNull { it.number == seg.number }
+          displaySongs(s).firstOrNull { it.number == seg.number && it.occurrence == seg.occurrence }
+            ?: displaySongs(s).firstOrNull { it.number == seg.number }
         else s.meeting?.openingSong ?: s.meeting?.songs?.firstOrNull()
       if (song != null) {
         post(

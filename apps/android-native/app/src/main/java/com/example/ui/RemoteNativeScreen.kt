@@ -81,6 +81,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
@@ -96,7 +97,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.core.ContrastSolver
+import com.example.core.INSET_SETTLE_MS
+import com.example.core.InsetPublish
 import com.example.core.OverlaySnapshot
+import com.example.core.insetPublishDecision
 import com.example.core.QrCustomItem
 import com.example.core.RemotePart
 import com.example.core.RemotePartDisplay
@@ -108,6 +112,7 @@ import com.example.core.RemoteState
 import com.example.core.PendingAckTracker
 import com.example.core.PostCoalescing
 import com.example.core.UpdateChannel
+import com.example.core.applyOpeningSongChoice
 import com.example.core.canShowUpdateBanner
 import com.example.core.isMeetingActiveForUpdate
 import com.example.core.overlaySnapshot
@@ -161,7 +166,9 @@ import com.example.ui.theme.ensureContrast
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
@@ -169,6 +176,44 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
+
+/**
+ * Inset medido das barras glass sem recompor a tela a cada frame:
+ * passo pequeno de animação (`animateContentSize` do No ar/miniplayer,
+ * banner do topo) só publica quando a altura assenta; salto discreto
+ * e 1ª medição publicam na hora. Ver `core/MeasuredInset.kt`.
+ */
+private class SettledInsetState {
+  var publishedPx by mutableIntStateOf(0)
+    private set
+  private var lastMeasuredPx = 0
+  private var pending: Job? = null
+
+  fun report(measuredPx: Int, scope: CoroutineScope, jumpThresholdPx: Int) {
+    val decision =
+      insetPublishDecision(publishedPx, lastMeasuredPx, measuredPx, jumpThresholdPx)
+    lastMeasuredPx = measuredPx
+    when (decision) {
+      InsetPublish.IGNORE -> {
+        pending?.cancel()
+        pending = null
+      }
+      InsetPublish.NOW -> {
+        pending?.cancel()
+        pending = null
+        publishedPx = measuredPx
+      }
+      InsetPublish.SETTLE -> {
+        pending?.cancel()
+        pending =
+          scope.launch {
+            delay(INSET_SETTLE_MS)
+            publishedPx = lastMeasuredPx
+          }
+      }
+    }
+  }
+}
 
 /**
  * Orquestrador nativo (sem WebView) do Meeting Panel Remote.
@@ -370,6 +415,9 @@ fun RemoteNativeScreen(
   // substitui o ainda enfileirado; idêntico em <400 ms é duplicata.
   val postGenerations = remember { mutableMapOf<String, Int>() }
   val pendingAcks = remember { PendingAckTracker() }
+  // ingestStateJson é declarada abaixo (função local não é visível antes):
+  // operatePost agenda por esta referência, preenchida logo após a declaração.
+  var ingestStateJsonRef: (suspend (JSONObject, Long) -> Unit)? = null
   var lastSseRevision by remember(host) { mutableLongStateOf(0L) }
   var commandSeq by remember { mutableLongStateOf(0L) }
   var lastPostSignature by remember { mutableStateOf<String?>(null) }
@@ -494,9 +542,19 @@ fun RemoteNativeScreen(
       return Result.success(RemoteResponse(200, JSONObject()))
     }
     return mutexFor(path).withLock {
-      api.post(host, path, body, timeoutMs).onFailure {
-        if (it is RemoteApiException && it.isUnauthorized) revalidateSession()
-      }
+      api.post(host, path, body, timeoutMs)
+        .onSuccess { response ->
+          // Paridade com o painel (renderState(payload.state)): aplica já
+          // o state da resposta em vez de depender só do SSE — era assim
+          // que o cântico inicial salvo não aparecia no app. Revisão/
+          // fingerprint do ingest impedem regressão se o SSE adiantou.
+          response.body?.optJSONObject("state")?.let { fresh ->
+            scope.launch { ingestStateJsonRef?.invoke(fresh, System.currentTimeMillis()) }
+          }
+        }
+        .onFailure {
+          if (it is RemoteApiException && it.isUnauthorized) revalidateSession()
+        }
     }
   }
 
@@ -600,6 +658,7 @@ fun RemoteNativeScreen(
   suspend fun ingestStateJson(json: JSONObject, receiptWallMs: Long) {
     ingestMutex.withLock { ingestStateJsonLocked(json, receiptWallMs) }
   }
+  ingestStateJsonRef = ::ingestStateJson
 
   // SSE + revalidação de sessão só com a tela em STARTED: em segundo
   // plano não gasta rede/CPU/bateria; ao voltar, reconecta e o state
@@ -992,7 +1051,11 @@ fun RemoteNativeScreen(
           // coluna flutuante real (já inclui navigationBarsPadding) e
           // usa como respiro do fim das listas; estimativa só no 1º frame.
           val density = LocalDensity.current
-          var barsMeasuredPx by remember { mutableIntStateOf(0) }
+          // Inset assentado: frame de animação das barras não escreve
+          // estado nem recompõe aba/lista (regressão bloco 19).
+          val barsInsetState = remember { SettledInsetState() }
+          val barsMeasuredPx = barsInsetState.publishedPx
+          val insetJumpPx = with(density) { 28.dp.roundToPx() }
           val fontExtra =
             ((density.fontScale - 1f).coerceAtLeast(0f) * 72f).dp
           val barsEstimate =
@@ -1008,7 +1071,8 @@ fun RemoteNativeScreen(
           // Topo OVERLAY igual ao rodape: so circulo+pilula flutuando,
           // conteudo rola atras (antes Column em fluxo = faixa solida
           // atras do topo em todas as abas). Inset medido p/ as listas.
-          var topMeasuredPx by remember { mutableIntStateOf(0) }
+          val topInsetState = remember { SettledInsetState() }
+          val topMeasuredPx = topInsetState.publishedPx
           val topInset =
             if (topMeasuredPx > 0) with(density) { topMeasuredPx.toDp() } + 4.dp
             else 76.dp + fontExtra
@@ -1017,7 +1081,7 @@ fun RemoteNativeScreen(
           ) {
           Column(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().zIndex(2f)
-              .onSizeChanged { topMeasuredPx = it.height }
+              .onSizeChanged { topInsetState.report(it.height, scope, insetJumpPx) }
               .testTag("floating_top_column")
           ) {
             FloatingTopBar(
@@ -1357,7 +1421,7 @@ fun RemoteNativeScreen(
                 // barras de ação das guias (Exibir etc.).
                 .zIndex(3f)
                 .animateContentSize(tween(STANDARD, easing = Ease))
-                .onSizeChanged { barsMeasuredPx = it.height }
+                .onSizeChanged { barsInsetState.report(it.height, scope, insetJumpPx) }
                 .testTag("floating_bars_column")
             ) {
             if (showNoAir && currentState != null) {
@@ -1386,11 +1450,15 @@ fun RemoteNativeScreen(
                   useRail -> 420.dp
                   else -> 560.dp
                 }
-              val noAirMaxWidth by animateDpAsState(
-                noAirMaxTarget,
-                tween(STANDARD, easing = Ease),
-                label = "noAirMaxWidth",
-              )
+              // Sem `by`: largura animada lida só na fase de layout
+              // (abaixo) — delegada, cada frame recompunha a tela
+              // inteira ao trocar de guia no tablet/paisagem.
+              val noAirMaxWidthState =
+                animateDpAsState(
+                  noAirMaxTarget,
+                  tween(STANDARD, easing = Ease),
+                  label = "noAirMaxWidth",
+                )
               val barModifier =
                 Modifier
                   .padding(horizontal = 12.dp)
@@ -1413,7 +1481,18 @@ fun RemoteNativeScreen(
                       Modifier
                     }
                   )
-                  .widthIn(max = noAirMaxWidth)
+                  .layout { measurable, constraints ->
+                    val maxPx = noAirMaxWidthState.value.roundToPx()
+                    val placeable =
+                      measurable.measure(
+                        constraints.copy(
+                          maxWidth = minOf(constraints.maxWidth, maxPx),
+                        )
+                      )
+                    layout(placeable.width, placeable.height) {
+                      placeable.placeRelative(0, 0)
+                    }
+                  }
                   .align(if (useRail) Alignment.Start else Alignment.CenterHorizontally)
               val togglePause = {
                 if (mediaOnAir(currentState)) {
@@ -1793,6 +1872,7 @@ private fun applyLocalPreviewAction(
         )
       )
     }
+    "/api/weekend-opening-song" -> applyOpeningSongChoice(cur, body.optInt("number", 0))
     "/api/meeting-type" ->
       cur.copy(settings = cur.settings.copy(meetingMode = body.optString("mode", cur.settings.meetingMode)))
     "/api/settings" -> {

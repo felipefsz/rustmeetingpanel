@@ -207,13 +207,15 @@ internal fun ZoomableMediaBox(
       .testTag("media_zoomable"),
     contentAlignment = Alignment.Center,
   ) {
+    // Lambda de camada: scale/offset lidos só no desenho — como
+    // valores, cada frame da pinça recompunha vídeo + controles.
     Box(
-      Modifier.fillMaxSize().graphicsLayer(
-        scaleX = scale,
-        scaleY = scale,
-        translationX = offset.x,
-        translationY = offset.y,
-      )
+      Modifier.fillMaxSize().graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+        translationX = offset.x
+        translationY = offset.y
+      }
     ) { content() }
   }
 }
@@ -552,7 +554,7 @@ internal fun SyncedMutedVideo(
         onRelease = { it.player = null },
         modifier =
           Modifier.fillMaxSize()
-            .graphicsLayer(alpha = if (holder.firstFrame) 1f else 0f)
+            .graphicsLayer { alpha = if (holder.firstFrame) 1f else 0f }
             .testTag("miniplayer_video"),
       )
     }

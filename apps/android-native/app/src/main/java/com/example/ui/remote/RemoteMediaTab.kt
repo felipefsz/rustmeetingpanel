@@ -104,6 +104,7 @@ import com.example.core.filterMediaByType
 import com.example.core.findSavedMedia
 import com.example.core.mediaCanDelete
 import com.example.core.mediaDeleteBody
+import com.example.core.displaySongs
 import com.example.core.meetingIsWeekend
 import com.example.network.AndroidSessionCookieStore
 import com.example.network.TargetResolver
@@ -173,7 +174,7 @@ internal fun MediaTab(
     if (query.isBlank()) itemsByType
     else itemsByType.filter { (it.title + " " + it.name + " " + it.partTitle).contains(query, true) }
   }
-  val songs = s.meeting?.songs.orEmpty() + s.meeting?.watchtowerSongs.orEmpty()
+  val songs = displaySongs(s)
   val video = s.overlay.video
   val anyOnAir = mediaOnAir(s)
   val selected =

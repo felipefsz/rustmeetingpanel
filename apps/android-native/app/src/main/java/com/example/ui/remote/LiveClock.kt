@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import com.example.core.MonotonicAnchor
 import com.example.core.RemoteState
+import com.example.core.displaySongs
 import com.example.core.RemoteTimer
 import com.example.core.RemoteVideo
 import com.example.core.ServerOffsetEstimator
@@ -266,7 +267,6 @@ internal fun effectiveMediaDurationSeconds(s: RemoteState): Double {
       ?: s.meeting?.mediaLibrary?.firstOrNull { it.sourceId == v.sourceId || it.id == v.sourceId }
   if (item != null && item.durationSeconds > 0) return item.durationSeconds.toDouble()
   val song =
-    (s.meeting?.songs.orEmpty() + s.meeting?.watchtowerSongs.orEmpty())
-      .firstOrNull { it.sourceId == v.sourceId || it.id == v.sourceId }
+    displaySongs(s).firstOrNull { it.sourceId == v.sourceId || it.id == v.sourceId }
   return song?.durationSeconds?.toDouble() ?: 0.0
 }

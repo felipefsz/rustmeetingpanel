@@ -514,7 +514,9 @@ fun OpeningSongSheet(
     }
   }
 
-  val filtered = filterCatalog(catalog, query).take(160)
+  // Sem teto: o catálogo oficial cresce (já passou de 160) e vem
+  // inteiro de /api/song-catalog; a LazyColumn virtualiza a lista.
+  val filtered = filterCatalog(catalog, query)
   val currentBadge = stringResource(R.string.song_badge_current)
   ModalBottomSheet(
     onDismissRequest = onDismiss,

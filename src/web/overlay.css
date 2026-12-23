@@ -1367,8 +1367,12 @@ body[data-surface="overlay"] .media-title-lower-third {
     display: grid;
     grid-template-columns: 8px minmax(0, 1fr);
     width: fit-content;
-    min-width: min(calc(420px * var(--resolution-scale)), calc(100vw - max(32px, 8vw)));
-    max-width: calc(100vw - max(32px, 8vw));
+    /* Andrey: o título nunca passa de metade da tela na horizontal,
+       senão cobre os textos da imagem. Vale p/ os dois modos de
+       largura (seguir texto e grade cheia); a grade do título é
+       esta metade. */
+    min-width: min(calc(420px * var(--resolution-scale)), 50vw);
+    max-width: 50vw;
     max-height: min(50dvh, calc(420px * var(--resolution-scale)));
     overflow: hidden;
     background: rgba(255, 255, 255, .96);
@@ -1422,7 +1426,7 @@ body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduce
 }
 body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:not([hidden]) { animation: motion-fade-in var(--motion-duration-quick) var(--motion-ease) both; }
 @media (max-width: 560px) {
-    .media-title-lower-third { left: 10px; bottom: 12px; width: fit-content; min-width: min(300px, calc(100vw - 20px)); max-width: calc(100vw - 20px); max-height: min(44dvh, 300px); grid-template-columns: 5px minmax(0, 1fr); }
+    .media-title-lower-third { left: 10px; bottom: 12px; width: fit-content; min-width: min(300px, 50vw); max-width: 50vw; max-height: min(44dvh, 300px); grid-template-columns: 5px minmax(0, 1fr); }
     .media-title-copy { padding: 10px 12px; }
     .media-title-label { font-size: calc(9px * var(--type-scale)); }
     .media-title-rule { height: 3px; margin: 6px 0 8px; }
@@ -1592,23 +1596,24 @@ body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:n
     .speaker-scene[data-count="3"] .speaker-stack,
     .speaker-scene[data-count="4"] .speaker-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .speaker-scene[data-layout="manual"] .speaker-stack { grid-template-columns: minmax(0, 1fr); }
-    .media-title-lower-third { width: fit-content; max-width: 86vw; }
+    .media-title-lower-third { width: fit-content; max-width: 50vw; }
 }
 
 /* Width mode for every division (setting lowerThirdTwoLayout, name kept
    for saved profiles): content = text width (default); grid = fill the
    whole division — 1 lower third to the right margin, 2 = half each,
-   3-4 = full column, media title to the right margin. Manual lanes:
+   3-4 = full column, media title fills its half-screen division
+   (never past 50vw, so the image text stays visible). Manual lanes:
    full lane width, natural height (cards may stack in one lane). */
 .speaker-scene[data-width-layout="grid"]:not([data-layout="manual"]) .speaker-stack { align-items: stretch; }
 .speaker-scene[data-width-layout="grid"] .speaker-card { width: 100%; max-width: 100%; }
 .speaker-scene[data-width-layout="grid"]:not([data-layout="manual"]) .speaker-card { height: 100%; }
 .media-title-lower-third[data-width-layout="grid"] {
-    width: calc(100vw - max(32px, 8vw));
-    max-width: calc(100vw - max(32px, 8vw));
+    width: 50vw;
+    max-width: 50vw;
 }
-/* Full-width grid must not read as an empty strip: type and padding grow
-   with the division (the rule already follows the text via fitRuleWidths). */
+/* Grid must not read as an empty strip: type and padding grow with
+   the division (the rule already follows the text via fitRuleWidths). */
 .speaker-scene[data-width-layout="grid"] .speaker-copy {
     display: flex;
     flex-direction: column;
@@ -1636,10 +1641,10 @@ body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:n
     padding-inline: clamp(14px, 1.7vw, calc(32px * var(--resolution-scale)));
 }
 .media-title-lower-third[data-width-layout="grid"] .media-title-label {
-    font-size: calc(min(calc(33px * var(--resolution-scale)), 1.72vw) * var(--user-type-scale));
+    font-size: calc(min(calc(30px * var(--resolution-scale)), 1.56vw) * var(--user-type-scale));
 }
 .media-title-lower-third[data-width-layout="grid"] .media-title-copy h2 {
-    font-size: calc(min(calc(76px * var(--resolution-scale)), 3.95vw) * var(--user-type-scale));
+    font-size: calc(min(calc(72px * var(--resolution-scale)), 3.75vw) * var(--user-type-scale));
 }
 /* Manual + grid + a single lower third goes to the right margin too:
    one full-width lane instead of a third of the screen. */

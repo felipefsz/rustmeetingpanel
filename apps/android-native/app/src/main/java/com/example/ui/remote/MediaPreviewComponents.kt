@@ -30,15 +30,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -101,26 +104,34 @@ object MediaPreviewCache {
     }
   }
 
-  suspend fun load(url: String, host: String): Bitmap? {
-    get(url)?.let { return it }
+  /**
+   * Carrega decodificando p/ o tamanho EXIBIDO (bucket), não sempre
+   * 1920 px: thumb de grade/miniplayer a 1920 ocupava ~8 MB e o LRU
+   * de 8 MB guardava UM pôster — rolar a grade rebaixava/redecodificava
+   * sem parar (lag "do nada" em Mídias, bloco 19). Tela cheia pede o
+   * bucket 1920, qualidade integral onde ela aparece.
+   */
+  suspend fun load(url: String, host: String, maxLongestPx: Int = 1920): Bitmap? {
+    val key = if (maxLongestPx >= 1920) url else "$url#$maxLongestPx"
+    get(key)?.let { return it }
     // Sem computeIfAbsent: download que falha na hora completava
     // dentro do compute e o invokeOnCompletion removia do mapa
     // ainda dentro dele (ConcurrentHashMap: Recursive update).
     val fresh =
       scope.async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-        download(url, host)
+        download(url, host, maxLongestPx)
       }
-    val deferred = inFlight.putIfAbsent(url, fresh) ?: fresh
+    val deferred = inFlight.putIfAbsent(key, fresh) ?: fresh
     if (deferred === fresh) {
-      fresh.invokeOnCompletion { inFlight.remove(url, fresh) }
+      fresh.invokeOnCompletion { inFlight.remove(key, fresh) }
       fresh.start()
     } else {
       fresh.cancel()
     }
-    return deferred.await()?.also { put(url, it) }
+    return deferred.await()?.also { put(key, it) }
   }
 
-  private fun download(url: String, host: String): Bitmap? =
+  private fun download(url: String, host: String, maxLongestPx: Int): Bitmap? =
     runCatching {
       val conn = URL(url).openConnection() as HttpURLConnection
       conn.connectTimeout = 4000
@@ -145,23 +156,23 @@ object MediaPreviewCache {
           }
           out.toByteArray()
         }
-      // Teto de decodificação: maior lado <= 1920 px via bounds +
-      // inSampleSize (pôster 8K de poucos MB estourava a RAM ao
-      // decodificar integral). Não é capa visível: 1920 cobre a
-      // tela cheia de qualquer aparelho alvo sem perda percebida.
+      // Teto de decodificação: maior lado <= bucket exibido (tela
+      // cheia 1920) via bounds + inSampleSize (pôster 8K de poucos
+      // MB estourava a RAM ao decodificar integral).
+      val capPx = maxLongestPx.coerceIn(1, 1920)
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
       BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
       var sample = 1
-      while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) > 1920) {
+      while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) > capPx) {
         sample *= 2
       }
       val opts = BitmapFactory.Options().apply { inSampleSize = sample }
       val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-      // Amostra pode pousar logo acima do teto (ex.: 2000 px):
-      // escala final exata p/ 1920 no maior lado, sem reter o maior.
+      // Amostra pode pousar logo acima do teto: escala final exata
+      // p/ o bucket no maior lado, sem reter o maior.
       val longest = decoded?.let { maxOf(it.width, it.height) } ?: 0
-      if (decoded != null && longest > 1920) {
-        val ratio = 1920f / longest
+      if (decoded != null && longest > capPx) {
+        val ratio = capPx.toFloat() / longest
         val scaled = Bitmap.createScaledBitmap(
           decoded,
           (decoded.width * ratio).toInt().coerceAtLeast(1),
@@ -198,6 +209,21 @@ internal fun rememberReduceMotion(): Boolean {
   }
 }
 
+/**
+ * Bucket de decodificação do pôster p/ o maior lado exibido (px
+ * físicos): sempre >= exibido (sem perda visível), degraus p/ reusar
+ * cache entre thumb/preview. 0 = ainda não medido. Tela cheia = 1920.
+ */
+internal fun posterDecodeBucket(displayLongestPx: Int): Int =
+  when {
+    displayLongestPx <= 0 -> 0
+    displayLongestPx <= 384 -> 384
+    displayLongestPx <= 640 -> 640
+    displayLongestPx <= 960 -> 960
+    displayLongestPx <= 1280 -> 1280
+    else -> 1920
+  }
+
 /** Skeleton com shimmer suave; cai para superfície estática se reduzir movimento estiver ativo. */
 @Composable
 internal fun ShimmerBox(
@@ -210,23 +236,32 @@ internal fun ShimmerBox(
     Box(modifier.background(base))
   } else {
     val transition = rememberInfiniteTransition(label = "shimmer")
-    val shift by transition.animateFloat(
-      initialValue = -300f,
-      targetValue = 900f,
-      animationSpec =
-        infiniteRepeatable(
-          animation = tween(durationMillis = 1250, easing = LinearEasing),
-          repeatMode = RepeatMode.Restart,
-        ),
-      label = "shimmerShift",
-    )
-    val brush =
-      Brush.linearGradient(
-        colors = listOf(base, highlight, base),
-        start = Offset(shift, 0f),
-        end = Offset(shift + 360f, 180f),
+    // Sem `by`: o deslocamento é lido só na fase de desenho. Delegado,
+    // cada shimmer (grade de pôsteres carregando = vários) recompunha
+    // e realocava o Brush a cada frame, sem parar (bloco 19).
+    val shiftState =
+      transition.animateFloat(
+        initialValue = -300f,
+        targetValue = 900f,
+        animationSpec =
+          infiniteRepeatable(
+            animation = tween(durationMillis = 1250, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+          ),
+        label = "shimmerShift",
       )
-    Box(modifier.background(brush))
+    Box(
+      modifier.drawBehind {
+        val shift = shiftState.value
+        drawRect(
+          Brush.linearGradient(
+            colors = listOf(base, highlight, base),
+            start = Offset(shift, 0f),
+            end = Offset(shift + 360f, 180f),
+          )
+        )
+      }
+    )
   }
 }
 
@@ -246,6 +281,14 @@ internal fun MediaPreviewImage(host: String, item: RemoteMediaItem) {
       else -> "http://$host:${TargetResolver.SERVER_PORT}/$raw"
     }
 
+  // Tamanho exibido medido (bucket): decodifica p/ ele, não 1920
+  // sempre. Só escreve quando o bucket muda (resize animado não
+  // recompõe por frame). Sem chave de URL: slot reusado c/ pôster
+  // novo e mesmo tamanho não dispara onSizeChanged de novo.
+  var decodeBucket by remember { mutableIntStateOf(0) }
+  var loadedBucket by remember(url) {
+    mutableIntStateOf(if (url.isNotBlank() && MediaPreviewCache.get(url) != null) 1920 else 0)
+  }
   var state by remember(url, isLocalPreview) {
     mutableStateOf<PreviewImageState>(
       when {
@@ -257,7 +300,7 @@ internal fun MediaPreviewImage(host: String, item: RemoteMediaItem) {
     )
   }
 
-  LaunchedEffect(url, isLocalPreview) {
+  LaunchedEffect(url, isLocalPreview, decodeBucket) {
     if (isLocalPreview) {
       state = PreviewImageState.PreviewPlaceholder
       return@LaunchedEffect
@@ -266,20 +309,34 @@ internal fun MediaPreviewImage(host: String, item: RemoteMediaItem) {
       state = PreviewImageState.Error
       return@LaunchedEffect
     }
+    // Já tem bitmap >= exibido (encolheu/rotação): mantém, sem baixar.
+    if (state is PreviewImageState.Success && decodeBucket in 1..loadedBucket) {
+      return@LaunchedEffect
+    }
     MediaPreviewCache.get(url)?.let { cached ->
+      loadedBucket = 1920
       state = PreviewImageState.Success(cached)
       return@LaunchedEffect
     }
-    state = PreviewImageState.Loading
-    val decoded = MediaPreviewCache.load(url, host)
-    state =
-      if (decoded != null) {
-        PreviewImageState.Success(decoded)
-      } else {
-        PreviewImageState.Error
-      }
+    if (decodeBucket <= 0) return@LaunchedEffect // espera a 1ª medição
+    // Cresceu (ex.: preview -> maior): mantém o bitmap atual na tela
+    // enquanto o maior carrega, sem piscar shimmer.
+    if (state !is PreviewImageState.Success) state = PreviewImageState.Loading
+    val decoded = MediaPreviewCache.load(url, host, decodeBucket)
+    if (decoded != null) {
+      loadedBucket = decodeBucket
+      state = PreviewImageState.Success(decoded)
+    } else if (state !is PreviewImageState.Success) {
+      state = PreviewImageState.Error
+    }
   }
 
+  Box(
+    Modifier.fillMaxSize().onSizeChanged {
+      val bucket = posterDecodeBucket(maxOf(it.width, it.height))
+      if (bucket > 0 && bucket != decodeBucket) decodeBucket = bucket
+    }
+  ) {
   when (val current = state) {
     is PreviewImageState.Success -> {
       Image(
@@ -349,5 +406,6 @@ internal fun MediaPreviewImage(host: String, item: RemoteMediaItem) {
         }
       }
     }
+  }
   }
 }

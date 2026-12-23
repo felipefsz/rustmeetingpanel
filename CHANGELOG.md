@@ -4,6 +4,29 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Título de mídia no overlay nunca passa de metade da tela
+  (50vw) nos dois modos de largura das lower thirds (seguir o
+  texto ou grade cheia — a grade do título é essa metade), p/
+  não cobrir os textos da imagem; título longo diminui a fonte
+  sozinho até caber em ~3 linhas (rótulo acompanha p/ baixo,
+  hierarquia título > rótulo mantida), sem cortar letras.
+
+- Cântico inicial do fim de semana no app: catálogo sem teto
+  fixo de 160 (o oficial já passou disso) e o cântico escolhido
+  aparece e toca na aba Mídias (antes só vivia em
+  `openingSong`, sem id de biblioteca, e sumia da lista).
+
+- Performance do app (lag das animações): inset medido das barras
+  glass só publica quando a altura assenta (cada frame do
+  `animateContentSize` do No ar/miniplayer recompunha a tela
+  inteira via padding das listas), largura animada do No ar lida
+  só na fase de layout, shimmer de pôster só na fase de desenho e
+  pôster decodificado p/ o tamanho exibido (thumb a 1920 px
+  ocupava o LRU inteiro e a grade rebaixava sem parar; tela cheia
+  segue 1920). Zoom de mídia só na camada, sem recompor
+  vídeo/controles por frame da pinça. Nenhuma animação ou
+  qualidade removida.
+
 - Bloco 20: sincronia do player de vídeo do app com painel/overlay.
   Causa medida: a âncora do app extrapolava a posição durante o
   loading do overlay (servidor marca playing já no comando; o

@@ -215,6 +215,8 @@ fun parseSongCatalog(json: JSONObject?): List<CatalogSong> =
   json?.objects("songs").orEmpty()
     .map { CatalogSong(it.int("number"), it.str("title")) }
     .filter { it.number > 0 }
+    .distinctBy { it.number }
+    .sortedBy { it.number }
 
 fun filterCatalog(songs: List<CatalogSong>, query: String): List<CatalogSong> {
   val q = query.trim().lowercase()
@@ -224,6 +226,64 @@ fun filterCatalog(songs: List<CatalogSong>, query: String): List<CatalogSong> {
 
 /** number 0 = voltar ao cântico da programação (Sentinela). */
 fun openingSongBody(number: Int): JSONObject = JSONObject().put("number", number.coerceAtLeast(0))
+
+/**
+ * Cânticos exibíveis da reunião, na ordem editorial: o inicial
+ * informado (occurrence 0) primeiro, depois programa e Sentinela.
+ * Sem isto o escolhido no fim de semana sumia da aba Mídias (só
+ * vivia em meeting.openingSong; songs/watchtower não o contêm) e o
+ * passo guiado não achava o que tocar. Espelha o dedupe da timeline
+ * do servidor: no meio de semana openingSong repete songs[0]
+ * (occurrence 1) e não duplica; Sentinela com o mesmo número do
+ * inicial é uma segunda vez de verdade (occurrence distinta) e fica.
+ * O servidor grava a escolha sem id/sourceId: normaliza p/ os ids da
+ * biblioteca (official-song:0:N / song:0:N), como o painel faz.
+ */
+fun displaySongs(s: RemoteState): List<RemoteSong> {
+  val meeting = s.meeting ?: return emptyList()
+  val out = mutableListOf<RemoteSong>()
+  meeting.openingSong?.takeIf { it.number > 0 }?.let { opening ->
+    out += opening.copy(
+      id = opening.id.ifBlank { "official-song:0:${opening.number}" },
+      sourceId = opening.sourceId.ifBlank { "song:0:${opening.number}" },
+      occurrence = 0,
+    )
+  }
+  for (song in meeting.songs) {
+    val dupOfOpening =
+      out.firstOrNull()?.let { it.number == song.number && song.occurrence in 0..1 } == true
+    if (!dupOfOpening && out.none { it.number == song.number && it.occurrence == song.occurrence }) {
+      out += song
+    }
+  }
+  for (song in meeting.watchtowerSongs) {
+    if (out.none { it.number == song.number && it.occurrence == song.occurrence }) out += song
+  }
+  return out
+}
+
+/** Escolha local (preview/otimista): number 0 limpa, >0 vira o inicial. */
+fun applyOpeningSongChoice(s: RemoteState, number: Int): RemoteState {
+  val meeting = s.meeting ?: return s
+  if (number <= 0) return s.copy(meeting = meeting.copy(openingSong = null))
+  val known =
+    (listOfNotNull(meeting.openingSong) + meeting.songs + meeting.watchtowerSongs)
+      .firstOrNull { it.number == number }
+  val song =
+    RemoteSong(
+      id = "official-song:0:$number",
+      sourceId = "song:0:$number",
+      number = number,
+      occurrence = 0,
+      title = known?.title.orEmpty(),
+      url = known?.url.orEmpty(),
+      videoUrl = known?.videoUrl.orEmpty(),
+      poster = known?.poster.orEmpty(),
+      durationSeconds = known?.durationSeconds ?: 0,
+      raw = known?.raw ?: JSONObject(),
+    )
+  return s.copy(meeting = meeting.copy(openingSong = song))
+}
 
 // ---- mídia adicionar/editar/excluir ----
 
