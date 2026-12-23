@@ -59,19 +59,23 @@ class Bloco20Test {
   fun driftCorrectionConvergesInSecondsNotHalfMinute() {
     // Player 1 s atrás (buffer inicial): seek imediato pelo limiar
     // de 600 ms; deriva de 500 ms converge na velocidade em < 10 s
-    // (antes: teto 5% + seek só > 1,5 s = ~20 s).
+    // até o deadband de 250 ms do bloco 23 (anti-judder; antes:
+    // teto 5% + seek só > 1,5 s = ~20 s).
     assertTrue(1_000L > MEDIA_SEEK_DRIFT_MS)
     var driftMs = -500L
     var elapsedMs = 0L
-    while (abs(driftMs) > 100L && elapsedMs < 30_000L) {
+    while (abs(driftMs) > 250L && elapsedMs < 30_000L) {
       val speed = playbackSpeedForDrift(driftMs)
       driftMs += ((speed - 1.0f) * 250f).toLong()
       elapsedMs += 250L
     }
     assertTrue("convergiu em ${elapsedMs}ms", elapsedMs <= 10_000L)
-    // Piso de 3% acima do deadband, quantizado em 1%.
-    assertEquals(1.04f, playbackSpeedForDrift(-150L))
-    assertEquals(0.96f, playbackSpeedForDrift(150L))
+    assertTrue(abs(driftMs) <= 250L)
+    // Dentro do deadband não mexe na velocidade; acima, nudge
+    // quantizado em 1%.
+    assertEquals(1.0f, playbackSpeedForDrift(-250L))
+    assertEquals(1.05f, playbackSpeedForDrift(-300L))
+    assertEquals(0.95f, playbackSpeedForDrift(300L))
   }
 
   @Test
