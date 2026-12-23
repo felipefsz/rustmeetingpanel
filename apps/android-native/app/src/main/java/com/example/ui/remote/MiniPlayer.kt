@@ -494,14 +494,20 @@ internal fun rememberSyncedMutedPlayer(
         val nowMs = android.os.SystemClock.elapsedRealtime()
         // Confirmação acabou de chegar (overlay saiu do loading):
         // join-seek se fora > 250 ms, sem esperar a velocidade.
-        if (!wasConfirmed && kotlin.math.abs(driftMs) > 250L) {
+        if (!wasConfirmed && kotlin.math.abs(driftMs) > 250L &&
+          nowMs - lastSeekAtMs >= 4_000L &&
+          (driftMs > 0 || targetMs <= player.bufferedPosition)
+        ) {
           wasConfirmed = true
           lastSeekAtMs = nowMs
           player.setPlaybackSpeed(1.0f)
           player.seekTo(targetMs)
           continue
         }
-        wasConfirmed = true
+        // Sem gate (alvo fora do buffer): não seeka p/ rebuffer;
+        // wasConfirmed fica false e tenta de novo quando o buffer
+        // cobrir, corrigindo na velocidade enquanto isso.
+        if (wasConfirmed || kotlin.math.abs(driftMs) <= 250L) wasConfirmed = true
         val wantSeek = kotlin.math.abs(driftMs) > MEDIA_SEEK_DRIFT_MS
         overThresholdChecks = if (wantSeek) overThresholdChecks + 1 else 0
         val seekAllowed =

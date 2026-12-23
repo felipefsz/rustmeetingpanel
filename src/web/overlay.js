@@ -704,7 +704,7 @@ function fitMediaTitleText() {
             if (labelSize > labelTarget) label.style.fontSize = `${labelTarget}px`;
         }
         if (title.scrollHeight > title.clientHeight + 2 || card.scrollHeight > card.clientHeight + 2) {
-            card.style.maxHeight = "calc(100dvh - 16px)";
+            card.style.maxHeight = "calc(100dvh - max(16px, 5vh) - 16px)";
         }
     }
 }

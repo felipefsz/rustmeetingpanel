@@ -779,11 +779,13 @@ fun RemoteNativeScreen(
         wasDown = true
         liveClock.freezeMedia()
       }
-      RemoteConnection.LIVE, RemoteConnection.POLLING ->
+      RemoteConnection.LIVE, RemoteConnection.POLLING -> {
+        liveClock.unfreeze()
         if (wasDown) {
           wasDown = false
           revalidateSession()
         }
+      }
       RemoteConnection.CONNECTING -> Unit
     }
   }
@@ -1351,7 +1353,7 @@ fun RemoteNativeScreen(
                   .align(Alignment.BottomCenter)
                   .fillMaxWidth()
                   .padding(horizontal = 16.dp)
-                  .padding(bottom = barsInset + 10.dp),
+                  .padding(bottom = barsInset + 78.dp), // acima da barra de ação (Exibir/Anterior), sem cobrir
                 contentAlignment = Alignment.Center,
               ) {
                 androidx.compose.animation.AnimatedVisibility(

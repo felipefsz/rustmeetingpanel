@@ -466,6 +466,9 @@ async fn state(
         store::without_history(&snapshot)
     };
     store::refresh_timer_fields(&mut body);
+    // Polling também carrega serverNow (bloco 22, crítico): sem ele
+    // a âncora de mídia nascia atrás pela idade do heartbeat.
+    body["serverNow"] = serde_json::json!(crate::clock::now_ms());
     ([(axum::http::header::ETAG, etag)], Json(body)).into_response()
 }
 

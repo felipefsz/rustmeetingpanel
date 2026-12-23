@@ -34,6 +34,9 @@ class LiveClock {
   private val timerAnchor = MonotonicAnchor()
   private val segmentAnchor = MonotonicAnchor()
   private val mediaAnchor = MonotonicAnchor()
+  // Trava do DOWN (crítico bloco 22): state/telemetria em voo que
+  // pousa depois do freeze não reancora running até LIVE/POLLING.
+  private var frozen = false
 
   /** Precisa de tick periódico? Snapshot: o loop da tela é chaveado
    * nisto, não no state inteiro (SSE/telemetria reiniciava o delay). */
@@ -95,14 +98,23 @@ class LiveClock {
    * reancora e o player faz join-seek único.
    */
   fun freezeMedia(nowMs: Long = SystemClock.elapsedRealtime()) {
-    if (mediaAnchor.key.isEmpty() || !mediaAnchor.running) return
-    mediaAnchor.reconcile(
-      newKey = mediaAnchor.key,
-      serverValueMs = mediaAnchor.valueMs(nowMs),
-      isRunning = false,
-      nowMs = nowMs,
-    )
+    frozen = true
+    for (anchor in listOf(mediaAnchor, timerAnchor, segmentAnchor)) {
+      if (anchor.key.isEmpty() || !anchor.running) continue
+      anchor.reconcile(
+        newKey = anchor.key,
+        serverValueMs = anchor.valueMs(nowMs),
+        isRunning = false,
+        nowMs = nowMs,
+      )
+    }
+    needsTickState.value = false
     advanceTick(nowMs, force = true)
+  }
+
+  /** LIVE/POLLING de novo: libera a trava; state fresco reancora. */
+  fun unfreeze() {
+    frozen = false
   }
 
   /** Telemetria SSE `video`: só a âncora de mídia (+ offset). */
@@ -115,7 +127,7 @@ class LiveClock {
   ) {
     observeServerNow(serverNowMs, receiptWallMs)
     reconcileMedia(video, serverNowMs, mediaRunning, nowMs, receiptWallMs)
-    if (mediaRunning) needsTickState.value = true
+    if (mediaRunning && !frozen) needsTickState.value = true
     advanceTick(nowMs, force = true)
   }
 
@@ -130,6 +142,7 @@ class LiveClock {
     nowMs: Long,
     receiptWallMs: Long? = null,
   ) {
+    if (frozen) return
     val t = timer
     // Bloco 18: offset servidor−aparelho dos serverNow (observado na
     // recepção); rodando, o elapsed verdadeiro sai do startedAt
@@ -178,6 +191,7 @@ class LiveClock {
     nowMs: Long,
     receiptWallMs: Long? = null,
   ) {
+    if (frozen) return
     // Só extrapola com reprodução confirmada (playing + status
     // "playing"), igual ao painel: no comando o servidor já marca
     // playing com status "loading" e extrapolar daí adiantava a
