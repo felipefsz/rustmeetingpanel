@@ -11,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -569,6 +571,7 @@ fun SavedPcsSection(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SavedPcRow(
   pc: SavedPc,
@@ -685,10 +688,15 @@ private fun SavedPcRow(
       }
 
       if (pc.lastMeetingLabel.isNotBlank() || sessionValid != null) {
-        Row(
-          modifier = Modifier.padding(start = 20.dp, bottom = 4.dp),
+        // FlowRow: selo da reunião + "Sessão ativa neste aparelho"
+        // lado a lado quando cabe; sem espaço (retrato estreito/
+        // fonte grande) o texto desce inteiro p/ linha de baixo em
+        // vez de espremer letra a letra na vertical.
+        FlowRow(
+          modifier = Modifier.padding(start = 20.dp, bottom = 4.dp).fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically,
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+          itemVerticalAlignment = Alignment.CenterVertically,
         ) {
           if (pc.lastMeetingLabel.isNotBlank()) {
             Surface(
@@ -711,12 +719,16 @@ private fun SavedPcRow(
               text = stringResource(R.string.conn_test_session_ok),
               style = MaterialTheme.typography.labelSmall,
               color = ext.online,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
             )
           } else if (sessionValid == false && reachable == true) {
             Text(
               text = stringResource(R.string.conn_test_session_needed),
               style = MaterialTheme.typography.labelSmall,
               color = ext.amber,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }
@@ -799,57 +811,36 @@ fun SecurityAndSystemCard(
         color = ext.muted,
       )
 
-      Row(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            // TalkBack: linha inteira é um switch só (merge + toggleable).
-            .toggleable(value = biometricLockEnabled, role = Role.Switch) { next ->
-              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              onToggleBiometricLock(next)
-            }
-            .semantics(mergeDescendants = true) {}
-            .testTag("biometric_lock_switch"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        Box(
-          modifier =
-            Modifier
-              .size(38.dp)
-              .clip(RoundedCornerShape(10.dp))
-              .background(
-                if (biometricLockEnabled) ext.tealAccent.copy(alpha = 0.14f)
-                else ext.surfaceSoft
-              ),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.Fingerprint,
-            contentDescription = null,
-            tint = if (biometricLockEnabled) ext.tealAccent else ext.muted,
-            modifier = Modifier.size(21.dp),
-          )
-        }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          Text(
-            text = stringResource(R.string.biometric_lock_title),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-          Text(
-            text = stringResource(R.string.biometric_lock_body),
-            style = MaterialTheme.typography.bodySmall,
-            color = ext.muted,
-          )
-        }
-        Switch(
-          checked = biometricLockEnabled,
-          onCheckedChange = null,
-          colors = com.example.ui.theme.panelSwitchColors(),
-        )
-      }
+      com.example.ui.SwitchRow(
+        title = stringResource(R.string.biometric_lock_title),
+        body = stringResource(R.string.biometric_lock_body),
+        checked = biometricLockEnabled,
+        onCheckedChange = { next ->
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          onToggleBiometricLock(next)
+        },
+        testTag = "biometric_lock_switch",
+        leading = {
+          Box(
+            modifier =
+              Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                  if (biometricLockEnabled) ext.tealAccent.copy(alpha = 0.14f)
+                  else ext.surfaceSoft
+                ),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Fingerprint,
+              contentDescription = null,
+              tint = if (biometricLockEnabled) ext.tealAccent else ext.muted,
+              modifier = Modifier.size(21.dp),
+            )
+          }
+        },
+      )
 
       if (biometricUnavailableShown || !biometricSupported) {
         Text(

@@ -1516,8 +1516,9 @@ window.setInterval(() => {
         sessionId: video.sessionId,
         commandRevision: video.commandRevision || 0,
         currentTime: element.currentTime || 0,
+        sampledAt: Date.now(),
         duration: Number.isFinite(element.duration) ? element.duration : 0,
-        status: element.paused ? "paused" : "playing"
+        status: element.readyState < 3 ? "loading" : element.paused ? "paused" : "playing"
     }) }).then(() => {
         panelTelemetryKey = key;
         panelTelemetryAt = Date.now();

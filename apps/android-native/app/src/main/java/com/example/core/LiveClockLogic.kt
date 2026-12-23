@@ -136,6 +136,9 @@ class ServerOffsetEstimator {
   fun elapsedMs(startedAtEpochMs: Long, wallNowMs: Long): Long? =
     offsetMs?.let { wallNowMs + it - startedAtEpochMs }
 
+  /** Relógio do servidor estimado num instante de parede local. */
+  fun serverNowMs(wallMs: Long): Long? = offsetMs?.let { wallMs + it }
+
   companion object {
     const val WINDOW_MS = 60_000L
   }
@@ -162,10 +165,23 @@ fun stopwatchSeconds(elapsedMs: Long): Int =
   Math.floorDiv(elapsedMs, 1000L).toInt().coerceAtLeast(0)
 
 /**
+ * Extrapolar a posição só com reprodução CONFIRMADA pelo dono do
+ * áudio (playing + status "playing"), igual ao painel
+ * (panel.js videoPositionNow). O servidor marca playing=true já no
+ * comando, com status "loading" até o overlay carregar: extrapolar
+ * nesse intervalo fazia a âncora nascer adiantada pelo tempo de
+ * carga do overlay (medido: +400 ms permanentes, mantidos pela
+ * tolerância neverBackwards) e o player perseguia a posição errada.
+ */
+fun mediaExtrapolates(playing: Boolean, status: String): Boolean =
+  playing && status == "playing"
+
+/**
  * Base da âncora de mídia: posição da amostra (currentTime @
- * telemetryAt) envelhecida até o serverNow do mesmo snapshot,
- * clamp 0..6 s (telemetria velha não projeta além). Só tocando:
- * pausado/desired a posição é a da amostra.
+ * telemetryAt) envelhecida até o relógio do servidor na recepção,
+ * clamp 0..6 s (telemetria velha não projeta além). Só com
+ * reprodução confirmada ([mediaExtrapolates]): pausado/loading/
+ * desired a posição é a da amostra, como no painel.
  */
 fun mediaAnchorBaseMs(
   currentTimeSeconds: Double,
@@ -179,10 +195,23 @@ fun mediaAnchorBaseMs(
 }
 
 /**
- * Correção suave do ExoPlayer rumo à âncora: deadband 150 ms,
- * velocidade 0,95–1,05 proporcional à deriva (player − alvo).
- * Seek só p/ deriva > 1,5 s (quem chama decide).
+ * Correção suave do ExoPlayer rumo à âncora (mudo: inaudível):
+ * deadband 80 ms, nudge 2–8% proporcional à deriva (player − alvo),
+ * mesma forma do preview do painel (previewSyncRate) com teto
+ * maior. Antes: deadband 150 ms e teto 5% com seek só > 1,5 s —
+ * deriva de ~1 s (buffer inicial) levava ~20 s p/ convergir e
+ * passava do ponto perseguindo âncora adiantada. Seek p/ deriva
+ * > 600 ms, igual ao limiar do seguidor no painel.
  */
-fun playbackSpeedForDrift(driftMs: Long): Float =
-  if (abs(driftMs) <= 150L) 1.0f
-  else (1.0f - driftMs / 10_000.0f).coerceIn(0.95f, 1.05f)
+fun playbackSpeedForDrift(driftMs: Long): Float {
+  if (abs(driftMs) <= 100L) return 1.0f
+  // Piso 3% já acima do deadband (crítico UX: 600 ms a 8% puro
+  // ainda levava ~7 s); quantizado em passos de 1% p/ não trocar a
+  // velocidade a cada tick em decoder fraco (judder).
+  val raw = (0.02f + abs(driftMs) / 10_000.0f).coerceIn(0.03f, 0.08f)
+  val nudge = kotlin.math.round(raw * 100f) / 100f
+  return if (driftMs > 0) 1.0f - nudge else 1.0f + nudge
+}
+
+/** Deriva (ms) acima da qual o seguidor busca em vez de acelerar. */
+const val MEDIA_SEEK_DRIFT_MS = 600L

@@ -297,29 +297,4 @@ private fun ToggleRow(
   checked: Boolean,
   onCheckedChange: (Boolean) -> Unit,
   testTag: String,
-) {
-  val ext = LocalMeetingPanelColors.current
-  Row(
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .heightIn(min = 48.dp)
-        // TalkBack: linha inteira é um switch só (merge + toggleable).
-        .toggleable(value = checked, role = Role.Switch) { onCheckedChange(it) }
-        .semantics(mergeDescendants = true) {}
-        .padding(vertical = 8.dp)
-        .testTag(testTag),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Column(modifier = Modifier.weight(1f)) {
-      Text(
-        text = title,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
-      Text(text = body, style = MaterialTheme.typography.bodyMedium, color = ext.muted)
-    }
-    Spacer(modifier = Modifier.width(12.dp))
-    Switch(checked = checked, onCheckedChange = null)
-  }
-}
+) = com.example.ui.SwitchRow(title, body, checked, onCheckedChange, testTag)

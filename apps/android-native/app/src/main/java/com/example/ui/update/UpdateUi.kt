@@ -414,35 +414,13 @@ fun UpdateSection(
       color = ext.muted,
     )
 
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      modifier =
-        Modifier
-          .fillMaxWidth()
-          .heightIn(min = 48.dp)
-          // TalkBack: linha inteira é um switch só (merge + toggleable).
-          .toggleable(value = state.wifiOnly, role = Role.Switch) { onToggleWifiOnly(it) }
-          .semantics(mergeDescendants = true) {}
-          .testTag("update_wifi_only_toggle"),
-    ) {
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = stringResource(R.string.update_wifi_only),
-          style = MaterialTheme.typography.titleSmall,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-          text = stringResource(R.string.update_wifi_only_hint),
-          style = MaterialTheme.typography.bodyMedium,
-          color = ext.muted,
-        )
-      }
-      Switch(
-        checked = state.wifiOnly,
-        onCheckedChange = null,
-        colors = com.example.ui.theme.panelSwitchColors(),
-      )
-    }
+    com.example.ui.SwitchRow(
+      title = stringResource(R.string.update_wifi_only),
+      body = stringResource(R.string.update_wifi_only_hint),
+      checked = state.wifiOnly,
+      onCheckedChange = onToggleWifiOnly,
+      testTag = "update_wifi_only_toggle",
+    )
 
     state.lastInstallResultRes?.let { resultRes ->
       Text(

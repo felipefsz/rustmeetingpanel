@@ -411,7 +411,7 @@ internal fun PersistentNoAirBar(
   }
   val compact = !isLive && !isTimerRunning && !undoExpanded
   val corner by animateDpAsState(
-    if (compact) 999.dp else 22.dp,
+    999.dp,
     tween(if (compact) QUICK else STANDARD, easing = Ease),
     label = "noAirCorner",
   )

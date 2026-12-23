@@ -335,8 +335,12 @@ fun nextCueTarget(s: RemoteState): RemotePart? {
 /**
  * Segmento pré-selecionado (tracejado do painel): no máximo um. A escolha
  * explícita do operador (toque) vence; depois o esperado do servidor;
- * sem bloco ativo, a parte selecionada. Nunca o próprio bloco ativo
- * (dois coloridos = bug, regra do painel).
+ * ocioso, a pré-seleção do servidor (selectedItemId: temporizador
+ * pré-reunião ou cântico inicial — ao reiniciar a timeline e ao
+ * carregar a semana ela já vem selecionada, igual ao painel; o app
+ * não lia esse campo e nada aparecia selecionado); sem bloco ativo,
+ * a parte selecionada. Nunca o próprio bloco ativo (dois coloridos
+ * = bug, regra do painel).
  */
 fun timelinePreselectedId(s: RemoteState, localPickId: String = ""): String {
   val tl = s.timeline
@@ -348,6 +352,7 @@ fun timelinePreselectedId(s: RemoteState, localPickId: String = ""): String {
     listOf(
       localPickId,
       tl.expectedItemId,
+      if (tl.phase == "idle" || tl.phase.isEmpty()) tl.selectedItemId else "",
       if (tl.activeItemId.isEmpty()) selectedSegId else "",
     )
   return candidates.firstOrNull { it.isNotEmpty() && it != tl.activeItemId && it in ids }.orEmpty()

@@ -57,8 +57,6 @@ import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.OnOverlayLight
 import com.example.ui.theme.OverlayBorderDark
 import com.example.ui.theme.OverlayScrimDark
-import com.example.ui.theme.bestOnColor
-import com.example.ui.theme.contrastRatio
 import com.example.ui.theme.ensureContrast
 import kotlin.math.roundToInt
 
@@ -178,7 +176,9 @@ fun FloatingTopBar(
       )
     }
     Surface(
-      modifier = Modifier.weight(1f),
+      // Pílula rente ao texto (não retângulo esticado): cresce só
+      // até o conteúdo, teto na largura disponível.
+      modifier = Modifier.weight(1f, fill = false),
       shape = RoundedCornerShape(999.dp),
       color = glassSurfaceColor(reduceTransparency),
       border = glassBorder(),
@@ -240,11 +240,7 @@ fun FloatingTabBar(
   val haptics = LocalHapticFeedback.current
   val solidSurface = MaterialTheme.colorScheme.surface
   val containerColor = glassSurfaceColor(reduceTransparency)
-  val thumbBg = MaterialTheme.colorScheme.primaryContainer
-  val thumbFg =
-    ensureContrast(MaterialTheme.colorScheme.onPrimaryContainer, thumbBg, 4.5f).let { cand ->
-      if (contrastRatio(cand, thumbBg) >= 4.5f) cand else bestOnColor(thumbBg)
-    }
+  val thumbFg = ensureContrast(ext.tealAccent, solidSurface, 4.5f)
   val idleFg = ensureContrast(MaterialTheme.colorScheme.onSurfaceVariant, solidSurface, 4.5f)
   val thumbFraction by
     animateFloatAsState(
@@ -272,10 +268,10 @@ fun FloatingTabBar(
               .offset { IntOffset((tabWidth.toPx() * thumbFraction).roundToInt(), 0) }
               .width(tabWidth)
               .fillMaxHeight()
-              .clip(RoundedCornerShape(999.dp))
-              .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f))
-              .border(1.dp, ext.tealAccent.copy(alpha = 0.35f), RoundedCornerShape(999.dp)),
+              .clip(RoundedCornerShape(999.dp)),
           ) {
+            // Sem caixa sólida atrás do texto (padrão Instagram/
+            // YouTube): selecionado = cor forte + negrito + traço.
             Box(
               Modifier
                 .align(Alignment.TopCenter)
@@ -370,11 +366,7 @@ fun FloatingRail(
   val haptics = LocalHapticFeedback.current
   val solidSurface = MaterialTheme.colorScheme.surface
   val containerColor = glassSurfaceColor(reduceTransparency)
-  val thumbBg = MaterialTheme.colorScheme.primaryContainer
-  val thumbFg =
-    ensureContrast(MaterialTheme.colorScheme.onPrimaryContainer, thumbBg, 4.5f).let { cand ->
-      if (contrastRatio(cand, thumbBg) >= 4.5f) cand else bestOnColor(thumbBg)
-    }
+  val thumbFg = ensureContrast(ext.tealAccent, solidSurface, 4.5f)
   val idleFg = ensureContrast(MaterialTheme.colorScheme.onSurfaceVariant, solidSurface, 4.5f)
   val thumbFraction by
     animateFloatAsState(
@@ -399,9 +391,7 @@ fun FloatingRail(
           .offset { IntOffset(0, (itemHeight.toPx() * thumbFraction).roundToInt()) }
           .fillMaxWidth()
           .height(itemHeight)
-          .clip(RoundedCornerShape(24.dp))
-          .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f))
-          .border(1.dp, ext.tealAccent.copy(alpha = 0.35f), RoundedCornerShape(24.dp)),
+          .clip(RoundedCornerShape(24.dp)),
       ) {
         Box(
           Modifier

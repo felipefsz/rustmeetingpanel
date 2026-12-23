@@ -828,20 +828,11 @@ internal fun LowerThirdEditSheet(
         label = { Text(context.str(R.string.lt_description)) },
         modifier = Modifier.fillMaxWidth().testTag("lt_edit_description"),
       )
-      Row(
-        Modifier.fillMaxWidth()
-          .heightIn(min = 48.dp)
-          .toggleable(value = showDesc, role = Role.Switch) { showDesc = it }
-          .semantics(mergeDescendants = true) {},
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(context.str(R.string.lt_show_description), Modifier.weight(1f))
-        Switch(
-          showDesc,
-          onCheckedChange = null,
-          colors = panelSwitchColors(),
-        )
-      }
+      com.example.ui.SwitchRow(
+        title = context.str(R.string.lt_show_description),
+        checked = showDesc,
+        onCheckedChange = { showDesc = it },
+      )
       if (isManualPos) {
         Text(stringResource(R.string.lt_position_label), style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

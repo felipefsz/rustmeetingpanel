@@ -92,6 +92,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.core.RemoteMediaItem
 import com.example.core.RemoteState
+import com.example.core.MEDIA_SEEK_DRIFT_MS
+import com.example.core.mediaExtrapolates
 import com.example.core.playbackSpeedForDrift
 import com.example.network.TargetResolver
 import com.example.ui.shell.glassAlpha
@@ -366,6 +368,13 @@ internal fun rememberSyncedMutedPlayer(
     }
   holder.player = player
   if (player != null) {
+    val playingNow by rememberUpdatedState(v.playing || v.desiredPlaying)
+    // Reprodução confirmada pelo dono (igual ao painel): só então a
+    // âncora anda e o player persegue; em loading a posição do
+    // servidor está congelada e persegui-la gerava seek p/ trás.
+    val confirmedNow by rememberUpdatedState(mediaExtrapolates(v.playing, v.status))
+    val sessionNow by rememberUpdatedState(v.sessionId)
+    val serverSecondsNow by rememberUpdatedState(v.currentTimeSeconds)
     DisposableEffect(player) {
       val listener =
         object : androidx.media3.common.Player.Listener {
@@ -376,6 +385,23 @@ internal fun rememberSyncedMutedPlayer(
           override fun onRenderedFirstFrame() {
             holder.firstFrame = true
           }
+
+          override fun onPlaybackStateChanged(state: Int) {
+            // Join-seek (bloco 20): o buffer inicial congela o
+            // player no startMs enquanto o overlay anda; ao ficar
+            // pronto, pousa direto na âncora se fora > 250 ms em
+            // vez de convergir na velocidade por ~20 s. Pôster
+            // cobre até o 1º frame, então não pisca posição errada.
+            if (state != androidx.media3.common.Player.STATE_READY) return
+            if (!confirmedNow || player.duration <= 0) return
+            val targetMs =
+              (clock.mediaPositionSeconds(sessionNow, serverSecondsNow) * 1000).toLong()
+                .coerceIn(0L, player.duration)
+            if (kotlin.math.abs(player.currentPosition - targetMs) > 250L) {
+              player.setPlaybackSpeed(1.0f)
+              player.seekTo(targetMs)
+            }
+          }
         }
       player.addListener(listener)
       onDispose {
@@ -384,7 +410,6 @@ internal fun rememberSyncedMutedPlayer(
         if (holder.player === player) holder.player = null
       }
     }
-    val playingNow by rememberUpdatedState(v.playing || v.desiredPlaying)
     // Play/pause segue o servidor; fora de tela (lifecycle) pausa.
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, player) {
@@ -402,22 +427,82 @@ internal fun rememberSyncedMutedPlayer(
       player.playWhenReady = playingNow
       if (!playingNow) player.setPlaybackSpeed(1.0f)
     }
-    // Sincronia fina só tocando, checagem 500 ms: deriva pequena
-    // corrige na velocidade (0,95–1,05, deadband 150 ms, sem seek
-    // visível); seek só p/ deriva > 1,5 s.
+    // Sincronia fina, checagem 250 ms (bloco 20): deriva pequena
+    // corrige na velocidade (deadband 100 ms, nudge 3–8% mudo);
+    // seek p/ deriva > 600 ms (limiar do seguidor no painel),
+    // antes > 1,5 s + teto 5% levava ~20 s p/ convergir o buffer
+    // inicial. Anti-loop em celular simples (crítico UX): seek
+    // exige 2 checagens seguidas acima do limiar (ou > 1,2 s de
+    // imediato), cooldown de 4 s entre seeks e alvo além do
+    // buffered só acelera (seek fora do buffer = rebuffer = nova
+    // deriva = loop). Pausado: seek exato se fora > 200 ms.
     LaunchedEffect(player) {
+      var overThresholdChecks = 0
+      var lastSeekAtMs = 0L
+      var wasConfirmed = false
+      var unconfirmedSinceMs = 0L
       while (true) {
-        delay(500)
+        delay(250)
         // Buffering: a posição local congela por rede, não por
-        // deriva — corrigir aqui virava seek em loop a cada 500 ms.
-        if (!playingNow || !player.playWhenReady || player.duration <= 0 ||
-          player.playbackState == androidx.media3.common.Player.STATE_BUFFERING
+        // deriva — corrigir aqui virava seek em loop.
+        if (player.duration <= 0 ||
+          player.playbackState == androidx.media3.common.Player.STATE_BUFFERING ||
+          player.playbackState == androidx.media3.common.Player.STATE_IDLE
         ) continue
-        val targetMs = (clock.mediaPositionSeconds(v.sessionId, v.currentTimeSeconds) * 1000).toLong()
+        val targetMs =
+          (clock.mediaPositionSeconds(sessionNow, serverSecondsNow) * 1000).toLong()
+            .coerceIn(0L, player.duration)
         val driftMs = player.currentPosition - targetMs
-        if (kotlin.math.abs(driftMs) > 1_500L) {
+        if (!playingNow) {
+          overThresholdChecks = 0
+          if (kotlin.math.abs(driftMs) > 200L) {
+            player.setPlaybackSpeed(1.0f)
+            player.seekTo(targetMs)
+          }
+          continue
+        }
+        // Loading do overlay: âncora congelada de propósito. O
+        // player SEGURA na posição (antes tocava adiantado e o
+        // join-seek voltava p/ trás). Sem dono confirmar em 6 s
+        // (sem overlay/painel), solta: vídeo no app não pode
+        // ficar preso esperando telemetria que não vem; quando
+        // confirmar, o join-seek pousa na âncora.
+        if (playingNow && !confirmedNow) {
+          if (unconfirmedSinceMs == 0L) unconfirmedSinceMs = android.os.SystemClock.elapsedRealtime()
+          val heldMs = android.os.SystemClock.elapsedRealtime() - unconfirmedSinceMs
+          player.playWhenReady = heldMs > 6_000L
+          wasConfirmed = false
+          continue
+        }
+        unconfirmedSinceMs = 0L
+        if (playingNow && !player.playWhenReady) player.playWhenReady = true
+        if (!confirmedNow || !player.playWhenReady) {
+          wasConfirmed = false
+          continue
+        }
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        // Confirmação acabou de chegar (overlay saiu do loading):
+        // join-seek se fora > 250 ms, sem esperar a velocidade.
+        if (!wasConfirmed && kotlin.math.abs(driftMs) > 250L) {
+          wasConfirmed = true
+          lastSeekAtMs = nowMs
           player.setPlaybackSpeed(1.0f)
-          player.seekTo(targetMs.coerceIn(0L, player.duration))
+          player.seekTo(targetMs)
+          continue
+        }
+        wasConfirmed = true
+        val wantSeek = kotlin.math.abs(driftMs) > MEDIA_SEEK_DRIFT_MS
+        overThresholdChecks = if (wantSeek) overThresholdChecks + 1 else 0
+        val seekAllowed =
+          wantSeek &&
+            (overThresholdChecks >= 2 || kotlin.math.abs(driftMs) > 1_200L) &&
+            nowMs - lastSeekAtMs >= 4_000L &&
+            (driftMs > 0 || targetMs <= player.bufferedPosition)
+        if (seekAllowed) {
+          lastSeekAtMs = nowMs
+          overThresholdChecks = 0
+          player.setPlaybackSpeed(1.0f)
+          player.seekTo(targetMs)
         } else {
           val speed = playbackSpeedForDrift(driftMs)
           if (kotlin.math.abs(player.playbackParameters.speed - speed) > 0.001f) {
@@ -887,7 +972,7 @@ internal fun MiniPlayerBar(
                       containerColor = MaterialTheme.colorScheme.primary,
                       contentColor = bestOnColor(MaterialTheme.colorScheme.primary),
                     ),
-                    modifier = Modifier.weight(1.1f).heightIn(min = 48.dp)
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                       .testTag("miniplayer_fullscreen_pause"),
                   ) {
                     Icon(
@@ -923,7 +1008,7 @@ internal fun MiniPlayerBar(
                     border = androidx.compose.foundation.BorderStroke(
                       1.dp, Color(0x66F4F1EA)
                     ),
-                    modifier = Modifier.weight(0.9f).heightIn(min = 48.dp)
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                       .testTag("miniplayer_fullscreen_hide"),
                   ) {
                     Icon(

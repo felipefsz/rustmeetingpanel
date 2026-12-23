@@ -1115,9 +1115,19 @@ pub fn reset(state: &mut Value) {
         .into_iter()
         .filter(|e| !ps(e, &["id"]).starts_with("inserted-song:"))
         .collect();
+    // Reiniciar já deixa a próxima etapa selecionada (temporizador
+    // pré-reunião, ou cântico inicial sem a etapa): o reset limpa a
+    // seleção e o sync seguinte só re-seleciona quando a agenda
+    // muda — sem isto o painel/app ficava sem nada tracejado.
+    let default_selected = schedule
+        .iter()
+        .find(|e| e["defaultSelected"] == true)
+        .map(|e| ps(e, &["id"]))
+        .unwrap_or_default();
     let timeline = ensure_timeline(state);
     *timeline = default_timeline();
     timeline["schedule"] = Value::Array(schedule);
+    timeline["selectedItemId"] = json!(default_selected);
     // Next meeting's countdown is the configured duration again: an
     // explicit card choice belonged to the meeting that just ended.
     state["timer"]["preMeetingExplicit"] = json!(false);
@@ -2550,6 +2560,14 @@ mod tests {
         assert!(!start_opening_comments(&mut st, now(), "sess2"));
         assert!(start_opening_comments_manual(&mut st, now(), "sess2"));
         assert_eq!(st["operation"]["timeline"]["phase"], "running");
+        // Restarting the timeline re-selects the countdown step
+        // (week load selects it via sync_schedule; reset must too).
+        reset(&mut st);
+        assert_eq!(st["operation"]["timeline"]["phase"], "idle");
+        assert_eq!(
+            st["operation"]["timeline"]["selectedItemId"],
+            "pre-meeting-timer"
+        );
     }
 
     #[test]

@@ -18,16 +18,26 @@
     width: 1920px;
     height: 1080px;
     box-sizing: border-box;
-    grid-template-columns: minmax(0, 1.08fr) minmax(440px, 0.92fr);
-    gap: 96px;
-    padding: 97px 154px 76px;
+    /* A capa acompanha o preset de fonte como as outras cenas
+       (bloco 20): conforme --cover-type-scale cresce, a coluna de
+       texto ganha largura da arte e padding/gap cedem — antes o
+       layout era fixo e o fit encolhia o texto de volta, então
+       mudar o preset mudava tudo menos a capa. */
+    grid-template-columns:
+        minmax(0, calc(40% + var(--cover-type-scale, 0.94) * 19%))
+        minmax(320px, 1fr);
+    gap: calc(120px - var(--cover-type-scale, 0.94) * 40px);
+    padding:
+        calc(110px - var(--cover-type-scale, 0.94) * 30px)
+        calc(190px - var(--cover-type-scale, 0.94) * 52px)
+        calc(96px - var(--cover-type-scale, 0.94) * 28px);
     transform: translate(-50%, -50%) scale(var(--cover-scale, 1));
     transform-origin: center;
 }
 
 .cover-output-frame .cover-copy {
     align-self: center;
-    max-width: 820px;
+    max-width: 100%;
     max-height: 100%;
     overflow: hidden;
 }
@@ -44,7 +54,7 @@
 }
 
 .cover-output-frame .cover-copy h1 {
-    max-width: 800px;
+    max-width: 100%;
     margin: 24px 0 35px;
     font-size: calc(100px * var(--cover-type-scale, 0.94));
     line-height: 1.04;

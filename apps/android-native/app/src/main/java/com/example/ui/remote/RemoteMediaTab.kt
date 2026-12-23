@@ -507,7 +507,7 @@ internal fun MediaTab(
                 },
                 shape = RoundedCornerShape(PanelRadius.button),
                 contentPadding = PaddingValues(horizontal = 8.dp),
-                modifier = Modifier.weight(1.1f).heightIn(min = 48.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
               ) {
                 Icon(
                   if (video.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -538,7 +538,7 @@ internal fun MediaTab(
                 },
                 shape = RoundedCornerShape(PanelRadius.button),
                 contentPadding = PaddingValues(horizontal = 8.dp),
-                modifier = Modifier.weight(0.9f).heightIn(min = 48.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
               ) { Icon(Icons.Rounded.Stop, context.str(R.string.media_stop_cd)) }
             }
           }
@@ -1000,7 +1000,7 @@ internal fun MediaTab(
       OutlinedButton(
         onClick = { showOverview = true },
         shape = RoundedCornerShape(PanelRadius.button),
-        modifier = Modifier.weight(1.2f).heightIn(min = 48.dp),
+        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
         contentPadding = PaddingValues(horizontal = 4.dp),
       ) { Text(context.str(R.string.media_overview), fontSize = 13.sp, maxLines = 1) }
     }
@@ -1301,7 +1301,7 @@ internal fun MediaTab(
                         null,
                       )
                     },
-                    modifier = Modifier.weight(1.1f).heightIn(min = 48.dp)
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                       .testTag("media_fullscreen_play_pause"),
                   ) {
                     Icon(
@@ -1332,7 +1332,7 @@ internal fun MediaTab(
                       liveConfirm =
                         LiveMediaConfirm.Hide(video.title.ifBlank { context.str(R.string.phase_media) })
                     },
-                    modifier = Modifier.weight(0.9f).heightIn(min = 48.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                   ) {
                     Icon(
                       Icons.Rounded.Stop,

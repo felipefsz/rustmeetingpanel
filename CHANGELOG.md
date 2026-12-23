@@ -4,6 +4,52 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 20: sincronia do player de vídeo do app com painel/overlay.
+  Causa medida: a âncora do app extrapolava a posição durante o
+  loading do overlay (servidor marca playing já no comando; o
+  painel só extrapola com status "playing") e nascia adiantada
+  pelo tempo de carga (+400 ms permanentes na simulação), e o
+  ExoPlayer só buscava com deriva > 1,5 s e corrigia no máximo
+  5% na velocidade (~20 s p/ convergir o buffer inicial, até
+  1,4 s fora). Agora: âncora igual ao painel (só com reprodução
+  confirmada, tolerância 150 ms, amostra envelhecida até o
+  relógio do servidor na recepção), telemetria do dono carrega o
+  instante de amostragem (`sampledAt`, clamp de relógio torto no
+  servidor) em vez de carimbar a recepção do POST, e o player
+  busca com deriva > 600 ms (limiar do seguidor no painel, com
+  histerese/cooldown anti-loop), join-seek ao ficar pronto e ao
+  confirmar a reprodução, velocidade 3–8% quantizada e posição
+  exata pausado. Capa acompanha o preset de fonte como as outras
+  cenas: o layout cede espaço conforme a escala cresce (coluna de
+  texto maior, arte/padding/gap menores) em vez de o fit encolher
+  o texto de volta — mudar o preset mudava tudo menos a capa;
+  medido nos 5 presets, data 70→122 px sem shrink, overlay e
+  prévia do painel. Player segura na posição durante o loading do
+  overlay (não toca adiantado p/ voltar no join-seek; solta após
+  6 s sem dono confirmar), painel dono reporta "loading" igual ao
+  overlay e o clamp do `sampledAt` ficou estreito (relógio torto
+  não desloca os seguidores). Timeline: reiniciar ou carregar
+  semana pré-seleciona o temporizador (servidor já mandava
+  `selectedItemId`, o app não lia; reset re-seleciona no
+  servidor). Notificação segue a etapa da timeline e o sentido
+  (temporizador regressivo × cronômetro, relógio sem ação de
+  timer), com Pausar/Retomar/Iniciar temporizador coerentes.
+  Switch único no app todo (texto centrado na vertical com o
+  switch, TalkBack mesclado). Botões lado a lado simétricos
+  (transporte, CRUD de mídias, salvar cântico). Calendário de
+  semana nativo igual ao painel/remote no lugar do DatePicker do
+  Android: mês, número da semana, semana escolhida tingida, hoje
+  em anel, Celebração/assembleia/congresso/visita com ponto no
+  dia, tinta na semana e legenda. Pílulas sem caixa sólida atrás
+  do texto: nav/rail selecionado é cor forte + negrito + traço
+  (padrão Instagram/YouTube), topo rente ao texto e No ar sempre
+  pílula arredondada. "Sessão ativa neste aparelho" não espreme
+  mais na vertical na tela inicial (FlowRow: desce inteiro p/
+  linha de baixo sem espaço, retrato/paisagem). Título da imagem
+  no overlay nasce já no tamanho final da fonte escolhida: fit
+  antes do 1º frame (pré-clipado) e estável por assinatura, sem
+  nascer grande e encolher durante a animação.
+
 - Bloco 19: pílulas glass com alpha único 0,88 (fonte grande 0,93,
   reduzir transparência = opaco) em nav/No ar/ações/tela cheia;
   tablet com No ar e ações na mesma linha inferior (celular retrato

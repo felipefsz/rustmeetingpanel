@@ -116,6 +116,25 @@ fn telemetry_position_plausible(video: &Value, position: f64, now_ms: i64) -> bo
     position <= seek + age + 2.0
 }
 
+/// Anchor stamp for a telemetry sample: the owner's own sampling
+/// instant (`sampledAt`, its wall clock) when it is plausibly in
+/// the server's frame — overlay/panel normally run on the same PC,
+/// so this removes the POST transit that used to age every sample
+/// (clients extrapolated from receipt time and sat behind the
+/// overlay by that transit). A skewed owner clock (|diff| > 2 s)
+/// falls back to server receipt time, the old behavior.
+fn telemetry_anchor_ms(sampled_at_ms: i64, now_ms: i64) -> i64 {
+    // Narrow window: same-PC/LAN transit is milliseconds, so a
+    // sample stamped far from receipt is a skewed owner clock,
+    // not transit — trusting it would offset every follower by
+    // the skew. Future stamps are skew by definition.
+    if sampled_at_ms > 0 && sampled_at_ms <= now_ms && now_ms - sampled_at_ms <= 300 {
+        sampled_at_ms
+    } else {
+        now_ms
+    }
+}
+
 /// Plain-language playback failure (PT source + stable i18n code).
 fn playback_error(media_type: &str) -> (&'static str, &'static str) {
     if media_type == "image" {
@@ -284,6 +303,7 @@ pub async fn video(
             // it and state flows over SSE.
             let session_id = session.clone();
             let command_revision = body["commandRevision"].as_i64().unwrap_or(0);
+            let sampled_at = body["sampledAt"].as_i64().unwrap_or(0);
             let duration = number(&body["duration"]).max(0.0);
             let mut current_time = number(&body["currentTime"]).max(0.0);
             if duration > 0.0 {
@@ -306,9 +326,11 @@ pub async fn video(
                     video["status"] = json!(status);
                     video["observedStatus"] = json!(status);
                     // Anchor stamp: currentTime was true at
-                    // telemetryAt (server steady frame); clients
-                    // interpolate from the pair (bloco 16).
-                    video["telemetryAt"] = json!(crate::clock::now_ms());
+                    // telemetryAt (owner sampling instant when in
+                    // the server frame, else receipt); clients
+                    // interpolate from the pair (blocos 16/20).
+                    video["telemetryAt"] =
+                        json!(telemetry_anchor_ms(sampled_at, crate::clock::now_ms()));
                 })
                 .await;
             return Json(json!({"ok": true, "revision": state["revision"]})).into_response();
@@ -759,6 +781,21 @@ mod tests {
         assert!(telemetry_position_plausible(&seeked, 120.0, 1_011_000));
         // Legacy session without a start stamp passes.
         assert!(telemetry_position_plausible(&json!({}), 100.0, 1_001_000));
+    }
+
+    #[test]
+    fn telemetry_anchor_uses_owner_sampling_instant_when_in_frame() {
+        // Same-PC owner: sample stamped 80 ms before receipt wins,
+        // so followers extrapolate from the true sampling instant.
+        assert_eq!(telemetry_anchor_ms(999_920, 1_000_000), 999_920);
+        // Future stamp = skewed clock ahead: receipt wins.
+        assert_eq!(telemetry_anchor_ms(1_000_100, 1_000_000), 1_000_000);
+        // 1.5 s old is skew behind, not transit: receipt wins.
+        assert_eq!(telemetry_anchor_ms(998_500, 1_000_000), 1_000_000);
+        // Skewed owner clock or legacy payload: receipt time.
+        assert_eq!(telemetry_anchor_ms(900_000, 1_000_000), 1_000_000);
+        assert_eq!(telemetry_anchor_ms(1_100_000, 1_000_000), 1_000_000);
+        assert_eq!(telemetry_anchor_ms(0, 1_000_000), 1_000_000);
     }
 
     #[test]

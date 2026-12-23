@@ -299,6 +299,8 @@ data class RemoteTimeline(
   val phase: String,
   val activeItemId: String,
   val expectedItemId: String,
+  /** Pré-seleção ociosa do servidor (temporizador/cântico inicial). */
+  val selectedItemId: String = "",
   val pendingPartId: String,
   val elapsedSeconds: Int,
   val completedSeconds: Int,
@@ -705,6 +707,7 @@ data class RemoteState(
         phase = t.str("phase"),
         activeItemId = t.str("activeItemId"),
         expectedItemId = t.str("expectedItemId"),
+        selectedItemId = t.str("selectedItemId"),
         pendingPartId = t.str("pendingPartId"),
         elapsedSeconds = t.int("elapsedSeconds"),
         completedSeconds = t.int("completedSeconds"),

@@ -134,6 +134,10 @@
     <string name="notif_title_idle">Connected · %1$s</string>
     <string name="notif_role_view_only">View-only mode · read only</string>
     <string name="notif_action_pause">Pause</string>
+    <string name="notif_action_resume">Resume</string>
+    <string name="notif_action_start_timer">Start countdown</string>
+    <string name="notif_kind_countdown">Countdown</string>
+    <string name="notif_kind_stopwatch">Stopwatch</string>
     <string name="notif_action_start">Start</string>
     <string name="notif_action_open">Open</string>
     <string name="notif_action_stop">Close notice</string>
@@ -406,6 +410,15 @@
     <string name="week_this">This week</string>
     <string name="week_date">Date: %1$s</string>
     <string name="week_pick_date">Pick a date on the calendar</string>
+    <string name="calendar_prev_month">Previous month</string>
+    <string name="calendar_next_month">Next month</string>
+    <string name="calendar_week_short">Wk</string>
+    <string name="calendar_chosen_week">Chosen week</string>
+    <string name="mark_memorial_short">Memorial</string>
+    <string name="mark_assembly_short">Assembly</string>
+    <string name="mark_convention_short">Convention</string>
+    <string name="mark_visit_short">Circuit overseer visit</string>
+    <string name="mark_circuit_short">Circuit</string>
     <string name="week_special_note">Marked weeks are special: assembly, convention or Memorial warn before loading.</string>
     <string name="week_invalid">Invalid week — check year (2000–2100) and week (1–53).</string>
     <string name="week_live_warning">Meeting in progress: loading another week swaps the program mid-meeting.</string>

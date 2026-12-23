@@ -76,13 +76,14 @@ class Bloco19Test {
   @Test
   fun playbackSpeedDeadbandAndClamp() {
     assertEquals(1.0f, playbackSpeedForDrift(0L))
-    assertEquals(1.0f, playbackSpeedForDrift(150L))
-    assertEquals(1.0f, playbackSpeedForDrift(-150L))
-    // Player adiantado desacelera; atrasado acelera; teto 0,95–1,05.
+    assertEquals(1.0f, playbackSpeedForDrift(100L))
+    assertEquals(1.0f, playbackSpeedForDrift(-100L))
+    // Player adiantado desacelera; atrasado acelera; teto 0,92–1,08
+    // (bloco 20: deadband/teto antigos levavam ~20 s p/ convergir).
     assertTrue(playbackSpeedForDrift(400L) < 1.0f)
     assertTrue(playbackSpeedForDrift(-400L) > 1.0f)
-    assertEquals(0.95f, playbackSpeedForDrift(5_000L))
-    assertEquals(1.05f, playbackSpeedForDrift(-5_000L))
+    assertEquals(0.92f, playbackSpeedForDrift(5_000L))
+    assertEquals(1.08f, playbackSpeedForDrift(-5_000L))
   }
 
   @Test

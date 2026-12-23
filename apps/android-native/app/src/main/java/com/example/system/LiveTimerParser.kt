@@ -13,6 +13,26 @@ private data class RawStatePayload(
   val timer: RawTimer? = null,
   val overlay: RawOverlay? = null,
   val meeting: RawMeeting? = null,
+  val operation: RawOperation? = null,
+)
+
+@Serializable
+private data class RawOperation(val timeline: RawTimeline? = null)
+
+@Serializable
+private data class RawTimeline(
+  val phase: String = "",
+  val activeItemId: String = "",
+  val expectedItemId: String = "",
+  val selectedItemId: String = "",
+  val schedule: List<RawSegment> = emptyList(),
+)
+
+@Serializable
+private data class RawSegment(
+  val id: String = "",
+  val kind: String = "",
+  val title: String = "",
 )
 
 @Serializable
@@ -54,7 +74,14 @@ data class LiveTimerSnapshot(
   val overlayVisible: Boolean = false,
   /** Parte no ar (`overlay.activePartId`), mesmo com overlay oculto. */
   val activePartId: String = "",
+  /** Etapa da timeline (ativa, ou pré-selecionada/esperada ociosa). */
+  val stageLabel: String = "",
+  val stageKind: String = "",
+  val timelinePhase: String = "",
 ) {
+  /** Sentido do relógio: temporizador regressivo × cronômetro. */
+  val isCountdown: Boolean get() = displayMode == "timer"
+  val isClock: Boolean get() = displayMode == "clock"
   /**
    * Reunião em andamento p/ gate de update: timer rodando, PAUSADO ou
    * esperando (pausa no meio da parte continua sendo reunião), algo no ar
@@ -110,6 +137,14 @@ object LiveTimerParser {
           ""
         }
 
+      // Etapa no sentido da timeline: ativa vence; ociosa, a
+      // pré-selecionada (temporizador/cântico) ou a esperada.
+      val tl = parsed.operation?.timeline
+      val stageId =
+        listOf(tl?.activeItemId, tl?.selectedItemId, tl?.expectedItemId)
+          .firstOrNull { !it.isNullOrBlank() }.orEmpty()
+      val stage = tl?.schedule?.firstOrNull { it.id == stageId }
+
       LiveTimerSnapshot(
         status = timer.status,
         displayMode = timer.displayMode,
@@ -120,6 +155,9 @@ object LiveTimerParser {
         activeOverlayLabel = partTitle,
         overlayVisible = overlay?.visible == true,
         activePartId = overlay?.activePartId.orEmpty(),
+        stageLabel = stage?.title.orEmpty(),
+        stageKind = stage?.kind.orEmpty(),
+        timelinePhase = tl?.phase.orEmpty(),
       )
     }.getOrNull()
 

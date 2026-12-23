@@ -159,6 +159,10 @@
     <string name="notif_title_idle">Conectado · %1$s</string>
     <string name="notif_role_view_only">Modo Só ver · somente leitura</string>
     <string name="notif_action_pause">Pausar</string>
+    <string name="notif_action_resume">Retomar</string>
+    <string name="notif_action_start_timer">Iniciar temporizador</string>
+    <string name="notif_kind_countdown">Temporizador</string>
+    <string name="notif_kind_stopwatch">Cronômetro</string>
     <string name="notif_action_start">Iniciar</string>
     <string name="notif_action_open">Abrir</string>
     <string name="notif_action_stop">Fechar aviso</string>
@@ -437,6 +441,15 @@
     <string name="week_this">Esta semana</string>
     <string name="week_date">Data: %1$s</string>
     <string name="week_pick_date">Escolher data no calendário</string>
+    <string name="calendar_prev_month">Mês anterior</string>
+    <string name="calendar_next_month">Próximo mês</string>
+    <string name="calendar_week_short">Sem</string>
+    <string name="calendar_chosen_week">Semana escolhida</string>
+    <string name="mark_memorial_short">Celebração</string>
+    <string name="mark_assembly_short">Assembleia</string>
+    <string name="mark_convention_short">Congresso</string>
+    <string name="mark_visit_short">Visita do viajante</string>
+    <string name="mark_circuit_short">Circuito</string>
     <string name="week_special_note">Semanas marcadas são atípicas: assembleia, congresso ou Celebração avisam antes de carregar.</string>
     <string name="week_invalid">Semana inválida — confira ano (2000–2100) e semana (1–53).</string>
     <string name="week_live_warning">Reunião em andamento: carregar outra semana troca o programa no meio dela.</string>

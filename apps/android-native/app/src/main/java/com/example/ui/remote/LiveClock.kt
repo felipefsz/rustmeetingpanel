@@ -9,6 +9,7 @@ import com.example.core.RemoteTimer
 import com.example.core.RemoteVideo
 import com.example.core.ServerOffsetEstimator
 import com.example.core.mediaAnchorBaseMs
+import com.example.core.mediaExtrapolates
 import com.example.core.parseIsoEpochMs
 
 /**
@@ -64,6 +65,7 @@ class LiveClock {
         (s.overlay.video.playing || s.overlay.video.desiredPlaying) && mediaOnAir(s),
       serverNowMs = s.serverNowMs,
       nowMs = nowMs,
+      receiptWallMs = receiptWallMs,
     )
   }
 
@@ -94,7 +96,7 @@ class LiveClock {
     nowMs: Long = SystemClock.elapsedRealtime(),
   ) {
     observeServerNow(serverNowMs, receiptWallMs)
-    reconcileMedia(video, serverNowMs, mediaRunning, nowMs)
+    reconcileMedia(video, serverNowMs, mediaRunning, nowMs, receiptWallMs)
     if (mediaRunning) needsTickState.value = true
     advanceTick(nowMs, force = true)
   }
@@ -108,6 +110,7 @@ class LiveClock {
     mediaRunning: Boolean,
     serverNowMs: Long,
     nowMs: Long,
+    receiptWallMs: Long? = null,
   ) {
     val t = timer
     // Bloco 18: offset servidor−aparelho dos serverNow (observado na
@@ -144,7 +147,7 @@ class LiveClock {
       isRunning = segmentRunning,
       nowMs = nowMs,
     )
-    reconcileMedia(video, serverNowMs, mediaRunning, nowMs)
+    reconcileMedia(video, serverNowMs, mediaRunning, nowMs, receiptWallMs)
     needsTickState.value =
       t.isRunning || t.displayMode == "clock" || segmentRunning || mediaRunning
     advanceTick(nowMs, force = true)
@@ -155,17 +158,31 @@ class LiveClock {
     serverNowMs: Long,
     mediaRunning: Boolean,
     nowMs: Long,
+    receiptWallMs: Long? = null,
   ) {
+    // Só extrapola com reprodução confirmada (playing + status
+    // "playing"), igual ao painel: no comando o servidor já marca
+    // playing com status "loading" e extrapolar daí adiantava a
+    // âncora pelo tempo de carga do overlay (bloco 20, medido).
+    val confirmed = mediaExtrapolates(v.playing, v.status)
+    // Amostra envelhecida até o relógio do servidor NA RECEPÇÃO
+    // (offset aprendido), não só até o serverNow do snapshot:
+    // ancorar a base do serverNow no instante da recepção deixava
+    // o app atrás pelo trânsito SSE+parse. Clamp: nunca antes do
+    // serverNow nem mais de 5 s além dele (offset torto).
+    val anchorServerNowMs =
+      receiptWallMs?.let { serverOffset.serverNowMs(it) }
+        ?.coerceIn(serverNowMs, serverNowMs + 5_000L)
+        ?: serverNowMs
     mediaAnchor.reconcile(
       newKey = v.sessionId,
-      // Base = amostra envelhecida até o serverNow (clamp 6 s) se
-      // tocando; desiredPlaying sem playing ainda não anda a amostra
-      // (nada de 0:00 travado: a âncora interpola da base).
       serverValueMs =
-        mediaAnchorBaseMs(v.currentTimeSeconds, v.telemetryAtMs, serverNowMs, v.playing),
-      isRunning = mediaRunning,
+        mediaAnchorBaseMs(
+          v.currentTimeSeconds, v.telemetryAtMs, anchorServerNowMs, confirmed,
+        ),
+      isRunning = mediaRunning && confirmed,
       nowMs = nowMs,
-      toleranceMs = 300L,
+      toleranceMs = 150L,
       neverBackwards = true,
       // Mesma amostra nunca reancora p/ trás (slider de volume);
       // seek sobe seekRevision/telemetryAt e reancora de verdade.

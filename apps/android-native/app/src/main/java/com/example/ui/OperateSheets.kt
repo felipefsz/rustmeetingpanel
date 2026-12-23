@@ -43,8 +43,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -56,7 +54,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -117,9 +114,7 @@ import com.example.ui.theme.PanelMotion
 import com.example.ui.theme.PanelRadius
 import com.example.ui.theme.bestOnColor
 import com.example.ui.theme.ensureContrast
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -237,7 +232,6 @@ fun WeekSheet(
   var yearText by remember { mutableStateOf(initial.year.toString()) }
   var weekText by remember { mutableStateOf(initial.week.toString()) }
   var pickedDate by remember { mutableStateOf<LocalDate?>(null) }
-  var showDatePicker by remember { mutableStateOf(false) }
   var marks by remember { mutableStateOf<List<CalendarMark>>(emptyList()) }
   var busy by remember { mutableStateOf(false) }
   var error by remember { mutableStateOf<String?>(null) }
@@ -376,16 +370,18 @@ fun WeekSheet(
           ) { Text(context.str(R.string.parts_next), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
       } else {
-        OutlinedButton(
-          onClick = { showDatePicker = true },
-          shape = RoundedCornerShape(PanelRadius.button),
-          modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-        ) {
-          Text(
-            pickedDate?.let { context.str(R.string.week_date, dateLabel(it, appLocale(context))) }
-              ?: context.str(R.string.week_pick_date)
-          )
-        }
+        // Calendário nativo igual ao painel/remote: marcas atípicas
+        // (Celebração/assembleia/congresso/visita) no dia e na semana.
+        WeekCalendar(
+          selectedDate = pickedDate ?: identity?.monday,
+          marks = marks,
+          today = today,
+          onPick = { day ->
+            pickedDate = day
+            val id = isoWeekOf(day)
+            yearText = id.year.toString(); weekText = id.week.toString()
+          },
+        )
         Text(
           context.str(R.string.week_special_note),
           style = MaterialTheme.typography.bodySmall,
@@ -440,27 +436,6 @@ fun WeekSheet(
     }
   }
 
-  if (showDatePicker) {
-    val pickerState = rememberDatePickerState(
-      initialSelectedDateMillis =
-        (pickedDate ?: identity?.monday ?: today)
-          .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-    )
-    DatePickerDialog(
-      onDismissRequest = { showDatePicker = false },
-      confirmButton = {
-        TextButton(onClick = {
-          pickerState.selectedDateMillis?.let { ms ->
-            pickedDate = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate()
-          }
-          showDatePicker = false
-        }) { Text(context.str(R.string.week_use_date)) }
-      },
-      dismissButton = {
-        TextButton(onClick = { showDatePicker = false }) { Text(context.str(R.string.common_cancel)) }
-      },
-    ) { DatePicker(state = pickerState) }
-  }
 
   confirm?.let { (id, specialMarks, isLive) ->
     AlertDialog(
@@ -685,7 +660,7 @@ fun OpeningSongSheet(
             label = if (selected == 0) context.str(R.string.song_back_watchtower) else context.str(R.string.song_save),
             busy = busy,
             enabled = selected != (current?.number ?: 0),
-            modifier = Modifier.weight(1.2f),
+            modifier = Modifier.weight(1f),
           ) {
             busy = true; error = null
             scope.launch {

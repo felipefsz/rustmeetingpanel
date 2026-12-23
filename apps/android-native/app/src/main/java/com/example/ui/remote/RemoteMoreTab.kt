@@ -563,35 +563,4 @@ internal fun MergedSwitchRow(
   onCheckedChange: (Boolean) -> Unit,
   testTag: String,
   enabled: Boolean = true,
-) {
-  Row(
-    Modifier
-      .fillMaxWidth()
-      .heightIn(min = 48.dp)
-      .toggleable(value = checked, enabled = enabled, role = Role.Switch) { onCheckedChange(it) }
-      .semantics(mergeDescendants = true) {}
-      .padding(vertical = 4.dp)
-      .testTag(testTag),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Column(Modifier.weight(1f)) {
-      Text(
-        title,
-        fontWeight = FontWeight.SemiBold,
-        color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-      Text(
-        body,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-    }
-    Spacer(Modifier.width(12.dp))
-    Switch(
-      checked = checked,
-      onCheckedChange = null,
-      enabled = enabled,
-      colors = com.example.ui.theme.panelSwitchColors(),
-    )
-  }
-}
+) = com.example.ui.SwitchRow(title, body, checked, onCheckedChange, testTag, enabled)

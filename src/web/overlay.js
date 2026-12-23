@@ -646,11 +646,20 @@ function fitSectionHeading() {
 // and the 6-line clamp cut long titles in portrait/half-screen sources.
 // Shrink label/title first; only at the floor let the label wrap and
 // the card grow, so letters are never cut.
+let mediaTitleFitSignature = "";
 function fitMediaTitleText() {
     const card = nodes.mediaTitleLowerThird;
     if (!card || card.hidden) return;
     const label = nodes.mediaTitleSection;
     const title = nodes.mediaImageTitle;
+    // Estável: mesmo texto/viewport/escala escolhida = mesmo tamanho.
+    // Sem isto cada tick de estado resetava p/ o tamanho CSS grande
+    // e o fit encolhia de novo — título nascia grande e diminuía.
+    const signature = [label?.textContent || "", title?.textContent || "",
+        window.innerWidth, window.innerHeight, getUserScale(),
+        card.dataset.widthLayout || "", card.dataset.section || ""].join("|");
+    if (signature === mediaTitleFitSignature && card.clientWidth > 0) return;
+    mediaTitleFitSignature = signature;
     for (const element of [label, title]) {
         element?.style.removeProperty("font-size");
         element?.style.removeProperty("white-space");
@@ -1765,6 +1774,11 @@ function revealMediaTitleLowerThird(sessionId) {
     title.hidden = false;
     title.classList.remove("is-exiting");
     title.setAttribute("aria-hidden", "false");
+    // Fit ANTES do primeiro frame visível (ainda pré-clipado na
+    // barra): a animação já nasce no tamanho final da fonte
+    // escolhida, sem nascer grande e encolher depois.
+    fitMediaTitleText();
+    fitRuleWidths();
     if (!wasHidden && !wasExiting && title.dataset.motionSession === sessionId) return;
     title.dataset.motionSession = sessionId;
     window.PanelMotion?.lowerThirdEnter(title);
@@ -1975,11 +1989,11 @@ function renderVideoState(video, visible) {
         const titleVisible = video.showTitle === true && Boolean(video.title || video.description);
         if (nodes.mediaTitleLowerThird) {
             nodes.mediaTitleLowerThird.dataset.section = ["treasures", "ministry", "life", "neutral"].includes(video.sectionKey) ? video.sectionKey : "neutral";
-            if (titleVisible) {
-                nodes.mediaTitleLowerThird.hidden = false;
-                nodes.mediaTitleLowerThird.setAttribute("aria-hidden", "false");
-            }
-            else hideMediaTitleLowerThird();
+            // Não desocultar aqui: quem revela é
+            // revealMediaTitleLowerThird (pré-clip + fit antes do
+            // 1º frame). Desocultar direto mostrava o título no
+            // tamanho CSS e ele encolhia quando o fit rodava.
+            if (!titleVisible) hideMediaTitleLowerThird();
         }
         if (failed) {
             if (titleVisible) revealMediaTitleLowerThird(video.sessionId);
@@ -2056,6 +2070,11 @@ async function sendVideoTelemetry(action = "sync") {
                     action, source:"overlay", sourceClientId:overlayClientId,
                     sessionId, commandRevision:appliedVideoCommand,
                     currentTime: overlayVideoElement.currentTime || 0,
+                    // Sampling instant (same PC as the server in the
+                    // normal setup): the anchor stamps this, not the
+                    // POST receipt, so followers don't sit behind by
+                    // the transit. Server sanity-clamps skewed clocks.
+                    sampledAt: Date.now(),
                     duration: Number.isFinite(overlayVideoElement.duration) ? overlayVideoElement.duration : 0,
                     status: currentState?.overlay?.video?.playing && overlayVideoElement.dataset.autoplay === "blocked" ? "awaiting-autoplay"
                         : overlayVideoElement.readyState < 3 ? "loading" : overlayVideoElement.paused ? "paused" : "playing"

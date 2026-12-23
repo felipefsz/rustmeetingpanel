@@ -346,6 +346,7 @@ class LiveTimerService : Service() {
       listOf(
         snapshot?.status, snapshot?.displayMode, snapshot?.durationSeconds,
         snapshot?.activeOverlayLabel, snapshot?.overlayVisible, canOperate,
+        snapshot?.stageLabel, snapshot?.stageKind, snapshot?.timelinePhase,
         activeHost, activeAlias,
         if (snapshot?.isRunning == true) snapshot.startedAtEpochMs
         else snapshot?.remainingSeconds,
@@ -408,19 +409,39 @@ class LiveTimerService : Service() {
           "paused" -> R.string.notif_title_paused
           else -> R.string.notif_title_idle
         }
-      builder.setContentTitle(getString(titleRes, pcLabel))
+      // Título no sentido da timeline: etapa atual/pré-selecionada
+      // (temporizador, comentários, parte, cântico) em vez de genérico.
+      builder.setContentTitle(
+        if (snapshot.stageLabel.isNotBlank()) {
+          getString(titleRes, snapshot.stageLabel)
+        } else {
+          getString(titleRes, pcLabel)
+        }
+      )
 
       val detailParts = buildList {
-        if (!snapshot.isRunning) add(formattedTime)
-        if (snapshot.activeOverlayLabel.isNotBlank()) add(snapshot.activeOverlayLabel)
+        if (!snapshot.isRunning && !snapshot.isClock) add(formattedTime)
+        // Sentido do relógio explícito: regressivo × cronômetro.
+        if (!snapshot.isClock) {
+          add(
+            getString(
+              if (snapshot.isCountdown) R.string.notif_kind_countdown
+              else R.string.notif_kind_stopwatch
+            )
+          )
+        }
+        if (snapshot.activeOverlayLabel.isNotBlank() &&
+          snapshot.activeOverlayLabel != snapshot.stageLabel
+        ) add(snapshot.activeOverlayLabel)
+        add(pcLabel)
         if (!canOperate) add(getString(R.string.notif_role_view_only))
       }
       if (detailParts.isNotEmpty()) {
         builder.setContentText(detailParts.joinToString(" · "))
       }
 
-      if (snapshot.isRunning) {
-        val isCountDown = snapshot.displayMode != "stopwatch"
+      if (snapshot.isRunning && !snapshot.isClock) {
+        val isCountDown = snapshot.isCountdown
         val baseWhen =
           if (isCountDown) now + (secs * 1000L) else now - (secs * 1000L)
         builder
@@ -431,8 +452,12 @@ class LiveTimerService : Service() {
         builder.setUsesChronometer(false)
       }
 
-      // Condição estrita: só exibe botões de ação se o papel comprovadamente for "operate"
-      if (canOperate) {
+      // Ações coerentes com a etapa/estado (só p/ quem opera):
+      // rodando = Pausar; pausado = Retomar; ocioso na etapa do
+      // temporizador = Iniciar temporizador; relógio de parede não
+      // arma nada, então sem ação de timer. Ocultar só com overlay
+      // visível de verdade.
+      if (canOperate && !snapshot.isClock) {
         val toggleIntent =
           Intent(this, LiveTimerService::class.java).apply { action = ACTION_TOGGLE_TIMER }
         val togglePendingIntent =
@@ -443,10 +468,17 @@ class LiveTimerService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
           )
         val actionLabel =
-          getString(if (snapshot.isRunning) R.string.notif_action_pause else R.string.notif_action_start)
+          getString(
+            when {
+              snapshot.isRunning -> R.string.notif_action_pause
+              snapshot.status == "paused" -> R.string.notif_action_resume
+              snapshot.stageKind == "timer" -> R.string.notif_action_start_timer
+              else -> R.string.notif_action_start
+            }
+          )
         builder.addAction(0, actionLabel, togglePendingIntent)
 
-        if (snapshot.activeOverlayLabel.isNotBlank()) {
+        if (snapshot.overlayVisible) {
           val hideIntent =
             Intent(this, LiveTimerService::class.java).apply { action = ACTION_HIDE_OVERLAY }
           val hidePendingIntent =
