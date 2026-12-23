@@ -463,7 +463,7 @@ internal fun TimerCard(
               },
               shape = RoundedCornerShape(PanelRadius.button),
               contentPadding = PaddingValues(horizontal = 8.dp),
-              modifier = Modifier.weight(1.15f).heightIn(min = 48.dp).testTag("timer_reset_button"),
+              modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("timer_reset_button"),
             ) { Text(context.str(R.string.timer_reset), maxLines = 1, overflow = TextOverflow.Ellipsis) }
           }
         }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -209,7 +210,7 @@ fun MediaLowerSegmented(
     border = glassBorder(),
     shadowElevation = 6.dp,
   ) {
-    Row(modifier = Modifier.padding(4.dp).selectableGroup()) {
+    Row(modifier = Modifier.widthIn(min = 240.dp).padding(4.dp).selectableGroup()) {
       listOf(
         MediaLowerSegment.MEDIA to R.string.shell_segment_media,
         MediaLowerSegment.LOWER to R.string.shell_segment_lower,
@@ -218,6 +219,7 @@ fun MediaLowerSegmented(
         Box(
           modifier =
             Modifier
+              .weight(1f)
               .clip(RoundedCornerShape(999.dp))
               .background(
                 if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.88f)
@@ -228,7 +230,7 @@ fun MediaLowerSegmented(
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onSelect(segment)
               }
-              .padding(horizontal = 18.dp, vertical = 10.dp)
+              .padding(horizontal = 12.dp, vertical = 10.dp)
               .testTag("segment_${segment.name.lowercase()}"),
           contentAlignment = Alignment.Center,
         ) {

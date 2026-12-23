@@ -323,7 +323,7 @@ internal fun PartsTab(
                 containerColor = undoBg,
                 contentColor = bestOnColor(undoBg),
               ),
-              modifier = Modifier.size(48.dp).testTag("parts_undo_button"),
+              modifier = Modifier.size(58.dp).testTag("parts_undo_button"),
             ) {
               Icon(
                 Icons.AutoMirrored.Rounded.Undo,
@@ -352,7 +352,7 @@ internal fun PartsTab(
                 ),
             ),
             shape = RoundedCornerShape(PanelRadius.button),
-            modifier = Modifier.heightIn(min = 58.dp).testTag("parts_prev_button"),
+            modifier = Modifier.weight(1f).heightIn(min = 58.dp).testTag("parts_prev_button"),
           ) { Text(context.str(R.string.parts_previous)) }
           Button(
             onClick = {
@@ -372,7 +372,7 @@ internal fun PartsTab(
               contentColor = bestOnColor(MaterialTheme.colorScheme.primary),
             ),
             shape = RoundedCornerShape(PanelRadius.button),
-            modifier = Modifier.weight(1f).heightIn(min = 58.dp).testTag("parts_show_button"),
+            modifier = Modifier.weight(1.4f).heightIn(min = 58.dp).testTag("parts_show_button"),
           ) {
             Text(
               when {
@@ -403,7 +403,7 @@ internal fun PartsTab(
                 ),
             ),
             shape = RoundedCornerShape(PanelRadius.button),
-            modifier = Modifier.heightIn(min = 58.dp).testTag("parts_next_button"),
+            modifier = Modifier.weight(1f).heightIn(min = 58.dp).testTag("parts_next_button"),
           ) { Text(context.str(R.string.parts_next)) }
         }
     }

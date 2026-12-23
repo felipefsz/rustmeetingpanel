@@ -795,7 +795,7 @@ internal fun MediaTab(
                 containerColor = undoBg,
                 contentColor = undoFg,
               ),
-              modifier = Modifier.size(48.dp).testTag("media_undo_button"),
+              modifier = Modifier.size(58.dp).testTag("media_undo_button"),
             ) {
               Icon(
                 Icons.AutoMirrored.Rounded.Undo,

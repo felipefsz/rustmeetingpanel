@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -520,7 +521,7 @@ fun PanelSegmentedControl(
               ),
           )
         }
-        Row(Modifier.fillMaxWidth().zIndex(1f).selectableGroup()) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).zIndex(1f).selectableGroup()) {
           labels.forEachIndexed { index, label ->
             val selected = index == safeIndex
             val tag = itemTestTags.getOrNull(index)
@@ -533,6 +534,7 @@ fun PanelSegmentedControl(
             Box(
               modifier = Modifier
                 .weight(1f)
+                .fillMaxHeight()
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(innerRadius))
                 .selectable(selected = selected, enabled = enabled, role = Role.Tab) {
