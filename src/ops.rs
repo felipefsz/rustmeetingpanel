@@ -547,6 +547,8 @@ pub fn stop_video(state: &mut Value) {
         "sessionId": "", "commandRevision": 0, "status": "idle",
         "desiredPlaying": false, "observedStatus": "idle", "error": "",
         "showTitle": false, "sectionKey": "neutral", "partId": "",
+        "seekRevision": 0, "seekPosition": 0,
+        "telemetryAt": crate::clock::now_ms(),
         "overlayClients": crate::events::overlay_clients(),
         "audioOwner": crate::events::audio_owner(),
         "audioOwnerClientId": crate::events::audio_owner_client_id()
@@ -625,12 +627,7 @@ fn expire_stale_playing(state: &mut Value, now_ms: i64) -> bool {
         return false;
     }
     let video_before = state["overlay"]["video"].clone();
-    crate::timeline::close_song_media(
-        state,
-        &video_before,
-        true,
-        crate::clock::steady_now(),
-    );
+    crate::timeline::close_song_media(state, &video_before, true, crate::clock::steady_now());
     stop_video(state);
     true
 }

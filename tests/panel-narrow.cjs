@@ -394,7 +394,7 @@ const measure = (page) => page.evaluate(() => {
       await page.locator("#finishSettings").click();
       await page.waitForFunction(() => !document.querySelector("#settingsDialog").open);
       assert.ok(Math.abs(await rootFont() - 14.4) < 0.1, `applied small root (${await rootFont()})`);
-      assert.equal(await page.evaluate(() => localStorage.getItem("mp-panel-font-scale")), "small",
+      assert.equal(await page.evaluate(() => localStorage.getItem("mp-panel-font-scale-v2")), "small",
         "localStorage mirror written");
       await page.reload({ waitUntil: "domcontentloaded" });
       await page.waitForFunction(() => Math.abs(parseFloat(getComputedStyle(document.documentElement).fontSize) - 14.4) < 0.1);

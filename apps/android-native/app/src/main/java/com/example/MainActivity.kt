@@ -45,6 +45,7 @@ import com.example.ui.ProvideAppLanguage
 import com.example.ui.OnboardingScreen
 import com.example.ui.QrScannerScreen
 import com.example.ui.RemoteNativeScreen
+import com.example.ui.remote.MediaPreviewCache
 import com.example.ui.remote.buildPreviewRemoteState
 import com.example.ui.theme.MeetingPanelTheme
 import com.example.ui.update.UpdateBanner
@@ -71,6 +72,12 @@ class MainActivity : FragmentActivity() {
       prefs = DeviceStorage(applicationContext),
       scope = lifecycleScope,
     )
+  }
+
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    // Cache de pôsteres é o primeiro a sair sob pressão de memória.
+    MediaPreviewCache.trim(level)
   }
 
   @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)

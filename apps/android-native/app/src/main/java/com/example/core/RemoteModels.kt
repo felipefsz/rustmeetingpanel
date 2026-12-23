@@ -237,6 +237,10 @@ data class RemoteVideo(
   val audioOwner: String,
   val overlayClients: Int,
   val status: String = "",
+  /** Relógio do servidor quando currentTime foi amostrado (0 = antigo). */
+  val telemetryAtMs: Long = 0L,
+  /** Sobe a cada seek do servidor; mesma revisão = mesma amostra. */
+  val seekRevision: Long = 0L,
   val raw: JSONObject,
 ) {
   val hasMedia: Boolean
@@ -650,33 +654,38 @@ data class RemoteState(
           caption = r.str("caption"),
         ),
         resourceTitle = r.str("title"),
-        video =
-          RemoteVideo(
-            url = v.str("url"),
-            poster = v.str("poster"),
-            sourceId = v.str("sourceId"),
-            sessionId = v.str("sessionId"),
-            title = v.str("title"),
-            description = v.str("description"),
-            mediaType = v.str("mediaType"),
-            playing = v.bool("playing"),
-            desiredPlaying = v.bool("desiredPlaying"),
-            showTitle = v.bool("showTitle"),
-            currentTimeSeconds = v.double("currentTime"),
-            durationSeconds = v.double("duration"),
-            volume = v.int("volume", 100),
-            partId = v.str("partId"),
-            sectionKey = v.str("sectionKey", "neutral"),
-            audioOwner = v.str("audioOwner"),
-            overlayClients = v.int("overlayClients"),
-            status = v.str("status"),
-            raw = v,
-          ),
+        video = parseVideo(v),
         raw = o,
       )
     }
 
-    private fun parseTimer(t: JSONObject): RemoteTimer =
+    /** Só o vídeo (telemetria/tick sem parsear o state inteiro). */
+    internal fun parseVideo(v: JSONObject): RemoteVideo =
+      RemoteVideo(
+        url = v.str("url"),
+        poster = v.str("poster"),
+        sourceId = v.str("sourceId"),
+        sessionId = v.str("sessionId"),
+        title = v.str("title"),
+        description = v.str("description"),
+        mediaType = v.str("mediaType"),
+        playing = v.bool("playing"),
+        desiredPlaying = v.bool("desiredPlaying"),
+        showTitle = v.bool("showTitle"),
+        currentTimeSeconds = v.double("currentTime"),
+        durationSeconds = v.double("duration"),
+        volume = v.int("volume", 100),
+        partId = v.str("partId"),
+        sectionKey = v.str("sectionKey", "neutral"),
+        audioOwner = v.str("audioOwner"),
+        overlayClients = v.int("overlayClients"),
+        status = v.str("status"),
+        telemetryAtMs = v.long("telemetryAt"),
+        seekRevision = v.long("seekRevision"),
+        raw = v,
+      )
+
+    internal fun parseTimer(t: JSONObject): RemoteTimer =
       RemoteTimer(
         displayMode = t.str("displayMode", "timer"),
         status = t.str("status", "idle"),

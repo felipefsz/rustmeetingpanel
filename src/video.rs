@@ -374,6 +374,10 @@ pub async fn video(
     // Validate play before mutating.
     let mut play: Option<Value> = None;
     let mut play_media: Value = json!({});
+    // Bloco 19: pôster resolvido de item salvo sem pôster volta
+    // gravado no item — em spawn DEPOIS do play (id, pôster https):
+    // baixar antes atrasava o play até o timeout do download.
+    let mut poster_backfill: Option<(String, String)> = None;
     if action == "play" {
         let reference = find_reference(&current, &body).cloned();
         let field = |name: &str| -> String {
@@ -454,7 +458,17 @@ pub async fn video(
                         title = resolved.title;
                     }
                     if poster.is_empty() {
-                        poster = resolved.poster;
+                        poster = resolved.poster.clone();
+                        // Item já salvo sem pôster: backfill em spawn
+                        // pós-play (abaixo); o play já sai com o https.
+                        if let Some(item) =
+                            reference.as_ref().filter(|r| !text(&r["id"]).is_empty())
+                        {
+                            if !resolved.poster.is_empty() {
+                                poster_backfill =
+                                    Some((text(&item["id"]), resolved.poster.clone()));
+                            }
+                        }
                     }
                 }
                 None => {
@@ -494,7 +508,11 @@ pub async fn video(
             "status": "loading",
             "error": "",
             "errorCode": "",
-            "showTitle": false,
+            // showTitle atômico no play (bloco 19, só imagem como
+            // no setTitle): sem o segundo comando, que podia pousar
+            // em outra sessão/mídia.
+            "showTitle": media_type == "image"
+                && body["showTitle"].as_bool().unwrap_or(false),
             "sectionKey": if matches!(section.as_str(), "treasures" | "ministry" | "life" | "neutral") { section } else { "neutral".into() },
             "partId": field("partId"),
             "overlayClients": crate::events::overlay_clients(),
@@ -602,6 +620,13 @@ pub async fn video(
                             v["errorCode"] = json!("");
                         }
                         "volume" => {
+                            // Reancora igual ao pause (bloco 19): sem
+                            // isto o evento de volume carregava a
+                            // posição velha com telemetryAt velho e
+                            // os clientes interpolavam um salto.
+                            let now_ms = crate::clock::now_ms();
+                            v["currentTime"] = json!(timeline::anchored_video_position(v, now_ms));
+                            v["telemetryAt"] = json!(now_ms);
                             v["volume"] = json!(number(&body["volume"]).clamp(0.0, 100.0));
                         }
                         "seek" => {
@@ -628,6 +653,50 @@ pub async fn video(
             true
         })
         .await;
+    // Backfill do pôster fora do caminho do play: download curto
+    // (8 s) em spawn; falha grava o https, que a lista já exibe.
+    // Só preenche item ainda sem pôster (edição no meio vence).
+    if action == "play" && !outcome.duplicate {
+        if let Some((item_id, https_poster)) = poster_backfill.take() {
+            let app = app.clone();
+            let snapshot = outcome.state.clone();
+            tokio::spawn(async move {
+                let saved = if https_poster.starts_with("https://") {
+                    crate::media::save_remote_image(&app.root, &snapshot, &https_poster, "", 8)
+                        .await
+                        .unwrap_or_else(|_| https_poster.clone())
+                } else {
+                    https_poster.clone()
+                };
+                if saved.is_empty() {
+                    return;
+                }
+                app.store
+                    .update_if(|state| {
+                        let mut changed = false;
+                        if let Some(items) = state["mediaItems"].as_array_mut() {
+                            for item in items.iter_mut().filter(|item| {
+                                text(&item["id"]) == item_id && text(&item["poster"]).is_empty()
+                            }) {
+                                item["poster"] = json!(saved);
+                                changed = true;
+                            }
+                        }
+                        if let Some(items) = state["meeting"]["mediaLibrary"].as_array_mut() {
+                            for item in items.iter_mut().filter(|item| {
+                                (text(&item["id"]) == item_id || text(&item["sourceId"]) == item_id)
+                                    && text(&item["poster"]).is_empty()
+                            }) {
+                                item["poster"] = json!(saved);
+                                changed = true;
+                            }
+                        }
+                        changed
+                    })
+                    .await;
+            });
+        }
+    }
     if ack {
         Json(crate::store::ack_body(
             &outcome.state,

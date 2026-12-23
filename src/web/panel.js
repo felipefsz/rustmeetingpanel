@@ -5955,7 +5955,12 @@ function setupSectionNavigation() {
 // Panel font size: a real root font-size scale (rem everywhere, dialogs
 // included), replacing the old zoom. The head script mirrors the saved
 // choice from localStorage before first paint, like the theme.
-const PANEL_FONT_SCALES = { xsmall: 0.82, small: 0.9, normal: 1, large: 1.125, xlarge: 1.25 };
+// Bloco 19: presets deslocados um degrau (o tamanho absoluto de
+// quem já tinha salvo é preservado pela migração v9->v10 no
+// servidor); "normal" agora é maior que o antigo padrão.
+const PANEL_FONT_SCALES = { xsmall: 0.9, small: 1, normal: 1.125, large: 1.25, xlarge: 1.375 };
+const OVERLAY_FONT_SCALES = { xsmall: 0.84, small: 1, normal: 1.15, large: 1.32, xlarge: 1.48 };
+const COVER_TYPE_SCALES = { xsmall: 0.7, small: 0.82, normal: 0.94, large: 1.08, xlarge: 1.22 };
 function normalizePanelScale(value) {
     return Object.hasOwn(PANEL_FONT_SCALES, value) ? value : "normal";
 }
@@ -5964,7 +5969,7 @@ function applyPanelFontScale(value, { persist = false } = {}) {
     document.documentElement.style.setProperty("--mp-font-scale", String(PANEL_FONT_SCALES[scale]));
     document.body.dataset.panelScale = scale;
     if (persist) {
-        try { localStorage.setItem("mp-panel-font-scale", scale); } catch (_) {}
+        try { localStorage.setItem("mp-panel-font-scale-v2", scale); } catch (_) {}
     }
     return scale;
 }
@@ -5974,6 +5979,16 @@ function applySettings(settings = {}) {
     if (resourceSection) resourceSection.hidden = !qrCardVisible(settings);
     const panelScale = normalizePanelScale(settings.panelScale);
     const overlayScale = ["xsmall", "small", "normal", "large", "xlarge"].includes(settings.overlayScale) ? settings.overlayScale : "normal";
+    // Prévia da capa fiel ao overlay (bloco 19): mesmas variáveis que
+    // applyAutoResolution põe no body do overlay, conforme o
+    // overlayScale (rascunho aberto pré-visualiza ao vivo).
+    if (elements.meetingCoverPreview) {
+        const previewScale = settingsDraft && elements.settingsDialog.open
+            && Object.hasOwn(OVERLAY_FONT_SCALES, settingsDraft.settings.overlayScale)
+            ? settingsDraft.settings.overlayScale : overlayScale;
+        elements.meetingCoverPreview.style.setProperty("--user-type-scale", String(OVERLAY_FONT_SCALES[previewScale]));
+        elements.meetingCoverPreview.style.setProperty("--cover-type-scale", String(COVER_TYPE_SCALES[previewScale]));
+    }
     // While the settings draft is open the font size previews live; a
     // state tick must not stomp the preview back to the saved value.
     const previewingFont = Boolean(settingsDraft && elements.settingsDialog.open);
@@ -6317,7 +6332,7 @@ function renderState(nextState) {
 
 async function request(url, options = {}) {
     const controller = new AbortController();
-    const timeoutMs = url === "/api/update/apply" ? 180000 : url === "/api/refresh" ? 60000 : ["/api/program", "/api/video", "/api/import-playlist"].includes(url) ? 90000 : 12000;
+    const timeoutMs = url === "/api/update/apply" ? 180000 : url.startsWith("/api/update/check") ? 60000 : url === "/api/refresh" ? 60000 : ["/api/program", "/api/video", "/api/import-playlist"].includes(url) ? 90000 : 12000;
     const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
         const headers = { "Content-Type": "application/json", ...(options.headers || {}) };

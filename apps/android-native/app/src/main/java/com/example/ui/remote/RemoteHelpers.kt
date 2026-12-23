@@ -3,6 +3,9 @@ package com.example.ui.remote
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.animateColorAsState
@@ -56,9 +59,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.example.ui.shell.glassBorder
+import com.example.ui.shell.glassAlpha
 import com.example.ui.shell.glassSurfaceColor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -91,6 +97,8 @@ import com.example.core.RemoteState
 import com.example.core.guidedTimerStart
 import com.example.core.meetingTimeToday
 import com.example.core.nextCueTarget
+import com.example.core.stopwatchSeconds
+import com.example.core.timerRemainingSeconds
 import com.example.ui.str
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.MeetingPanelColors
@@ -99,6 +107,7 @@ import com.example.ui.theme.PanelRadius
 import com.example.ui.theme.bestOnColor
 import com.example.ui.theme.ensureContrast
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 internal val Ease = PanelMotion.ease
@@ -106,6 +115,26 @@ internal const val QUICK = PanelMotion.QUICK_MS
 internal const val STANDARD = PanelMotion.STANDARD_MS
 
 internal typealias Poster = (String, JSONObject, String?) -> Unit
+
+/**
+ * Entrada das barras de ação flutuantes (Exibir Mídias/Partes) ao
+ * trocar de guia: fade + slide curto de 150 ms, tween Ease sem
+ * bounce. TransitionState nasce fechado p/ a animação rodar já na
+ * primeira composição da guia (AnimatedVisibility(visible=true) não
+ * anima a entrada inicial). Custo: só transform/alpha, sem blur —
+ * celular simples roda igual, sem capar qualidade.
+ */
+@Composable
+internal fun FloatingActionBarEntrance(content: @Composable () -> Unit) {
+  val state = remember { MutableTransitionState(false).apply { targetState = true } }
+  AnimatedVisibility(
+    visibleState = state,
+    enter = fadeIn(tween(QUICK, easing = Ease)) +
+      slideInVertically(tween(QUICK, easing = Ease)) { it / 2 },
+    exit = fadeOut(tween(QUICK, easing = Ease)) +
+      slideOutVertically(tween(QUICK, easing = Ease)) { it / 2 },
+  ) { content() }
+}
 
 internal enum class NativeTab(@StringRes val labelRes: Int, val icon: ImageVector) {
   HOME(R.string.shell_tab_home, Icons.Rounded.Home),
@@ -327,6 +356,12 @@ internal fun PersistentNoAirBar(
   onHideLive: () -> Unit,
   onUndo: () -> Unit,
   modifier: Modifier = Modifier,
+  // Revisão de cada ação reversível: reinicia a janela de 4 s da
+  // bolha expandida mesmo se canUndo já estava true.
+  undoKey: Int = 0,
+  // Nome da ação reversível (ex.: "Parte X no ar"): a bolha
+  // expandida diz o que o Desfazer desfaz, sem repetir o resumo.
+  undoLabel: String = "",
 ) {
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
@@ -350,11 +385,36 @@ internal fun PersistentNoAirBar(
   val barBorder =
     if (isLive) BorderStroke(1.5.dp, borderColor)
     else BorderStroke(1.dp, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(ext.glassHighlight, ext.hairline)))
-  // Bloco 18: sem nada no ar a barra retrai p/ pílula (ponto +
+  // Bloco 18/19: sem nada no ar a barra retrai p/ pílula (ponto +
   // "Nada no ar" uma vez); algo no ar expande p/ a barra completa.
-  // animateContentSize sem bounce (tween Ease do projeto).
-  val compact = !isLive && !isTimerRunning && !canUndo
-  val corner by animateDpAsState(if (compact) 999.dp else 22.dp, tween(STANDARD, easing = Ease), label = "noAirCorner")
+  // Desfazer desacoplado do compacto: ação reversível expande a
+  // bolha por 4 s (tempo de reverter vendo o resumo), depois ela
+  // volta a pílula MANTENDO o Desfazer dentro até o undo expirar
+  // (15 s no shell) — antes canUndo prendia a barra expandida os
+  // 15 s inteiros. Encolher em tween de 150 ms, sem bounce.
+  var undoExpanded by remember { mutableStateOf(false) }
+  // Expande UMA vez por ação nova (undoKey): isLive/timer/papel
+  // mudando depois não re-expande a mesma bolha já recolhida.
+  var expandedUndoKey by rememberSaveable { mutableIntStateOf(0) }
+  LaunchedEffect(undoKey) {
+    if (undoKey > 0 && undoKey != expandedUndoKey) {
+      expandedUndoKey = undoKey
+      if (canUndo && canOperate && !isLive && !isTimerRunning) {
+        undoExpanded = true
+        delay(4_000)
+        undoExpanded = false
+      }
+    }
+  }
+  LaunchedEffect(canUndo, isLive, isTimerRunning) {
+    if (!canUndo || isLive || isTimerRunning) undoExpanded = false
+  }
+  val compact = !isLive && !isTimerRunning && !undoExpanded
+  val corner by animateDpAsState(
+    if (compact) 999.dp else 22.dp,
+    tween(if (compact) QUICK else STANDARD, easing = Ease),
+    label = "noAirCorner",
+  )
   Surface(
     shape = RoundedCornerShape(corner),
     color = surfaceColor,
@@ -364,11 +424,16 @@ internal fun PersistentNoAirBar(
     modifier =
       modifier
         .then(if (compact) Modifier.wrapContentWidth() else Modifier.fillMaxWidth())
-        .animateContentSize(tween(STANDARD, easing = Ease))
+        .animateContentSize(tween(if (compact) QUICK else STANDARD, easing = Ease))
         .testTag("persistent_no_air_bar"),
   ) {
     Row(
-      Modifier.padding(start = 14.dp, end = if (compact) 14.dp else 6.dp, top = 6.dp, bottom = 6.dp).heightIn(min = if (compact) 44.dp else 52.dp),
+      Modifier.padding(
+        start = 14.dp,
+        end = if (compact && !(canUndo && canOperate)) 14.dp else 6.dp,
+        top = 6.dp,
+        bottom = 6.dp,
+      ).heightIn(min = if (compact && canUndo && canOperate) 48.dp else if (compact) 44.dp else 52.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -398,8 +463,12 @@ internal fun PersistentNoAirBar(
           )
           if (!compact) NoAirClockText(state, clock, hasMedia)
         }
-        if (!compact) Text(
-          summary,
+        // Expandida pelo Desfazer sem nada no ar: nomeia a ação
+        // (cabeçalho já diz "Nada no ar" — resumo repetia isso).
+        val summaryText =
+          if (!isLive && canUndo && undoLabel.isNotBlank()) undoLabel else summary
+        if (!compact && summaryText != stringResource(R.string.no_air_bar_idle)) Text(
+          summaryText,
           style = MaterialTheme.typography.bodyMedium,
           fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Normal,
           color = MaterialTheme.colorScheme.onSurface,
@@ -412,7 +481,8 @@ internal fun PersistentNoAirBar(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
       ) {
         AnimatedVisibility(visible = canUndo && canOperate, enter = fadeIn(), exit = fadeOut()) {
-          val undoBg = MaterialTheme.colorScheme.primaryContainer
+          val undoBg =
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = glassAlpha(reduceTransparency))
           FilledTonalIconButton(
             onClick = {
               haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -524,7 +594,7 @@ internal fun guidedStep(context: Context, s: RemoteState, clock: LiveClock? = nu
     return if (coverOn) mediaStep else GuidedStep("cover", context.str(R.string.guided_show_cover), mediaStep.sub)
   }
   if (tl.activeItemId == "pre-meeting-timer") {
-    return if (tl.phase == "running") GuidedStep("media", mediaStep.label, "${mediaStep.sub} · ${fmt(clock?.let { ((s.timer.durationSeconds * 1000L - it.timerElapsedMs(s.timer)) / 1000L).toInt().coerceAtLeast(0) } ?: s.timer.remainingSeconds)}")
+    return if (tl.phase == "running") GuidedStep("media", mediaStep.label, "${mediaStep.sub} · ${fmt(clock?.let { timerRemainingSeconds(s.timer.durationSeconds, it.timerElapsedMs(s.timer)).coerceAtLeast(0) } ?: s.timer.remainingSeconds)}")
     else GuidedStep("startTimer", context.str(R.string.guided_start_timer), "${context.str(R.string.guided_pre_meeting_count)} · ${fmt(s.timer.durationSeconds)}")
   }
   if (tl.phase == "waiting" && tl.schedule.firstOrNull { it.id == tl.activeItemId }?.kind == "song") {
@@ -1052,13 +1122,16 @@ private fun NoAirClockText(state: RemoteState, clock: LiveClock, hasMedia: Boole
     when {
       hasMedia -> {
         val dur = effectiveMediaDurationSeconds(state)
-        val pos = fmt(clock.mediaPositionSeconds(state.overlay.video.currentTimeSeconds).toInt().coerceAtLeast(0))
+        val pos = fmt(clock.mediaPositionSeconds(state.overlay.video.sessionId, state.overlay.video.currentTimeSeconds).toInt().coerceAtLeast(0))
         if (dur > 0) "$pos / ${fmt(dur.toInt())}" else pos
       }
       state.timer.isRunning -> {
-        val remMs = state.timer.durationSeconds * 1000L - clock.timerElapsedMs(state.timer)
-        if (state.timer.displayMode == "stopwatch") fmt((clock.timerElapsedMs(state.timer) / 1000L).toInt())
-        else if (remMs < 0) "+${fmt((-remMs / 1000L).toInt())}" else fmt((remMs / 1000L).toInt())
+        // Mesma conta exata do painel: duração − floor(elapsed/1s).
+        val remaining =
+          timerRemainingSeconds(state.timer.durationSeconds, clock.timerElapsedMs(state.timer))
+        if (state.timer.displayMode == "stopwatch")
+          fmt(stopwatchSeconds(clock.timerElapsedMs(state.timer)))
+        else if (remaining < 0) "+${fmt(-remaining)}" else fmt(remaining)
       }
       state.overlay.visible && state.overlay.mode == "timer" && state.timer.remainingSeconds > 0 ->
         fmt(state.timer.remainingSeconds)

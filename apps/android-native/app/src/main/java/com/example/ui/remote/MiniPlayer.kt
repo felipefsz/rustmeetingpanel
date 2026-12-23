@@ -1,6 +1,14 @@
 package com.example.ui.remote
 
 import android.webkit.CookieManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -11,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -27,21 +37,30 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +71,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -72,7 +92,9 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.core.RemoteMediaItem
 import com.example.core.RemoteState
+import com.example.core.playbackSpeedForDrift
 import com.example.network.TargetResolver
+import com.example.ui.shell.glassAlpha
 import com.example.ui.shell.glassBorder
 import com.example.ui.shell.glassSurfaceColor
 import com.example.ui.str
@@ -199,7 +221,9 @@ internal fun onAirMediaItem(s: RemoteState): RemoteMediaItem {
   val v = s.overlay.video
   val item =
     s.mergedMediaItems().firstOrNull { it.sourceId == v.sourceId || it.id == v.sourceId }
-  if (item != null) return item
+  // Pôster JW resolvido pelo servidor (v.poster) quando o item da
+  // biblioteca veio sem pôster — antes a thumb ficava vazia.
+  if (item != null) return item.copy(poster = item.poster.ifBlank { v.poster })
   return RemoteMediaItem(
     id = v.sourceId,
     sourceId = v.sourceId,
@@ -236,22 +260,29 @@ private fun absoluteMediaUrl(host: String, raw: String): String =
   }
 
 /**
- * Vídeo no miniplayer/maximizado com Media3 ExoPlayer (padrão
- * Google/YouTube/Samsung; Meta/WhatsApp seguem o mesmo desenho):
- * UMA instância por sessão, poster primeiro até o 1º frame, mudo
- * (áudio é do overlay), cookie de sessão no /cache, erro cai no
- * poster sem fechar o app, pausa fora de tela e release no dispose.
- * Sincronizado com a minutagem "No ar" (seek se deriva > 2 s).
+ * Player ÚNICO do miniplayer (thumb e tela cheia reusam a mesma
+ * instância: maximizar só troca a PlayerView de lugar, sem novo
+ * prepare/rebuffer). Estado vive na barra, que continua composta
+ * com o diálogo de tela cheia aberto.
  */
+internal class SyncedPlayerHolder {
+  var player by mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null)
+  var failed by mutableStateOf(false)
+  var firstFrame by mutableStateOf(false)
+  var playable by mutableStateOf(false)
+  var attempt by mutableStateOf(0)
+  var sessionKey: String = ""
+}
+
 @Composable
-internal fun SyncedMutedVideo(
+internal fun rememberSyncedMutedPlayer(
   host: String,
   s: RemoteState,
   clock: LiveClock,
-  modifier: Modifier = Modifier,
-) {
+): SyncedPlayerHolder {
   val context = LocalContext.current
   val v = s.overlay.video
+  val holder = remember { SyncedPlayerHolder() }
   val item =
     remember(v.sessionId, v.sourceId, v.url, v.title, v.poster) { onAirMediaItem(s) }
   val url = absoluteMediaUrl(host, v.url)
@@ -260,114 +291,185 @@ internal fun SyncedMutedVideo(
   val playable =
     !item.isImage && url.startsWith("http") && !url.contains("preview://") &&
       !v.sessionId.startsWith("preview-") && !url.contains("lank=")
-  Box(modifier.background(Color(0xFF0E1011)), contentAlignment = Alignment.Center) {
-    MediaPreviewImage(host, item)
-    if (playable) {
-      var attempt by remember(v.sessionId, url) { mutableStateOf(0) }
-      var failed by remember(v.sessionId, url, attempt) { mutableStateOf(false) }
-      // Blip de Wi-Fi não condena a sessão: tenta de novo com espera.
-      LaunchedEffect(failed, attempt) {
-        if (failed && attempt < 3) {
-          delay(3_000L * (attempt + 1))
-          attempt += 1
-        }
-      }
-      var firstFrame by remember(v.sessionId, url) { mutableStateOf(false) }
-      val player =
-        remember(v.sessionId, url, attempt) {
-          runCatching {
-            val origin = "http://$host:${TargetResolver.SERVER_PORT}"
-            // Cookie SÓ p/ o PC pareado (/cache local); URL externa
-            // (CDN) nunca recebe a sessão.
-            val cookie =
-              if (url.startsWith("$origin/")) CookieManager.getInstance().getCookie(origin)
-              else null
-            val httpFactory =
-              androidx.media3.datasource.DefaultHttpDataSource.Factory()
-                .setAllowCrossProtocolRedirects(true)
-            if (!cookie.isNullOrBlank()) {
-              httpFactory.setDefaultRequestProperties(mapOf("Cookie" to cookie))
+  SideEffect { holder.playable = playable }
+  // Nova sessão/URL zera tentativa/frame antes de criar o player
+  // (mesma sessão maximizando, não — é o mesmo player).
+  val sessionKey = "${v.sessionId}|$url"
+  if (holder.sessionKey != sessionKey) {
+    holder.sessionKey = sessionKey
+    holder.attempt = 0
+    holder.failed = false
+    holder.firstFrame = false
+  }
+  // Blip de Wi-Fi não condena a sessão: tenta de novo com espera.
+  LaunchedEffect(holder.failed, holder.attempt) {
+    if (holder.failed && holder.attempt < 3) {
+      delay(3_000L * (holder.attempt + 1))
+      holder.firstFrame = false
+      holder.attempt += 1
+      holder.failed = false
+    }
+  }
+  val player =
+    if (!playable) {
+      null
+    } else {
+      remember(v.sessionId, url, holder.attempt) {
+        runCatching {
+          val origin = "http://$host:${TargetResolver.SERVER_PORT}"
+          // Cookie SÓ p/ o PC pareado (/cache local); URL externa
+          // (CDN) nunca recebe a sessão.
+          val cookie =
+            if (url.startsWith("$origin/")) CookieManager.getInstance().getCookie(origin)
+            else null
+          val httpFactory =
+            androidx.media3.datasource.DefaultHttpDataSource.Factory()
+              .setAllowCrossProtocolRedirects(true)
+          if (!cookie.isNullOrBlank()) {
+            httpFactory.setDefaultRequestProperties(mapOf("Cookie" to cookie))
+          }
+          androidx.media3.exoplayer.ExoPlayer.Builder(context)
+            .setMediaSourceFactory(
+              androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context)
+                .setDataSourceFactory(httpFactory)
+            )
+            // Buffer enxuto (celular simples): menos RAM/rede à frente,
+            // resolução integral — sem capar qualidade.
+            .setLoadControl(
+              androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                .setBufferDurationsMs(8_000, 20_000, 1_000, 2_000)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build()
+            )
+            .build()
+            .apply {
+              volume = 0f
+              // Mudo de verdade: sem decodificar a track de áudio
+              // (áudio é do overlay) — CPU/bateria em aparelho simples.
+              trackSelectionParameters =
+                trackSelectionParameters.buildUpon()
+                  .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, true)
+                  .build()
+              // 1ª carga já na posição da âncora: setMediaItem com
+              // startMs, sem seek+prepare duplo.
+              val posMs = (clock.mediaPositionSeconds(v.sessionId, v.currentTimeSeconds) * 1000).toLong()
+              val startMs =
+                if (v.durationSeconds > 0)
+                  posMs.coerceIn(0L, (v.durationSeconds * 1000).toLong())
+                else posMs.coerceAtLeast(0L)
+              setMediaItem(androidx.media3.common.MediaItem.fromUri(url), startMs)
+              playWhenReady = v.playing || v.desiredPlaying
+              prepare()
             }
-            androidx.media3.exoplayer.ExoPlayer.Builder(context)
-              .setMediaSourceFactory(
-                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context)
-                  .setDataSourceFactory(httpFactory)
-              )
-              .build()
-              .apply {
-                volume = 0f
-                setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
-                val posMs = (clock.mediaPositionSeconds(v.currentTimeSeconds) * 1000).toLong()
-                if (posMs > 0) seekTo(if (v.durationSeconds > 0) posMs.coerceAtMost((v.durationSeconds * 1000).toLong()) else posMs)
-                playWhenReady = v.playing || v.desiredPlaying
-                prepare()
-              }
-          }.getOrElse { null }
-        }
-      if (player != null && !failed) {
-        DisposableEffect(player) {
-          val listener =
-            object : androidx.media3.common.Player.Listener {
-              override fun onPlayerError(
-                error: androidx.media3.common.PlaybackException
-              ) {
-                failed = true
-              }
+        }.getOrElse { null }
+      }
+    }
+  holder.player = player
+  if (player != null) {
+    DisposableEffect(player) {
+      val listener =
+        object : androidx.media3.common.Player.Listener {
+          override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            holder.failed = true
+          }
 
-              override fun onRenderedFirstFrame() {
-                firstFrame = true
-              }
-            }
-          player.addListener(listener)
-          onDispose {
-            player.removeListener(listener)
-            player.release()
+          override fun onRenderedFirstFrame() {
+            holder.firstFrame = true
           }
         }
-        // Play/pause segue o servidor; fora de tela (lifecycle) pausa.
-        val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-        DisposableEffect(lifecycleOwner, player) {
-          val observer =
-            androidx.lifecycle.LifecycleEventObserver { _, event ->
-              if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) player.pause()
-              if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                player.playWhenReady = v.playing || v.desiredPlaying
-              }
-            }
-          lifecycleOwner.lifecycle.addObserver(observer)
-          onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-        }
-        LaunchedEffect(player, v.playing, v.desiredPlaying) {
-          player.playWhenReady = v.playing || v.desiredPlaying
-        }
-        // Re-sincroniza a minutagem com o No ar (deriva > 2 s).
-        LaunchedEffect(player, v.sessionId, v.playing) {
-          while (true) {
-            delay(2_000)
-            val targetMs = (clock.mediaPositionSeconds(v.currentTimeSeconds) * 1000).toLong()
-            if (
-              player.duration > 0 &&
-                kotlin.math.abs(player.currentPosition - targetMs) > 2_000
-            ) {
-              player.seekTo(targetMs.coerceIn(0, player.duration))
-            }
-          }
-        }
-        AndroidView(
-          factory = { ctx ->
-            androidx.media3.ui.PlayerView(ctx).apply {
-              this.player = player
-              useController = false
-              setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-            }
-          },
-          onRelease = { it.player = null },
-          modifier =
-            Modifier.fillMaxSize()
-              .graphicsLayer(alpha = if (firstFrame) 1f else 0f)
-              .testTag("miniplayer_video"),
-        )
+      player.addListener(listener)
+      onDispose {
+        player.removeListener(listener)
+        player.release()
+        if (holder.player === player) holder.player = null
       }
+    }
+    val playingNow by rememberUpdatedState(v.playing || v.desiredPlaying)
+    // Play/pause segue o servidor; fora de tela (lifecycle) pausa.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, player) {
+      val observer =
+        androidx.lifecycle.LifecycleEventObserver { _, event ->
+          if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) player.pause()
+          if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+            player.playWhenReady = playingNow
+          }
+        }
+      lifecycleOwner.lifecycle.addObserver(observer)
+      onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(player, playingNow) {
+      player.playWhenReady = playingNow
+      if (!playingNow) player.setPlaybackSpeed(1.0f)
+    }
+    // Sincronia fina só tocando, checagem 500 ms: deriva pequena
+    // corrige na velocidade (0,95–1,05, deadband 150 ms, sem seek
+    // visível); seek só p/ deriva > 1,5 s.
+    LaunchedEffect(player) {
+      while (true) {
+        delay(500)
+        // Buffering: a posição local congela por rede, não por
+        // deriva — corrigir aqui virava seek em loop a cada 500 ms.
+        if (!playingNow || !player.playWhenReady || player.duration <= 0 ||
+          player.playbackState == androidx.media3.common.Player.STATE_BUFFERING
+        ) continue
+        val targetMs = (clock.mediaPositionSeconds(v.sessionId, v.currentTimeSeconds) * 1000).toLong()
+        val driftMs = player.currentPosition - targetMs
+        if (kotlin.math.abs(driftMs) > 1_500L) {
+          player.setPlaybackSpeed(1.0f)
+          player.seekTo(targetMs.coerceIn(0L, player.duration))
+        } else {
+          val speed = playbackSpeedForDrift(driftMs)
+          if (kotlin.math.abs(player.playbackParameters.speed - speed) > 0.001f) {
+            player.setPlaybackSpeed(speed)
+          }
+        }
+      }
+    }
+  }
+  return holder
+}
+
+/**
+ * Vídeo no miniplayer/maximizado com Media3 ExoPlayer (padrão
+ * Google/YouTube/Samsung; Meta/WhatsApp seguem o mesmo desenho):
+ * poster integral primeiro até o 1º frame (depois sai da composição),
+ * mudo sem track de áudio, erro cai no poster sem fechar o app.
+ * A instância é do [SyncedPlayerHolder] (thumb = tela cheia).
+ */
+@Composable
+internal fun SyncedMutedVideo(
+  host: String,
+  s: RemoteState,
+  holder: SyncedPlayerHolder,
+  modifier: Modifier = Modifier,
+) {
+  val v = s.overlay.video
+  val item =
+    remember(v.sessionId, v.sourceId, v.url, v.title, v.poster) { onAirMediaItem(s) }
+  val player = holder.player
+  Box(modifier.background(Color(0xFF0E1011)), contentAlignment = Alignment.Center) {
+    if (!holder.firstFrame || holder.failed || !holder.playable || player == null) {
+      MediaPreviewImage(host, item)
+    }
+    if (holder.playable && player != null && !holder.failed) {
+      AndroidView(
+        factory = { ctx ->
+          androidx.media3.ui.PlayerView(ctx).apply {
+            this.player = player
+            useController = false
+            // Shutter opaco na cor do palco: sem flash transparente
+            // entre poster e 1º frame (poster cobre até lá).
+            setShutterBackgroundColor(android.graphics.Color.rgb(14, 16, 17))
+          }
+        },
+        update = { if (it.player !== player) it.player = player },
+        onRelease = { it.player = null },
+        modifier =
+          Modifier.fillMaxSize()
+            .graphicsLayer(alpha = if (holder.firstFrame) 1f else 0f)
+            .testTag("miniplayer_video"),
+      )
     }
   }
 }
@@ -387,12 +489,18 @@ internal fun MiniPlayerBar(
   onTogglePause: () -> Unit,
   onHideLive: () -> Unit,
   modifier: Modifier = Modifier,
+  // Tela cheia: seek/volume vão ao servidor (mesmas ações do
+  // preview de Mídias); defaults vazios p/ previews/testes.
+  onSeek: (Double) -> Unit = {},
+  post: Poster? = null,
 ) {
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
   val v = s.overlay.video
   var maximized by remember { mutableStateOf(false) }
+  // Player único thumb/tela cheia (maximizar não recria nem rebuffera).
+  val syncedPlayer = rememberSyncedMutedPlayer(host, s, clock)
 
   Surface(
     shape = RoundedCornerShape(22.dp),
@@ -422,10 +530,10 @@ internal fun MiniPlayerBar(
         if (maximized) {
           MediaPreviewImage(
             host,
-            remember(v.sessionId, v.sourceId, v.url) { onAirMediaItem(s) },
+            remember(v.sessionId, v.sourceId, v.url, v.poster) { onAirMediaItem(s) },
           )
         } else {
-          SyncedMutedVideo(host, s, clock, Modifier.fillMaxSize())
+          SyncedMutedVideo(host, s, syncedPlayer, Modifier.fillMaxSize())
         }
       }
       Column(Modifier.weight(1f)) {
@@ -493,6 +601,27 @@ internal fun MiniPlayerBar(
   }
 
   if (maximized) {
+    // Tela cheia padrão player (YouTube/Samsung/preview de Mídias):
+    // toque alterna controles, auto-hide em 3 s tocando, arrastar
+    // p/ baixo fecha, pinça/duplo toque zoom (ZoomableMediaBox).
+    // Qualidade integral em qualquer aparelho: sem capar vídeo/
+    // poster; controles são só transform/alpha (sem blur).
+    var controlsVisible by remember { mutableStateOf(true) }
+    var controlsEpoch by remember { mutableIntStateOf(0) }
+    val isImage = v.mediaType == "image" || onAirMediaItem(s).isImage
+    LaunchedEffect(controlsVisible, controlsEpoch, v.playing, isImage) {
+      if (controlsVisible && v.playing && !isImage) {
+        delay(3_000)
+        controlsVisible = false
+      }
+    }
+    fun touchControls() { controlsEpoch++ }
+    // Barras da tela cheia no alpha do sistema (0,88; opaco se
+    // reduzir transparência) e teto de largura p/ tablet.
+    val fsBarColor = Color(0xFF171A1B).copy(alpha = glassAlpha(reduceTransparency))
+    // Paisagem baixa: pausa central + pausa da barra duplicavam e
+    // apertavam o vídeo — fica só a da barra.
+    val lowLandscape = LocalConfiguration.current.screenHeightDp < 480
     Dialog(
       onDismissRequest = { maximized = false },
       properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -500,71 +629,368 @@ internal fun MiniPlayerBar(
       Box(
         Modifier.fillMaxSize().background(Color(0xFF0E1011)).testTag("miniplayer_fullscreen")
       ) {
-        ZoomableMediaBox(Modifier.fillMaxSize()) {
-          SyncedMutedVideo(host, s, clock, Modifier.fillMaxSize())
-        }
-        Row(
-          Modifier.align(Alignment.TopCenter).fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(Color(0x99171A1B))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ZoomableMediaBox(
+          Modifier.fillMaxSize(),
+          onTap = {
+            controlsVisible = !controlsVisible
+            touchControls()
+          },
+          onSwipeDown = { maximized = false },
         ) {
-          IconButton(
-            onClick = { maximized = false },
-            modifier = Modifier.size(48.dp).testTag("miniplayer_fullscreen_close"),
-          ) {
-            Icon(
-              Icons.Rounded.Close,
-              contentDescription = context.str(R.string.nav_back_cd),
-              tint = Color(0xFFF4F1EA),
-            )
-          }
-          Text(
-            v.title.ifBlank { context.str(R.string.phase_media) },
-            color = Color(0xFFF4F1EA),
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-          )
-          MiniPlayerTimeText(
-            s,
-            clock,
-            Modifier.testTag("miniplayer_fullscreen_time"),
-            color = Color(0xFFF4F1EA),
-          )
+          SyncedMutedVideo(host, s, syncedPlayer, Modifier.fillMaxSize())
         }
-        run {
-          Row(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-              .navigationBarsPadding()
-              .padding(horizontal = 12.dp, vertical = 8.dp)
-              .clip(RoundedCornerShape(999.dp))
-              .background(Color(0xCC171A1B))
-              .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        // Play/pause grande no centro, junto dos controles.
+        AnimatedVisibility(
+          visible = controlsVisible && canOperate && !isImage && !lowLandscape,
+          enter = fadeIn(tween(QUICK, easing = Ease)) +
+            scaleIn(tween(QUICK, easing = Ease), initialScale = 0.85f),
+          exit = fadeOut(tween(QUICK, easing = Ease)) +
+            scaleOut(tween(QUICK, easing = Ease), targetScale = 0.85f),
+          modifier = Modifier.align(Alignment.Center),
+        ) {
+          Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = fsBarColor,
+            contentColor = Color(0xFFF4F1EA),
+            border = glassBorder(onDark = true),
+            shadowElevation = 6.dp,
+            modifier = Modifier.size(72.dp)
+              .clickable {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                touchControls()
+                onTogglePause()
+              }
+              .semantics {
+                contentDescription = context.str(
+                  if (v.playing) R.string.no_air_bar_pause_cd
+                  else R.string.no_air_bar_resume_cd
+                )
+              }
+              .testTag("miniplayer_fullscreen_center_pause"),
           ) {
-            if (canOperate) FilledTonalIconButton(
-              onClick = onTogglePause,
-              modifier = Modifier.size(52.dp).testTag("miniplayer_fullscreen_pause"),
-            ) {
+            Box(contentAlignment = Alignment.Center) {
               Icon(
                 if (v.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = stringResource(
-                  if (v.playing) R.string.no_air_bar_pause_cd else R.string.no_air_bar_resume_cd
-                ),
+                contentDescription = null,
+                modifier = Modifier.size(36.dp),
+              )
+            }
+          }
+        }
+        AnimatedVisibility(
+          visible = controlsVisible,
+          enter = fadeIn(tween(QUICK, easing = Ease)) +
+            slideInVertically(tween(QUICK, easing = Ease)) { -it / 2 },
+          exit = fadeOut(tween(QUICK, easing = Ease)) +
+            slideOutVertically(tween(QUICK, easing = Ease)) { -it / 2 },
+          modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+          Row(
+            Modifier.widthIn(max = 720.dp).fillMaxWidth()
+              .statusBarsPadding()
+              .padding(horizontal = 12.dp, vertical = 8.dp)
+              .clip(RoundedCornerShape(999.dp))
+              .background(fsBarColor)
+              .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            IconButton(
+              onClick = { maximized = false },
+              modifier = Modifier.size(48.dp).testTag("miniplayer_fullscreen_close"),
+            ) {
+              Icon(
+                Icons.Rounded.Close,
+                contentDescription = context.str(R.string.nav_back_cd),
+                tint = Color(0xFFF4F1EA),
               )
             }
             Text(
-              context.str(R.string.media_zoom_hint),
+              v.title.ifBlank { context.str(R.string.phase_media) },
               color = Color(0xFFF4F1EA),
-              style = MaterialTheme.typography.bodySmall,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f),
             )
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = MaterialTheme.colorScheme.primary,
+              contentColor = bestOnColor(MaterialTheme.colorScheme.primary),
+            ) {
+              Text(
+                context.str(R.string.seal_on_air),
+                Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                maxLines = 1,
+              )
+            }
+            MiniPlayerTimeText(
+              s,
+              clock,
+              Modifier.testTag("miniplayer_fullscreen_time"),
+              color = Color(0xFFF4F1EA),
+            )
+          }
+        }
+        AnimatedVisibility(
+          visible = controlsVisible,
+          enter = fadeIn(tween(QUICK, easing = Ease)) +
+            slideInVertically(tween(QUICK, easing = Ease)) { it / 2 },
+          exit = fadeOut(tween(QUICK, easing = Ease)) +
+            slideOutVertically(tween(QUICK, easing = Ease)) { it / 2 },
+          modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+          Column(
+            Modifier.widthIn(max = 720.dp).fillMaxWidth()
+              .navigationBarsPadding()
+              .padding(horizontal = 12.dp, vertical = 8.dp)
+              .clip(RoundedCornerShape(28.dp))
+              .background(fsBarColor)
+              .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            if (isImage) {
+              // Imagem: sem slider/pausa/seek — só ocultar + dica zoom.
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Text(
+                  context.str(R.string.media_zoom_hint),
+                  color = Color(0xFFF4F1EA),
+                  style = MaterialTheme.typography.bodySmall,
+                  modifier = Modifier.weight(1f),
+                )
+                if (canOperate) {
+                  OutlinedButton(
+                    onClick = {
+                      maximized = false
+                      onHideLive()
+                    },
+                    colors = ButtonDefaults.outlinedButtonColors(
+                      contentColor = Color(0xFFF4F1EA)
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(
+                      1.dp, Color(0x66F4F1EA)
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                      .testTag("miniplayer_fullscreen_hide"),
+                  ) {
+                    Icon(
+                      Icons.Rounded.VisibilityOff,
+                      contentDescription = null,
+                      tint = Color(0xFFF4F1EA),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(context.str(R.string.home_hide), maxLines = 1)
+                  }
+                }
+              }
+            } else {
+              val effDur = effectiveMediaDurationSeconds(s)
+              val pos = clock.mediaPositionSeconds(v.sessionId, v.currentTimeSeconds)
+                .coerceIn(0.0, if (effDur > 0) effDur else Double.MAX_VALUE)
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Text(
+                  fmt(pos.toInt().coerceAtLeast(0)),
+                  color = Color(0xFFF4F1EA),
+                  fontWeight = FontWeight.Bold,
+                  style = MaterialTheme.typography.bodyMedium
+                    .copy(fontFeatureSettings = "tnum"),
+                  modifier = Modifier.testTag("miniplayer_fullscreen_pos"),
+                )
+                if (effDur > 0) {
+                  var seekPos by remember(v.sessionId) { mutableStateOf<Float?>(null) }
+                  var seekHold by remember(v.sessionId) {
+                    mutableStateOf<Pair<Float, Long>?>(null)
+                  }
+                  LaunchedEffect(v.currentTimeSeconds, seekHold) {
+                    val hold = seekHold ?: return@LaunchedEffect
+                    val serverFrac = (v.currentTimeSeconds / effDur).toFloat()
+                    if (kotlin.math.abs(serverFrac - hold.first) < 0.02f) {
+                      seekHold = null
+                      return@LaunchedEffect
+                    }
+                    // Libera pelo relógio: currentTimeSeconds é excluído do
+                    // visibleChanged da telemetria e pode nunca mudar no
+                    // state — sem o delay o hold congelava o slider p/ sempre.
+                    delay((hold.second + 4_000L - System.currentTimeMillis()).coerceAtLeast(0L))
+                    if (seekHold == hold) seekHold = null
+                  }
+                  Slider(
+                    value = seekPos ?: seekHold?.first
+                      ?: (pos / effDur).toFloat().coerceIn(0f, 1f),
+                    onValueChange = {
+                      seekPos = it
+                      touchControls()
+                    },
+                    onValueChangeFinished = {
+                      if (canOperate) seekPos?.let { frac ->
+                        seekHold = frac to System.currentTimeMillis()
+                        onSeek(frac * effDur)
+                      }
+                      seekPos = null
+                    },
+                    enabled = canOperate,
+                    colors = SliderDefaults.colors(
+                      thumbColor = MaterialTheme.colorScheme.primary,
+                      activeTrackColor = MaterialTheme.colorScheme.primary,
+                      inactiveTrackColor = Color(0x66F4F1EA),
+                      disabledThumbColor = MaterialTheme.colorScheme.primary,
+                      disabledActiveTrackColor = MaterialTheme.colorScheme.primary,
+                      disabledInactiveTrackColor = Color(0x66F4F1EA),
+                    ),
+                    modifier = Modifier.weight(1f)
+                      .testTag("miniplayer_fullscreen_slider"),
+                  )
+                } else {
+                  Spacer(Modifier.weight(1f))
+                }
+                Text(
+                  if (effDur > 0) fmt(effDur.toInt()) else "--:--",
+                  color = Color(0xFFF4F1EA),
+                  fontWeight = FontWeight.Bold,
+                  style = MaterialTheme.typography.bodyMedium
+                    .copy(fontFeatureSettings = "tnum"),
+                )
+              }
+              if (canOperate) {
+                Row(
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  OutlinedButton(
+                    onClick = {
+                      touchControls()
+                      onSeek((pos - 10).coerceAtLeast(0.0))
+                    },
+                    colors = ButtonDefaults.outlinedButtonColors(
+                      contentColor = Color(0xFFF4F1EA)
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(
+                      1.dp, Color(0x66F4F1EA)
+                    ),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                      .testTag("miniplayer_fullscreen_back10"),
+                  ) { Text("−10s", maxLines = 1, color = Color(0xFFF4F1EA)) }
+                  Button(
+                    onClick = {
+                      touchControls()
+                      onTogglePause()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                      containerColor = MaterialTheme.colorScheme.primary,
+                      contentColor = bestOnColor(MaterialTheme.colorScheme.primary),
+                    ),
+                    modifier = Modifier.weight(1.1f).heightIn(min = 48.dp)
+                      .testTag("miniplayer_fullscreen_pause"),
+                  ) {
+                    Icon(
+                      if (v.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                      contentDescription = stringResource(
+                        if (v.playing) R.string.no_air_bar_pause_cd
+                        else R.string.no_air_bar_resume_cd
+                      ),
+                    )
+                  }
+                  OutlinedButton(
+                    onClick = {
+                      touchControls()
+                      onSeek(pos + 15)
+                    },
+                    colors = ButtonDefaults.outlinedButtonColors(
+                      contentColor = Color(0xFFF4F1EA)
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(
+                      1.dp, Color(0x66F4F1EA)
+                    ),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                      .testTag("miniplayer_fullscreen_fwd15"),
+                  ) { Text("+15s", maxLines = 1, color = Color(0xFFF4F1EA)) }
+                  OutlinedButton(
+                    onClick = {
+                      maximized = false
+                      onHideLive()
+                    },
+                    colors = ButtonDefaults.outlinedButtonColors(
+                      contentColor = Color(0xFFF4F1EA)
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(
+                      1.dp, Color(0x66F4F1EA)
+                    ),
+                    modifier = Modifier.weight(0.9f).heightIn(min = 48.dp)
+                      .testTag("miniplayer_fullscreen_hide"),
+                  ) {
+                    Icon(
+                      Icons.Rounded.VisibilityOff,
+                      contentDescription = context.str(R.string.home_hide),
+                      tint = Color(0xFFF4F1EA),
+                    )
+                  }
+                }
+                // Volume só p/ quem opera (só-ver nem vê o slider).
+                if (canOperate && post != null) {
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                      Icons.AutoMirrored.Rounded.VolumeUp,
+                      contentDescription = stringResource(R.string.media_volume_cd),
+                      tint = Color(0xFFF4F1EA),
+                    )
+                    var vol by remember(v.sessionId) { mutableStateOf<Float?>(null) }
+                    var volHold by remember(v.sessionId) {
+                      mutableStateOf<Pair<Float, Long>?>(null)
+                    }
+                    LaunchedEffect(v.volume, volHold) {
+                      val hold = volHold ?: return@LaunchedEffect
+                      if (kotlin.math.abs(v.volume - hold.first) <= 1f ||
+                        System.currentTimeMillis() - hold.second > 4_000L
+                      ) volHold = null
+                    }
+                    Slider(
+                      value = vol ?: volHold?.first
+                        ?: v.volume.toFloat().coerceIn(0f, 100f),
+                      onValueChange = {
+                        vol = it
+                        touchControls()
+                      },
+                      onValueChangeFinished = {
+                        vol?.let { newVol ->
+                          volHold = newVol to System.currentTimeMillis()
+                          post(
+                            "/api/video",
+                            JSONObject().putAll(
+                              "action" to "volume",
+                              "volume" to newVol.toInt(),
+                              "sessionId" to v.sessionId,
+                            ),
+                            null,
+                          )
+                        }
+                        vol = null
+                      },
+                      valueRange = 0f..100f,
+                      colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                        inactiveTrackColor = Color(0x66F4F1EA),
+                      ),
+                      modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                      "${(vol ?: volHold?.first ?: v.volume.toFloat()).toInt()}%",
+                      color = Color(0xFFF4F1EA),
+                      style = MaterialTheme.typography.labelMedium
+                        .copy(fontFeatureSettings = "tnum"),
+                    )
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -581,7 +1007,7 @@ private fun MiniPlayerTimeText(
   color: Color = Color.Unspecified,
 ) {
   val dur = effectiveMediaDurationSeconds(s)
-  val pos = clock.mediaPositionSeconds(s.overlay.video.currentTimeSeconds).coerceAtLeast(0.0)
+  val pos = clock.mediaPositionSeconds(s.overlay.video.sessionId, s.overlay.video.currentTimeSeconds).coerceAtLeast(0.0)
   Text(
     if (dur > 0) "${fmt(pos.toInt())} / ${fmt(dur.toInt())}" else fmt(pos.toInt()),
     fontSize = 12.sp,

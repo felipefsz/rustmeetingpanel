@@ -19,6 +19,7 @@ class MonotonicAnchor {
   var running: Boolean = false
     private set
   private var initialized = false
+  private var lastSampleKey: String = ""
 
   /**
    * Reconcilia com o valor do servidor. [toleranceMs]: divergência
@@ -32,7 +33,21 @@ class MonotonicAnchor {
     nowMs: Long,
     toleranceMs: Long = 1_500L,
     neverBackwards: Boolean = false,
+    sampleKey: String = "",
   ) {
+    // Mesma amostra (telemetryAt+seekRevision) tocando: a âncora já
+    // interpola a partir dela — reancorar na base velha só volta o
+    // relógio (bug do slider de volume: evento com posição/telemetryAt
+    // antigos jogava a minutagem p/ trás). Seek do servidor muda a
+    // chave e passa; seek otimista p/ frente (base maior) também.
+    if (
+      sampleKey.isNotEmpty() && sampleKey == lastSampleKey && initialized &&
+        newKey == key && isRunning && running &&
+        serverValueMs <= valueMs(nowMs) + toleranceMs
+    ) {
+      return
+    }
+    if (sampleKey.isNotEmpty()) lastSampleKey = sampleKey
     if (!initialized || newKey != key || isRunning != running || !isRunning) {
       // Parar (painel ou app): congela no valor interpolado local quando
       // o servidor manda só segundos inteiros truncados — antes o
@@ -70,10 +85,11 @@ class MonotonicAnchor {
 
 /**
  * Offset relógio-do-servidor − relógio-do-aparelho, aprendido dos
- * `serverNow` que acompanham cada snapshot. O candidato de cada
- * amostra é `serverNow − paredeNaRecepção` = offset verdadeiro menos
- * o trânsito; o MAIOR candidato é o de menor trânsito (LAN: poucos
- * ms), então ele vence e fica. Salto > 5 s = relógio de um dos lados
+ * `serverNow` que acompanham cada snapshot (observado na recepção do
+ * SSE, não depois do parse). O candidato de cada amostra é
+ * `serverNow − paredeNaRecepção` = offset verdadeiro menos o trânsito;
+ * o MAIOR candidato da janela de ~60 s é o de menor trânsito (LAN:
+ * poucos ms) e vence até expirar da janela. Salto > 5 s = relógio de um dos lados
  * mudou: reaprende do zero. Sem isto o app ancorava na amostra
  * `elapsedMillis` já velha do trânsito+render e ficava 1–2 s atrás
  * do painel (que usa startedAt no mesmo PC).
@@ -82,22 +98,47 @@ class ServerOffsetEstimator {
   var offsetMs: Long? = null
     private set
 
+  // Janela de decaimento ~60 s: o melhor candidato (menor trânsito)
+  // expira em vez de ficar p/ sempre — rota/clock drift mudam e um
+  // offset velho demais ancorava o timer fora do painel.
+  private val samples = ArrayDeque<Pair<Long, Long>>() // (candidato, paredeRecepção)
+
+  // Salto p/ TRÁS pendente: 1 amostra lenta (trânsito enorme) imita
+  // relógio que voltou; só 2 amostras consistentes reaprendem.
+  private var pendingBackwardMs: Long? = null
+
   fun observe(serverNowMs: Long, wallReceiptMs: Long) {
     if (serverNowMs <= 0L) return
     val candidate = serverNowMs - wallReceiptMs
     val current = offsetMs
-    offsetMs =
-      when {
-        current == null -> candidate
-        abs(candidate - current) > 5_000L -> candidate
-        candidate > current -> candidate
-        else -> current
+    if (current != null && candidate < current - 5_000L) {
+      val pending = pendingBackwardMs
+      if (pending == null || abs(candidate - pending) > 1_000L) {
+        pendingBackwardMs = candidate
+        return // amostra isolada não derruba o offset aprendido
       }
+      pendingBackwardMs = null
+      samples.clear() // salto p/ trás confirmado: reaprende
+    } else {
+      pendingBackwardMs = null
+      if (current != null && candidate > current + 5_000L) {
+        samples.clear() // salto p/ frente não é trânsito: reaprende já
+      }
+    }
+    samples.addLast(candidate to wallReceiptMs)
+    while (samples.isNotEmpty() && wallReceiptMs - samples.first().second > WINDOW_MS) {
+      samples.removeFirst()
+    }
+    offsetMs = samples.maxOfOrNull { it.first }
   }
 
   /** Elapsed verdadeiro agora p/ um startedAt do servidor, ou null. */
   fun elapsedMs(startedAtEpochMs: Long, wallNowMs: Long): Long? =
     offsetMs?.let { wallNowMs + it - startedAtEpochMs }
+
+  companion object {
+    const val WINDOW_MS = 60_000L
+  }
 }
 
 /** ISO-8601 do servidor (com fração/offset) → epoch ms, ou null. */
@@ -105,3 +146,43 @@ fun parseIsoEpochMs(iso: String): Long? =
   runCatching { java.time.Instant.parse(iso).toEpochMilli() }
     .recoverCatching { java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli() }
     .getOrNull()
+
+/**
+ * Tempos EXATOS do servidor/painel (store.rs refresh_timer_fields +
+ * panel.js timerDisplayText): restante = duração − floor(elapsed/1s),
+ * divisão inteira ANTES de subtrair. (duração*1000 − elapsedMs)/1000
+ * truncava 1 s a mais: decorrido 10.200 ms de 300 s mostrava 289 em
+ * vez de 290 — app sempre 1 s atrás do painel/comentários.
+ */
+fun timerRemainingSeconds(durationSeconds: Int, elapsedMs: Long): Int =
+  durationSeconds - Math.floorDiv(elapsedMs, 1000L).toInt()
+
+/** Cronômetro (comentários iniciais/finais idem): floor(elapsed/1s). */
+fun stopwatchSeconds(elapsedMs: Long): Int =
+  Math.floorDiv(elapsedMs, 1000L).toInt().coerceAtLeast(0)
+
+/**
+ * Base da âncora de mídia: posição da amostra (currentTime @
+ * telemetryAt) envelhecida até o serverNow do mesmo snapshot,
+ * clamp 0..6 s (telemetria velha não projeta além). Só tocando:
+ * pausado/desired a posição é a da amostra.
+ */
+fun mediaAnchorBaseMs(
+  currentTimeSeconds: Double,
+  telemetryAtMs: Long,
+  serverNowMs: Long,
+  playing: Boolean,
+): Long {
+  val base = (currentTimeSeconds * 1000.0).toLong()
+  if (!playing || telemetryAtMs <= 0L || serverNowMs <= 0L) return base
+  return base + (serverNowMs - telemetryAtMs).coerceIn(0L, 6_000L)
+}
+
+/**
+ * Correção suave do ExoPlayer rumo à âncora: deadband 150 ms,
+ * velocidade 0,95–1,05 proporcional à deriva (player − alvo).
+ * Seek só p/ deriva > 1,5 s (quem chama decide).
+ */
+fun playbackSpeedForDrift(driftMs: Long): Float =
+  if (abs(driftMs) <= 150L) 1.0f
+  else (1.0f - driftMs / 10_000.0f).coerceIn(0.95f, 1.05f)

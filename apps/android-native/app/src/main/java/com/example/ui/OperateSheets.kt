@@ -108,6 +108,9 @@ import com.example.network.RemoteApiException
 import com.example.network.RemoteResponse
 import com.example.ui.shell.FloatingBackButton
 import com.example.ui.shell.PanelSegmentedControl
+import com.example.ui.shell.glassBorder
+import com.example.ui.shell.glassSurfaceColor
+import com.example.ui.shell.glassAlpha
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.MediaStageBg
 import com.example.ui.theme.PanelMotion
@@ -976,17 +979,23 @@ fun MediaSceneButton(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   testTag: String? = null,
+  // Bloco 19: flutuando sobre a lista (barra de Mídias) vira glass
+  // como as outras barras; na folha de visão geral (floating=false)
+  // segue sólido, inalterado.
+  floating: Boolean = false,
+  reduceTransparency: Boolean = false,
 ) {
   val ext = LocalMeetingPanelColors.current
   val fillAccent = MaterialTheme.colorScheme.primary
   val onFillAccent = bestOnColor(fillAccent)
   val lineAccent = ext.tealAccent
   val disabledBg = MaterialTheme.colorScheme.surfaceVariant
+  val glassBg = glassSurfaceColor(reduceTransparency)
   val targetBg =
     when {
-      active -> fillAccent
-      enabled -> MaterialTheme.colorScheme.surface
-      else -> disabledBg
+      active -> if (floating) fillAccent.copy(alpha = glassAlpha(reduceTransparency)) else fillAccent
+      enabled -> if (floating) glassBg else MaterialTheme.colorScheme.surface
+      else -> if (floating) disabledBg.copy(alpha = glassAlpha(reduceTransparency)) else disabledBg
     }
   val container by animateColorAsState(
     targetBg,
@@ -1019,9 +1028,12 @@ fun MediaSceneButton(
   Surface(
     onClick = onClick,
     enabled = enabled,
-    shape = RoundedCornerShape(PanelRadius.button),
+    shape = RoundedCornerShape(if (floating) 22.dp else PanelRadius.button),
     color = container,
-    border = BorderStroke(if (active) 1.5.dp else 1.dp, borderColor),
+    border =
+      if (floating && !active) glassBorder()
+      else BorderStroke(if (active) 1.5.dp else 1.dp, borderColor),
+    shadowElevation = if (floating) 6.dp else 0.dp,
     modifier =
       modifier
         .heightIn(min = 58.dp)

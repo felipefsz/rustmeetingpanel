@@ -50,23 +50,33 @@ import com.example.network.AndroidSessionCookieStore
 import com.example.network.TargetResolver
 import com.example.ui.theme.OnOverlayLight
 import com.example.ui.theme.PanelRadius
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 
 /**
  * Cache em memória (bounded LRU) para miniaturas/posters do controle remoto.
  * Evita baixar a mesma imagem repetidamente ao alternar abas ou rolar a grade.
  */
 object MediaPreviewCache {
-  private const val MAX_CACHE_KB = 12 * 1024 // 12 MB
+  private const val MAX_CACHE_KB = 8 * 1024 // 8 MB (celular simples)
+  private const val MAX_POSTER_BYTES = 8 * 1024 * 1024
 
   private val cache =
     object : LruCache<String, Bitmap>(MAX_CACHE_KB) {
       override fun sizeOf(key: String, value: Bitmap): Int =
         (value.byteCount / 1024).coerceAtLeast(1)
     }
+
+  // Dedupe: grade/miniplayer pedindo o mesmo pôster = 1 download.
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val inFlight = ConcurrentHashMap<String, Deferred<Bitmap?>>()
 
   fun get(key: String): Bitmap? = if (key.isBlank()) null else cache.get(key)
 
@@ -80,6 +90,90 @@ object MediaPreviewCache {
   }
 
   fun size(): Int = cache.size()
+
+  /** Pressão de memória (MainActivity.onTrimMemory). */
+  fun trim(level: Int) {
+    when {
+      // TRIM_MEMORY_UI_HIDDEN (20) em diante: app fora de tela.
+      level >= 20 -> cache.evictAll()
+      // TRIM_MEMORY_RUNNING_LOW (10)/CRITICAL (15): metade fora.
+      level >= 10 -> cache.trimToSize(MAX_CACHE_KB / 2)
+    }
+  }
+
+  suspend fun load(url: String, host: String): Bitmap? {
+    get(url)?.let { return it }
+    // Sem computeIfAbsent: download que falha na hora completava
+    // dentro do compute e o invokeOnCompletion removia do mapa
+    // ainda dentro dele (ConcurrentHashMap: Recursive update).
+    val fresh =
+      scope.async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+        download(url, host)
+      }
+    val deferred = inFlight.putIfAbsent(url, fresh) ?: fresh
+    if (deferred === fresh) {
+      fresh.invokeOnCompletion { inFlight.remove(url, fresh) }
+      fresh.start()
+    } else {
+      fresh.cancel()
+    }
+    return deferred.await()?.also { put(url, it) }
+  }
+
+  private fun download(url: String, host: String): Bitmap? =
+    runCatching {
+      val conn = URL(url).openConnection() as HttpURLConnection
+      conn.connectTimeout = 4000
+      conn.readTimeout = 6000
+      // Cookie da sessão só vai pro PC pareado, nunca p/ URL externa.
+      if (conn.url.host == host) {
+        AndroidSessionCookieStore().getCookieHeader(host)?.let {
+          conn.setRequestProperty("Cookie", it)
+        }
+      }
+      // Teto DURANTE a leitura (não depois de baixar tudo): pôster
+      // gigante/HTML de erro não estoura a RAM do aparelho simples.
+      val bytes =
+        conn.inputStream.use { input ->
+          val out = ByteArrayOutputStream()
+          val buffer = ByteArray(16 * 1024)
+          while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (out.size() + read > MAX_POSTER_BYTES) return@runCatching null
+            out.write(buffer, 0, read)
+          }
+          out.toByteArray()
+        }
+      // Teto de decodificação: maior lado <= 1920 px via bounds +
+      // inSampleSize (pôster 8K de poucos MB estourava a RAM ao
+      // decodificar integral). Não é capa visível: 1920 cobre a
+      // tela cheia de qualquer aparelho alvo sem perda percebida.
+      val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+      var sample = 1
+      while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) > 1920) {
+        sample *= 2
+      }
+      val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+      val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+      // Amostra pode pousar logo acima do teto (ex.: 2000 px):
+      // escala final exata p/ 1920 no maior lado, sem reter o maior.
+      val longest = decoded?.let { maxOf(it.width, it.height) } ?: 0
+      if (decoded != null && longest > 1920) {
+        val ratio = 1920f / longest
+        val scaled = Bitmap.createScaledBitmap(
+          decoded,
+          (decoded.width * ratio).toInt().coerceAtLeast(1),
+          (decoded.height * ratio).toInt().coerceAtLeast(1),
+          true,
+        )
+        if (scaled !== decoded) decoded.recycle()
+        scaled
+      } else {
+        decoded
+      }
+    }.getOrNull()
 }
 
 internal sealed interface PreviewImageState {
@@ -177,33 +271,9 @@ internal fun MediaPreviewImage(host: String, item: RemoteMediaItem) {
       return@LaunchedEffect
     }
     state = PreviewImageState.Loading
-    val decoded =
-      withContext(Dispatchers.IO) {
-        runCatching {
-          val conn = URL(url).openConnection() as HttpURLConnection
-          conn.connectTimeout = 4000
-          conn.readTimeout = 6000
-          // Cookie da sessão só vai pro PC pareado, nunca p/ URL externa.
-          if (conn.url.host == host) {
-            AndroidSessionCookieStore().getCookieHeader(host)?.let {
-              conn.setRequestProperty("Cookie", it)
-            }
-          }
-          val bytes = conn.inputStream.use { it.readBytes() }
-          if (bytes.size > 8 * 1024 * 1024) return@runCatching null
-          val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-          BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-          var sample = 1
-          while (bounds.outWidth / sample > 1280 || bounds.outHeight / sample > 720) sample *= 2
-          BitmapFactory.decodeByteArray(
-            bytes, 0, bytes.size,
-            BitmapFactory.Options().apply { inSampleSize = sample },
-          )
-        }.getOrNull()
-      }
+    val decoded = MediaPreviewCache.load(url, host)
     state =
       if (decoded != null) {
-        MediaPreviewCache.put(url, decoded)
         PreviewImageState.Success(decoded)
       } else {
         PreviewImageState.Error

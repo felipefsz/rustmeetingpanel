@@ -113,6 +113,7 @@ import com.example.ui.MediaSceneButton
 import com.example.ui.MediaStatePill
 import com.example.ui.OpeningSongRow
 import com.example.ui.OperatePoster
+import com.example.ui.shell.glassAlpha
 import com.example.ui.shell.PanelSegmentedControl
 import com.example.ui.shell.glassBorder
 import com.example.ui.str
@@ -144,6 +145,7 @@ internal fun MediaTab(
   topPadding: Dp = 8.dp,
   canUndo: Boolean = false,
   onUndo: () -> Unit = {},
+  reduceTransparency: Boolean = false,
   post: Poster,
   operatePost: OperatePoster,
   onNotice: (String) -> Unit,
@@ -181,7 +183,7 @@ internal fun MediaTab(
       }
       ?: items.firstOrNull()
 
-  fun playItem(item: RemoteMediaItem) {
+  fun playItem(item: RemoteMediaItem, showTitle: Boolean = false) {
     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
     post(
       "/api/video",
@@ -195,12 +197,16 @@ internal fun MediaTab(
         "duration" to item.durationSeconds,
         "type" to item.type,
         "sectionKey" to "media",
+        // Título atômico no play (bloco 19): 1ª exibição da imagem já
+        // nasce com título, sem 2º POST setTitle depois da sessão.
+        "showTitle" to showTitle,
       ),
       item.title.ifBlank { item.name },
     )
   }
 
-  // Paridade 1:1 com /remote (video.rs inicia showTitle=false em action="play").
+  // Fallback p/ servidor antigo (ignora showTitle no play): setTitle
+  // quando a sessão REAL chega — nunca na sessão otimista preview-*.
   var pendingShowTitleForKey by remember { mutableStateOf<String?>(null) }
   LaunchedEffect(pendingShowTitleForKey) {
     if (pendingShowTitleForKey != null) {
@@ -212,7 +218,7 @@ internal fun MediaTab(
     val targetKey = pendingShowTitleForKey ?: return@LaunchedEffect
     val target = allItems.firstOrNull { it.key == targetKey } ?: return@LaunchedEffect
     val isNowOnAir = anyOnAir && (video.sourceId == target.sourceId || video.sourceId == target.id)
-    if (isNowOnAir && video.sessionId.isNotBlank()) {
+    if (isNowOnAir && video.sessionId.isNotBlank() && !video.sessionId.startsWith("preview-")) {
       pendingShowTitleForKey = null
       post(
         "/api/video",
@@ -233,7 +239,7 @@ internal fun MediaTab(
     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     if (!itemOnAir) {
       pendingShowTitleForKey = item.key
-      playItem(item)
+      playItem(item, showTitle = true)
     } else {
       post(
         "/api/video",
@@ -380,7 +386,7 @@ internal fun MediaTab(
           // Posição interpolada pela âncora única entre telemetrias,
           // sem voltar quando a telemetria chega atrasada.
           val effDur = effectiveMediaDurationSeconds(s)
-          val livePos = clock.mediaPositionSeconds(video.currentTimeSeconds)
+          val livePos = clock.mediaPositionSeconds(video.sessionId, video.currentTimeSeconds)
             .coerceIn(0.0, if (effDur > 0) effDur else Double.MAX_VALUE)
           Text(
             if (effDur > 0) "${fmt(livePos.toInt())} / ${fmt(effDur.toInt())}"
@@ -395,9 +401,15 @@ internal fun MediaTab(
             LaunchedEffect(video.currentTimeSeconds, seekHold) {
               val hold = seekHold ?: return@LaunchedEffect
               val serverFrac = (video.currentTimeSeconds / effDur).toFloat()
-              if (kotlin.math.abs(serverFrac - hold.first) < 0.02f ||
-                System.currentTimeMillis() - hold.second > 4_000L
-              ) seekHold = null
+              if (kotlin.math.abs(serverFrac - hold.first) < 0.02f) {
+                seekHold = null
+                return@LaunchedEffect
+              }
+              // Libera pelo relógio: currentTimeSeconds é excluído do
+              // visibleChanged da telemetria e pode nunca mudar no
+              // state — sem o delay o hold congelava o slider p/ sempre.
+              delay((hold.second + 4_000L - System.currentTimeMillis()).coerceAtLeast(0L))
+              if (seekHold == hold) seekHold = null
             }
             Text(context.str(R.string.media_position), style = MaterialTheme.typography.labelMedium)
             Slider(
@@ -471,7 +483,7 @@ internal fun MediaTab(
                     "/api/video",
                     JSONObject().putAll(
                       "action" to "seek",
-                      "position" to (clock.mediaPositionSeconds(video.currentTimeSeconds) - 10).coerceAtLeast(0.0),
+                      "position" to (clock.mediaPositionSeconds(video.sessionId, video.currentTimeSeconds) - 10).coerceAtLeast(0.0),
                       "sessionId" to video.sessionId,
                     ),
                     null,
@@ -510,7 +522,7 @@ internal fun MediaTab(
                     "/api/video",
                     JSONObject().putAll(
                       "action" to "seek",
-                      "position" to clock.mediaPositionSeconds(video.currentTimeSeconds) + 15,
+                      "position" to clock.mediaPositionSeconds(video.sessionId, video.currentTimeSeconds) + 15,
                       "sessionId" to video.sessionId,
                     ),
                     null,
@@ -606,7 +618,7 @@ internal fun MediaTab(
             if (selOnAir) {
               // Tempo ao vivo sobre o preview (mesma âncora da barra No ar).
               val effDur = effectiveMediaDurationSeconds(s)
-              val pos = clock.mediaPositionSeconds(video.currentTimeSeconds)
+              val pos = clock.mediaPositionSeconds(video.sessionId, video.currentTimeSeconds)
               Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = Color(0x99171A1B),
@@ -772,7 +784,7 @@ internal fun MediaTab(
             enter = fadeIn(tween(QUICK, easing = Ease)),
             exit = fadeOut(tween(QUICK, easing = Ease)),
           ) {
-            val undoBg = MaterialTheme.colorScheme.secondaryContainer
+            val undoBg = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = glassAlpha(reduceTransparency))
             val undoFg = bestOnColor(undoBg)
             FilledTonalIconButton(
               onClick = {
@@ -814,6 +826,8 @@ internal fun MediaTab(
             },
             modifier = Modifier.weight(1f),
             testTag = "media_show_button",
+            floating = true,
+            reduceTransparency = reduceTransparency,
           )
           MediaSceneButton(
             label = if (titleOn) context.str(R.string.media_title_visible) else context.str(R.string.media_show_title),
@@ -829,6 +843,8 @@ internal fun MediaTab(
             onClick = { toggleMediaTitle(selected) },
             modifier = Modifier.weight(1f),
             testTag = "media_title_button",
+            floating = true,
+            reduceTransparency = reduceTransparency,
           )
       }
     }
@@ -1037,8 +1053,8 @@ internal fun MediaTab(
           }
           Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-              .padding(bottom = if (isLandscape) 12.dp else bottomPadding - 8.dp)
-          ) { mediaShowBar() }
+              .padding(bottom = 12.dp)
+          ) { FloatingActionBarEntrance { mediaShowBar() } }
         }
       }
     } else {
@@ -1097,7 +1113,7 @@ internal fun MediaTab(
             end = if (isLandscape) 12.dp else 0.dp,
             bottom = if (isLandscape) 12.dp else bottomPadding - 16.dp,
           )
-      ) { mediaShowBar() }
+      ) { FloatingActionBarEntrance { mediaShowBar() } }
       }
     }
   }
@@ -1112,6 +1128,7 @@ internal fun MediaTab(
     val selOnAir = anyOnAir && (video.sourceId == sel.sourceId || video.sourceId == sel.id)
     var controlsVisible by remember { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
+    val fsBarColor = Color(0xFF171A1B).copy(alpha = glassAlpha(reduceTransparency))
     androidx.compose.ui.window.Dialog(
       onDismissRequest = { fullscreenPreview = false },
       properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
@@ -1138,11 +1155,11 @@ internal fun MediaTab(
           modifier = Modifier.align(Alignment.TopCenter),
         ) {
           Row(
-            Modifier.fillMaxWidth()
+            Modifier.widthIn(max = 720.dp).fillMaxWidth()
               .statusBarsPadding()
               .padding(horizontal = 12.dp, vertical = 8.dp)
               .clip(RoundedCornerShape(999.dp))
-              .background(Color(0x99171A1B))
+              .background(fsBarColor)
               .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1188,17 +1205,17 @@ internal fun MediaTab(
           modifier = Modifier.align(Alignment.BottomCenter),
         ) {
           Column(
-            Modifier.fillMaxWidth()
+            Modifier.widthIn(max = 720.dp).fillMaxWidth()
               .navigationBarsPadding()
               .padding(horizontal = 12.dp, vertical = 8.dp)
               .clip(RoundedCornerShape(28.dp))
-              .background(Color(0xCC171A1B))
+              .background(fsBarColor)
               .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             if (selOnAir) {
               val effDur = effectiveMediaDurationSeconds(s)
-              val pos = clock.mediaPositionSeconds(video.currentTimeSeconds)
+              val pos = clock.mediaPositionSeconds(video.sessionId, video.currentTimeSeconds)
                 .coerceIn(0.0, if (effDur > 0) effDur else Double.MAX_VALUE)
               Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1220,9 +1237,15 @@ internal fun MediaTab(
                   LaunchedEffect(video.currentTimeSeconds, seekHold) {
                     val hold = seekHold ?: return@LaunchedEffect
                     val serverFrac = (video.currentTimeSeconds / effDur).toFloat()
-                    if (kotlin.math.abs(serverFrac - hold.first) < 0.02f ||
-                      System.currentTimeMillis() - hold.second > 4_000L
-                    ) seekHold = null
+                    if (kotlin.math.abs(serverFrac - hold.first) < 0.02f) {
+                      seekHold = null
+                      return@LaunchedEffect
+                    }
+                    // Libera pelo relógio: currentTimeSeconds é excluído do
+                    // visibleChanged da telemetria e pode nunca mudar no
+                    // state — sem o delay o hold congelava o slider p/ sempre.
+                    delay((hold.second + 4_000L - System.currentTimeMillis()).coerceAtLeast(0L))
+                    if (seekHold == hold) seekHold = null
                   }
                   Slider(
                     value = seekPos ?: seekHold?.first
@@ -1353,6 +1376,7 @@ internal fun MediaTab(
                       vol = null
                     },
                     valueRange = 0f..100f,
+                    enabled = canOperate,
                     modifier = Modifier.weight(1f),
                   )
                   Text(

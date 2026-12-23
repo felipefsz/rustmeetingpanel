@@ -79,6 +79,8 @@ import com.example.core.RemoteState
 import com.example.core.customTimerSeconds
 import com.example.core.meetingIsWeekend
 import com.example.core.meetingTimeToday
+import com.example.core.stopwatchSeconds
+import com.example.core.timerRemainingSeconds
 import com.example.core.refreshCurrentBody
 import com.example.core.timerModeCapabilities
 import com.example.core.timerOvertimeSeconds
@@ -723,10 +725,12 @@ private fun TimerReadoutSlice(
           now.get(Calendar.SECOND),
         )
       }
-      caps.isStopwatch -> fmt((elapsedMs / 1000L).toInt())
+      // Exato do servidor/painel: duração − floor(elapsed/1s) (a
+      // conta em ms truncava 1 s a mais e o app ficava atrás).
+      caps.isStopwatch -> fmt(stopwatchSeconds(elapsedMs))
       else ->
         fmt(
-          ((t.durationSeconds * 1000L - elapsedMs) / 1000L).toInt().coerceAtLeast(0)
+          timerRemainingSeconds(t.durationSeconds, elapsedMs).coerceAtLeast(0)
             .let { if (t.durationSeconds > 0) it else t.remainingSeconds }
         )
     }

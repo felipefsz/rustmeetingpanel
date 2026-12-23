@@ -4,6 +4,24 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 19: pílulas glass com alpha único 0,88 (fonte grande 0,93,
+  reduzir transparência = opaco) em nav/No ar/ações/tela cheia;
+  tablet com No ar e ações na mesma linha inferior (celular retrato
+  simples: ações acima do No ar, acima da nav), No ar expandido só
+  com algo no ar e bolha/pílula animada sem nada. Vídeo do app:
+  pôster do servidor (inclusive JW/lank) até o 1º frame, carga e
+  sincronia pela âncora do servidor (amostra envelhecida p/ o
+  serverNow, sem reancorar p/ trás, velocidade com deadband),
+  tela cheia com controles, título já na 1ª exibição da imagem,
+  slider de volume; bateria/RAM sem capar qualidade. Tempos exatos
+  iguais ao servidor/painel com ressync de offset a cada 30 s
+  (melhor amostra expira, salto p/ trás exige 2 amostras).
+  Update conferido no painel e no app Rust (force na checagem
+  interna); barra do Slint com restart do servidor. Fonte:
+  presets deslocados um degrau (grande de ontem = normal de hoje,
+  migração v9→v10 preservando o tamanho absoluto salvo) no painel,
+  overlay e capa/texto do ano com escala própria.
+
 - Bloco 18: miniplayer Android migrado p/ Media3 ExoPlayer (padrão
   Google/YouTube/Samsung: uma instância por sessão, poster até o 1º
   frame, cookie de sessão no /cache, erro cai no poster sem fechar

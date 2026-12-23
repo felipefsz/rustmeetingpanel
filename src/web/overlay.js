@@ -436,7 +436,13 @@ function portraitBoost() {
 
 function getUserScale() {
     const scale = Number.parseFloat(getComputedStyle(document.body).getPropertyValue("--user-type-scale"));
-    return Number.isFinite(scale) && scale > 0 ? scale : 1;
+    return Number.isFinite(scale) && scale > 0 ? scale : 1.15;
+}
+
+// Capa/texto do ano: escala própria menor (bloco 19), não a geral.
+function getCoverScale() {
+    const scale = Number.parseFloat(getComputedStyle(document.body).getPropertyValue("--cover-type-scale"));
+    return Number.isFinite(scale) && scale > 0 ? scale : 0.94;
 }
 
 // Titles keep priority when a scene must shrink to fit: their slack
@@ -536,7 +542,7 @@ function fitCoverText() {
     // transform, so only the user scale applies there. Portrait cover
     // stacks at real viewport size (overlay.css), so type follows the
     // portrait width against the 1080-wide reference instead.
-    const scale = getUserScale()
+    const scale = getCoverScale()
         * (window.innerHeight > window.innerWidth ? Math.min(1, window.innerWidth / 1080) : 1);
     const targets = [
         [document.querySelector(".cover-label"), 38 * scale, 26 * scale],
@@ -546,12 +552,16 @@ function fitCoverText() {
         [nodes.coverPublication, 36 * scale, 24 * scale]
     ];
     targets.forEach(([element, size]) => { element.style.fontSize = `${size}px`; });
+    // Encolhe uniforme x0.98 (bloco 19): todos os tamanhos descem na
+    // mesma proporção, preservando a hierarquia capa (data >
+    // escritura > rótulos) em vez de achatar um item por vez.
     let guard = 0;
     while (overflows(copy) && guard++ < 180) {
-        const target = targets.filter(([element, size, min]) => element.textContent.trim() && size > min).sort((a, b) => shrinkWeight(b) - shrinkWeight(a))[0];
-        if (!target) break;
-        target[1] -= scale;
-        target[0].style.fontSize = `${target[1]}px`;
+        if (!targets.some(([element, size, min]) => element.textContent.trim() && size > min)) break;
+        targets.forEach((target) => {
+            target[1] = Math.max(target[2], target[1] * 0.98);
+            target[0].style.fontSize = `${target[1]}px`;
+        });
     }
 }
 
@@ -1087,10 +1097,13 @@ function applyAutoResolution() {
         && Math.abs(height - preset[1]) <= preset[1] * 0.02;
     const tweak = preset && !matchesPreset ? preset[2] : 1;
     const resolution = Math.min(2.25, Math.max(0.45, viewport)) * tweak;
-    const user = { xsmall: 0.72, small: 0.84, normal: 1, large: 1.15, xlarge: 1.32 }
-        [document.body.dataset.overlayScale] || 1;
+    const user = { xsmall: 0.84, small: 1, normal: 1.15, large: 1.32, xlarge: 1.48 }
+        [document.body.dataset.overlayScale] || 1.15;
+    const cover = { xsmall: 0.7, small: 0.82, normal: 0.94, large: 1.08, xlarge: 1.22 }
+        [document.body.dataset.overlayScale] || 0.94;
     document.body.style.setProperty("--resolution-scale", String(resolution));
     document.body.style.setProperty("--user-type-scale", String(user));
+    document.body.style.setProperty("--cover-type-scale", String(cover));
     document.body.style.setProperty("--type-scale", String(resolution * user));
 }
 

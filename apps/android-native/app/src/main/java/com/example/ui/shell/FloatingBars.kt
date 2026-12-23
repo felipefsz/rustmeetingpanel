@@ -70,10 +70,24 @@ import kotlin.math.roundToInt
  */
 /** Alpha ÚNICO do glass: nav superior, inferior, rail, No ar/miniplayer
  * e barra de ações das Partes com a MESMA transparência. */
-// Print Andrey: 0,93 lia como retangulo solido em Mídias/Partes e
-// no topo. 0,80 mostra o conteudo atras (circulos e pilulas iguais);
+// Bloco 19: 0,88 (era 0,80) — conteudo atras ainda aparece, mas o
+// texto das barras/botoes flutuantes le sem fantasma sobre a lista;
 // borda/sombra/texto forte mantem leitura sem virar solido.
-internal const val GLASS_ALPHA = 0.80f
+internal const val GLASS_ALPHA = 0.88f
+
+/**
+ * Alpha glass do sistema p/ qualquer cor (não só surface):
+ * reduzir transparência = opaco; fonte grande = 0,93; senão 0,88.
+ * Botões flutuantes coloridos (Exibir/Desfazer) usam isto em vez
+ * de alpha fixo que ignorava a preferência/fonte.
+ */
+@Composable
+internal fun glassAlpha(reduceTransparency: Boolean): Float =
+  when {
+    reduceTransparency -> 1f
+    LocalDensity.current.fontScale > 1.3f -> 0.93f
+    else -> GLASS_ALPHA
+  }
 
 @Composable
 internal fun glassSurfaceColor(reduceTransparency: Boolean): Color {
@@ -85,8 +99,7 @@ internal fun glassSurfaceColor(reduceTransparency: Boolean): Color {
   // porque a superfície clara/escura domina o fundo atrás (sem blur).
   // Fonte grande: texto atrás é gigante e o fantasma volta mesmo a
   // 0,93 (prints bloco 16 fonte 2×) — sobe p/ quase sólido só aí.
-  val alpha = if (LocalDensity.current.fontScale > 1.3f) 0.90f else GLASS_ALPHA
-  return if (reduceTransparency) surface else surface.copy(alpha = alpha)
+  return surface.copy(alpha = glassAlpha(reduceTransparency))
 }
 
 @Composable
@@ -260,7 +273,7 @@ fun FloatingTabBar(
               .width(tabWidth)
               .fillMaxHeight()
               .clip(RoundedCornerShape(999.dp))
-              .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f))
+              .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f))
               .border(1.dp, ext.tealAccent.copy(alpha = 0.35f), RoundedCornerShape(999.dp)),
           ) {
             Box(
@@ -387,7 +400,7 @@ fun FloatingRail(
           .fillMaxWidth()
           .height(itemHeight)
           .clip(RoundedCornerShape(24.dp))
-          .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f))
+          .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f))
           .border(1.dp, ext.tealAccent.copy(alpha = 0.35f), RoundedCornerShape(24.dp)),
       ) {
         Box(

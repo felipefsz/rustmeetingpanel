@@ -6,7 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import com.example.core.MonotonicAnchor
 import com.example.core.RemoteState
 import com.example.core.RemoteTimer
+import com.example.core.RemoteVideo
 import com.example.core.ServerOffsetEstimator
+import com.example.core.mediaAnchorBaseMs
 import com.example.core.parseIsoEpochMs
 
 /**
@@ -36,17 +38,82 @@ class LiveClock {
   val needsTickState = mutableStateOf(false)
   val needsTick: Boolean get() = needsTickState.value
 
-  fun reconcile(s: RemoteState?, nowMs: Long = SystemClock.elapsedRealtime()) {
+  /** Offset aprendido na RECEPÇÃO do SSE (antes do parse/render). */
+  fun observeServerNow(serverNowMs: Long, receiptWallMs: Long) {
+    serverOffset.observe(serverNowMs, receiptWallMs)
+  }
+
+  fun reconcile(
+    s: RemoteState?,
+    nowMs: Long = SystemClock.elapsedRealtime(),
+    receiptWallMs: Long? = null,
+  ) {
     if (s == null) {
       needsTickState.value = false
       return
     }
-    val t = s.timer
-    // Bloco 18: offset servidor−aparelho dos serverNow; rodando, o
-    // elapsed verdadeiro sai do startedAt (exato como no painel),
-    // não da amostra elapsedMillis já velha do trânsito/render —
-    // era o atraso de 1–2 s do cronômetro/temporizador no app.
-    serverOffset.observe(s.serverNowMs, System.currentTimeMillis())
+    if (receiptWallMs != null) observeServerNow(s.serverNowMs, receiptWallMs)
+    val tl = s.timeline
+    reconcileClocks(
+      timer = s.timer,
+      segmentKey = "${tl.sessionId}|${tl.activeItemId}|${tl.phase}",
+      segmentElapsedSeconds = tl.segmentElapsedSeconds,
+      segmentRunning = tl.phase == "running" || tl.phase == "media",
+      video = s.overlay.video,
+      mediaRunning =
+        (s.overlay.video.playing || s.overlay.video.desiredPlaying) && mediaOnAir(s),
+      serverNowMs = s.serverNowMs,
+      nowMs = nowMs,
+    )
+  }
+
+  /**
+   * Tick de 1 s (fingerprint igual): reconcilia só os relógios a
+   * partir dos campos crus, sem parsear o state inteiro.
+   */
+  fun reconcileTick(
+    timer: RemoteTimer,
+    segmentKey: String,
+    segmentElapsedSeconds: Int,
+    segmentRunning: Boolean,
+    video: RemoteVideo,
+    mediaRunning: Boolean,
+    serverNowMs: Long,
+    nowMs: Long = SystemClock.elapsedRealtime(),
+  ) = reconcileClocks(
+    timer, segmentKey, segmentElapsedSeconds, segmentRunning,
+    video, mediaRunning, serverNowMs, nowMs,
+  )
+
+  /** Telemetria SSE `video`: só a âncora de mídia (+ offset). */
+  fun reconcileTelemetry(
+    video: RemoteVideo,
+    mediaRunning: Boolean,
+    serverNowMs: Long,
+    receiptWallMs: Long,
+    nowMs: Long = SystemClock.elapsedRealtime(),
+  ) {
+    observeServerNow(serverNowMs, receiptWallMs)
+    reconcileMedia(video, serverNowMs, mediaRunning, nowMs)
+    if (mediaRunning) needsTickState.value = true
+    advanceTick(nowMs, force = true)
+  }
+
+  private fun reconcileClocks(
+    timer: RemoteTimer,
+    segmentKey: String,
+    segmentElapsedSeconds: Int,
+    segmentRunning: Boolean,
+    video: RemoteVideo,
+    mediaRunning: Boolean,
+    serverNowMs: Long,
+    nowMs: Long,
+  ) {
+    val t = timer
+    // Bloco 18: offset servidor−aparelho dos serverNow (observado na
+    // recepção); rodando, o elapsed verdadeiro sai do startedAt
+    // (exato como no painel), não da amostra elapsedMillis já velha
+    // do trânsito/render — era o atraso de 1–2 s no app.
     val sampledMs =
       if (t.elapsedMillis > 0L) t.elapsedMillis else t.elapsedSeconds * 1000L
     val exactMs =
@@ -71,29 +138,40 @@ class LiveClock {
       // em vez de aceitar até 1,5 s de divergência.
       toleranceMs = if (exactMs != null) 250L else 1_500L,
     )
-    val tl = s.timeline
     segmentAnchor.reconcile(
-      newKey = "${tl.sessionId}|${tl.activeItemId}|${tl.phase}",
-      serverValueMs = tl.segmentElapsedSeconds * 1000L,
-      isRunning = tl.phase == "running" || tl.phase == "media",
+      newKey = segmentKey,
+      serverValueMs = segmentElapsedSeconds * 1000L,
+      isRunning = segmentRunning,
       nowMs = nowMs,
     )
-    val v = s.overlay.video
+    reconcileMedia(video, serverNowMs, mediaRunning, nowMs)
+    needsTickState.value =
+      t.isRunning || t.displayMode == "clock" || segmentRunning || mediaRunning
+    advanceTick(nowMs, force = true)
+  }
+
+  private fun reconcileMedia(
+    v: RemoteVideo,
+    serverNowMs: Long,
+    mediaRunning: Boolean,
+    nowMs: Long,
+  ) {
     mediaAnchor.reconcile(
       newKey = v.sessionId,
-      serverValueMs = (v.currentTimeSeconds * 1000.0).toLong(),
-      // desiredPlaying: acabou de pôr a mídia e a telemetria ainda não
-      // confirmou playing — o tempo já anda (nada de 0:00 travado).
-      isRunning = (v.playing || v.desiredPlaying) && mediaOnAir(s),
+      // Base = amostra envelhecida até o serverNow (clamp 6 s) se
+      // tocando; desiredPlaying sem playing ainda não anda a amostra
+      // (nada de 0:00 travado: a âncora interpola da base).
+      serverValueMs =
+        mediaAnchorBaseMs(v.currentTimeSeconds, v.telemetryAtMs, serverNowMs, v.playing),
+      isRunning = mediaRunning,
       nowMs = nowMs,
-      toleranceMs = 1_200L,
+      toleranceMs = 300L,
       neverBackwards = true,
+      // Mesma amostra nunca reancora p/ trás (slider de volume);
+      // seek sobe seekRevision/telemetryAt e reancora de verdade.
+      sampleKey =
+        if (v.telemetryAtMs > 0L) "${v.telemetryAtMs}|${v.seekRevision}" else "",
     )
-    needsTickState.value =
-      t.isRunning || t.displayMode == "clock" ||
-        tl.phase == "running" || tl.phase == "media" ||
-        ((v.playing || v.desiredPlaying) && mediaOnAir(s))
-    advanceTick(nowMs, force = true)
   }
 
   /**
@@ -146,10 +224,14 @@ class LiveClock {
     else segmentAnchor.extraSeconds(segmentElapsedSeconds, now)
   }
 
-  /** Posição da mídia interpolada entre telemetrias, sem voltar. */
-  fun mediaPositionSeconds(serverSeconds: Double): Double {
+  /**
+   * Posição da mídia interpolada entre telemetrias, sem voltar.
+   * Âncora de OUTRA sessão (troca de mídia ainda sem reconciliar)
+   * nunca vaza: vale a posição do servidor da sessão pedida.
+   */
+  fun mediaPositionSeconds(sessionId: String, serverSeconds: Double): Double {
     val now = nowForRead()
-    return if (mediaAnchor.key.isEmpty()) serverSeconds
+    return if (mediaAnchor.key.isEmpty() || mediaAnchor.key != sessionId) serverSeconds
     else mediaAnchor.valueMs(now) / 1000.0
   }
 }

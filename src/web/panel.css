@@ -5773,7 +5773,7 @@ body[data-media-fullscreen="true"] #priorityHud .priority-live-indicator { displ
    script) by the mobile density, so every rem in the panel AND in dialogs
    scales. Palette untouched; hover veil/focus ring come from the kit. */
 :root {
-    --mp-font-scale: 1;
+    --mp-font-scale: 1.125;
     --mp-density: 1;
     font-size: calc(100% * var(--mp-font-scale) * var(--mp-density));
 }

@@ -83,6 +83,7 @@ import com.example.core.partIsStudyActive
 import com.example.core.resourceForPart
 import com.example.network.RemoteResponse
 import com.example.ui.OperatePoster
+import com.example.ui.shell.glassAlpha
 import com.example.ui.shell.glassBorder
 import com.example.ui.shell.glassSurfaceColor
 import com.example.ui.str
@@ -312,7 +313,7 @@ internal fun PartsTab(
         ) {
           val idx = programAll.indexOf(selected)
           AnimatedVisibility(visible = !isTablet && canUndo, enter = fadeIn(), exit = fadeOut()) {
-            val undoBg = MaterialTheme.colorScheme.primaryContainer
+            val undoBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = glassAlpha(reduceTransparency))
             FilledTonalIconButton(
               onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -339,10 +340,19 @@ internal fun PartsTab(
             },
             enabled = idx > 0,
             colors = ButtonDefaults.outlinedButtonColors(
-              containerColor = glassSurfaceColor(reduceTransparency)
+              containerColor = glassSurfaceColor(reduceTransparency),
+              // Desabilitado legível sobre a lista (padrão M3 some
+              // a 38% sobre glass): container glass + texto AA.
+              disabledContainerColor = glassSurfaceColor(reduceTransparency),
+              disabledContentColor =
+                ensureContrast(
+                  MaterialTheme.colorScheme.onSurfaceVariant,
+                  MaterialTheme.colorScheme.surface,
+                  4.5f,
+                ),
             ),
             shape = RoundedCornerShape(PanelRadius.button),
-            modifier = Modifier.heightIn(min = 48.dp).testTag("parts_prev_button"),
+            modifier = Modifier.heightIn(min = 58.dp).testTag("parts_prev_button"),
           ) { Text(context.str(R.string.parts_previous)) }
           Button(
             onClick = {
@@ -357,8 +367,12 @@ internal fun PartsTab(
                 )
               }
             },
+            colors = ButtonDefaults.buttonColors(
+              containerColor = MaterialTheme.colorScheme.primary.copy(alpha = glassAlpha(reduceTransparency)),
+              contentColor = bestOnColor(MaterialTheme.colorScheme.primary),
+            ),
             shape = RoundedCornerShape(PanelRadius.button),
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("parts_show_button"),
+            modifier = Modifier.weight(1f).heightIn(min = 58.dp).testTag("parts_show_button"),
           ) {
             Text(
               when {
@@ -377,10 +391,19 @@ internal fun PartsTab(
             },
             enabled = idx in 0 until programAll.lastIndex,
             colors = ButtonDefaults.outlinedButtonColors(
-              containerColor = glassSurfaceColor(reduceTransparency)
+              containerColor = glassSurfaceColor(reduceTransparency),
+              // Desabilitado legível sobre a lista (padrão M3 some
+              // a 38% sobre glass): container glass + texto AA.
+              disabledContainerColor = glassSurfaceColor(reduceTransparency),
+              disabledContentColor =
+                ensureContrast(
+                  MaterialTheme.colorScheme.onSurfaceVariant,
+                  MaterialTheme.colorScheme.surface,
+                  4.5f,
+                ),
             ),
             shape = RoundedCornerShape(PanelRadius.button),
-            modifier = Modifier.heightIn(min = 48.dp).testTag("parts_next_button"),
+            modifier = Modifier.heightIn(min = 58.dp).testTag("parts_next_button"),
           ) { Text(context.str(R.string.parts_next)) }
         }
     }
@@ -467,9 +490,9 @@ internal fun PartsTab(
             }
           }
           Box(
-            Modifier.align(if (isLandscape && !isTablet) Alignment.BottomEnd else Alignment.BottomCenter)
-              .then(if (isLandscape && !isTablet) Modifier.padding(end = 12.dp, bottom = 12.dp) else Modifier.fillMaxWidth().padding(bottom = bottomPadding + 8.dp))
-          ) { partsActionBar() }
+            Modifier.align(Alignment.BottomCenter)
+              .fillMaxWidth().padding(bottom = 12.dp)
+          ) { FloatingActionBarEntrance { partsActionBar() } }
         }
       }
     } else {
@@ -478,7 +501,7 @@ internal fun PartsTab(
         Box(
           Modifier.align(if (isLandscape && !isTablet) Alignment.BottomEnd else Alignment.BottomCenter)
             .then(if (isLandscape && !isTablet) Modifier.padding(end = 12.dp, bottom = 12.dp) else Modifier.fillMaxWidth().padding(bottom = bottomPadding + 8.dp))
-        ) { partsActionBar() }
+        ) { FloatingActionBarEntrance { partsActionBar() } }
       }
     }
   }

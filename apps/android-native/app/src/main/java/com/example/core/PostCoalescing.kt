@@ -1,5 +1,6 @@
 package com.example.core
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -69,36 +70,63 @@ object PostCoalescing {
     }
 
   /**
-   * Impressão do estado sem campos voláteis de tick (revision, elapsed/
-   * remaining do timer rodando, elapsed da timeline rodando, posição do
-   * vídeo). Igual = nada mudou além do relógio, que o LiveClock já
-   * interpola — não recompõe a tela. Mudança de status (parar o
-   * cronômetro no painel) NÃO é volátil: entra na impressão.
+   * Impressão do estado sem campos voláteis de tick (revision/serverNow,
+   * elapsed/remaining do timer rodando, elapsed da timeline rodando,
+   * posição/telemetryAt do vídeo tocando). Igual = nada mudou além do
+   * relógio, que o LiveClock já interpola — não parseia nem recompõe.
+   * Mudança de status (parar o cronômetro no painel) NÃO é volátil.
+   * Hash FNV-1a caminhando o JSON, sem copiar/serializar o state
+   * inteiro a cada tick (antes JSONObject(json.toString()) na main).
    */
   fun volatileFingerprint(json: JSONObject): String {
-    val copy = JSONObject(json.toString())
-    copy.remove("revision")
-    copy.optJSONObject("timer")?.let { t ->
-      if (t.optString("status") == "running") {
-        t.remove("elapsedSeconds")
-        t.remove("elapsedMillis")
-        t.remove("remainingSeconds")
+    var hash = -3750763034362895579L // FNV-1a 64 offset basis
+    fun mix(text: String) {
+      for (c in text) {
+        hash = hash xor c.code.toLong()
+        hash *= 1099511628211L
+      }
+      hash = hash xor 0xFFL
+      hash *= 1099511628211L
+    }
+    fun walk(value: Any?, path: String) {
+      when (value) {
+        null, JSONObject.NULL -> mix("null")
+        is JSONObject -> {
+          val timerRunning =
+            path == "timer" && value.optString("status") == "running"
+          val timelineRunning =
+            (path == "operation.timeline" || path == "timeline") &&
+              value.optString("phase") in setOf("running", "media")
+          val videoPlaying =
+            path == "overlay.video" &&
+              (value.optBoolean("playing") || value.optBoolean("desiredPlaying"))
+          mix("{")
+          val keys = value.keys().asSequence().sorted().toList()
+          for (key in keys) {
+            val volatile =
+              (path.isEmpty() && (key == "revision" || key == "serverNow")) ||
+                (timerRunning &&
+                  key in setOf("elapsedSeconds", "elapsedMillis", "remainingSeconds")) ||
+                (timelineRunning && key in setOf("elapsedSeconds", "segmentElapsedSeconds")) ||
+                // Seek com vídeo pausado não é tick: posição entra;
+                // tocando, a âncora reconcilia a deriva.
+                (videoPlaying && key in setOf("currentTime", "telemetryAt"))
+            if (volatile) continue
+            mix(key)
+            walk(value.opt(key), if (path.isEmpty()) key else "$path.$key")
+          }
+          mix("}")
+        }
+        is JSONArray -> {
+          mix("[")
+          for (i in 0 until value.length()) walk(value.opt(i), path)
+          mix("]")
+        }
+        else -> mix(value.toString())
       }
     }
-    val tl = copy.optJSONObject("operation")?.optJSONObject("timeline")
-      ?: copy.optJSONObject("timeline")
-    tl?.let {
-      if (it.optString("phase") in setOf("running", "media")) {
-        it.remove("elapsedSeconds")
-        it.remove("segmentElapsedSeconds")
-      }
-    }
-    // Seek com vídeo pausado não é tick: posição entra na impressão
-    // p/ a tela atualizar; tocando, a âncora reconcilia a deriva.
-    copy.optJSONObject("overlay")?.optJSONObject("video")?.let { v ->
-      if (v.optBoolean("playing") || v.optBoolean("desiredPlaying")) v.remove("currentTime")
-    }
-    return copy.toString()
+    walk(json, "")
+    return hash.toString(16)
   }
 }
 

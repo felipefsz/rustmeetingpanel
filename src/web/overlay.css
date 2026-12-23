@@ -24,7 +24,8 @@
     /* JS (applyAutoResolution) sets these as plain numbers on body: a calc()
        declared here would resolve against :root and ignore body overrides. */
     --resolution-scale: 1;
-    --user-type-scale: 1;
+    --user-type-scale: 1.15;
+    --cover-type-scale: 0.94;
     --type-scale: 1;
     --motion-ease: cubic-bezier(0.22, 0.72, 0.28, 1);
     --motion-ease-exit: cubic-bezier(0.55, 0, 0.75, 0.25);
@@ -72,11 +73,16 @@ body {
 
 /* The TV presets privilege distant legibility while preserving the printed hierarchy. */
 /* Relative to "normal" (= the tuned 1080p size, unchanged). */
-body[data-overlay-scale="xsmall"] { --user-type-scale: 0.72; }
-body[data-overlay-scale="small"] { --user-type-scale: 0.84; }
-body[data-overlay-scale="normal"] { --user-type-scale: 1; }
-body[data-overlay-scale="large"] { --user-type-scale: 1.15; }
-body[data-overlay-scale="xlarge"] { --user-type-scale: 1.32; }
+/* Bloco 19: presets deslocados um degrau (migração v9->v10 preserva
+   o tamanho absoluto salvo do texto geral); capa/texto do ano têm
+   escala própria MENOR de propósito — inclusive p/ quem migrou
+   (normal antigo vira small e a capa encolhe vs. antes): o normal
+   antigo era grande demais p/ a hierarquia editorial da capa. */
+body[data-overlay-scale="xsmall"] { --user-type-scale: 0.84; --cover-type-scale: 0.7; }
+body[data-overlay-scale="small"] { --user-type-scale: 1; --cover-type-scale: 0.82; }
+body[data-overlay-scale="normal"] { --user-type-scale: 1.15; --cover-type-scale: 0.94; }
+body[data-overlay-scale="large"] { --user-type-scale: 1.32; --cover-type-scale: 1.08; }
+body[data-overlay-scale="xlarge"] { --user-type-scale: 1.48; --cover-type-scale: 1.22; }
 
 body[data-online-fonts="true"] {
     --sans: "JWNotoSans", "Segoe UI", Arial, sans-serif;
@@ -1503,18 +1509,18 @@ body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:n
     }
     .cover-scene .cover-output-frame .cover-label,
     .cover-scene .cover-output-frame .cover-publication {
-        font-size: calc(clamp(22px, 3.4vw, 38px) * var(--user-type-scale));
+        font-size: calc(clamp(22px, 3.4vw, 38px) * var(--cover-type-scale, 0.94));
     }
     .cover-scene .cover-output-frame .cover-copy h1 {
         max-width: none;
         margin: 2.2vh 0 3vh;
-        font-size: calc(clamp(42px, 8.6vw, 104px) * var(--user-type-scale));
+        font-size: calc(clamp(42px, 8.6vw, 104px) * var(--cover-type-scale, 0.94));
     }
     .cover-scene .cover-output-frame .cover-reading > p {
-        font-size: calc(clamp(20px, 3.2vw, 36px) * var(--user-type-scale));
+        font-size: calc(clamp(20px, 3.2vw, 36px) * var(--cover-type-scale, 0.94));
     }
     .cover-scene .cover-output-frame .cover-reading > strong {
-        font-size: calc(clamp(34px, 6.4vw, 72px) * var(--user-type-scale));
+        font-size: calc(clamp(34px, 6.4vw, 72px) * var(--cover-type-scale, 0.94));
     }
     .cover-scene .cover-output-frame .cover-rule {
         width: clamp(64px, 10.73vw, 206px);

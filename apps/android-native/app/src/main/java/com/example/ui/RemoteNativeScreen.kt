@@ -14,6 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -156,6 +158,9 @@ import com.example.ui.theme.bestOnColor
 import com.example.ui.update.UpdateBanner
 import com.example.update.UpdateUiState
 import com.example.ui.theme.ensureContrast
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
@@ -203,7 +208,6 @@ fun RemoteNativeScreen(
   val api = remember(host) { RemoteApi() }
   val scope = rememberCoroutineScope()
   var state by remember(host) { mutableStateOf(previewState) }
-  var lastStateJson by remember(host) { mutableStateOf<JSONObject?>(null) }
   var lastFingerprint by remember(host) { mutableStateOf<String?>(null) }
   var session by
     remember(host) {
@@ -223,6 +227,8 @@ fun RemoteNativeScreen(
   var pendingPosts by remember { mutableIntStateOf(0) }
   var undoPrev by remember { mutableStateOf<OverlaySnapshot?>(null) }
   var undoRevision by remember { mutableIntStateOf(0) }
+  // Nome da ação reversível p/ a bolha No ar dizer o que desfaz.
+  var undoLabel by remember { mutableStateOf("") }
   fun showNotice(msg: String?) {
     if (msg != null) {
       lastNotice = msg
@@ -326,6 +332,7 @@ fun RemoteNativeScreen(
   // Relógio vivo ÚNICO (declarado cedo: o SSE reconcilia mesmo quando
   // só o tick mudou e a tela não recompõe).
   val liveClock = remember(host) { LiveClock() }
+  val lifecycleOwner = LocalLifecycleOwner.current
 
   // Revalidação de sessão/papel: entrada, reconexão, a cada 60 s e após 401/403.
   val sessionMutex = remember { Mutex() }
@@ -395,6 +402,7 @@ fun RemoteNativeScreen(
     }
     if (okMsg != null && path in setOf("/api/action", "/api/speaker")) {
       undoPrev = prev
+      undoLabel = okMsg
       undoRevision++
     }
     val key = PostCoalescing.coalesceKey(path, body)
@@ -532,66 +540,175 @@ fun RemoteNativeScreen(
     }
   }
 
+  /**
+   * Ingere um state do servidor (SSE ou revalidação periódica):
+   * tick (fingerprint igual) só reconcilia os relógios dos campos
+   * crus; mudança real parseia fora da main e troca o state.
+   * Revisão menor que a já vista nunca regride (corrida SSE×fetch).
+   * Deriva corrige sem pular: âncoras têm tolerância/amostra e o
+   * vídeo corrige na velocidade (seek só > 1,5 s).
+   */
+  // Serializa SSE x ressync periódico x telemetria: sem isto os
+  // parses (Dispatchers.Default) podiam pousar fora de ordem e um
+  // state velho sobrescrevia o novo / fingerprint.
+  val ingestMutex = remember { Mutex() }
+
+  suspend fun ingestStateJsonLocked(json: JSONObject, receiptWallMs: Long) {
+    liveClock.observeServerNow(json.optLong("serverNow", 0L), receiptWallMs)
+    val revision = json.optLong("revision", 0L)
+    // Revisão menor que a já aplicada nunca regride; 0 (servidor
+    // antigo sem revisão) só entra antes da 1ª revisão de verdade.
+    if (revision < lastSseRevision) return
+    if (revision > lastSseRevision) {
+      lastSseRevision = revision
+      val cleared = synchronized(pendingAcks) { pendingAcks.onSseRevision(revision) }
+      if (cleared > 0) pendingPosts = (pendingPosts - cleared).coerceAtLeast(0)
+    }
+    val fingerprint =
+      withContext(Dispatchers.Default) { PostCoalescing.volatileFingerprint(json) }
+    if (fingerprint == lastFingerprint && state != null) {
+      val tlJson =
+        json.optJSONObject("operation")?.optJSONObject("timeline") ?: JSONObject()
+      val tickVideo =
+        RemoteState.parseVideo(
+          json.optJSONObject("overlay")?.optJSONObject("video") ?: JSONObject()
+        )
+      liveClock.reconcileTick(
+        timer = RemoteState.parseTimer(json.optJSONObject("timer") ?: JSONObject()),
+        segmentKey =
+          "${tlJson.optString("sessionId")}|${tlJson.optString("activeItemId")}" +
+            "|${tlJson.optString("phase")}",
+        segmentElapsedSeconds = tlJson.optInt("segmentElapsedSeconds"),
+        segmentRunning =
+          tlJson.optString("phase") == "running" || tlJson.optString("phase") == "media",
+        video = tickVideo,
+        mediaRunning =
+          (tickVideo.playing || tickVideo.desiredPlaying) &&
+            state?.let { mediaOnAir(it) } == true,
+        serverNowMs = json.optLong("serverNow", 0L),
+      )
+      return
+    }
+    val parsed = withContext(Dispatchers.Default) { RemoteState.parse(json) }
+    // Mesma revisão + fingerprint diferente APLICA (antes o state
+    // era descartado mas o fingerprint gravado: mudança perdida
+    // p/ sempre). Fingerprint só grava depois de aplicar.
+    state = parsed
+    lastFingerprint = fingerprint
+  }
+
+  suspend fun ingestStateJson(json: JSONObject, receiptWallMs: Long) {
+    ingestMutex.withLock { ingestStateJsonLocked(json, receiptWallMs) }
+  }
+
+  // SSE + revalidação de sessão só com a tela em STARTED: em segundo
+  // plano não gasta rede/CPU/bateria; ao voltar, reconecta e o state
+  // fresco reconcilia tudo (relógios pela âncora, sem salto).
   LaunchedEffect(host, pairing, error) {
     if (previewState != null || pairing || error != null) return@LaunchedEffect
-    launch {
-      while (true) {
-        revalidateSession()
-        delay(60_000)
-      }
-    }
-    // Conflate: coletor lento (parse) descarta estados intermediários,
-    // só o mais novo importa — fila de SSE era lag acumulado.
-    api.events(host).conflate().collect { json ->
-      val sseRevision = json.optLong("revision", 0L)
-      if (sseRevision > lastSseRevision) {
-        lastSseRevision = sseRevision
-        val cleared = synchronized(pendingAcks) { pendingAcks.onSseRevision(sseRevision) }
-        if (cleared > 0) {
-          pendingPosts = (pendingPosts - cleared).coerceAtLeast(0)
+    lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      launch {
+        while (true) {
+          revalidateSession()
+          delay(60_000)
         }
       }
-      if (json.optString("_event") == "video") {
-        // Telemetria: só copia os campos do vídeo (antes mutava o JSON
-        // e reparseava o state INTEIRO na main a cada telemetria).
-        val cur = state
-        val tel = json.optJSONObject("video")
-        if (cur != null && tel != null) {
-          val v = cur.overlay.video
-          if (tel.optString("sessionId").let { it.isEmpty() || it == v.sessionId }) {
-            val updated =
-              v.copy(
-                playing = if (tel.has("playing")) tel.optBoolean("playing") else v.playing,
-                currentTimeSeconds =
-                  if (tel.has("currentTime")) tel.optDouble("currentTime") else v.currentTimeSeconds,
-                durationSeconds =
-                  if (tel.has("duration")) tel.optDouble("duration") else v.durationSeconds,
-                volume = if (tel.has("volume")) tel.optInt("volume") else v.volume,
-                status = tel.optString("status", v.status),
-              )
-            if (updated != v) state = cur.copy(overlay = cur.overlay.copy(video = updated))
+      // Revalidação periódica (30 s): confere se o app está igual ao
+      // servidor mesmo com SSE vivo (evento perdido/conflate/stream
+      // silencioso) e ressincroniza estado/offset. Com POST pendente
+      // só observa o offset — não desfaz o otimista nem pula relógio;
+      // a próxima rodada (ou o SSE do ack) converge.
+      launch {
+        while (true) {
+          delay(30_000)
+          val json = runCatching { api.fetchState(host) }.getOrNull() ?: continue
+          val receiptWallMs = System.currentTimeMillis()
+          if (pendingPosts > 0) {
+            liveClock.observeServerNow(json.optLong("serverNow", 0L), receiptWallMs)
+          } else {
+            ingestStateJson(json, receiptWallMs)
           }
         }
-        return@collect
       }
-      lastStateJson = json
-      // Tick de 1 s do timer/timeline/mídia: só o relógio anda (o
-      // LiveClock interpola) — não parseia nem recompõe a tela toda.
-      // Parar o cronômetro muda o status, entra no fingerprint e passa.
-      val fingerprint =
-        withContext(Dispatchers.Default) { PostCoalescing.volatileFingerprint(json) }
-      // Parse fora da main. Tick (fingerprint igual) não troca o
-      // state (sem recompor a tela), mas a âncora reconcilia com o
-      // estado FRESCO: reconciliar com o state velho fazia o relógio
-      // voltar ~2 s a cada tick (serrote) e seek/adjust rodando
-      // nunca corrigia a deriva.
-      val parsed = withContext(Dispatchers.Default) { RemoteState.parse(json) }
-      if (fingerprint == lastFingerprint && state != null) {
-        liveClock.reconcile(parsed)
-        return@collect
+      // Conflate: coletor lento (parse) descarta estados intermediários,
+      // só o mais novo importa — fila de SSE era lag acumulado.
+      api.events(host).conflate().collect { json ->
+        // Offset do servidor observado na RECEPÇÃO, antes de
+        // fingerprint/parse (era depois do render: 1–2 s de atraso).
+        val receiptWallMs = System.currentTimeMillis()
+        if (json.optString("_event") == "video") {
+          // Mesmo Mutex do ingest: telemetria não pousa no meio de
+          // um parse de state (nem o state velho por cima dela).
+          ingestMutex.withLock {
+          liveClock.observeServerNow(json.optLong("serverNow", 0L), receiptWallMs)
+          val sseRevision = json.optLong("revision", 0L)
+          if (sseRevision in 1 until lastSseRevision) return@withLock
+          if (sseRevision > lastSseRevision) {
+            lastSseRevision = sseRevision
+            val cleared = synchronized(pendingAcks) { pendingAcks.onSseRevision(sseRevision) }
+            if (cleared > 0) {
+              pendingPosts = (pendingPosts - cleared).coerceAtLeast(0)
+            }
+          }
+          // Telemetria: copia os campos do vídeo (incl. âncora
+          // telemetryAt/seekRevision) sem reparsear o state inteiro.
+          val cur = state
+          val tel = json.optJSONObject("video")
+          if (cur != null && tel != null) {
+            val v = cur.overlay.video
+            if (tel.optString("sessionId").let { it.isEmpty() || it == v.sessionId }) {
+              val updated =
+                v.copy(
+                  playing = if (tel.has("playing")) tel.optBoolean("playing") else v.playing,
+                  desiredPlaying =
+                    if (tel.has("desiredPlaying")) tel.optBoolean("desiredPlaying")
+                    else v.desiredPlaying,
+                  currentTimeSeconds =
+                    if (tel.has("currentTime")) tel.optDouble("currentTime")
+                    else v.currentTimeSeconds,
+                  durationSeconds =
+                    if (tel.has("duration")) tel.optDouble("duration") else v.durationSeconds,
+                  volume = if (tel.has("volume")) tel.optInt("volume") else v.volume,
+                  status = tel.optString("status", v.status),
+                  showTitle =
+                    if (tel.has("showTitle")) tel.optBoolean("showTitle") else v.showTitle,
+                  poster = if (tel.has("poster")) tel.optString("poster") else v.poster,
+                  telemetryAtMs =
+                    if (tel.has("telemetryAt")) tel.optLong("telemetryAt") else v.telemetryAtMs,
+                  seekRevision =
+                    if (tel.has("seekRevision")) tel.optLong("seekRevision") else v.seekRevision,
+                )
+              // Âncora reconcilia SEMPRE (posição/telemetryAt novos);
+              // o state só troca se campo VISÍVEL mudou — telemetria
+              // de posição não recompõe a tela (o LiveClock interpola).
+              // seekRevision conta como visível: é o sinal de que
+              // o seek pousou e libera o seekHold dos sliders.
+              val visibleChanged =
+                updated.copy(
+                  currentTimeSeconds = v.currentTimeSeconds,
+                  telemetryAtMs = v.telemetryAtMs,
+                ) != v
+              if (visibleChanged) {
+                state = cur.copy(overlay = cur.overlay.copy(video = updated))
+              }
+              liveClock.reconcileTelemetry(
+                video = updated,
+                mediaRunning =
+                  (updated.playing || updated.desiredPlaying) &&
+                    cur.overlay.visible &&
+                    (cur.overlay.mode == "video" || cur.overlay.mode == "image") &&
+                    updated.url.isNotBlank() && updated.sessionId.isNotBlank() &&
+                    updated.status !in setOf("idle", "ended", "error"),
+                serverNowMs = json.optLong("serverNow", 0L),
+                receiptWallMs = receiptWallMs,
+              )
+            }
+          }
+          }
+          return@collect
+        }
+        ingestStateJson(json, receiptWallMs)
       }
-      lastFingerprint = fingerprint
-      if (parsed.revision != state?.revision || state == null) state = parsed
     }
   }
 
@@ -625,7 +742,9 @@ fun RemoteNativeScreen(
 
   LaunchedEffect(host, session, pairing) {
     if (previewState != null || pairing || session == null) return@LaunchedEffect
-    api.fetchJson(host, "/api/calendar").onSuccess { calendarJson = it }
+    lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      api.fetchJson(host, "/api/calendar").onSuccess { calendarJson = it }
+    }
   }
 
   // Temporizador programado: dispara para zerar no horário da reunião.
@@ -664,9 +783,12 @@ fun RemoteNativeScreen(
   val tickWanted = liveClock.needsTickState.value
   LaunchedEffect(tickWanted) {
     if (previewState == null && tickWanted) {
-      while (true) {
-        delay(200)
-        liveClock.advanceTick(SystemClock.elapsedRealtime())
+      // Tick de exibição só em STARTED (fundo não recompõe nada).
+      lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+        while (true) {
+          delay(200)
+          liveClock.advanceTick(SystemClock.elapsedRealtime())
+        }
       }
     }
   }
@@ -813,6 +935,7 @@ fun RemoteNativeScreen(
           )
         )
       ) {
+        val shellMaxWidth = maxWidth
         val isTablet = maxWidth >= 600.dp && maxHeight >= 480.dp
         // Bloco 18: celular deitado usa rail à esquerda (libera o
         // rodapé p/ No ar no canto esquerdo e Exibir no direito).
@@ -1109,6 +1232,7 @@ fun RemoteNativeScreen(
                           topPadding = topInset,
                           canUndo = undoPrev != null && canOperate,
                           onUndo = ::performUndo,
+                          reduceTransparency = reduceTransparency,
                           post = ::post,
                           operatePost = ::operatePost,
                           onNotice = ::showNotice,
@@ -1229,16 +1353,67 @@ fun RemoteNativeScreen(
             // Barras flutuantes SOBRE o conteúdo (glass de verdade).
             Column(
               Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                // No ar/miniplayer/nav sempre acima do conteúdo e das
+                // barras de ação das guias (Exibir etc.).
+                .zIndex(3f)
+                .animateContentSize(tween(STANDARD, easing = Ease))
                 .onSizeChanged { barsMeasuredPx = it.height }
                 .testTag("floating_bars_column")
             ) {
             if (showNoAir && currentState != null) {
+              // Tablet em Mídias/Partes: detalhe à direita (Mídias
+              // 400 dp, Partes 380 dp) e Exibir na mesma linha do
+              // No ar. Fórmula por guia: largura - rail 92 - respiros
+              // 36 - painel. Piso adaptativo baixo (112): o piso de
+              // 220 cobria o Exibir em tablet estreito (~700 dp) e
+              // roubava o toque; abaixo de 160 dp úteis a barra sobe
+              // p/ cima da linha do Exibir em vez de cobri-lo.
+              val detailPaneWidth =
+                when {
+                  isTablet && tab == NativeTab.MEDIA -> 400.dp
+                  isTablet && tab == NativeTab.PARTS -> 380.dp
+                  else -> null
+                }
+              val noAirAvail =
+                detailPaneWidth?.let { shellMaxWidth - 128.dp - it }
+              val noAirLifted = noAirAvail != null && noAirAvail < 160.dp
+              val noAirMaxTarget =
+                when {
+                  isLandscape && !isTablet -> 320.dp
+                  noAirAvail != null ->
+                    if (noAirLifted) 320.dp
+                    else noAirAvail.coerceIn(112.dp, 420.dp)
+                  useRail -> 420.dp
+                  else -> 560.dp
+                }
+              val noAirMaxWidth by animateDpAsState(
+                noAirMaxTarget,
+                tween(STANDARD, easing = Ease),
+                label = "noAirMaxWidth",
+              )
               val barModifier =
                 Modifier
                   .padding(horizontal = 12.dp)
-                  .padding(top = 6.dp, bottom = if (useRail) 12.dp else 2.dp)
-                  .then(if (useRail) Modifier.navigationBarsPadding() else Modifier)
-                  .widthIn(max = if (isLandscape && !isTablet) 320.dp else if (useRail) 420.dp else 560.dp)
+                  // Mesma linha do Exibir: bottom 12 igual ao da barra
+                  // de ação (sem navigationBarsPadding extra só aqui,
+                  // que desalinhava as alturas); levantada, fica
+                  // acima da linha do Exibir (58 + respiro).
+                  .padding(
+                    top = 6.dp,
+                    bottom = when {
+                      noAirLifted -> 82.dp
+                      useRail -> 12.dp
+                      else -> 2.dp
+                    },
+                  )
+                  .then(
+                    if (useRail && detailPaneWidth == null) {
+                      Modifier.navigationBarsPadding()
+                    } else {
+                      Modifier
+                    }
+                  )
+                  .widthIn(max = noAirMaxWidth)
                   .align(if (useRail) Alignment.Start else Alignment.CenterHorizontally)
               val togglePause = {
                 if (mediaOnAir(currentState)) {
@@ -1267,29 +1442,61 @@ fun RemoteNativeScreen(
                   post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
                 }
               }
-              if (showMiniPlayer) {
-                MiniPlayerBar(
-                  s = currentState,
-                  host = host,
-                  canOperate = canOperate,
-                  clock = liveClock,
-                  reduceTransparency = reduceTransparency,
-                  onTogglePause = togglePause,
-                  onHideLive = hideLive,
-                  modifier = barModifier,
-                )
-              } else {
-                PersistentNoAirBar(
-                  state = currentState,
-                  canOperate = canOperate,
-                  clock = liveClock,
-                  canUndo = undoPrev != null,
-                  reduceTransparency = reduceTransparency,
-                  onTogglePause = togglePause,
-                  onHideLive = hideLive,
-                  onUndo = ::performUndo,
-                  modifier = barModifier,
-                )
+              // Troca MiniPlayer <-> No ar com fade + slide curto
+              // (150 ms, Ease, sem bounce), sem remontar o resto.
+              AnimatedContent(
+                targetState = showMiniPlayer,
+                transitionSpec = {
+                  (fadeIn(tween(QUICK, easing = Ease)) +
+                    slideInVertically(tween(QUICK, easing = Ease)) { it / 4 })
+                    .togetherWith(
+                      fadeOut(tween(QUICK, easing = Ease)) +
+                        slideOutVertically(tween(QUICK, easing = Ease)) { it / 4 }
+                    )
+                },
+                label = "miniPlayerNoAir",
+                modifier = Modifier.align(
+                  if (useRail) Alignment.Start else Alignment.CenterHorizontally
+                ),
+              ) { mini ->
+                if (mini) {
+                  MiniPlayerBar(
+                    s = currentState,
+                    host = host,
+                    canOperate = canOperate,
+                    clock = liveClock,
+                    reduceTransparency = reduceTransparency,
+                    onTogglePause = togglePause,
+                    onHideLive = hideLive,
+                    onSeek = { positionSeconds ->
+                      post(
+                        "/api/video",
+                        JSONObject().putAll(
+                          "action" to "seek",
+                          "position" to positionSeconds,
+                          "sessionId" to currentState.overlay.video.sessionId,
+                        ),
+                        null,
+                      )
+                    },
+                    post = ::post,
+                    modifier = barModifier,
+                  )
+                } else {
+                  PersistentNoAirBar(
+                    state = currentState,
+                    canOperate = canOperate,
+                    clock = liveClock,
+                    canUndo = undoPrev != null,
+                    reduceTransparency = reduceTransparency,
+                    onTogglePause = togglePause,
+                    onHideLive = hideLive,
+                    onUndo = ::performUndo,
+                    modifier = barModifier,
+                    undoKey = undoRevision,
+                    undoLabel = undoLabel,
+                  )
+                }
               }
             }
 
@@ -1756,7 +1963,9 @@ private fun applyLocalPreviewAction(
                 mediaType = mType,
                 playing = !isImg,
                 desiredPlaying = !isImg,
-                showTitle = false,
+                // Título atômico (igual servidor): imagem já nasce
+                // com título na 1ª exibição, sem esperar o SSE.
+                showTitle = isImg && body.optBoolean("showTitle", false),
                 currentTimeSeconds = 0.0,
                 durationSeconds = body.optDouble("duration", 0.0),
                 sectionKey = body.optString("sectionKey", "media"),

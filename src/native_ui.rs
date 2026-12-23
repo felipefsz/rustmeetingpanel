@@ -1181,6 +1181,7 @@ mod ui {
                 // logo/nome/captions esmaecem juntos.
                 Rectangle {
                     height: 40px;
+                    vertical-stretch: 0;
                     background: root.paper;
                     animate background { duration: 240ms; easing: ease-out; }
                     HorizontalLayout {
@@ -1255,6 +1256,17 @@ mod ui {
                 // para arrastar e dar clique duplo; o botão Repetir,
                 // por cima, segue clicável.
                 Rectangle {
+                    // Altura presa ao conteúdo (bloco 19): sem isto,
+                    // ao reiniciar o servidor o conteúdo encolhe
+                    // (meet-loaded=false etc.) e a distribuição de
+                    // sobra do VerticalLayout esticava o hero até
+                    // metade da janela. Teto p/ status longo (erro/
+                    // handoff) não empurrar a tela; clip corta o
+                    // excedente em vez de crescer. Teto escala com
+                    // a fonte (260 * fs): fonte grande não corta.
+                    vertical-stretch: 0;
+                    height: min(hero-content.preferred-height, 260px * root.fs);
+                    clip: true;
                     background: root.paper;
                     animate background { duration: 240ms; easing: ease-out; }
                     WindowMoveArea {
@@ -1262,7 +1274,7 @@ mod ui {
                             double-clicked => { root.win-toggle-maximize(); }
                         }
                     }
-                    VerticalLayout {
+                    hero-content := VerticalLayout {
                         padding-left: 14px;
                         padding-right: 14px;
                         padding-top: 2px;
@@ -1348,11 +1360,24 @@ mod ui {
                         if root.busy: Rectangle {
                             height: 3px;
                             border-radius: 2px;
+                            clip: true;
                             background: root.dark ? #263e40 : #e7f0f1;
                             accessible-role: progress-indicator;
                             accessible-label: root.status-text;
+                            // Indeterminado de verdade (antes era uma
+                            // barra parada em 40%, cara de travado
+                            // justamente no restart).
+                            property <float> phase: 0;
+                            Timer {
+                                interval: 16ms;
+                                running: root.busy;
+                                triggered => {
+                                    parent.phase = parent.phase >= 1.4
+                                        ? 0 : parent.phase + 0.02;
+                                }
+                            }
                             Rectangle {
-                                x: 0px;
+                                x: parent.width * (parent.phase - 0.4);
                                 width: parent.width * 0.4;
                                 height: 3px;
                                 border-radius: 2px;
@@ -4721,13 +4746,20 @@ impl Worker {
         lang: &str,
     ) -> Result<Value, String> {
         let response =
-            native_client::request(self.port, method, path, body, timeout).map_err(|_| {
-                tr(
-                    lang,
-                    "Servidor não respondeu — tentando de novo…",
-                    "Server did not respond — trying again…",
-                )
-                .to_string()
+            native_client::request(self.port, method, path, body, timeout).map_err(|message| {
+                // Erro interno (requisição/resposta inválida, bloco
+                // 19) não é "servidor não respondeu": mascarar isso
+                // escondeu o check de update quebrado por semanas.
+                if message.starts_with("requisição interna") || message.starts_with("resposta") {
+                    message
+                } else {
+                    tr(
+                        lang,
+                        "Servidor não respondeu — tentando de novo…",
+                        "Server did not respond — trying again…",
+                    )
+                    .to_string()
+                }
             })?;
         if response.ok() {
             Ok(response.json)

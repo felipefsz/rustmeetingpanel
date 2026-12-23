@@ -729,6 +729,48 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         // folder first, then the resulting /cache URL is validated.
         let mut url = s(&body["url"]);
         let mut poster = s(&body["poster"]);
+        // Link JW Library/finder (lank=, bloco 19): resolve já no
+        // save e preenche pôster/título/duração vazios — antes o
+        // item salvo ficava sem miniatura até tocar (e mesmo assim
+        // só na sessão). A URL salva continua o finder (o play
+        // resolve de novo, com cache); falha de rede não bloqueia
+        // o save.
+        // Só resolve se algo está vazio (pôster/título/duração):
+        // item completo não paga a ida à rede a cada save/edição.
+        let needs_resolve = poster.is_empty()
+            || s(&body["title"]).trim().is_empty()
+            || body["duration"].as_f64().unwrap_or(0.0) <= 0.0;
+        let mut poster_from_resolve = false;
+        if needs_resolve && crate::refresh::parse_lank(&url).is_some() {
+            let client = reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(20))
+                .user_agent(concat!("MeetingPanel/", env!("CARGO_PKG_VERSION")))
+                .build()
+                .unwrap_or_default();
+            let lang = if snapshot["settings"]["sourceLanguage"] == "en" {
+                "E"
+            } else {
+                "T"
+            };
+            let quality = snapshot["settings"]["videoQuality"]
+                .as_str()
+                .unwrap_or("720p")
+                .to_string();
+            if let Some(resolved) =
+                crate::refresh::resolve_lank(&client, &url, lang, &quality).await
+            {
+                if poster.is_empty() && resolved.poster.starts_with("https://") {
+                    poster = resolved.poster;
+                    poster_from_resolve = true;
+                }
+                if s(&body["title"]).trim().is_empty() && !resolved.title.is_empty() {
+                    body["title"] = json!(resolved.title);
+                }
+                if body["duration"].as_f64().unwrap_or(0.0) <= 0.0 && resolved.duration > 0.0 {
+                    body["duration"] = json!(resolved.duration);
+                }
+            }
+        }
         if s(&body["type"]) == "image" && url.starts_with("https://") {
             match save_remote_image(&root, &snapshot, &url, "", 35).await {
                 Ok(local) => url = local,
@@ -738,7 +780,15 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
         if poster.starts_with("https://") {
             match save_remote_image(&root, &snapshot, &poster, "", 35).await {
                 Ok(local) => poster = local,
-                Err(message) => return error(&message),
+                // Pôster que veio do resolve JW é bônus: erro de
+                // download não aborta o save — fica o https (a
+                // lista exibe) em vez de perder o item inteiro.
+                // Pôster digitado pelo usuário segue erro claro.
+                Err(message) => {
+                    if !poster_from_resolve {
+                        return error(&message);
+                    }
+                }
             }
         }
         if !test_media_url(&root, &url) {
@@ -965,6 +1015,7 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                 let mut item = json!({
                     "id": id, "type": item_type, "source": source,
                     "title": s(&body_clone["title"]).trim(),
+                    "duration": body_clone["duration"].as_f64().unwrap_or(0.0).max(0.0),
                     "url": s(&body_clone["url"]), "poster": s(&body_clone["poster"]),
                     "sourceId": s(&body_clone["sourceId"]), "sortOrder": sort_order,
                     "sourceOrder": i(&body_clone["sourceOrder"]),
@@ -1015,6 +1066,12 @@ pub async fn media(State(app): State<Arc<AppState>>, raw: Bytes) -> Response {
                     }
                     if !s(&items[index]["meetingType"]).is_empty() {
                         item["meetingType"] = items[index]["meetingType"].clone();
+                    }
+                    // Editar sem duração no corpo não apaga a salva.
+                    if item["duration"].as_f64().unwrap_or(0.0) <= 0.0
+                        && items[index]["duration"].as_f64().unwrap_or(0.0) > 0.0
+                    {
+                        item["duration"] = items[index]["duration"].clone();
                     }
                     items[index] = item;
                 } else {

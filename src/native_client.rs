@@ -46,12 +46,25 @@ impl Response {
 }
 
 fn valid_path(path: &str) -> bool {
-    // Sem travessia, query nem fragmento: os caminhos internos são
-    // fixos (ids vão percent-encoded), então nada disso é legítimo.
+    // Sem travessia nem fragmento: os caminhos internos são fixos
+    // (ids vão percent-encoded). Query só a segura que as rotas
+    // internas usam (ex.: /api/update/check?force=1, bloco 19 —
+    // antes o '?' era proibido e o check morria antes do TCP):
+    // [A-Za-z0-9=&_-], sem '%', '/', '.', '?' repetido ou vazio.
+    let (path, query) = match path.split_once('?') {
+        Some((path, query)) => (path, Some(query)),
+        None => (path, None),
+    };
     path.starts_with("/api/")
         && !path.contains("..")
-        && !path.contains([' ', '\r', '\n', '\t', '?', '#', '\\'])
+        && !path.contains([' ', '\r', '\n', '\t', '#', '\\'])
         && path.bytes().all(|b| (0x21..0x7f).contains(&b))
+        && query.is_none_or(|query| {
+            !query.is_empty()
+                && query
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'=' | b'&' | b'_' | b'-'))
+        })
 }
 
 /// Percent-encode de um segmento de caminho (id do aparelho).
@@ -313,7 +326,24 @@ mod tests {
         .is_err());
         assert!(request(9, "PUT", "/api/x", None, Duration::from_millis(10)).is_err());
         assert_eq!(encode_segment("a/b c?d"), "a%2Fb%20c%3Fd");
-        for path in ["/api/../settings", "/api/x?y=1", "/api/x#frag", "/api/x\\y"] {
+        // Query segura é legítima (update check); o resto, não.
+        assert!(valid_path("/api/update/check?force=1"));
+        assert!(valid_path("/api/x?a=1&b-c_d=E2"));
+        assert!(valid_path("/api/settings"));
+        for path in [
+            "/api/x?",
+            "/api/x?a?b=1",
+            "/api/x?a b",
+            "/api/x?a%20b",
+            "/api/x?a/b",
+            "/api/x?a.b",
+            "/api/x?force=1#frag",
+            "/api/../x?force=1",
+            "/api/x?a=1\r\nInjected: 1",
+        ] {
+            assert!(!valid_path(path), "{path}");
+        }
+        for path in ["/api/../settings", "/api/x#frag", "/api/x\\y"] {
             assert!(
                 request(9, "GET", path, None, Duration::from_millis(10)).is_err(),
                 "{path}"

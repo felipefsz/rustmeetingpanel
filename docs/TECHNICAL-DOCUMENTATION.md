@@ -59,7 +59,7 @@ O servidor entrega `GET /api/state`. Todo campo abaixo tem um unico dono: o serv
 
 | Caminho | Tipo | Significado |
 | --- | --- | --- |
-| `version` | numero | Versao interna da estrutura persistida. A versao atual e `9`; nao e a versao publica do aplicativo. |
+| `version` | numero | Versao interna da estrutura persistida. A versao atual e `10`; nao e a versao publica do aplicativo. |
 | `revision` | numero | Incrementa a cada mudanca observavel. Os navegadores so redesenham quando ela muda. |
 | `meeting` | objeto | Semana selecionada, publicacao, programa e URL oficial. |
 | `meeting.publication.theme` | objeto | Paleta calculada da capa: `title` para titulos e `line` para tracos, alem de variantes de contraste. |
@@ -73,8 +73,8 @@ O servidor entrega `GET /api/state`. Todo campo abaixo tem um unico dono: o serv
 | `overlay.speakers` | lista de 4 objetos | Nome, descricao e preferencia de descricao de cada LT. |
 | `overlay.activeSpeakerIndices` | lista de numeros | Slots de LT no ar, de `0` a `3`. Sempre inicia vazio e so e preenchido por uma acao explicita. |
 | `timer` | objeto | Modo, duracao, tempo restante, tempo decorrido, status e retorno automatico a capa. |
-| `settings.panelScale` | texto | Escala do dock: `small`, `normal` ou `large`. |
-| `settings.overlayScale` | texto | Escala independente para o overlay: `small`, `normal` ou `large`. |
+| `settings.panelScale` | texto | Escala de fonte do painel (bloco 19, presets deslocados um degrau com migracao v9->v10 preservando o tamanho absoluto salvo): `xsmall` 0.90, `small` 1.0, `normal` 1.125, `large` 1.25, `xlarge` 1.375. |
+| `settings.overlayScale` | texto | Escala independente para o overlay (bloco 19, mesma migracao): `xsmall` 0.84, `small` 1.0, `normal` 1.15, `large` 1.32, `xlarge` 1.48; capa/texto do ano usam `--cover-type-scale` 0.70/0.82/0.94/1.08/1.22 nos mesmos presets. |
 | `settings.sectionOrder` | lista | Ordem persistida das secoes do dock. |
 | `settings.lowerThirdLayout` | texto | `split` distribui LT ativos igualmente; `manual` usa a posicao de cada slot. |
 | `settings.speakerPositions` | lista de 4 textos | Posicao manual de cada LT: `left`, `center` ou `right`. |
@@ -307,7 +307,8 @@ Cada `.speaker-card` recebe `data-active`, `data-position` e `data-has-descripti
 | `--month-soft`, `--month-muted` | Fundos suaves derivados da cor de titulo. |
 | `--treasures`, `--ministry`, `--life` | Cores semanticas das tres secoes do programa. |
 | `--paper`, `--surface`, `--line`, `--ink`, `--ink-soft` | Superficies e contraste neutro. |
-| `--type-scale` | Escala da tipografia do overlay, controlada por `overlayScale`. |
+| `--type-scale` | Escala da tipografia do overlay (`--resolution-scale` x `--user-type-scale` 0.84/1.0/1.15/1.32/1.48), controlada por `overlayScale`. |
+| `--cover-type-scale` | Escala propria da capa/texto do ano por `overlayScale`: 0.70/0.82/0.94/1.08/1.22 (xsmall/small/normal/large/xlarge). |
 | `body[data-panel-theme="dark"]` | Contraste escuro somente para o painel, com aliases dinamicos que preservam a paleta da apostila. |
 
 Classes de estado usam sempre o prefixo `is-`, como `is-active`, `is-visible`, `is-entering`, `is-hidden`, `is-error` e `is-dragging`. Atributos `data-*` representam dados que mudam, como `data-mode`, `data-section`, `data-layout` e `data-position`. Essa separacao evita que CSS de aparencia seja usado como fonte de verdade.

@@ -213,8 +213,30 @@ fn view_video(state: &Value) -> Value {
             "sessionId",
             "showTitle",
             "mediaType",
+            "telemetryAt",
+            "seekRevision",
         ],
     )
+}
+
+/// Evento SSE `video` sempre com a âncora completa (bloco 19):
+/// estado legado/parado pode não ter telemetryAt/seekRevision e o
+/// cliente interpolava sem âncora. Ausente vira 0 (sem âncora
+/// válida), nunca "agora" — carimbar agora a cada publish congelaria
+/// a posição interpolada.
+fn video_with_anchor_defaults(video: &Value) -> Value {
+    let mut video = if video.is_object() {
+        video.clone()
+    } else {
+        json!({})
+    };
+    if video.get("telemetryAt").is_none() {
+        video["telemetryAt"] = json!(0);
+    }
+    if video.get("seekRevision").is_none() {
+        video["seekRevision"] = json!(0);
+    }
+    video
 }
 
 /// Snapshot without the meeting history: past reports are local-only
@@ -285,7 +307,7 @@ fn publish_snapshot(state: &Value) -> Published {
             // position anchor (currentTime @ telemetryAt) against
             // their learned offset, never their raw wall clock.
             "serverNow": crate::clock::now_ms(),
-            "video": state["overlay"]["video"],
+            "video": video_with_anchor_defaults(&state["overlay"]["video"]),
         }))
         .unwrap_or_else(|_| "{}".into())
         .into(),
@@ -295,7 +317,7 @@ fn publish_snapshot(state: &Value) -> Published {
         view_video_json: serde_json::to_string(&json!({
             "revision": revision,
             "serverNow": crate::clock::now_ms(),
-            "video": view_video(state),
+            "video": video_with_anchor_defaults(&view_video(state)),
         }))
         .unwrap_or_else(|_| "{}".into())
         .into(),
@@ -329,7 +351,7 @@ pub fn default_state() -> Value {
     let now = crate::clock::now_iso_frac();
     let speaker = json!({"name": "", "description": "", "showDescription": true});
     json!({
-        "version": 9,
+        "version": 10,
         "profiles": [],
         "activeProfileId": "",
         "revision": 0,
@@ -604,6 +626,8 @@ struct LoadedFacts {
     cover_midweek_missing: bool,
     cover_weekend_missing: bool,
     speaker_slot_count_missing: bool,
+    panel_scale_present: bool,
+    overlay_scale_present: bool,
 }
 
 fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFacts) {
@@ -621,8 +645,32 @@ fn normalize_state(state: &mut Value, root: &std::path::Path, loaded: &LoadedFac
     repair_mojibake(state);
     // Notification history belongs to this server session only.
     state["notifications"] = json!([]);
-    if as_i64(&state["version"]) < 9 {
-        state["version"] = json!(9);
+    // Bloco 19: presets de fonte deslocados um degrau. Quem tinha
+    // salvo small/normal/large/xlarge passa a xsmall/small/normal/
+    // large — mesmo tamanho absoluto de antes; xsmall fica (piso
+    // novo maior). Só campo presente no disco: ausente recebe o
+    // novo padrão "normal" (maior), sem mapear o seed.
+    if loaded_version < 10 {
+        let shift = |value: &Value| match value.as_str() {
+            Some("small") => Some("xsmall"),
+            Some("normal") => Some("small"),
+            Some("large") => Some("normal"),
+            Some("xlarge") => Some("large"),
+            _ => None,
+        };
+        if loaded.panel_scale_present {
+            if let Some(mapped) = shift(&state["settings"]["panelScale"]) {
+                state["settings"]["panelScale"] = json!(mapped);
+            }
+        }
+        if loaded.overlay_scale_present {
+            if let Some(mapped) = shift(&state["settings"]["overlayScale"]) {
+                state["settings"]["overlayScale"] = json!(mapped);
+            }
+        }
+    }
+    if as_i64(&state["version"]) < 10 {
+        state["version"] = json!(10);
     }
 
     let program_ids: Vec<String> = state["meeting"]["program"]
@@ -1301,6 +1349,8 @@ impl Store {
             cover_weekend_missing: state["settings"].get("coverSourceWeekend").is_none(),
             speaker_slot_count_missing: raw.is_some()
                 && state["settings"].get("speakerSlotCount").is_none(),
+            panel_scale_present: state["settings"].get("panelScale").is_some(),
+            overlay_scale_present: state["settings"].get("overlayScale").is_some(),
         };
         seed_missing(&mut state, &default_state());
         normalize_state(&mut state, root, &loaded);
@@ -1793,6 +1843,60 @@ mod tests {
     }
 
     #[test]
+    fn font_scale_presets_shift_once_on_v10_migration() {
+        let facts = |version, panel, overlay| LoadedFacts {
+            version,
+            legacy_cover_source: None,
+            cover_midweek_missing: false,
+            cover_weekend_missing: false,
+            speaker_slot_count_missing: false,
+            panel_scale_present: panel,
+            overlay_scale_present: overlay,
+        };
+        // Salvo em v9: desloca um degrau, tamanho absoluto preservado.
+        for (saved, expected) in [
+            ("xsmall", "xsmall"),
+            ("small", "xsmall"),
+            ("normal", "small"),
+            ("large", "normal"),
+            ("xlarge", "large"),
+        ] {
+            let mut state = json!({"version": 9, "settings": {
+                "panelScale": saved, "overlayScale": saved}});
+            seed_missing(&mut state, &default_state());
+            normalize_state(
+                &mut state,
+                std::path::Path::new("/nonexistent"),
+                &facts(9, true, true),
+            );
+            assert_eq!(state["settings"]["panelScale"], expected, "{saved}");
+            assert_eq!(state["settings"]["overlayScale"], expected, "{saved}");
+            assert_eq!(state["version"], 10);
+        }
+        // Campo ausente: novo padrão, sem mapear o seed.
+        let mut state = json!({"version": 9, "settings": {}});
+        seed_missing(&mut state, &default_state());
+        normalize_state(
+            &mut state,
+            std::path::Path::new("/nonexistent"),
+            &facts(9, false, false),
+        );
+        assert_eq!(state["settings"]["panelScale"], "normal");
+        assert_eq!(state["settings"]["overlayScale"], "normal");
+        // Já em v10: nunca desloca de novo.
+        let mut state = json!({"version": 10, "settings": {
+            "panelScale": "normal", "overlayScale": "large"}});
+        seed_missing(&mut state, &default_state());
+        normalize_state(
+            &mut state,
+            std::path::Path::new("/nonexistent"),
+            &facts(10, true, true),
+        );
+        assert_eq!(state["settings"]["panelScale"], "normal");
+        assert_eq!(state["settings"]["overlayScale"], "large");
+    }
+
+    #[test]
     fn seeded_1080p_migrates_once_chosen_1080p_sticks() {
         let facts = LoadedFacts {
             version: 9,
@@ -1800,6 +1904,8 @@ mod tests {
             cover_midweek_missing: false,
             cover_weekend_missing: false,
             speaker_slot_count_missing: false,
+            panel_scale_present: false,
+            overlay_scale_present: false,
         };
         // PS1-seeded 1080p, never chosen: becomes the 720p that was
         // really downloaded, exactly once.
@@ -1850,6 +1956,8 @@ mod tests {
                 cover_midweek_missing: false,
                 cover_weekend_missing: false,
                 speaker_slot_count_missing: false,
+                panel_scale_present: false,
+                overlay_scale_present: false,
             },
         );
         assert!(state["overlay"]["resource"].is_object());
@@ -1871,6 +1979,8 @@ mod tests {
                 cover_midweek_missing: true,
                 cover_weekend_missing: true,
                 speaker_slot_count_missing: false,
+                panel_scale_present: false,
+                overlay_scale_present: false,
             },
         );
         assert_eq!(state["overlay"]["mode"], "cover");
@@ -1914,9 +2024,11 @@ mod tests {
                 cover_midweek_missing: true,
                 cover_weekend_missing: true,
                 speaker_slot_count_missing: false,
+                panel_scale_present: false,
+                overlay_scale_present: false,
             },
         );
-        assert_eq!(state["version"], 9);
+        assert_eq!(state["version"], 10);
         assert_eq!(state["notifications"].as_array().unwrap().len(), 0);
         assert_eq!(state["overlay"]["visible"], false);
         assert_eq!(state["overlay"]["mode"], "cover");
