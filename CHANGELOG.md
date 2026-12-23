@@ -4,6 +4,9 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- CI: testes de eleição de áudio serializados (flake de
+  paralelismo nas listas globais derrubava o job Ubuntu).
+
 - Título de mídia no overlay nunca passa de metade da tela na
   horizontal (50vw) nos dois modos de largura das lower thirds
   (seguir o texto ou grade cheia — a grade do título é essa
