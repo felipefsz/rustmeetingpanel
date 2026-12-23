@@ -462,8 +462,30 @@ mod tests {
         PANEL_CLIENTS,
     };
 
+    /// Both election tests drive the process-global client lists and
+    /// `presence_snapshot` reads both, so running them in parallel
+    /// (cargo's default) makes each see the other's clients — the
+    /// run #194 Ubuntu failure. Serialize them and start clean.
+    static ELECTION_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn election_guard() -> std::sync::MutexGuard<'static, ()> {
+        let guard = ELECTION_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        OVERLAY_CLIENTS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        PANEL_CLIENTS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        guard
+    }
+
     #[test]
     fn overlay_election_first_wins_and_refcounts() {
+        let _guard = election_guard();
         let a = register_client(&OVERLAY_CLIENTS, "overlay-a-test");
         assert_eq!(a.owner_client_id, "overlay-a-test");
         let b = register_client(&OVERLAY_CLIENTS, "overlay-b-test");
@@ -486,6 +508,7 @@ mod tests {
 
     #[test]
     fn panel_election_one_panel_owns_preview_audio() {
+        let _guard = election_guard();
         let a = register_client(&PANEL_CLIENTS, "panel-a-test");
         assert_eq!(a.owner(), "panel");
         assert_eq!(a.owner_client_id, "panel-a-test");
