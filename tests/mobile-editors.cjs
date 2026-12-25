@@ -201,7 +201,7 @@ async function mock(page, role, mutate, calendarData) {
 const findPost = (url, pred) => posts.find((p) => p.url === url && (!pred || pred(p.body)));
 
 (async () => {
-  await new Promise((r) => server.listen(0, r));
+  await new Promise((r) => server.listen(38763, r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch({ executablePath: chromeExecutable() });
   const prints = process.env.MP_PRINTS;

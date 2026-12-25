@@ -670,7 +670,13 @@ function toggleMediaOverviewGroup(groupKey) {
                        : "Seção recolhida: vale quando a busca/filtro limpar.")
             : (english ? "Section expanded: applies once the search/filter clears."
                        : "Seção expandida: vale quando a busca/filtro limpar.");
-        headings.forEach(heading => { heading.title = hint; });
+        // Kit tooltip strips title into _uiTooltipText at render:
+        // update both, or the tooltip stays the generic toggle hint.
+        headings.forEach(heading => {
+            heading.title = hint;
+            heading.dataset.uiTooltip = hint;
+            heading._uiTooltipText = hint;
+        });
         notify(hint, "info");
         return;
     }

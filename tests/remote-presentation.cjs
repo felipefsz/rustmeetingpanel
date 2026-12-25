@@ -148,7 +148,7 @@ async function waitText(page, sel, expected) {
 }
 
 (async () => {
-  await new Promise((r) => server.listen(0, r));
+  await new Promise((r) => server.listen(33571, r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch({ executablePath: chromeExecutable() });
   const errors = [];

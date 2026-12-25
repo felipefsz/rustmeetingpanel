@@ -269,6 +269,7 @@
     <string name="language_body">Vale para este aparelho e aplica na hora.</string>
     <string name="more_device_section">Aparelho</string>
     <string name="tab_timeline">Roteiro</string>
+    <string name="seal_polling">PC responde</string>
     <string name="seal_live">Ao vivo</string>
     <string name="seal_updating">Atualizando</string>
     <string name="seal_no_connection">Sem conexão</string>
@@ -295,7 +296,7 @@
     <string name="err_connection_failed">Falha de conexão</string>
     <string name="err_pairing_code_missing">Código de pareamento ausente. Gere um novo QR no PC.</string>
     <string name="err_pairing_failed">Não foi possível parear. Gere um novo QR no PC.</string>
-    <string name="banner_no_connection">Sem conexão — ações pausadas, tentando de novo…</string>
+    <string name="banner_no_connection">Sem conexão — tentando de novo…</string>
     <string name="pairing_in_progress">Pareando com o PC…</string>
     <string name="scan_new_qr">Ler novo QR</string>
     <string name="connecting_pc">Conectando ao PC…</string>

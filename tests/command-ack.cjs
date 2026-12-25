@@ -17,7 +17,7 @@ const assert = require("node:assert/strict");
 const bin = process.env.MEETINGPANEL_BIN || path.join(__dirname, "..", "target", "debug",
   process.platform === "win32" ? "meetingpanel.exe" : "meetingpanel");
 if (!fs.existsSync(bin)) { console.error(`FAIL binário não encontrado: ${bin}`); process.exit(2); }
-const port = 19700 + (process.pid % 200);
+const port = 33587; // pool fixo aprovado (AGENTS.md), nao usar pid/aleatoria
 const base = `http://127.0.0.1:${port}`;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "mp-ack-"));
 fs.mkdirSync(path.join(root, "storage"), { recursive: true });

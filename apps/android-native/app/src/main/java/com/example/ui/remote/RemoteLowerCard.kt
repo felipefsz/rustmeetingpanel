@@ -310,6 +310,10 @@ internal fun LowerThirdSheet(
     Column(
       Modifier
         .fillMaxWidth()
+        // Altura presa: conteúdo mais alto que a tela + scroll interno
+        // fazia arrastar p/ cima encher a tela quicando sem parar
+        // (briga sheet x scroll aninhado). Rola só por dentro.
+        .fillMaxHeight(0.92f)
         .imePadding()
         .verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp)
@@ -740,6 +744,10 @@ internal fun LowerThirdEditSheet(
     Column(
       Modifier
         .fillMaxWidth()
+        // Altura presa: conteúdo mais alto que a tela + scroll interno
+        // fazia arrastar p/ cima encher a tela quicando sem parar
+        // (briga sheet x scroll aninhado). Rola só por dentro.
+        .fillMaxHeight(0.92f)
         .imePadding()
         .verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp)

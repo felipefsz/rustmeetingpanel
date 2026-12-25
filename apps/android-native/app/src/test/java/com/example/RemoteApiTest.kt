@@ -398,4 +398,43 @@ class RemoteApiTest {
     assertEquals(5L, first.getLong("revision"))
     assertTrue(connects.get() >= 1)
   }
+
+  // Bloco 31: DOWN velho com PC respondendo recusava ação sem tentar.
+  // Qualquer chamada autenticada com sucesso prova vida e levanta o
+  // flag p/ POLLING; falha não levanta nada.
+  @Test
+  fun successfulCallsLiftStaleDownToPolling() = runBlocking {
+    val api =
+      apiWith(FakeCookieStore("meetingpanel_session=abc")) { request ->
+        when (request.url.encodedPath) {
+          "/api/state" -> response(request, 200, """{"revision":7}""")
+          "/api/action" -> response(request, 200, """{"ok":true,"revision":8}""")
+          else -> response(request, 500, """{"error":"x"}""")
+        }
+      }
+    assertEquals(RemoteConnection.DOWN, api.connection.value)
+    // Falha não prova vida.
+    assertTrue(api.post("10.0.0.5", "/api/timer", JSONObject()).isFailure)
+    assertEquals(RemoteConnection.DOWN, api.connection.value)
+    // Ressync de 30 s (fetchState) levanta o flag.
+    api.fetchState("10.0.0.5")
+    assertEquals(RemoteConnection.POLLING, api.connection.value)
+  }
+
+  @Test
+  fun successfulPostLiftsStaleDownToPolling() = runBlocking {
+    val api =
+      apiWith(FakeCookieStore("meetingpanel_session=abc")) { request ->
+        response(request, 200, """{"ok":true,"revision":8}""")
+      }
+    assertEquals(RemoteConnection.DOWN, api.connection.value)
+    val result =
+      api.post(
+        "10.0.0.5",
+        "/api/action",
+        JSONObject().put("action", "yearText"),
+      )
+    assertTrue(result.isSuccess)
+    assertEquals(RemoteConnection.POLLING, api.connection.value)
+  }
 }

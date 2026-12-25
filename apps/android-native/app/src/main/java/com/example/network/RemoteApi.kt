@@ -143,6 +143,20 @@ class RemoteApi(
   private val eventsGeneration = AtomicInteger(0)
   private val reconnectSignal = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
+  /**
+   * Prova de vida fora do SSE/polling: qualquer chamada autenticada que
+   * respondeu (state da ressync de 30 s, sessão, POST da ação) levanta
+   * um DOWN/CONNECTING velho p/ POLLING. Sem isto o flag podia ficar
+   * DOWN com o PC respondendo (coletor morto, janela de backoff) e a
+   * ação era recusada como "sem conexão" sem nem tentar (bloco 31).
+   * Nunca rebaixa LIVE.
+   */
+  private fun noteReachable() {
+    _connection.update {
+      if (it == RemoteConnection.LIVE) it else RemoteConnection.POLLING
+    }
+  }
+
   /** Interrompe o backoff ou socket SSE atual e força nova tentativa imediata. */
   fun forceReconnect() {
     activeEventsCall.get()?.cancel()
@@ -218,6 +232,7 @@ class RemoteApi(
       val (response, _) = execute(host, "/api/session", body = null)
       val json = response.body ?: JSONObject()
       if (response.status !in 200..299) throw errorFrom(response.status, json)
+      noteReachable()
       RemoteSession.parse(json)
     }.recoverCatching { throw it.asRemoteApiException() }
 
@@ -238,6 +253,7 @@ class RemoteApi(
     if (response.status !in 200..299 || json == null) {
       throw errorFrom(response.status, json ?: JSONObject())
     }
+    noteReachable()
     return json
   }
 
@@ -247,6 +263,7 @@ class RemoteApi(
       val (response, _) = execute(host, path, body = null)
       val json = response.body ?: JSONObject()
       if (response.status !in 200..299) throw errorFrom(response.status, json)
+      noteReachable()
       json
     }.recoverCatching { throw it.asRemoteApiException() }
 
@@ -266,6 +283,7 @@ class RemoteApi(
       if (response.status !in 200..299) {
         throw errorFrom(response.status, response.body ?: JSONObject())
       }
+      noteReachable()
       response
     }.recoverCatching { throw it.asRemoteApiException() }
 

@@ -4,6 +4,17 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 31: "sem conexão" na ação mesmo com o estado chegando.
+  O flag DOWN do stream podia ficar velho (coletor morto por
+  exceção num evento, janela de backoff) e a ação era recusada
+  sem nem tentar o POST — o slider do vídeo parecia funcionar
+  pelo otimista local. Agora ação tenta sempre (quem decide é a
+  resposta do PC), qualquer chamada autenticada com sucesso
+  levanta o flag, e o coletor de eventos reinicia sozinho após
+  exceção. Folha de lower thirds com altura presa (arrastar
+  p/ cima enchia a tela quicando). Testes locais com porta fixa (pool de 20 aprovadas,
+  sem porta aleatória) p/ não pedir aprovação toda hora.
+
 - Bloco 30: conexão do app, update do servidor e calendário.
   O SSE do app ia sem cookie de sessão (401 sempre; estado só
   pelo polling e ação recusada como "sem conexão") — agora toda

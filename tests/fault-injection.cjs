@@ -51,10 +51,10 @@ const proxy = net.createServer((socket) => {
   socket.on("error", () => {});
 });
 
-let nextPort = 19600 + (process.pid % 200);
+const portPool = [33099, 34827, 38833, 46839]; let poolIdx = 0; // pool fixo aprovado (AGENTS.md)
 const children = new Set();
 function startServer(root, proxyPort) {
-  const port = nextPort++;
+  const port = portPool[poolIdx++ % portPool.length];
   const child = spawn(bin, [], {
     env: { ...process.env, MEETINGPANEL_ROOT: root, MEETINGPANEL_PORT: String(port),
       MEETINGPANEL_NO_TRAY: "1", MEETINGPANEL_NO_BROWSER: "1", MEETINGPANEL_LAN: "0",
@@ -285,7 +285,7 @@ async function caseDiskFull(proxyPort) {
 }
 
 (async () => {
-  await new Promise((r) => proxy.listen(0, "127.0.0.1", r));
+  await new Promise((r) => proxy.listen(45721, "127.0.0.1", r));
   const proxyPort = proxy.address().port;
   console.log(`fault-injection bin=${bin}`);
   try {

@@ -238,6 +238,7 @@
     <string name="language_body">Applies to this device, right away.</string>
     <string name="more_device_section">Device</string>
     <string name="tab_timeline">Timeline</string>
+    <string name="seal_polling">PC responding</string>
     <string name="seal_live">Live</string>
     <string name="seal_updating">Updating</string>
     <string name="seal_no_connection">No connection</string>
@@ -264,7 +265,7 @@
     <string name="err_connection_failed">Connection failed</string>
     <string name="err_pairing_code_missing">Pairing code missing. Generate a new QR code on the PC.</string>
     <string name="err_pairing_failed">Couldn\'t pair. Generate a new QR code on the PC.</string>
-    <string name="banner_no_connection">No connection — actions paused, retrying…</string>
+    <string name="banner_no_connection">No connection — retrying…</string>
     <string name="pairing_in_progress">Pairing with the PC…</string>
     <string name="scan_new_qr">Scan a new QR code</string>
     <string name="connecting_pc">Connecting to the PC…</string>

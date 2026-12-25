@@ -19,7 +19,7 @@ $script:MediaDownloadMaxBytes = 1610612736
 $mp4 = New-Object byte[] (3MB)
 [Array]::Copy([byte[]](0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32), $mp4, 12)
 $html = [Text.Encoding]::UTF8.GetBytes('<html>not a video</html>')
-$port = Get-Random -Minimum 20000 -Maximum 40000
+$port = 36721 # pool fixo aprovado (AGENTS.md), nao usar aleatoria
 $listener = [Net.HttpListener]::new()
 $listener.Prefixes.Add("http://127.0.0.1:$port/")
 $listener.Start()

@@ -53,7 +53,7 @@ async function mockApi(page) {
 const bg = (locator) => locator.evaluate((el) => getComputedStyle(el).backgroundColor);
 
 (async () => {
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  await new Promise((r) => server.listen(41439, "127.0.0.1", r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const executablePath = chromeExecutable();
   const browser = await chromium.launch({ executablePath, args: ["--no-sandbox"] });

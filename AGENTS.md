@@ -235,6 +235,41 @@ O servidor padrão usa `127.0.0.1:9387`; testes UI exigem o servidor iniciado.
 O bundle Motion é gerado por `npm run build:motion`. Preserve `cache/`, `storage/`, backups e
 cópias portáteis; não gere pacote de release sem aprovação explícita.
 
+### Portas locais de teste — pool fixo (Andrey, 2026-12-25)
+
+No ambiente do agente, cada `127.0.0.1:<porta>` novo pede um card de
+aprovação ao Andrey; porta já aprovada fica salva e não pede de novo.
+Ele fixou o teto em ~20 portas. **Nunca** usar `listen(0)`, porta
+aleatória, porta por PID ou "porta livre" em teste ou servidor local
+ad-hoc — reusar só este pool de 20 portas já aprovadas, cada uma com
+dono (teste simultâneo não compartilha porta):
+
+| Porta | Dono |
+|---|---|
+| 33099 / 34827 / 38833 / 46839 | slots ad-hoc de agente (1 por agente) e ciclo do `fault-injection` |
+| 33571 | `remote-presentation` |
+| 33587 | `command-ack` |
+| 36441 | `mobile-responsive` |
+| 36493 | `media-group-collapse` |
+| 36557 / 40529 | `perf-local` (proxy / servidor) |
+| 36721 | `media-hard` e `media-download.ps1` |
+| 37087 / 44739 | `supervisor-headless` (servidor / porta ocupada) |
+| 38107 | `panel-narrow` |
+| 38763 | `mobile-editors` |
+| 39659 | `overlay-resolutions` |
+| 41439 | `kit-browser` |
+| 41887 | `sync-measure` |
+| 45693 | `video-command-telemetry` |
+| 45721 | `fault-injection` (proxy) |
+
+Servidor ad-hoc neste ambiente sobe num slot livre
+(33099/34827/38833/46839), não em 9387 nem em porta nova; teste UI
+aponta `PANEL_TEST_URL` para esse slot. Teste novo pega porta do pool
+sem colidir com simultâneo e registra o dono aqui — sem passar de ~20.
+Portas fixas antigas dos testes (19401, 19487–19492, 19587, 9499)
+seguem como estão: já são fixas, não geram card novo a cada rodada.
+Push/aprovação de rede: agrupar num card só sempre que der.
+
 ## Segurança e mudanças
 
 Não versionar `.env`, estado, cache, logs ou artefatos Playwright. Não executar

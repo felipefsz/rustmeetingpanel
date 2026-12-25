@@ -428,14 +428,19 @@ fun RemoteNativeScreen(
   var ingestStateJsonRef: (suspend (JSONObject, Long) -> Unit)? = null
   var lastSseRevision by remember(host) { mutableLongStateOf(0L) }
   var commandSeq by remember { mutableLongStateOf(0L) }
+  var lastPostSeq by remember { mutableLongStateOf(0L) }
+  // Época da fila: falha de rede descarta toques ainda enfileirados
+  // (ação velha não executa atrasada quando o PC volta).
+  var postQueueEpoch by remember { mutableLongStateOf(0L) }
   var lastPostSignature by remember { mutableStateOf<String?>(null) }
   var lastPostAtMs by remember { mutableLongStateOf(0L) }
 
   fun post(path: String, body: JSONObject, okMsg: String? = null) {
-    if (effectiveConnection == RemoteConnection.DOWN) {
-      showNotice(context.str(R.string.notice_no_connection_action))
-      return
-    }
+    // DOWN é só o flag do stream, não prova de PC fora: com o estado
+    // chegando (polling/ressync) ele já ficou DOWN velho e recusava
+    // a ação sem tentar, enquanto o slider do vídeo "funcionava" no
+    // otimista local (bloco 31). Tenta o POST sempre; quem decide é
+    // a resposta — sucesso ainda levanta o flag (noteReachable).
     if (!canOperate) {
       showNotice(context.str(R.string.notice_view_only_device))
       return
@@ -477,6 +482,11 @@ fun RemoteNativeScreen(
         body
       }
     pendingPosts++
+    val postSeq = ++lastPostSeq
+    val queueEpoch = postQueueEpoch
+    // DOWN conhecido: tenta, mas com prazo curto — PC fora de verdade
+    // não pode fingir "no ar" por 15-20 s até o timeout (crítico UX).
+    val postTimeoutMs = if (effectiveConnection == RemoteConnection.DOWN) 3_000L else 15_000L
     scope.launch {
       var awaitingSse = false
       try {
@@ -489,11 +499,12 @@ fun RemoteNativeScreen(
           ) {
             return@withLock
           }
+          if (queueEpoch != postQueueEpoch) return@withLock
           if (previewState != null) {
             if (okMsg != null) showNotice(okMsg)
             return@withLock
           }
-          api.post(host, path, wireBody)
+          api.post(host, path, wireBody, postTimeoutMs)
             .onSuccess { response ->
               if (okMsg != null) showNotice(okMsg)
               val ackRevision = response.body?.optLong("revision", 0L) ?: 0L
@@ -514,10 +525,20 @@ fun RemoteNativeScreen(
             }
             .onFailure {
               // Rollback só se ninguém mexeu depois do otimista.
-              if (prevState != null && state?.revision == prevState.revision) {
+              if (
+                prevState != null && postSeq == lastPostSeq &&
+                  state?.revision == prevState.revision
+              ) {
                 state = prevState
               }
-              showNotice(it.userMessage(context, R.string.err_connection_failed))
+              // Rede morta: aviso curto e claro (reusa a string do
+              // antigo gate), não o checklist longo que some em 3,5 s.
+              if (it is RemoteApiException && it.status == 0) {
+                postQueueEpoch++
+                showNotice(context.str(R.string.notice_no_connection_action))
+              } else {
+                showNotice(it.userMessage(context, R.string.err_connection_failed))
+              }
               undoPrev = null
               if (it is RemoteApiException && it.isUnauthorized) revalidateSession()
             }
@@ -535,11 +556,7 @@ fun RemoteNativeScreen(
     body: JSONObject,
     timeoutMs: Long,
   ): Result<RemoteResponse> {
-    if (effectiveConnection == RemoteConnection.DOWN) {
-      return Result.failure(
-        RemoteApiException(0, "down", context.str(R.string.notice_no_connection_action))
-      )
-    }
+    // Idem post(): DOWN velho não recusa sem tentar (bloco 31).
     if (!canOperate) {
       return Result.failure(
         RemoteApiException(403, "viewOnly", context.str(R.string.notice_view_only_device))
@@ -549,8 +566,11 @@ fun RemoteNativeScreen(
       state = state?.let { cur -> applyLocalPreviewAction(cur, path, body) }
       return Result.success(RemoteResponse(200, JSONObject()))
     }
+    val effectiveTimeoutMs =
+      if (effectiveConnection == RemoteConnection.DOWN) minOf(timeoutMs, 8_000L)
+      else timeoutMs
     return mutexFor(path).withLock {
-      api.post(host, path, body, timeoutMs)
+      api.post(host, path, body, effectiveTimeoutMs)
         .onSuccess { response ->
           // Paridade com o painel (renderState(payload.state)): aplica já
           // o state da resposta em vez de depender só do SSE — era assim
@@ -725,7 +745,15 @@ fun RemoteNativeScreen(
       }
       // Conflate: coletor lento (parse) descarta estados intermediários,
       // só o mais novo importa — fila de SSE era lag acumulado.
-      api.events(host).conflate().collect { json ->
+      // Restart: exceção num evento (parse de state novo, por ex.)
+      // matava o coletor p/ sempre — flag DOWN eterno, estado velho
+      // e ação recusada, sem nada religar (bloco 31). Coleta de novo
+      // após 1 s; snapshot do SSE reconcilia.
+      var restartDelayMs = 1_000L
+      while (true) {
+        try {
+          api.events(host).conflate().collect { json ->
+        restartDelayMs = 1_000L
         // Offset do servidor observado na RECEPÇÃO, antes de
         // fingerprint/parse (era depois do render: 1–2 s de atraso).
         val receiptWallMs = System.currentTimeMillis()
@@ -801,6 +829,15 @@ fun RemoteNativeScreen(
           return@collect
         }
         ingestStateJson(json, receiptWallMs)
+          }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+          throw e
+        } catch (_: Throwable) {
+          // Backoff crescente: erro determinístico no snapshot não
+          // vira loop de reconexão piscando selo/banner a cada 1 s.
+          delay(restartDelayMs)
+          restartDelayMs = minOf(restartDelayMs * 2, 10_000L)
+        }
       }
     }
   }
@@ -1735,7 +1772,7 @@ fun RemoteNativeScreen(
           val connLabel =
             when (effectiveConnection) {
               RemoteConnection.LIVE -> context.str(R.string.seal_live)
-              RemoteConnection.POLLING -> context.str(R.string.seal_live)
+              RemoteConnection.POLLING -> context.str(R.string.seal_polling)
               RemoteConnection.DOWN -> context.str(R.string.seal_no_connection)
               RemoteConnection.CONNECTING -> context.str(R.string.seal_connecting)
             }

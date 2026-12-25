@@ -48,7 +48,7 @@ const state = {
 };
 
 (async () => {
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise((resolve) => server.listen(36493, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch({ executablePath: chromeExecutable(), args: ["--no-sandbox"] });
   const errors = [];
@@ -170,9 +170,12 @@ const state = {
       const input = document.querySelector("#mediaOverviewSearch");
       input.value = "song-1";
       input.dispatchEvent(new Event("input", { bubbles: true }));
-      await sleep(100);
+      // Wait out the 120 ms search debounce so its render does not
+      // rebuild the heading (generic hint) right after the click.
+      await sleep(300);
       document.querySelector('button.media-overview-group[data-media-group="songs"]').click();
-      await sleep(500);
+      // Hint before the 120 ms search-debounce render rebuilds the heading.
+      await sleep(50);
       const duringSearch = document.querySelector('[data-media-group="songs"] .media-overview-group-items');
       const visibleDuringSearch = !duringSearch.hidden
         && [...duringSearch.querySelectorAll("[data-media-card]")].some((row) => !row.hidden);
@@ -184,7 +187,8 @@ const state = {
         .map((node) => node.textContent).find((text) => text.includes("busca/filtro")) || "";
       input.value = "";
       input.dispatchEvent(new Event("input", { bubbles: true }));
-      await sleep(100);
+      // Clearing also goes through the 120 ms search debounce.
+      await sleep(400);
       return {
         visibleDuringSearch,
         hint,

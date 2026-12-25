@@ -60,13 +60,13 @@ function summarize(label, values) {
       "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
     socket.on("error", () => {});
   });
-  await new Promise((r) => proxy.listen(0, "127.0.0.1", r));
+  await new Promise((r) => proxy.listen(36557, "127.0.0.1", r));
   const proxyPort = proxy.address().port;
 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mp-perf-"));
   fs.mkdirSync(path.join(root, "storage"), { recursive: true });
   fs.writeFileSync(path.join(root, "storage/state.json"), "{}");
-  const port = 19800 + (process.pid % 150);
+  const port = 40529; // pool fixo aprovado (AGENTS.md)
   const bootStart = performance.now();
   const child = spawn(bin, [], {
     env: { ...process.env, MEETINGPANEL_ROOT: root, MEETINGPANEL_PORT: String(port),

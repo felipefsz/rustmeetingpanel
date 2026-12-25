@@ -7,7 +7,8 @@ cd "$(dirname "$0")/.."
 BIN="${1:-target/debug/meetingpanel}"
 [ -x "$BIN" ] || { echo "binário não encontrado: $BIN (rode cargo build)"; exit 1; }
 ROOT="$(mktemp -d)"
-PORT=$(( (RANDOM % 2000) + 20000 ))
+PORT=37087 # pool fixo aprovado (AGENTS.md), nao usar RANDOM
+BUSY=44739
 export MEETINGPANEL_ROOT="$ROOT" MEETINGPANEL_PORT="$PORT" MEETINGPANEL_NO_BROWSER=1
 fail() { echo "FALHOU: $1"; kill -9 "$SUP" 2>/dev/null; exit 1; }
 health() { curl -fsS -m 2 "http://127.0.0.1:$PORT/api/health" 2>/dev/null; }
@@ -37,10 +38,10 @@ echo "ok: restart gracioso"
 # Sem bind de prova no supervisor: quem decide é o filho, que tenta o
 # bind por ~10 s antes de sair com código 2 — o estranho precisa
 # segurar a porta por mais que isso.
-python3 -c "import socket,time; s=socket.socket(); s.bind(('127.0.0.1',$PORT+1)); s.listen(1); time.sleep(30)" &
+python3 -c "import socket,time; s=socket.socket(); s.bind(('127.0.0.1',$BUSY)); s.listen(1); time.sleep(30)" &
 FOREIGN=$!
 sleep 0.5
-MEETINGPANEL_PORT=$((PORT+1)) MEETINGPANEL_ROOT="$ROOT/other" "$BIN" --supervisor > "$ROOT/busy.log" 2>&1
+MEETINGPANEL_PORT=$BUSY MEETINGPANEL_ROOT="$ROOT/other" "$BIN" --supervisor > "$ROOT/busy.log" 2>&1
 [ $? -ne 0 ] || fail "porta ocupada deveria falhar"
 grep -q "ocupada por outro programa" "$ROOT/busy.log" || fail "mensagem de porta ocupada"
 kill "$FOREIGN" 2>/dev/null

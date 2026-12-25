@@ -16,7 +16,7 @@ const bin = process.env.MEETINGPANEL_BIN
 assert.ok(fs.existsSync(bin), `binary missing: ${bin} (run cargo build first)`);
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "panel-media-hard-"));
-const port = 19000 + Math.floor(Math.random() * 2000);
+const port = 36721; // pool fixo aprovado (AGENTS.md), nao usar aleatoria
 const base = `http://127.0.0.1:${port}`;
 
 // 48 MiB patterned "video" (ftyp head) — Range must serve slices, not RAM.

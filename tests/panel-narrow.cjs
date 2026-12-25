@@ -151,7 +151,7 @@ const measure = (page) => page.evaluate(() => {
 });
 
 (async () => {
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  await new Promise((r) => server.listen(38107, "127.0.0.1", r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch({ executablePath: chromeExecutable(), args: ["--no-sandbox"] });
   try {
