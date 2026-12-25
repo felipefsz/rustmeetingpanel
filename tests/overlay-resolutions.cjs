@@ -62,7 +62,7 @@ const scenes = {
   clock: () => setState({ mode: "timer" }, { displayMode: "clock" }),
   speakers4: () => setState({ visible: false, mode: "cover", activeSpeakerIndices: [0, 1, 2, 3] }),
   // Título de mídia bem longo (perto do limite de 180 do editor):
-  // card nunca passa de 50vw (horizontal); altura livre (bloco 22).
+  // comprimento como antes (ate a margem direita); metade e so a altura.
   mediaTitle: () => setState({ mode: "image", video: { mediaType: "image", url: "/part-test.svg", sessionId: "mt1", showTitle: true, sectionKey: "ministry", title: mediaTitle || "Como a confiança em Jeová ajuda a família a enfrentar tempos difíceis sem perder a alegria, a paz interior e a esperança nas promessas do Reino de Deus para o futuro" } })
 };
 const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160], ["ultrawide", 3440, 1440], ["retrato", 1080, 1920]];
@@ -187,8 +187,8 @@ const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160
     }
     outputResolution = "auto";
     // Título da mídia: mesma configuração das lower thirds
-    // (content = segue o texto, grid = grade cheia), mas nunca
-    // além de metade da LARGURA; altura livre, fonte respeitada.
+    // (content = segue o texto, grid = grade cheia até a margem
+    // direita, como antes); metade da tela é só o teto de ALTURA.
     const longTitle = "Como a confiança em Jeová ajuda a família a enfrentar tempos difíceis sem perder a alegria, a paz interior e a esperança nas promessas do Reino de Deus para o futuro";
     for (const [vname, width, height] of [["1080p", 1920, 1080], ["720p", 1280, 720], ["retrato", 1080, 1920], ["estreito", 800, 600]]) {
       const fonts = {};
@@ -214,7 +214,7 @@ const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160
             const r = card.getBoundingClientRect();
             const lineHeight = Number.parseFloat(getComputedStyle(title).lineHeight);
             return {
-              W: innerWidth, cardW: r.width, cardH: r.height, right: r.right, bottom: r.bottom,
+              W: innerWidth, cardW: r.width, cardH: r.height, left: r.left, right: r.right, bottom: r.bottom,
               layout: card.dataset.widthLayout,
               titleFont: Number.parseFloat(getComputedStyle(title).fontSize),
               labelFont: Number.parseFloat(getComputedStyle(label).fontSize),
@@ -224,16 +224,21 @@ const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160
           });
           const tag = `mediaTitle ${vname}/${layout}/${kind}`;
           assert.equal(m.layout, layout, `${tag}: layout aplicado`);
-          assert.ok(m.cardW <= m.W / 2 + 1, `${tag}: card ${Math.round(m.cardW)}px <= 50vw (${m.W / 2}px)`);
-          assert.ok(m.right <= m.W / 2 + 2 && m.bottom <= height + 2, `${tag}: borda direita no meio da tela (${Math.round(m.right)}px)`);
+          const margin = Math.max(16, m.W * 0.04);
+          assert.ok(m.cardW <= m.W - 2 * margin + 1, `${tag}: card ${Math.round(m.cardW)}px <= largura menos margens (${Math.round(m.W - 2 * margin)}px)`);
+          assert.ok(m.right <= m.W - margin + 2 && m.bottom <= height + 2, `${tag}: borda direita sem passar da margem (${Math.round(m.right)}px)`);
           assert.ok(m.cardH <= height / 2 + 2, `${tag}: altura limitada a metade (${Math.round(m.cardH)}px)`);
           assert.ok(!m.clipped, `${tag}: sem corte de letras`);
           assert.ok(m.titleFont > m.labelFont, `${tag}: hierarquia título ${m.titleFont} > rótulo ${m.labelFont}`);
-          if (layout === "grid") assert.ok(Math.abs(m.right - m.W / 2) <= 2, `${tag}: grade cheia termina no meio (${Math.round(m.right)}px)`);
+          if (layout === "grid") assert.ok(Math.abs(m.right - (m.W - margin)) <= 2, `${tag}: grade cheia termina na margem direita (${Math.round(m.right)}px)`);
           if (kind === "curto" && layout === "content") assert.ok(m.cardW < m.W / 2 - 40, `${tag}: segue o texto, não estica (${Math.round(m.cardW)}px)`);
-          // Altura limitada (bloco 23): longo encolhe p/ caber no
-          // teto de metade da altura, sem cortar nem virar parede.
-          if (kind === "longo") assert.ok(m.lines >= 3, `${tag}: texto longo em ${m.lines} linhas (fonte ${m.titleFont}px, altura ${Math.round(m.cardH)}px)`);
+          // Comprimento como antes: longo passa do meio da tela
+          // (nunca preso em metade da largura) e a altura segue
+          // limitada a metade, sem cortar nem virar parede.
+          if (kind === "longo") {
+            assert.ok(m.right > m.W * 0.75, `${tag}: longo passa do meio, ate perto da margem direita (${Math.round(m.right)}px de ${m.W}px)`);
+            assert.ok(m.lines >= 2, `${tag}: texto longo em ${m.lines} linhas (fonte ${m.titleFont}px, altura ${Math.round(m.cardH)}px)`);
+          }
           fonts[`${layout}/${kind}`] = m.titleFont;
           if (process.env.MEDIA_TITLE_SCREENSHOT_DIR) {
             await page.screenshot({ path: path.join(process.env.MEDIA_TITLE_SCREENSHOT_DIR, `media-title-${vname}-${layout}-${kind}.png`) });
@@ -249,7 +254,7 @@ const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160
     widthLayout = "content";
     mediaTitle = "";
     assert.deepEqual(errors, [], `no page errors (${errors.join("; ")})`);
-    console.log("Overlay resolution checks passed (720p, 1080p, 4K, ultrawide, portrait × cover/part/QR/clock/4 speakers/media title + title half-width/height-capped/content/grid).");
+    console.log("Overlay resolution checks passed (720p, 1080p, 4K, ultrawide, portrait × cover/part/QR/clock/4 speakers/media title + title full-length-to-right-margin/height-capped/content/grid).");
   } finally {
     await browser.close();
     server.close();

@@ -107,6 +107,13 @@ pub fn overlay_clients() -> usize {
     audio_presence().clients
 }
 
+pub fn panel_clients() -> usize {
+    PANEL_CLIENTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .len()
+}
+
 pub fn audio_owner() -> &'static str {
     if overlay_clients() > 0 {
         "overlay"
@@ -208,13 +215,34 @@ fn unregister_client(
     presence_snapshot(generation)
 }
 
+/// Freeze the shared position anchor on a real owner transition:
+/// extrapolated from the outgoing owner's last telemetry while it
+/// was actually playing, standing still otherwise (loading/paused/
+/// awaiting-autoplay), and always re-stamped at the handoff instant
+/// so the incoming owner and every follower seek/resume from the
+/// same timestamp instead of a stale sample age. Images/idle have
+/// no clock to freeze.
+fn freeze_anchor_on_handoff(
+    video: &mut serde_json::Value,
+    previous_owner: &str,
+    next_owner: &str,
+    now_ms: i64,
+) {
+    if previous_owner == next_owner
+        || video["url"].as_str().unwrap_or("").is_empty()
+        || video["mediaType"] == "image"
+    {
+        return;
+    }
+    video["currentTime"] =
+        serde_json::json!(crate::timeline::anchored_video_position(video, now_ms));
+    video["telemetryAt"] = serde_json::json!(now_ms);
+}
+
 /// Publish a presence change. Rapid open/close spawns several of
 /// these; the generation check inside the store lock makes every
 /// stale one a no-op, so an old "panel owns" can never land after a
-/// newer "overlay owns" (or vice versa). The position is frozen only
-/// on a real owner transition, extrapolated from the outgoing
-/// owner's last telemetry, so the incoming owner seeks to the same
-/// timestamp instead of the initial seekPosition or a repeated slice.
+/// newer "overlay owns" (or vice versa).
 fn publish_audio_owner(app: Arc<AppState>, presence: AudioPresence) {
     tokio::spawn(async move {
         app.store
@@ -237,16 +265,36 @@ fn publish_audio_owner(app: Arc<AppState>, presence: AudioPresence) {
                             "panel".to_string()
                         }
                     });
-                if previous_owner != presence.owner_client_id
-                    && video["playing"] == true
-                    && video["status"] == "playing"
+                // Server virtual clock owns playback (no live or
+                // incapable owner, ops.rs): a presence change that
+                // brings no NEW live owner — the displaced owner
+                // leaving, a follower joining behind it — must not
+                // hand the clock back to nobody/incapable and
+                // freeze the app again. Only a different live
+                // owner takes over, from the frozen anchor, and
+                // followers hold until it confirms playing.
+                if previous_owner == "server"
+                    && (presence.owner_client_id == "panel"
+                        || presence.owner_client_id
+                            == video["displacedOwnerClientId"].as_str().unwrap_or(""))
                 {
-                    // Freeze the shared position anchor at the
-                    // handoff instant (one rule, timeline.rs).
-                    let now_ms = crate::clock::now_ms();
-                    video["currentTime"] =
-                        serde_json::json!(crate::timeline::anchored_video_position(video, now_ms));
-                    video["telemetryAt"] = serde_json::json!(now_ms);
+                    video["overlayClients"] = serde_json::json!(presence.clients);
+                    return;
+                }
+                freeze_anchor_on_handoff(
+                    video,
+                    &previous_owner,
+                    &presence.owner_client_id,
+                    crate::clock::now_ms(),
+                );
+                if previous_owner == "server"
+                    && video["playing"] == true
+                    && video["mediaType"] != "image"
+                    && !video["url"].as_str().unwrap_or("").is_empty()
+                {
+                    video["status"] = serde_json::json!("loading");
+                    video["observedStatus"] = serde_json::json!("loading");
+                    video["displacedOwnerClientId"] = serde_json::json!("");
                 }
                 video["overlayClients"] = serde_json::json!(presence.clients);
                 video["audioOwner"] = serde_json::json!(presence.owner());
@@ -561,6 +609,51 @@ mod tests {
         assert!(
             overlay_eligible(Some("panel"), Some("client-123"), Some(lan), true, true).is_none()
         );
+    }
+
+    #[test]
+    fn handoff_freezes_anchor_in_every_status() {
+        use super::freeze_anchor_on_handoff;
+        // Playing: extrapolated to the handoff instant.
+        let mut video = serde_json::json!({"url": "/cache/x.mp4", "mediaType": "video",
+            "playing": true, "status": "playing", "currentTime": 30.0,
+            "telemetryAt": 1_000_000, "duration": 190});
+        freeze_anchor_on_handoff(&mut video, "panel-a", "overlay-a", 1_002_000);
+        assert_eq!(video["currentTime"], 32.0);
+        assert_eq!(video["telemetryAt"], 1_002_000);
+        // Loading/paused: position stands, stamp still moves to the
+        // handoff (stale age must not extrapolate later).
+        for status in ["loading", "paused", "awaiting-autoplay"] {
+            let mut video = serde_json::json!({"url": "/cache/x.mp4", "mediaType": "video",
+                "playing": true, "status": status, "currentTime": 30.0,
+                "telemetryAt": 1_000_000, "duration": 190});
+            freeze_anchor_on_handoff(&mut video, "overlay-a", "panel-a", 1_060_000);
+            assert_eq!(video["currentTime"], 30.0, "{status} stands still");
+            assert_eq!(video["telemetryAt"], 1_060_000, "{status} re-stamped");
+        }
+        // Same owner, image and idle: untouched.
+        for (mut video, next) in [
+            (
+                serde_json::json!({"url": "/cache/x.mp4", "mediaType": "video",
+                "playing": true, "status": "playing", "currentTime": 30.0,
+                "telemetryAt": 1_000_000}),
+                "panel-a",
+            ),
+            (
+                serde_json::json!({"url": "/cache/x.png", "mediaType": "image",
+                "currentTime": 0, "telemetryAt": 1_000_000}),
+                "overlay-a",
+            ),
+            (
+                serde_json::json!({"url": "", "mediaType": "video",
+                "currentTime": 0, "telemetryAt": 1_000_000}),
+                "overlay-a",
+            ),
+        ] {
+            let before = video.clone();
+            freeze_anchor_on_handoff(&mut video, "panel-a", next, 1_002_000);
+            assert_eq!(video, before);
+        }
     }
 
     #[test]

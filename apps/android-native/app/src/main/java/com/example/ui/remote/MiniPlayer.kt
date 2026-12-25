@@ -454,9 +454,6 @@ internal fun rememberSyncedMutedPlayer(
       var overThresholdChecks = 0
       var lastSeekAtMs = 0L
       var wasConfirmed = false
-      var everConfirmed = false
-      var heldSession = ""
-      var unconfirmedSinceMs = 0L
       while (true) {
         delay(250)
         // Sem servidor: pausa, não persegue âncora velha e arma o
@@ -464,7 +461,6 @@ internal fun rememberSyncedMutedPlayer(
         if (!liveNow) {
           if (player.playWhenReady) player.pause()
           wasConfirmed = false
-          unconfirmedSinceMs = 0L
           overThresholdChecks = 0
           continue
         }
@@ -496,27 +492,24 @@ internal fun rememberSyncedMutedPlayer(
           }
           continue
         }
-        // Loading do overlay: âncora congelada de propósito. O
-        // player SEGURA na posição (antes tocava adiantado e o
-        // join-seek voltava p/ trás). Sem dono confirmar em 6 s
-        // (sem overlay/painel), solta: vídeo no app não pode
-        // ficar preso esperando telemetria que não vem; quando
-        // confirmar, o join-seek pousa na âncora.
-        if (heldSession != sessionNow) { heldSession = sessionNow; everConfirmed = false }
-        if (confirmedNow) everConfirmed = true
-        // Hold só antes da 1ª confirmação da sessão (bloco 23): flap
-        // loading depois não pausa nem rearma join-seek (engasgo).
-        if (playingNow && !confirmedNow && !everConfirmed && holder.firstFrame) {
-          if (unconfirmedSinceMs == 0L) unconfirmedSinceMs = android.os.SystemClock.elapsedRealtime()
-          val heldMs = android.os.SystemClock.elapsedRealtime() - unconfirmedSinceMs
-          player.playWhenReady = heldMs > 6_000L
+        // Dono não confirmou (loading/paused/awaiting-autoplay):
+        // âncora congelada de propósito e o app SEGURA nela, sem
+        // prazo. A soltura após 6 s (bloco 23) fazia o app rodar
+        // sem o overlay rodar, o painel contar junto e o clique
+        // na aba do overlay "reiniciar" tudo p/ a âncora velha.
+        // Espelho exato: só anda quando o dono anda; seek exato
+        // enquanto segurado se a âncora mover (seek do operador).
+        if (playingNow && !confirmedNow && holder.firstFrame) {
+          if (player.playWhenReady) player.pause()
+          player.setPlaybackSpeed(1.0f)
+          if (kotlin.math.abs(driftMs) > 250L) player.seekTo(targetMs)
           wasConfirmed = false
+          overThresholdChecks = 0
           continue
         }
-        unconfirmedSinceMs = 0L
         if (playingNow && !player.playWhenReady) player.playWhenReady = true
         if (!player.playWhenReady) continue
-        if (!confirmedNow && !everConfirmed) continue
+        if (!confirmedNow) continue
         val nowMs = android.os.SystemClock.elapsedRealtime()
         // Confirmação acabou de chegar (overlay saiu do loading):
         // join-seek se fora > 250 ms, sem esperar a velocidade.

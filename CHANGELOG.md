@@ -4,10 +4,20 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 24: play só pelo app, sem painel/overlay abertos, não
+  trava mais em "carregando": sem dono vivo/elegível (ou dono
+  incapaz — autoplay bloqueado, elemento parado/morto) o
+  servidor vira o relógio virtual da mídia, confirma a
+  reprodução, mantém a âncora andando p/ app/painel/overlay
+  seguirem e encerra na duração fechando a linha do tempo.
+  Painel/overlay abrindo no meio assume da âncora congelada no
+  handoff, sem reiniciar nem adiantar.
+
 - Bloco 23: update do servidor Windows não faz mais rollback com
   "erro 0" (relançamento pós-update agora é `--server`, sem disputar
-  o lock do supervisor antigo); título de mídia com largura até o
-  meio da tela e altura limitada a metade (sem parede); vídeo sem
+  o lock do supervisor antigo); título de mídia com comprimento
+  como antes (segue o texto/grade até a margem direita) e só a
+  altura limitada a metade da tela (sem parede); vídeo sem
   engasgo por flap de status/conexão (hold só antes da 1ª
   confirmação, seek com margem/cooldown, deadband maior), vídeo do
   celular nasce já na sessão otimista com URL direta; reiniciar
@@ -17,13 +27,10 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 - CI: testes de eleição de áudio serializados (flake de
   paralelismo nas listas globais derrubava o job Ubuntu).
 
-- Título de mídia no overlay nunca passa de metade da tela na
-  horizontal (50vw) nos dois modos de largura das lower thirds
-  (seguir o texto ou grade cheia — a grade do título é essa
-  metade), p/ não cobrir os textos da imagem. Altura livre
-  (bloco 22): pode passar da metade da altura, como antes, e a
-  fonte escolhida é respeitada — só encolhe se estouraria a
-  tela, sem cortar letras.
+- Título de mídia no overlay: comprimento como antes estava
+  certo (seguir o texto ou grade cheia até a margem direita);
+  metade da tela é só o teto de altura — descrição longa
+  encolhe a fonte (legível em TV) p/ caber, sem cortar letras.
 
 - Bloco 22: vídeo do app sincronizado com painel/overlay e
   parado sem servidor. Causas: a projeção só-ver apagava a

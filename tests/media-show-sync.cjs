@@ -102,6 +102,59 @@ assert.match(overlayJs, /setTimeout\(tickTimerScene, nextTimerTickDelay/);
 // confere o relogio, nao envia), transicoes enviam na hora.
 assert.match(overlayJs, /Date\.now\(\) - lastVideoTelemetryAt >= 5000/,
   "heartbeat de telemetria 5s");
+// Bloco 24: telemetria do painel carrega o id eleito (sem ele o
+// servidor rejeitava tudo com eleição SSE, âncora congelava em
+// 0/loading, app rodava solto e abrir o overlay reiniciava);
+// só o painel eleito reporta, elemento de outra sessão nunca, e
+// heartbeat também por timeupdate (timer de aba oculta é estrangulado).
+assert.match(mediaJs, /sourceClientId: panelClientId/,
+  "telemetria do painel com sourceClientId");
+assert.match(mediaJs, /ownerId === panelClientId/,
+  "só painel eleito reporta telemetria");
+assert.match(mediaJs, /element\.dataset\.sessionId !== video\.sessionId/,
+  "elemento de sessão velha não reporta");
+assert.match(mediaJs, /addEventListener\("timeupdate", panelTelemetryTick\)/,
+  "heartbeat do painel por timeupdate");
+assert.match(overlayJs, /addEventListener\("timeupdate"/,
+  "heartbeat do overlay por timeupdate");
+// Seguidores seguram na âncora até o dono confirmar (status
+// playing): painel, overlay seguidor e app nunca contam à frente
+// do dono; app sem soltura por prazo.
+assert.match(panelJs, /function panelVideoHeldForOwner\(\)/,
+  "preview seguidor segura sem confirmação do dono");
+assert.match(panelJs, /videoState\.playing && !heldForOwner/,
+  "preview não toca enquanto segurado");
+assert.match(overlayJs, /function overlayHeldForOwner\(video\)/,
+  "overlay seguidor segura sem confirmação do dono");
+assert.match(overlayJs, /if \(overlayHeldForOwner\(video\)\) return;/,
+  "clique/visibilidade não solta overlay seguidor");
+{
+  const miniPlayer = read(
+    "apps/android-native/app/src/main/java/com/example/ui/remote/MiniPlayer.kt");
+  assert.ok(!miniPlayer.includes("heldMs > 6_000L"),
+    "app sem soltura de 6s sem confirmação do dono");
+  assert.match(miniPlayer, /playingNow && !confirmedNow && holder\.firstFrame/,
+    "app segura na âncora até o dono confirmar");
+}
+// Relógio virtual do servidor (bloco 24): play só no app sem
+// painel/overlay não pode travar em loading — servidor confirma
+// playing, reancora, encerra na duração e entrega congelado no
+// handoff; overlay seguidor do virtual pousa na âncora.
+{
+  const opsRs = read("src/ops.rs");
+  const eventsRs = read("src/events.rs");
+  assert.match(opsRs, /fn virtual_clock_tick\(/, "relógio virtual no tick");
+  assert.match(opsRs, /"audioOwnerClientId"\] = json!\("server"\)/,
+    "servidor assume como dono do relógio");
+  assert.match(opsRs, /close_song_media\(\s*state,\s*&video_before,\s*true/,
+    "fim virtual fecha a linha do tempo como ended");
+  assert.match(eventsRs, /previous_owner == "server"/,
+    "presença sem dono novo não derruba o relógio virtual");
+  assert.match(overlayJs, /ownerId === "server"/,
+    "overlay seguidor do virtual seeka p/ a âncora");
+  assert.match(videoRs, /displacedOwnerClientId/,
+    "dono deslocado pode retomar ao voltar a tocar na âncora");
+}
 assert.match(storeRs, /currentTime"\]\.as_f64\(\)\.unwrap_or\(0\.0\) \* 4\.0/,
   "fingerprint 0,25s");
 // Overlay pula QR/i18n sem mudança de assinatura/locale.
@@ -142,7 +195,7 @@ assert.match(overlayJs, /if \(locale !== lastAppliedLocale\)/);
 // Seek em erro grande tocando (0,6; 0,25 quando o audio volta ao
 // painel); pausado, drift > 0,15 ja busca o frame. Dono do audio e o
 // relogio: nunca seeka contra a propria telemetria velha.
-assert.match(panelJs, /const seekThreshold = !videoState\.playing \? 0\.15\s*: ownerChanged && ownsAudio \? 0\.25 : 0\.6;/);
+assert.match(panelJs, /const seekThreshold = !videoState\.playing \|\| heldForOwner \? 0\.15\s*: ownerChanged && ownsAudio \? 0\.25 : 0\.6;/);
 assert.match(panelJs, /Math\.abs\(drift\) > seekThreshold/);
 
 // --- Lank na seleção + cache ---

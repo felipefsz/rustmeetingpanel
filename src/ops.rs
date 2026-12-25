@@ -551,7 +551,8 @@ pub fn stop_video(state: &mut Value) {
         "telemetryAt": crate::clock::now_ms(),
         "overlayClients": crate::events::overlay_clients(),
         "audioOwner": crate::events::audio_owner(),
-        "audioOwnerClientId": crate::events::audio_owner_client_id()
+        "audioOwnerClientId": crate::events::audio_owner_client_id(),
+        "displacedOwnerClientId": ""
     });
     if mode == "video" || mode == "image" {
         state["overlay"]["visible"] = json!(false);
@@ -598,6 +599,152 @@ pub async fn video_state(
     let mut payload = payload;
     payload["serverNow"] = json!(server_now);
     ([(axum::http::header::ETAG, etag)], Json(payload)).into_response()
+}
+
+/// Server virtual playback clock (bloco 24, grave): play pressed
+/// only in the app — no eligible overlay/panel page live — left
+/// the elected owner as the generic "panel" with nobody behind
+/// it: status stayed "loading" forever, followers (app included)
+/// held on the frozen anchor, and the timeline never ended. The
+/// same freeze happened with a live but incapable owner
+/// (autoplay blocked / element paused / dead element, SSE still
+/// up). Now the server itself becomes the clock
+/// (`audioOwnerClientId: "server"`): it confirms "playing",
+/// re-anchors the position every 2 s (quiet video event, inside
+/// the clients' 6 s extrapolation cap) so the app/panel/overlay
+/// followers track the anchor, and at the duration it closes the
+/// song segment exactly like a real owner `ended`. A new live
+/// owner takes over from the anchor frozen at the handoff
+/// instant, followers holding until it confirms; the displaced
+/// incapable owner can reclaim by reporting real playing near
+/// the anchor (video.rs). Pure over (state, now, presence) so
+/// the whole lifecycle is unit-testable without sockets.
+fn virtual_clock_tick(
+    state: &mut Value,
+    now_ms: i64,
+    live_owner: Option<&str>,
+    live_owner_kind: &str,
+    overlay_clients: usize,
+) -> crate::store::TickOutcome {
+    use crate::store::TickOutcome;
+    let video = &state["overlay"]["video"];
+    if video["playing"] != true
+        || video["mediaType"] == "image"
+        || video["url"].as_str().unwrap_or("").is_empty()
+        || video["sessionId"].as_str().unwrap_or("").is_empty()
+        || video["status"] == "error"
+    {
+        return TickOutcome::None;
+    }
+    let status = video["status"].as_str().unwrap_or("").to_string();
+    let owner_id = video["audioOwnerClientId"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    let displaced = video["displacedOwnerClientId"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    let duration = video["duration"].as_f64().unwrap_or(0.0);
+    let telemetry_at = video["telemetryAt"].as_i64().unwrap_or(0);
+    let age_ms = if telemetry_at > 0 {
+        now_ms - telemetry_at
+    } else {
+        i64::MAX / 2
+    };
+    let position = crate::timeline::anchored_video_position(video, now_ms);
+
+    if owner_id == "server" {
+        // Handoff to a NEW live owner (not the displaced
+        // incapable one): freeze the anchor here; the incoming
+        // owner seeks to it and followers hold (status loading)
+        // until it confirms playing from that exact position.
+        if let Some(live) = live_owner {
+            if live != displaced {
+                let video = &mut state["overlay"]["video"];
+                video["currentTime"] = json!(position);
+                video["telemetryAt"] = json!(now_ms);
+                video["status"] = json!("loading");
+                video["observedStatus"] = json!("loading");
+                video["audioOwner"] = json!(live_owner_kind);
+                video["audioOwnerClientId"] = json!(live);
+                video["displacedOwnerClientId"] = json!("");
+                video["overlayClients"] = json!(overlay_clients);
+                return TickOutcome::Full;
+            }
+        }
+        if duration > 0.0 && position >= duration {
+            let video_before = state["overlay"]["video"].clone();
+            crate::timeline::close_song_media(
+                state,
+                &video_before,
+                true,
+                crate::clock::steady_now(),
+            );
+            stop_video(state);
+            return TickOutcome::Full;
+        }
+        let video = &mut state["overlay"]["video"];
+        if live_owner.is_none() && !displaced.is_empty() {
+            // Displaced owner left for good; if the same page
+            // reconnects it counts as a new owner again.
+            video["displacedOwnerClientId"] = json!("");
+        }
+        if status != "playing" {
+            // Resume while virtual: position stands, clock runs.
+            video["currentTime"] = json!(position);
+            video["telemetryAt"] = json!(now_ms);
+            video["status"] = json!("playing");
+            video["observedStatus"] = json!("playing");
+            return TickOutcome::Full;
+        }
+        if age_ms >= 2_000 {
+            video["currentTime"] = json!(position);
+            video["telemetryAt"] = json!(now_ms);
+            return TickOutcome::Video;
+        }
+        return TickOutcome::None;
+    }
+
+    // Engage? No live eligible owner at all (app-only play, every
+    // page closed, stored owner stale/ineligible): short grace
+    // so a page opening right at play still owns normally. Live
+    // owner but incapable: explicit autoplay-blocked/paused
+    // reports, a loading element that never confirms, or a
+    // playing owner whose telemetry died — each with a grace
+    // well past normal heartbeat/buffering, and only when the
+    // stored owner IS that live owner (a just-registered owner
+    // whose presence publish is still in flight must not be
+    // displaced before it ever got the clock).
+    let engage = match live_owner {
+        None => age_ms >= 1_000,
+        Some(live) if live == owner_id => match status.as_str() {
+            "awaiting-autoplay" | "paused" => age_ms >= 3_000,
+            "loading" => age_ms >= 15_000,
+            "playing" => age_ms >= 12_000,
+            _ => false,
+        },
+        Some(_) => false,
+    };
+    if !engage {
+        return TickOutcome::None;
+    }
+    if duration > 0.0 && position >= duration {
+        let video_before = state["overlay"]["video"].clone();
+        crate::timeline::close_song_media(state, &video_before, true, crate::clock::steady_now());
+        stop_video(state);
+        return TickOutcome::Full;
+    }
+    let video = &mut state["overlay"]["video"];
+    video["currentTime"] = json!(position);
+    video["telemetryAt"] = json!(now_ms);
+    video["status"] = json!("playing");
+    video["observedStatus"] = json!("playing");
+    video["audioOwner"] = json!("server");
+    video["audioOwnerClientId"] = json!("server");
+    video["displacedOwnerClientId"] = json!(live_owner.unwrap_or(""));
+    video["overlayClients"] = json!(overlay_clients);
+    TickOutcome::Full
 }
 
 fn expire_stale_playing(state: &mut Value, now_ms: i64) -> bool {
@@ -649,6 +796,7 @@ fn tick_once(
     use crate::store::TickOutcome;
     let mut changed = false;
     let mut quiet = false;
+    let mut video_quiet = false;
     let status = state["timer"]["status"].as_str().unwrap_or("").to_string();
     if status == "running" {
         let started = state["timer"]["startedAt"]
@@ -745,6 +893,23 @@ fn tick_once(
     // cada poucos segundos; 90 s sem ela + posição extrapolada além
     // da duração (ou 10 min sem telemetria) = sessão morta: fecha
     // como ended.
+    // Virtual clock first: it re-anchors/ends ownerless playback
+    // long before the stale watchdog below would expire it.
+    let presence = crate::events::audio_presence();
+    let live_owner =
+        (presence.owner_client_id != "panel").then(|| presence.owner_client_id.clone());
+    let virtual_outcome = virtual_clock_tick(
+        state,
+        crate::clock::now_ms(),
+        live_owner.as_deref(),
+        presence.owner(),
+        presence.clients,
+    );
+    match virtual_outcome {
+        TickOutcome::Full => changed = true,
+        TickOutcome::Video => video_quiet = true,
+        _ => {}
+    }
     if expire_stale_playing(state, crate::clock::now_ms()) {
         changed = true;
     }
@@ -755,6 +920,8 @@ fn tick_once(
     changed |= crate::timeline::apply_song_preparation(state, now_fixed);
     if changed {
         TickOutcome::Full
+    } else if video_quiet {
+        TickOutcome::Video
     } else if quiet {
         TickOutcome::Quiet
     } else {
@@ -791,6 +958,172 @@ mod tests {
             "settings": {"autoCoverDelaySeconds": 5},
             "overlay": {"visible": false, "mode": "part", "activeSpeakerIndices": [0]}
         })
+    }
+
+    fn virtual_state(status: &str, owner: &str, telemetry_at: i64) -> Value {
+        json!({"overlay": {"visible": true, "mode": "video", "video": {
+            "url": "/cache/x.mp4", "mediaType": "video", "sessionId": "s1",
+            "playing": true, "desiredPlaying": true, "status": status,
+            "observedStatus": status, "currentTime": 10.0, "duration": 20,
+            "telemetryAt": telemetry_at, "audioOwner": "panel",
+            "audioOwnerClientId": owner, "displacedOwnerClientId": "",
+            "volume": 100, "commandRevision": 1, "seekRevision": 0,
+            "seekPosition": 0}}})
+    }
+
+    #[test]
+    fn virtual_clock_app_only_play_advances_and_ends() {
+        use crate::store::TickOutcome;
+        // Play only in the app: generic "panel" owner, nobody live.
+        // Grace first (a page opening at play still owns), then
+        // the server confirms playing from the frozen position.
+        let mut state = virtual_state("loading", "panel", 1_000_000);
+        assert_eq!(
+            virtual_clock_tick(&mut state, 1_000_500, None, "panel", 0),
+            TickOutcome::None
+        );
+        assert_eq!(
+            virtual_clock_tick(&mut state, 1_001_000, None, "panel", 0),
+            TickOutcome::Full
+        );
+        let video = &state["overlay"]["video"];
+        assert_eq!(video["audioOwnerClientId"], "server");
+        assert_eq!(video["status"], "playing");
+        assert_eq!(video["currentTime"], 10.0);
+        assert_eq!(video["telemetryAt"], 1_001_000);
+        // Re-anchor quiet every 2 s: followers extrapolate from a
+        // fresh anchor, never hitting the 6 s silence cap.
+        assert_eq!(
+            virtual_clock_tick(&mut state, 1_002_000, None, "panel", 0),
+            TickOutcome::None
+        );
+        assert_eq!(
+            virtual_clock_tick(&mut state, 1_003_000, None, "panel", 0),
+            TickOutcome::Video
+        );
+        assert_eq!(state["overlay"]["video"]["currentTime"], 12.0);
+        assert_eq!(state["overlay"]["video"]["telemetryAt"], 1_003_000);
+        // End at duration: session closed like a real `ended`
+        // (timeline close runs inside), overlay hidden. Stepped
+        // in real 2 s re-anchors (extrapolation caps at 6 s).
+        for now in [1_005_000, 1_007_000, 1_009_000] {
+            assert_eq!(
+                virtual_clock_tick(&mut state, now, None, "panel", 0),
+                TickOutcome::Video
+            );
+        }
+        assert_eq!(state["overlay"]["video"]["currentTime"], 18.0);
+        assert_eq!(
+            virtual_clock_tick(&mut state, 1_011_000, None, "panel", 0),
+            TickOutcome::Full
+        );
+        assert_eq!(state["overlay"]["video"]["url"], "");
+        assert_eq!(state["overlay"]["video"]["status"], "idle");
+        assert_eq!(state["overlay"]["visible"], false);
+    }
+
+    #[test]
+    fn virtual_clock_handoff_freezes_anchor_for_new_owner() {
+        use crate::store::TickOutcome;
+        let mut state = virtual_state("playing", "server", 1_000_000);
+        // Panel page opens mid-song: anchor frozen at the handoff
+        // instant (10 + 3 s), followers hold (loading) until the
+        // panel confirms from exactly there — no restart, no run-on.
+        assert_eq!(
+            virtual_clock_tick(&mut state, 1_003_000, Some("panel-abc"), "panel", 0),
+            TickOutcome::Full
+        );
+        let video = &state["overlay"]["video"];
+        assert_eq!(video["currentTime"], 13.0);
+        assert_eq!(video["telemetryAt"], 1_003_000);
+        assert_eq!(video["status"], "loading");
+        assert_eq!(video["audioOwnerClientId"], "panel-abc");
+        // Capable live owner loading normally: no re-engage.
+        assert_eq!(
+            virtual_clock_tick(&mut state, 1_010_000, Some("panel-abc"), "panel", 0),
+            TickOutcome::None
+        );
+    }
+
+    #[test]
+    fn virtual_clock_displaces_incapable_owner_only() {
+        use crate::store::TickOutcome;
+        // Autoplay-blocked overlay: grace for a click, then the
+        // server clock takes over and remembers who it displaced.
+        let mut state = virtual_state("awaiting-autoplay", "overlay-abc", 1_000_000);
+        assert_eq!(
+            virtual_clock_tick(&mut state, 1_002_000, Some("overlay-abc"), "overlay", 1),
+            TickOutcome::None
+        );
+        assert_eq!(
+            virtual_clock_tick(&mut state, 1_003_000, Some("overlay-abc"), "overlay", 1),
+            TickOutcome::Full
+        );
+        assert_eq!(state["overlay"]["video"]["audioOwnerClientId"], "server");
+        assert_eq!(
+            state["overlay"]["video"]["displacedOwnerClientId"],
+            "overlay-abc"
+        );
+        assert_eq!(state["overlay"]["video"]["currentTime"], 10.0);
+        // The displaced owner still connected is NOT a handoff.
+        assert_eq!(
+            virtual_clock_tick(&mut state, 1_004_000, Some("overlay-abc"), "overlay", 1),
+            TickOutcome::None
+        );
+        // A different live owner (panel after overlay closed, or a
+        // second overlay promoted) does take over, frozen.
+        assert_eq!(
+            virtual_clock_tick(&mut state, 1_005_000, Some("overlay-xyz"), "overlay", 1),
+            TickOutcome::Full
+        );
+        assert_eq!(
+            state["overlay"]["video"]["audioOwnerClientId"],
+            "overlay-xyz"
+        );
+        assert_eq!(state["overlay"]["video"]["currentTime"], 12.0);
+        assert_eq!(state["overlay"]["video"]["status"], "loading");
+        // Just-registered owner whose presence publish is in
+        // flight (stored owner differs) is never displaced.
+        let mut state = virtual_state("loading", "panel", 1_000_000);
+        assert_eq!(
+            virtual_clock_tick(&mut state, 1_060_000, Some("panel-new"), "panel", 0),
+            TickOutcome::None
+        );
+        // Paused by the operator / image / idle: never engages.
+        let mut state = virtual_state("paused", "panel", 1_000_000);
+        state["overlay"]["video"]["playing"] = json!(false);
+        assert_eq!(
+            virtual_clock_tick(&mut state, 1_060_000, None, "panel", 0),
+            TickOutcome::None
+        );
+        let mut state = virtual_state("loading", "panel", 1_000_000);
+        state["overlay"]["video"]["mediaType"] = json!("image");
+        assert_eq!(
+            virtual_clock_tick(&mut state, 1_060_000, None, "panel", 0),
+            TickOutcome::None
+        );
+    }
+
+    #[test]
+    fn virtual_clock_resume_and_unknown_duration() {
+        use crate::store::TickOutcome;
+        // Resume while virtual re-confirms immediately, position
+        // standing; unknown duration advances without ending.
+        let mut state = virtual_state("loading", "server", 1_000_000);
+        state["overlay"]["video"]["duration"] = json!(0);
+        assert_eq!(
+            virtual_clock_tick(&mut state, 1_000_250, None, "panel", 0),
+            TickOutcome::Full
+        );
+        assert_eq!(state["overlay"]["video"]["status"], "playing");
+        assert_eq!(state["overlay"]["video"]["currentTime"], 10.0);
+        assert_eq!(
+            virtual_clock_tick(&mut state, 1_602_250, None, "panel", 0),
+            TickOutcome::Video
+        );
+        // Anchor age capped at 6 s of extrapolation per re-anchor,
+        // but the session is alive, never expired by the clock.
+        assert_eq!(state["overlay"]["video"]["url"], "/cache/x.mp4");
     }
 
     #[test]

@@ -642,9 +642,9 @@ function fitSectionHeading() {
     heading.classList.add("is-wrapped");
 }
 
-// Media title: largura até o meio da tela; altura com teto de
-// metade da tela (bloco 23) — texto longo encolhe p/ caber no teto,
-// nunca corta letra nem vira parede.
+// Media title: comprimento como antes (segue o texto/grade até a
+// margem direita); metade da tela é só o teto de ALTURA — texto
+// longo encolhe p/ caber nele, nunca corta letra nem vira parede.
 let mediaTitleFitSignature = "";
 function fitMediaTitleText() {
     const card = nodes.mediaTitleLowerThird;
@@ -1653,6 +1653,15 @@ function bindOverlayVideoEvents() {
             sendVideoTelemetry();
         });
     }
+    // Heartbeat also rides timeupdate: a backgrounded overlay tab
+    // has its timers throttled while audible media keeps playing,
+    // and a stale anchor made the next owner seek back (restart).
+    element.addEventListener("timeupdate", () => {
+        if (isCurrent() && !element.paused && !element.ended
+            && Date.now() - lastVideoTelemetryAt >= 5000) {
+            void sendVideoTelemetry();
+        }
+    });
 }
 
 function mountOverlayPlayer(engine, sessionId) {
@@ -1698,12 +1707,35 @@ function mountOverlayPlayer(engine, sessionId) {
             && Date.now() - lastVideoTelemetryAt >= 5000) {
             void sendVideoTelemetry();
         }
+        // Owner stuck paused (autoplay blocked / OBS scene was
+        // hidden) after the retry budget ran out: revive playback
+        // attempts so showing the scene resumes without a click.
+        // Followers held for the owner never revive themselves.
+        const video = currentState?.overlay?.video;
+        if (overlayVideoElement?.paused && video?.playing
+            && video.sessionId === activeVideoSession
+            && !overlayHeldForOwner(video) && videoPlayRetries >= 12) {
+            videoPlayRetries = 0;
+            requestVideoPlayback(video);
+        }
     }, 1000);
     return true;
 }
 
+// Follower hold: desired-playing is not playing until the elected
+// owner confirms (status "playing"). A muted follower overlay that
+// runs free while the anchor is frozen drifts ahead and seeks back
+// on promotion/confirmation. No specific other owner (generic
+// "panel", nobody elected) = play: this output is the only clock.
+function overlayHeldForOwner(video) {
+    const ownerId = video?.audioOwnerClientId || "";
+    return Boolean(video?.playing && video.status
+        && video.status !== "playing"
+        && ownerId && ownerId !== "panel" && ownerId !== overlayClientId);
+}
 function requestVideoPlayback(video) {
     if (!video?.playing || !overlayVideoElement || video.sessionId !== activeVideoSession) return;
+    if (overlayHeldForOwner(video)) return;
     const element = overlayVideoElement;
     const isCurrent = () => element === overlayVideoElement && video.sessionId === activeVideoSession
         && currentState?.overlay?.video?.playing && currentState.overlay.video.commandRevision === video.commandRevision;
@@ -1881,7 +1913,11 @@ function applyVideoCommand(video, force = false) {
         // the initial seekPosition), or becoming owner with drift.
         // Volume/pause/resume never rewind to a stale sample.
         const joining = appliedSeekRevision === -1;
-        if (seekChanged || force || joining || (ownerChanged && ownsAudio)) {
+        // Virtual clock takeover (ownerId "server"): this output
+        // becomes a muted follower and must land on the anchor the
+        // server is advancing, like an incoming owner — otherwise
+        // it plays its old local position behind the app.
+        if (seekChanged || force || joining || (ownerChanged && (ownsAudio || ownerId === "server"))) {
             if (overlayVideoElement.readyState >= 1) {
                 let target;
                 if (seekChanged && !force) {
@@ -1894,7 +1930,8 @@ function applyVideoCommand(video, force = false) {
                 }
                 target = Math.min(target, overlayVideoElement.duration || Infinity);
                 const drift = Math.abs((overlayVideoElement.currentTime || 0) - target);
-                if (seekChanged || joining || drift > 0.6) {
+                if (seekChanged || joining || drift > 0.6
+                    || (ownerChanged && ownerId === "server" && drift > 0.25)) {
                     overlayVideoElement.currentTime = target;
                 }
                 appliedSeekRevision = video.seekRevision;
@@ -1910,7 +1947,18 @@ function applyVideoCommand(video, force = false) {
         }
     }
     overlayVideoElement.autoplay = Boolean(video.playing);
-    if (video.playing) requestVideoPlayback(video);
+    if (overlayHeldForOwner(video)) {
+        window.clearTimeout(videoPlayRetryTimer);
+        if (!overlayVideoElement.paused) overlayVideoElement.pause();
+        // Sit exactly on the frozen anchor while held, so the
+        // confirmation resume needs no seek (smooth, no restart).
+        const target = Math.min(Number(video.currentTime) || 0,
+            overlayVideoElement.duration || Infinity);
+        if (overlayVideoElement.readyState >= 1 && !overlayVideoElement.seeking
+            && Math.abs((overlayVideoElement.currentTime || 0) - target) > 0.25) {
+            overlayVideoElement.currentTime = target;
+        }
+    } else if (video.playing) requestVideoPlayback(video);
     else { window.clearTimeout(videoPlayRetryTimer); overlayVideoElement.pause(); }
 }
 // Outgoing-media snapshot: media->media, media->scene and hide fade

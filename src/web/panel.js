@@ -9407,9 +9407,24 @@ function stopPanelVideoRetry(clearCount = false) {
     panelVideoRetryStableTimer = 0;
     if (clearCount) panelVideoRetryCount = 0;
 }
+// Follower hold: desired-playing is not playing until the elected
+// owner confirms (status "playing"). A muted follower that runs
+// free while the anchor is frozen (owner loading/blocked) counts
+// ahead of overlay/app and then seeks back when confirmation lands.
+// The owner itself always plays — it is the clock that confirms.
+function panelOwnsVideoAudio() {
+    const ownerId = videoState.audioOwnerClientId
+        || (videoState.audioOwner === "panel" ? "panel" : "");
+    return ownerId === panelClientId || (ownerId === "panel" && !sseConnected);
+}
+function panelVideoHeldForOwner() {
+    return Boolean(videoState.playing && videoState.status
+        && videoState.status !== "playing" && !panelOwnsVideoAudio());
+}
 function schedulePanelVideoRetry() {
     const session = videoState.sessionId || "";
-    if (!videoState.url || videoState.mediaType === "image" || !videoState.playing) {
+    if (!videoState.url || videoState.mediaType === "image" || !videoState.playing
+        || panelVideoHeldForOwner()) {
         stopPanelVideoRetry(true);
         panelVideoRetrySession = session;
         return;
@@ -9424,7 +9439,7 @@ function schedulePanelVideoRetry() {
         panelVideoRetryTimer = 0;
         // Sessão/fonte trocou enquanto esperava: não mexe no vídeo novo.
         if ((videoState.sessionId || "") !== session || videoState.url !== url
-            || !videoState.playing) return;
+            || !videoState.playing || panelVideoHeldForOwner()) return;
         const video = getPanelVideo();
         if (!video) return;
         if (video.readyState >= 3 && !video.paused) return;
@@ -9610,7 +9625,11 @@ function syncPanelPreview() {
         // own stale telemetry. Seek for a new session/source, an
         // explicit seek, paused drift, follower drift, or drift
         // correction at the moment ownership returns to the panel.
-        const seekThreshold = !videoState.playing ? 0.15
+        // Held follower (owner not confirmed yet): exact anchor,
+        // like paused — no running ahead of the frozen position.
+        const heldForOwner = Boolean(videoState.playing && videoState.status
+            && videoState.status !== "playing" && !ownsAudio);
+        const seekThreshold = !videoState.playing || heldForOwner ? 0.15
             : ownerChanged && ownsAudio ? 0.25 : 0.6;
         const shouldSeek = seekChanged || sessionChanged || sourceChanged
             || (!ownsAudio && Math.abs(drift) > seekThreshold)
@@ -9634,7 +9653,7 @@ function syncPanelPreview() {
             panelVideo.playbackRate = ownsAudio
                 ? 1 : previewSyncRate(drift, Boolean(videoState.playing));
         }
-        if (videoState.playing) {
+        if (videoState.playing && !heldForOwner) {
             const promise = panelVideo.play();
             if (promise?.catch) promise.catch(() => schedulePanelVideoRetry());
             if (panelVideo.readyState < 3) schedulePanelVideoRetry();
@@ -9982,6 +10001,15 @@ if (panelVideoElement) {
     for (const eventName of ["waiting", "stalled", "error"]) {
         panelVideoElement.addEventListener(eventName, () => schedulePanelVideoRetry());
     }
+    // Owner preview stuck paused by autoplay policy: any operator
+    // gesture revives it (followers held for the owner stay held).
+    document.addEventListener("pointerdown", () => {
+        if (videoState.playing && panelVideoElement.paused
+            && !panelVideoHeldForOwner()
+            && panelVideoElement.dataset.sessionId === videoState.sessionId) {
+            panelVideoElement.play()?.catch?.(() => {});
+        }
+    }, { passive: true });
     for (const eventName of ["canplay", "playing"]) {
         panelVideoElement.addEventListener(eventName, () => {
             notePanelVideoStable();

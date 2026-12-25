@@ -288,7 +288,9 @@ impl Supervisor {
             // dele (mesma versão) e sobe como filho vigiado. Versão
             // diferente = handoff, nunca derruba servidor alheio.
             if version != env!("CARGO_PKG_VERSION") {
-                self.status = Status::HandedOff { version: version.clone() };
+                self.status = Status::HandedOff {
+                    version: version.clone(),
+                };
                 return Err(format!(
                     "Servidor v{version} fora do supervisor; feche e abra o Meeting Panel."
                 ));
@@ -302,7 +304,8 @@ impl Supervisor {
                 std::thread::sleep(Duration::from_millis(100));
             }
             if health_version(self.config.port).is_some() {
-                let message = "Servidor anterior não encerrou para o modo nativo assumir.".to_string();
+                let message =
+                    "Servidor anterior não encerrou para o modo nativo assumir.".to_string();
                 self.status = Status::Error(message.clone());
                 return Err(message);
             }

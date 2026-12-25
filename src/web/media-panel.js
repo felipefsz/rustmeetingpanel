@@ -1480,19 +1480,32 @@ window.PanelI18n?.onChange(() => {
 // Panel is the audio/position owner only while no overlay client is
 // open (server: overlay.video.audioOwner). While owner, report the
 // preview clock so an overlay opening mid-song resumes at the same
-// timestamp; the server ignores reports from the non-owner.
+// timestamp; the server ignores reports from the non-owner. The
+// report MUST carry sourceClientId (this page's elected id): without
+// it the server rejected every sample once SSE election named a
+// panel page as owner, the anchor froze at 0/"loading", the app ran
+// unanchored and an overlay opening later seeked back to the start.
 let panelTelemetryPending = false;
 let panelTelemetryAt = 0;
 let panelTelemetryKey = "";
 let panelTelemetryFailures = 0;
 let panelTelemetryRetryAt = 0;
 let panelTelemetryFailedKey = "";
-window.setInterval(() => {
+function panelTelemetryTick() {
     const video = state?.overlay?.video;
     const element = document.getElementById("panelVideo");
+    // Only the elected panel reports (a second panel tab is a muted
+    // follower); "panel" generic counts only in polling fallback.
+    const ownerId = video?.audioOwnerClientId
+        || (video?.audioOwner === "panel" ? "panel" : "");
+    const ownsAudio = ownerId === panelClientId
+        || (ownerId === "panel" && !sseConnected);
     if (panelTelemetryPending || !element || !video?.url
-        || video.mediaType === "image" || video.audioOwner !== "panel"
-        || !video.sessionId) return;
+        || video.mediaType === "image" || !ownsAudio
+        || !video.sessionId
+        // Element still bound to the previous session: its clock
+        // must never be reported into the new one.
+        || element.dataset.sessionId !== video.sessionId) return;
     // NET-01: 5 s heartbeat while playing, one report per transition
     // (pause/ended/session change), silence while paused. Consumers
     // extrapolate the position from telemetryAt between heartbeats.
@@ -1513,6 +1526,7 @@ window.setInterval(() => {
     request("/api/video", { method: "POST", body: JSON.stringify({
         action: element.ended ? "ended" : "sync",
         source: "panel",
+        sourceClientId: panelClientId,
         sessionId: video.sessionId,
         commandRevision: video.commandRevision || 0,
         currentTime: element.currentTime || 0,
@@ -1531,7 +1545,15 @@ window.setInterval(() => {
         panelTelemetryRetryAt = Date.now()
             + Math.min(8000, 1000 * 2 ** Math.min(3, panelTelemetryFailures - 1));
     }).finally(() => { panelTelemetryPending = false; });
-}, 1000);
+}
+window.setInterval(panelTelemetryTick, 1000);
+// Background tab: timers are throttled (up to 1/min) while audible
+// media keeps playing, so the heartbeat also rides timeupdate —
+// otherwise the anchor went stale and an overlay opening later
+// seeked back by the whole throttled stretch. The tick itself
+// still gates sends to the 5 s heartbeat / transitions.
+document.getElementById("panelVideo")
+    ?.addEventListener("timeupdate", panelTelemetryTick);
 
 document.getElementById("videoFileInput").addEventListener("change", event => {
     const file = event.target.files?.[0];

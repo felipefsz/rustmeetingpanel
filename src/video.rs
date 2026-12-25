@@ -135,6 +135,36 @@ fn telemetry_anchor_ms(sampled_at_ms: i64, now_ms: i64) -> i64 {
     }
 }
 
+/// Only the elected audio owner reports position/end. Panel
+/// fallback: the elected panel page whose SSE dropped (polling
+/// fallback, no panel registered anymore) still owns preview audio,
+/// so its matching id reports keep the anchor fresh for a later
+/// overlay handoff; a second registered panel never matches. An
+/// overlay in polling fallback does NOT get this pass — presence
+/// already handed audio to the panel, and both reporting would
+/// fight over the anchor.
+fn telemetry_is_owner(
+    source: &str,
+    source_client: &str,
+    owner_client: &str,
+    source_registered: bool,
+    panel_clients: usize,
+) -> bool {
+    match source {
+        "panel" => {
+            owner_client == "panel"
+                || (!source_client.is_empty()
+                    && source_client == owner_client
+                    && (source_registered
+                        || (panel_clients == 0 && owner_client.starts_with("panel-"))))
+        }
+        "overlay" => {
+            !source_client.is_empty() && source_client == owner_client && source_registered
+        }
+        _ => false,
+    }
+}
+
 /// Plain-language playback failure (PT source + stable i18n code).
 fn playback_error(media_type: &str) -> (&'static str, &'static str) {
     if media_type == "image" {
@@ -251,20 +281,39 @@ pub async fn video(
         } else {
             owner_client
         };
-        let is_owner = (source == "panel"
-            && (owner_client == "panel"
-                || (!source_client.is_empty()
-                    && source_client == owner_client
-                    && crate::events::is_panel_client(&source_client))))
-            || (source == "overlay"
-                && !source_client.is_empty()
-                && source_client == owner_client
-                && crate::events::is_overlay_client(&source_client));
+        let source_registered = match source.as_str() {
+            "panel" => crate::events::is_panel_client(&source_client),
+            "overlay" => crate::events::is_overlay_client(&source_client),
+            _ => false,
+        };
+        let is_owner = telemetry_is_owner(
+            &source,
+            &source_client,
+            &owner_client,
+            source_registered,
+            crate::events::panel_clients(),
+        );
+        // Displaced-owner reclaim (bloco 24): the incapable owner
+        // the virtual clock displaced (autoplay unblocked, element
+        // revived) takes the clock back by reporting real playing
+        // at the anchor it was following muted — or its real end
+        // when duration was unknown to the server. A report far
+        // behind the anchor is the old local clock, not a reclaim.
+        let displaced = text(&video["displacedOwnerClientId"]);
+        let reclaim = owner_client == "server"
+            && !displaced.is_empty()
+            && source_client == displaced
+            && source_registered
+            && (action == "ended"
+                || (action == "sync"
+                    && text(&body["status"]) == "playing"
+                    && number(&body["currentTime"]) + 2.0
+                        >= timeline::anchored_video_position(video, crate::clock::now_ms())));
         let image_error = action == "error"
             && video["mediaType"] == "image"
             && (source.is_empty()
                 || (source == "overlay" && crate::events::is_overlay_client(&source_client)));
-        if stale || !(is_owner || image_error) {
+        if stale || !(is_owner || image_error || reclaim) {
             return Json(current).into_response();
         }
         // A stale preview element can fire `ended` for the previous
@@ -310,6 +359,11 @@ pub async fn video(
                 current_time = current_time.min(duration);
             }
             let status = text(&body["status"]);
+            let reclaim_owner = if reclaim {
+                Some((source.clone(), source_client.clone()))
+            } else {
+                None
+            };
             let state = app
                 .store
                 .update_quiet(|state| {
@@ -323,9 +377,12 @@ pub async fn video(
                     // rebaixa playing->loading; loading só no início.
                     let status = if status == "loading"
                         && text(&video["status"]) == "playing"
-                        && current_time > number(&video["currentTime"]) + 0.25 {
+                        && current_time > number(&video["currentTime"]) + 0.25
+                    {
                         "playing".to_string()
-                    } else { status };
+                    } else {
+                        status
+                    };
                     video["currentTime"] = json!(current_time);
                     if duration > 0.0 {
                         video["duration"] = json!(duration);
@@ -338,6 +395,13 @@ pub async fn video(
                     // interpolate from the pair (blocos 16/20).
                     video["telemetryAt"] =
                         json!(telemetry_anchor_ms(sampled_at, crate::clock::now_ms()));
+                    if let Some((kind, id)) = &reclaim_owner {
+                        if video["audioOwnerClientId"] == "server" {
+                            video["audioOwner"] = json!(kind);
+                            video["audioOwnerClientId"] = json!(id);
+                            video["displacedOwnerClientId"] = json!("");
+                        }
+                    }
                 })
                 .await;
             return Json(json!({"ok": true, "revision": state["revision"]})).into_response();
@@ -547,6 +611,7 @@ pub async fn video(
             "overlayClients": crate::events::overlay_clients(),
             "audioOwner": crate::events::audio_owner(),
             "audioOwnerClientId": crate::events::audio_owner_client_id(),
+            "displacedOwnerClientId": "",
             "telemetryAt": crate::clock::now_ms(),
             "sessionStartedAt": crate::clock::now_ms(),
         }));
@@ -803,6 +868,53 @@ mod tests {
         assert_eq!(telemetry_anchor_ms(900_000, 1_000_000), 1_000_000);
         assert_eq!(telemetry_anchor_ms(1_100_000, 1_000_000), 1_000_000);
         assert_eq!(telemetry_anchor_ms(0, 1_000_000), 1_000_000);
+    }
+
+    #[test]
+    fn telemetry_only_from_elected_owner() {
+        // Elected panel/overlay with registered id: reports land.
+        assert!(telemetry_is_owner(
+            "panel",
+            "panel-abc",
+            "panel-abc",
+            true,
+            1
+        ));
+        assert!(telemetry_is_owner("overlay", "ov-abc", "ov-abc", true, 1));
+        // Missing id (the old panel telemetry bug) and followers: no.
+        assert!(!telemetry_is_owner("panel", "", "panel-abc", false, 1));
+        assert!(!telemetry_is_owner(
+            "panel",
+            "panel-xyz",
+            "panel-abc",
+            true,
+            2
+        ));
+        assert!(!telemetry_is_owner("overlay", "ov-xyz", "ov-abc", true, 1));
+        assert!(!telemetry_is_owner("overlay", "", "ov-abc", false, 1));
+        // Generic panel owner (no election): legacy report passes.
+        assert!(telemetry_is_owner("panel", "panel-abc", "panel", false, 0));
+        // Elected panel in polling fallback (SSE dropped, nobody
+        // registered): matching id still reports; with another
+        // panel registered it does not, and an overlay never gets
+        // the fallback pass against a panel owner.
+        assert!(telemetry_is_owner(
+            "panel",
+            "panel-abc",
+            "panel-abc",
+            false,
+            0
+        ));
+        assert!(!telemetry_is_owner(
+            "panel",
+            "panel-abc",
+            "panel-abc",
+            false,
+            1
+        ));
+        assert!(!telemetry_is_owner("panel", "ov-abc", "ov-abc", false, 0));
+        assert!(!telemetry_is_owner("overlay", "ov-abc", "ov-abc", false, 0));
+        assert!(!telemetry_is_owner("", "panel-abc", "panel-abc", true, 1));
     }
 
     #[test]

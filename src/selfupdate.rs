@@ -1385,7 +1385,9 @@ fn rollback(exe: &Path, backup: &Path) -> bool {
 /// supervisor antigo, sai com código 0 e o apply fazia rollback
 /// ("erro 0", bloco 23). ServerOnly assume porta/instância com retry
 /// enquanto o antigo sai; supervisor antigo declara handoff.
-fn relaunch_args() -> [&'static str; 1] { [crate::supervisor::FLAG_SERVER] }
+fn relaunch_args() -> [&'static str; 1] {
+    [crate::supervisor::FLAG_SERVER]
+}
 fn spawn_panel(exe: &Path, state: &crate::AppState) -> std::io::Result<std::process::Child> {
     std::process::Command::new(exe)
         .args(relaunch_args())

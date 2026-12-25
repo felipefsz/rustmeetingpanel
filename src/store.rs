@@ -1148,6 +1148,10 @@ pub enum TickOutcome {
     None,
     /// Only elapsed/remaining second fields moved.
     Quiet,
+    /// Only the video position anchor moved (virtual clock
+    /// re-anchor): publish the quiet `video` event like owner
+    /// telemetry, no revision bump, no persist.
+    Video,
     /// Anything a client must see now (zero, cover, timeline, song).
     Full,
 }
@@ -1596,8 +1600,15 @@ impl Store {
     pub async fn update_tick<F: FnOnce(&mut Value) -> TickOutcome>(&self, tick: F) {
         let snapshot = {
             let mut guard = self.state.write().await;
-            match tick(&mut guard) {
+            let outcome = tick(&mut guard);
+            match outcome {
                 TickOutcome::None | TickOutcome::Quiet => return,
+                TickOutcome::Video => {
+                    let snapshot = guard.clone();
+                    drop(guard);
+                    self.publish(&snapshot, false);
+                    return;
+                }
                 TickOutcome::Full => {}
             }
             if guard["operation"]["rehearsal"] == true {
