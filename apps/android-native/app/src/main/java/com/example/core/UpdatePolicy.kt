@@ -272,3 +272,108 @@ fun selectAlphaArtifact(candidates: List<AlphaArtifactCandidate>): AlphaArtifact
   return alive.firstOrNull { it.name == ALPHA_OFFICIAL_ARTIFACT }
     ?: alive.firstOrNull { it.name == ALPHA_TEST_ARTIFACT }
 }
+
+/**
+ * Retry do download da atualização (espelha `src/selfupdate.rs`):
+ * falhas transitórias — o salto do nightly.link morrendo antes de
+ * qualquer resposta HTTP é o caso conhecido — tentam de novo até
+ * [UPDATE_DOWNLOAD_MAX_ATTEMPTS] vezes no total, com backoff. O gate
+ * SHA-256 torna recomeçar seguro: bytes parciais são descartados.
+ */
+const val UPDATE_DOWNLOAD_MAX_ATTEMPTS = 3
+
+/** Espera pelo 1º byte (headers/redirect do nightly.link → Azure):
+ *  bem maior que o timeout de leitura entre chunks. */
+const val UPDATE_DOWNLOAD_FIRST_BYTE_TIMEOUT_SECONDS = 90L
+
+/** Pausa depois da tentativa que falhou (1-based): 1 s, depois 3 s. */
+fun updateDownloadBackoffMs(failedAttempt: Int): Long =
+  when (failedAttempt) {
+    1 -> 1_000L
+    2 -> 3_000L
+    else -> 0L
+  }
+
+/** Causa classificada da falha de download (UI mostra texto por causa,
+ *  nunca um "falha ao baixar" sem motivo). */
+enum class DownloadFailureKind {
+  DNS,
+  CONNECT,
+  TIMEOUT,
+  TLS,
+  TLS_CERTIFICATE,
+  HTTP,
+  REDIRECT,
+  BODY,
+  TOO_LARGE,
+  LOCAL_IO,
+  UNKNOWN,
+}
+
+/**
+ * Só causa transitória repete: rede/DNS/timeout/TLS de handshake,
+ * corpo cortado no meio e HTTP 429/5xx (proxy/limite). 404 (artefato
+ * sumiu), redirect recusado, certificado inválido e arquivo grande
+ * demais falhariam igual em toda tentativa.
+ */
+fun isRetryableDownloadFailure(kind: DownloadFailureKind, httpCode: Int?): Boolean =
+  when (kind) {
+    DownloadFailureKind.DNS,
+    DownloadFailureKind.CONNECT,
+    DownloadFailureKind.TIMEOUT,
+    DownloadFailureKind.TLS,
+    DownloadFailureKind.BODY -> true
+    DownloadFailureKind.HTTP -> httpCode == 429 || (httpCode != null && httpCode >= 500)
+    DownloadFailureKind.TLS_CERTIFICATE,
+    DownloadFailureKind.REDIRECT,
+    DownloadFailureKind.TOO_LARGE,
+    DownloadFailureKind.LOCAL_IO,
+    DownloadFailureKind.UNKNOWN -> false
+  }
+
+/**
+ * Classifica pela cadeia de causas (nomes de classe + mensagens, sem
+ * depender de tipos Android/JVM aqui — política pura testável).
+ * [httpCode] presente = o servidor respondeu; sem ele, a falha foi
+ * antes de qualquer resposta HTTP (o caso do nightly.link).
+ */
+fun classifyDownloadFailure(
+  causeClassNames: List<String>,
+  causeMessages: List<String>,
+  httpCode: Int? = null,
+): DownloadFailureKind {
+  if (httpCode != null) return DownloadFailureKind.HTTP
+  val classes = causeClassNames.joinToString(" ").lowercase()
+  val text = causeMessages.joinToString(" ").lowercase()
+  return when {
+    "certificate" in classes || "certpath" in classes ||
+      "certificate" in text || "certificado" in text ||
+      "trust anchor" in text -> DownloadFailureKind.TLS_CERTIFICATE
+    "unknownhost" in classes || "unable to resolve host" in text ||
+      "no address associated" in text -> DownloadFailureKind.DNS
+    "sockettimeout" in classes || "timeout" in text ||
+      "timed out" in text -> DownloadFailureKind.TIMEOUT
+    "ssl" in classes || "ssl" in text || "handshake" in text ->
+      DownloadFailureKind.TLS
+    "protocol" in classes && "redirect" in text -> DownloadFailureKind.REDIRECT
+    "eof" in classes || "unexpected end" in text ||
+      "connection reset" in text || "broken pipe" in text ||
+      "stream was reset" in text -> DownloadFailureKind.BODY
+    "connect" in classes || "connection refused" in text ||
+      "network is unreachable" in text || "failed to connect" in text ->
+      DownloadFailureKind.CONNECT
+    else -> DownloadFailureKind.UNKNOWN
+  }
+}
+
+/**
+ * Percentual só depois do 1º chunk: antes disso (conectando/esperando
+ * o redirect do nightly.link) é null = progresso indeterminado com
+ * texto "conectando", nunca um 0% parado fingindo download.
+ */
+fun downloadPercentOrNull(downloadedBytes: Long, totalBytes: Long): Int? =
+  if (downloadedBytes <= 0L || totalBytes <= 0L) {
+    null
+  } else {
+    ((downloadedBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
+  }

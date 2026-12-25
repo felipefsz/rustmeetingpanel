@@ -133,6 +133,15 @@ ao estável é sempre possível: quem está em Teste/Alpha e escolhe
 Estável recebe a estável mais recente mesmo sendo número igual ou
 menor. Risco dos canais de teste é qualidade, não segurança.
 
+Download da atualização (desktop e Android): falha transitória — em
+especial o salto do nightly.link morrendo antes de qualquer resposta
+HTTP — repete até 3 tentativas com backoff (1 s, 3 s), com espera
+maior pelo 1º byte/redirect (90 s) e erro final classificado pela
+causa (DNS/conexão/timeout/TLS/HTTP/corpo cortado), nunca genérico
+sem motivo. HTTP 404/403, redirect fora da allowlist, certificado
+inválido e arquivo grande demais não repetem. No Android, até o 1º
+chunk a tela mostra "conectando" indeterminado, não 0% parado.
+
 **Passo opcional do Andrey (rate limit do Alpha):** o nightly.link
 funciona sem conta, mas com limite de uso compartilhado. Para folga,
 instalar o GitHub App do nightly.link no repositório (grátis,

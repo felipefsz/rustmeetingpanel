@@ -4,6 +4,29 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 25: seek ±10/15 s e slider sem dessincronizar (painel,
+  overlay e app partem da posição viva/seek pendente extrapolado,
+  nunca da amostra velha do heartbeat — o 2º toque rápido repetia
+  o mesmo alvo absoluto e o +15 netava ~+10); título de mídia com
+  a verdade do overlay (pré-selecionar outra mídia não apaga o
+  título da imagem no ar no app, identidade do play é o item
+  tocado, fonte que carrega depois refaz o fit sem cancelar a
+  animação de entrada; com a imagem no ar ainda em sessão
+  otimista e outra pré-selecionada, ocultar o título entra na
+  fila p/ a sessão real em vez de postar sessão `preview-*`
+  descartada em silêncio); cronômetro do app zera/ajusta no toque
+  (otimista espelha o servidor, âncora junto); layouts com fonte
+  grande (Minutos/Aplicar, −1m/+1m/Zerar e busca/Adicionar na
+  mesma altura topo/base crescendo com a fonte; paisagem de
+  Partes divide a largura real entre No ar e Anterior/Exibir/
+  Próxima sem sobrepor nem quebrar os rótulos, e o No ar levantado
+  sobe pela altura medida da barra de ação, não por offset fixo);
+  download de atualização (desktop e Android) repete falha
+  transitória até 3 tentativas com backoff, espera maior pelo
+  1º byte/redirect do nightly.link e erro final classificado pela
+  causa (DNS/conexão/timeout/TLS/HTTP/corpo cortado), com
+  "conectando" indeterminado no app até o 1º chunk.
+
 - Bloco 24: play só pelo app, sem painel/overlay abertos, não
   trava mais em "carregando": sem dono vivo/elegível (ou dono
   incapaz — autoplay bloqueado, elemento parado/morto) o

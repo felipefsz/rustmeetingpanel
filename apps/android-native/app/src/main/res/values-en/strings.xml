@@ -507,6 +507,17 @@
     <string name="update_alpha_no_apk">The Alpha package didn\'t contain the expected APK (%1$s); refused.</string>
     <string name="update_paused_meeting_started">Update paused: the meeting started (or couldn\'t be confirmed). It stays available in the More tab when it ends.</string>
     <string name="update_download_failed">Failed to download the update. Check the internet and try again.</string>
+    <string name="update_connecting">Connecting to the update server…</string>
+    <string name="update_download_dns">Couldn\'t resolve the update server address (DNS). Check the internet and try again.</string>
+    <string name="update_download_connect">Couldn\'t connect to the update server. Check the internet and try again.</string>
+    <string name="update_download_timeout">The update server took too long to respond. Try again in a few minutes.</string>
+    <string name="update_download_tls">The secure (TLS) connection to the update server failed. Try again; if it repeats, check the device date/time.</string>
+    <string name="update_download_tls_certificate">The update server certificate wasn\'t accepted; download refused. Check the device date/time and try again.</string>
+    <string name="update_download_http">The update server replied HTTP %1$s. Try again in a few minutes.</string>
+    <string name="update_download_redirect">The download was redirected in a refused way; nothing was installed.</string>
+    <string name="update_download_body">The download was interrupted midway. Check the internet and try again.</string>
+    <string name="update_download_too_large">The update file is too large; refused.</string>
+    <string name="update_download_local_io">Couldn\'t write the downloaded file on this device. Check free space and try again.</string>
     <string name="update_install_prepare_failed">Couldn\'t prepare the installation. Try again.</string>
     <string name="update_check_failed">Couldn\'t check right now. Try again.</string>
     <string name="update_paused_meeting">Update paused during the meeting. It stays available here in the More tab when it ends.</string>

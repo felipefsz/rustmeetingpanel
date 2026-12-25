@@ -8,6 +8,7 @@ import com.example.core.InstalledBuild
 import com.example.core.UpdateChannel
 import com.example.core.UpdateOffer
 import com.example.core.canInstallNow
+import com.example.core.downloadPercentOrNull
 import com.example.core.isAutoUpdateCheckDue
 import com.example.core.shouldReofferDismissedUpdate
 import com.example.data.DevicePrefsRepository
@@ -276,7 +277,8 @@ class UpdateController(
       return
     }
     val generation = channelGeneration
-    _state.update { it.copy(downloading = true, downloadPercent = 0, errorMessageRes = null) }
+    // null = conectando (indeterminado) até o 1º chunk; nunca 0% parado.
+    _state.update { it.copy(downloading = true, downloadPercent = null, errorMessageRes = null) }
     installJob =
       scope.launch {
         try {
@@ -290,9 +292,9 @@ class UpdateController(
                   canInstallNow(revalidateMeetingActive())
               },
             ) { downloaded, total ->
-              val percent =
-                if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else null
-              _state.update { it.copy(downloadPercent = percent) }
+              _state.update {
+                it.copy(downloadPercent = downloadPercentOrNull(downloaded, total))
+              }
             }
           when (outcome) {
             InstallOutcome.SentToSystem ->

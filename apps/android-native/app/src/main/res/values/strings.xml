@@ -538,6 +538,17 @@
     <string name="update_alpha_no_apk">O pacote Alpha não trouxe o APK esperado (%1$s); recusado.</string>
     <string name="update_paused_meeting_started">Atualização pausada: a reunião começou (ou não deu pra confirmar). Ela fica disponível na aba Mais quando terminar.</string>
     <string name="update_download_failed">Falha ao baixar a atualização. Confira a internet e tente de novo.</string>
+    <string name="update_connecting">Conectando ao servidor de atualização…</string>
+    <string name="update_download_dns">Não consegui resolver o endereço do servidor de atualização (DNS). Confira a internet e tente de novo.</string>
+    <string name="update_download_connect">Não consegui conectar ao servidor de atualização. Confira a internet e tente de novo.</string>
+    <string name="update_download_timeout">O servidor de atualização demorou demais para responder. Tente de novo em alguns minutos.</string>
+    <string name="update_download_tls">A conexão segura (TLS) com o servidor de atualização falhou. Tente de novo; se repetir, confira a data/hora do aparelho.</string>
+    <string name="update_download_tls_certificate">O certificado do servidor de atualização não foi aceito; download recusado. Confira a data/hora do aparelho e tente de novo.</string>
+    <string name="update_download_http">O servidor de atualização respondeu HTTP %1$s. Tente de novo em alguns minutos.</string>
+    <string name="update_download_redirect">O download foi redirecionado de forma recusada; nada foi instalado.</string>
+    <string name="update_download_body">O download foi interrompido no meio. Confira a internet e tente de novo.</string>
+    <string name="update_download_too_large">O arquivo de atualização é grande demais; recusado.</string>
+    <string name="update_download_local_io">Não consegui gravar o arquivo baixado neste aparelho. Confira o espaço livre e tente de novo.</string>
     <string name="update_install_prepare_failed">Não foi possível preparar a instalação. Tente de novo.</string>
     <string name="update_check_failed">Não foi possível verificar agora. Tente de novo.</string>
     <string name="update_paused_meeting">Atualização pausada durante a reunião. Ela fica disponível aqui na aba Mais quando terminar.</string>

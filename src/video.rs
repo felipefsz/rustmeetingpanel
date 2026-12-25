@@ -80,16 +80,33 @@ fn written_language(state: &Value) -> &'static str {
 fn find_reference<'a>(state: &'a Value, body: &Value) -> Option<&'a Value> {
     let id = text(&body["id"]);
     let source_id = text(&body["sourceId"]);
-    let items = state["mediaItems"].as_array().into_iter().flatten().chain(
-        state["meeting"]["mediaLibrary"]
-            .as_array()
-            .into_iter()
-            .flatten(),
-    );
-    items.filter(|item| item.is_object()).find(|item| {
-        (!id.is_empty() && text(&item["id"]) == id)
-            || (!source_id.is_empty() && text(&item["sourceId"]) == source_id)
-    })
+    let items: Vec<&Value> = state["mediaItems"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .chain(
+            state["meeting"]["mediaLibrary"]
+                .as_array()
+                .into_iter()
+                .flatten(),
+        )
+        .filter(|item| item.is_object())
+        .collect();
+    // Id exato primeiro (bloco 25): uma cópia custom com
+    // sourceId = id do oficial casava antes do item tocado, o play
+    // nascia com a identidade da cópia e app/painel não reconheciam
+    // a pré-selecionada como no ar (título divergia do overlay).
+    if !id.is_empty() {
+        if let Some(item) = items.iter().find(|item| text(&item["id"]) == id) {
+            return Some(item);
+        }
+    }
+    if source_id.is_empty() {
+        return None;
+    }
+    items
+        .into_iter()
+        .find(|item| text(&item["sourceId"]) == source_id || text(&item["id"]) == source_id)
 }
 
 /// Overlay telemetry guard: same session + command revision, and only
@@ -580,6 +597,16 @@ pub async fn video(
         } else {
             "video"
         };
+        // Identidade = item tocado (bloco 25): painel compara
+        // sourceId === item.id e o app id/sourceId; nascer com o id
+        // da referência (cópia/outra ocorrência) fazia a selecionada
+        // não ser reconhecida como no ar.
+        let play_source_id = [text(&body["id"])]
+            .into_iter()
+            .chain(reference.as_ref().map(|r| text(&r["id"])))
+            .chain([text(&body["sourceId"])])
+            .find(|v| !v.is_empty())
+            .unwrap_or_default();
         play = Some(json!({
             "url": url,
             "title": title,
@@ -590,8 +617,7 @@ pub async fn video(
             "playing": media_type == "video",
             "desiredPlaying": media_type == "video",
             "observedStatus": "loading",
-            "sourceId": reference.as_ref().map(|r| text(&r["id"]))
-                .filter(|v| !v.is_empty()).unwrap_or_else(|| text(&body["id"])),
+            "sourceId": play_source_id,
             "volume": video["volume"].clone(),
             "mediaType": media_type,
             "sessionId": guid(),
@@ -824,6 +850,27 @@ mod tests {
         assert!(!valid_media_url(&root, "http://b.jw-cdn.org/x.mp4"));
         assert!(!valid_media_url(&root, "javascript:alert(1)"));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reference_prefers_exact_id_over_custom_copy_source() {
+        // Cópia custom (sourceId = id do oficial) vem antes na lista:
+        // tocar no oficial tem de resolver o oficial, não a cópia.
+        let state = json!({
+            "mediaItems": [{"id": "custom-1", "sourceId": "official-1", "title": "Cópia"}],
+            "meeting": {"mediaLibrary": [
+                {"id": "official-1", "sourceId": "src-1", "title": "Oficial"}
+            ]}
+        });
+        let body = json!({"id": "official-1", "sourceId": "official-1"});
+        let found = find_reference(&state, &body).expect("referência");
+        assert_eq!(found["id"], "official-1");
+        // Sem id, sourceId casa sourceId ou id do item.
+        let by_source = find_reference(&state, &json!({"sourceId": "src-1"})).expect("source");
+        assert_eq!(by_source["id"], "official-1");
+        let by_id = find_reference(&state, &json!({"sourceId": "custom-1"})).expect("id");
+        assert_eq!(by_id["id"], "custom-1");
+        assert!(find_reference(&state, &json!({})).is_none());
     }
 
     #[test]

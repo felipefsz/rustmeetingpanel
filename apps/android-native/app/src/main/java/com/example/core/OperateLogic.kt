@@ -331,6 +331,62 @@ fun mediaSaveBody(
 /** Oficial não se exclui (delete seria no-op); excluir a cópia volta o oficial. */
 fun mediaCanDelete(item: RemoteMediaItem?): Boolean = item != null && !item.official
 
+/**
+ * Item é o que está no ar? Identidade não-vazia: `sourceId`/`id`
+ * vazios dos dois lados casavam qualquer pré-selecionada com a mídia
+ * no ar (bloco 25: título "oculto" no app, visível no overlay).
+ */
+fun mediaItemMatchesOnAir(videoSourceId: String, item: RemoteMediaItem): Boolean =
+  videoSourceId.isNotBlank() &&
+    (videoSourceId == item.id || videoSourceId == item.sourceId)
+
+/**
+ * Verdade do overlay p/ o título: vale a imagem NO AR, não a
+ * pré-selecionada. Pré-selecionar outra mídia não apaga o título que
+ * continua na tela — selo/botão têm de dizer "visível" (bloco 25).
+ * Espelha o overlay: só imagem com texto mostra o lower third.
+ */
+fun mediaTitleVisibleOnAir(anyOnAir: Boolean, video: RemoteVideo): Boolean =
+  anyOnAir && video.mediaType == "image" && video.showTitle &&
+    (video.title.isNotBlank() || video.description.isNotBlank())
+
+/** O que o toque no botão de título faz — sempre o que o rótulo diz. */
+enum class MediaTitleToggleAction {
+  /** Título visível no ar (de qualquer imagem): toque oculta esse. */
+  HIDE_ON_AIR,
+  /** Selecionada fora do ar: entra já com título (play atômico). */
+  PLAY_WITH_TITLE,
+  /** Imagem no ar em sessão otimista: guarda o desejo, sem POST
+   * com sessão `preview-*` (o servidor descarta em silêncio e o
+   * otimista divergia do overlay). Aplica na sessão real. Vale
+   * também com OUTRA mídia pré-selecionada e o título da que está
+   * no ar visível: o toque oculta esse título, não posta
+   * `preview-*` nem põe a pré-selecionada no ar. */
+  QUEUE_FOR_REAL_SESSION,
+  /** Selecionada no ar, sessão real: setTitle direto. */
+  SET_TITLE,
+}
+
+fun mediaTitleToggleAction(
+  itemOnAir: Boolean,
+  titleVisibleOnAir: Boolean,
+  sessionId: String,
+  // Já há desejo pendente p/ a imagem no ar (rótulo mostra o
+  // desejo, ex. "oculto"): tocar de novo alterna o desejo, nunca
+  // vira play da pré-selecionada.
+  pendingTitleForOnAir: Boolean = false,
+): MediaTitleToggleAction =
+  when {
+    // Sessão otimista (play ainda em voo): nenhum setTitle pousa —
+    // o desejo (mostrar ou ocultar) espera a sessão real.
+    sessionId.startsWith("preview-") &&
+      (itemOnAir || titleVisibleOnAir || pendingTitleForOnAir) ->
+      MediaTitleToggleAction.QUEUE_FOR_REAL_SESSION
+    titleVisibleOnAir -> MediaTitleToggleAction.HIDE_ON_AIR
+    !itemOnAir -> MediaTitleToggleAction.PLAY_WITH_TITLE
+    else -> MediaTitleToggleAction.SET_TITLE
+  }
+
 fun mediaDeleteBody(item: RemoteMediaItem): JSONObject =
   JSONObject().put("action", "delete").put("id", item.id)
 

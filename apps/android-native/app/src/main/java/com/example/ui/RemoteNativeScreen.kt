@@ -115,6 +115,7 @@ import com.example.core.UpdateChannel
 import com.example.core.applyOpeningSongChoice
 import com.example.core.canShowUpdateBanner
 import com.example.core.isMeetingActiveForUpdate
+import com.example.core.optimisticTimer
 import com.example.core.overlaySnapshot
 import com.example.core.scheduledCountdownSeconds
 import com.example.core.undoSteps
@@ -143,6 +144,8 @@ import com.example.ui.remote.ShimmerBox
 import com.example.ui.remote.TimelineTab
 import com.example.ui.remote.blend
 import com.example.ui.remote.hexColor
+import com.example.ui.remote.landscapePartsFooterSplit
+import com.example.ui.remote.noAirLiftedBottomPadding
 import com.example.ui.remote.mediaOnAir
 import com.example.ui.remote.putAll
 import com.example.ui.remote.rememberReduceMotion
@@ -286,6 +289,9 @@ fun RemoteNativeScreen(
   var calendarJson by remember(host) { mutableStateOf<JSONObject?>(null) }
   var scheduledZeroAtMs by rememberSaveable { mutableLongStateOf(0L) }
   var confirmHideLiveMedia by remember { mutableStateOf(false) }
+  // Altura medida da barra de Partes (Anterior/Exibir/Próxima):
+  // o No ar levantado fica acima dela mesmo com fonte grande.
+  var partsActionBarHeight by remember { mutableStateOf(58.dp) }
   val undoDoneLabel = stringResource(R.string.undo_done)
   var tab by rememberSaveable { mutableStateOf(NativeTab.HOME) }
   // Sem defer de frame: o delay(16) fazia o 1o toque parecer perdido
@@ -1005,6 +1011,16 @@ fun RemoteNativeScreen(
         // rodapé p/ No ar no canto esquerdo e Exibir no direito).
         val isLandscape = maxWidth > maxHeight && maxHeight < 480.dp
         val useRail = isTablet || isLandscape
+        // Bloco 25: paisagem em Partes divide a largura real entre
+        // No ar (esquerda) e Anterior/Exibir/Próxima (direita) —
+        // fixo 320+440 sobrepunha em celular deitado estreito.
+        val shellFontScale = LocalDensity.current.fontScale
+        val partsFooterSplit =
+          if (isLandscape && tab == NativeTab.PARTS) {
+            landscapePartsFooterSplit(shellMaxWidth, shellFontScale)
+          } else {
+            null
+          }
         val currentState = state
         val navBadgeMedia = currentState?.let { mediaOnAir(it) } == true
         val navBadgeTimeline = currentState?.timeline?.phase == "running"
@@ -1322,6 +1338,12 @@ fun RemoteNativeScreen(
                           operatePost = ::operatePost,
                           reduceTransparency = reduceTransparency,
                           isLandscape = isLandscape,
+                          actionBarMaxWidth = partsFooterSplit?.actionBarMaxWidth ?: 440.dp,
+                          onActionBarHeight = { height ->
+                            if (height != partsActionBarHeight) {
+                              partsActionBarHeight = height
+                            }
+                          },
                           post = ::post,
                         )
 
@@ -1445,9 +1467,12 @@ fun RemoteNativeScreen(
                 }
               val noAirAvail =
                 detailPaneWidth?.let { shellMaxWidth - 128.dp - it }
-              val noAirLifted = noAirAvail != null && noAirAvail < 160.dp
+              val noAirLifted =
+                (noAirAvail != null && noAirAvail < 160.dp) ||
+                  partsFooterSplit?.noAirLifted == true
               val noAirMaxTarget =
                 when {
+                  partsFooterSplit != null -> partsFooterSplit.noAirMaxWidth
                   isLandscape && !isTablet -> 320.dp
                   noAirAvail != null ->
                     if (noAirLifted) 320.dp
@@ -1470,11 +1495,12 @@ fun RemoteNativeScreen(
                   // Mesma linha do Exibir: bottom 12 igual ao da barra
                   // de ação (sem navigationBarsPadding extra só aqui,
                   // que desalinhava as alturas); levantada, fica
-                  // acima da linha do Exibir (58 + respiro).
+                  // acima da barra pela altura MEDIDA dela (fonte
+                  // grande cresce a barra; fixo 82 sobrepunha).
                   .padding(
                     top = 6.dp,
                     bottom = when {
-                      noAirLifted -> 82.dp
+                      noAirLifted -> noAirLiftedBottomPadding(partsActionBarHeight)
                       useRail -> 12.dp
                       else -> 2.dp
                     },
@@ -1742,30 +1768,16 @@ private fun applyLocalPreviewAction(
   return when (path) {
     "/api/timer" ->
       when (action) {
-        "start" -> cur.copy(timer = cur.timer.copy(status = "running"))
-        "pause" -> cur.copy(timer = cur.timer.copy(status = "paused"))
-        "reset" ->
+        // Otimista completo (bloco 25): elapsedMillis/startedAt junto,
+        // senão zerar/ajustar só aparecia quando o SSE voltava.
+        "start", "pause", "reset", "setDuration", "adjust", "displayMode" ->
           cur.copy(
-            timer = cur.timer.copy(status = "paused", remainingSeconds = cur.timer.durationSeconds, elapsedSeconds = 0)
+            timer = optimisticTimer(
+              cur.timer, action,
+              value = body.optInt("value", cur.timer.durationSeconds),
+              mode = body.optString("value", cur.timer.displayMode),
+            )
           )
-        "setDuration" -> {
-          val sec = body.optInt("value", cur.timer.durationSeconds).coerceAtLeast(1)
-          cur.copy(timer = cur.timer.copy(durationSeconds = sec, remainingSeconds = sec, elapsedSeconds = 0))
-        }
-        "adjust" -> {
-          val delta = body.optInt("value", 0)
-          if (cur.timer.displayMode == "stopwatch") {
-            val elapsed = (cur.timer.elapsedSeconds + delta).coerceAtLeast(0)
-            cur.copy(timer = cur.timer.copy(elapsedSeconds = elapsed))
-          } else {
-            val rem = (cur.timer.remainingSeconds + delta).coerceAtLeast(0)
-            cur.copy(timer = cur.timer.copy(remainingSeconds = rem))
-          }
-        }
-        "displayMode" -> {
-          val mode = body.optString("value", "timer")
-          cur.copy(timer = cur.timer.copy(displayMode = mode))
-        }
         "autoCover" ->
           cur.copy(timer = cur.timer.copy(autoCover = body.optBoolean("value", cur.timer.autoCover)))
         else -> cur

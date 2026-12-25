@@ -5554,12 +5554,8 @@ function runShortcut(action) {
     if (action === "openPreflight") return openPreflightDialog();
     if (action === "toggleMultiview") return toggleMultiviewPanel();
     if (action === "mediaPlayPause") return videoAction(videoState.playing ? "pause" : "resume");
-    if (action === "mediaRewind10") return videoAction("seek", { position: Math.max(0, (Number(videoState.currentTime) || 0) - 10) });
-    if (action === "mediaForward15") {
-        const current = Number(videoState.currentTime) || 0;
-        const duration = Number(videoState.duration) || 0;
-        return videoAction("seek", { position: duration > 0 ? Math.min(duration, current + 15) : current + 15 });
-    }
+    if (action === "mediaRewind10") return seekRelative(-10);
+    if (action === "mediaForward15") return seekRelative(15);
     if (action === "mediaStop") return videoAction("stop");
     if (action === "mediaTitle" && typeof setActiveImageTitle === "function") {
         const item = typeof selectedMedia === "function" ? selectedMedia() : null;
@@ -9390,6 +9386,12 @@ let panelAudioOwnerSince = 0;
 let panelAudioUnmuteTimer = 0;
 let panelPreviewSessionId = "";
 let panelAppliedSeekRevision = -1;
+// Last seek this panel requested (slider/±10/15), not yet confirmed
+// by a state snapshot: relative seeks and the HUD slider base on it
+// instead of the stale telemetry sample (heartbeat ~5 s), which made
+// +15 land short and a fast second click repeat the same absolute
+// target (no effect). Expires in 3 s; cleared if the command fails.
+let pendingSeek = null;
 let panelPlyr = null;
 let panelPlayerEngine = "";
 let panelVideoRetryTimer = 0;
@@ -9617,8 +9619,14 @@ function syncPanelPreview() {
         panelVideo.dataset.sessionId = panelPreviewSessionId;
         panelVideo.dataset.commandRevision = String(videoState.commandRevision || 0);
         if (videoState.poster && panelVideo.getAttribute("poster") !== videoState.poster) panelVideo.poster = videoState.poster;
+        // Explicit seek: seekPosition was true at telemetryAt (the
+        // seek instant); landing on the raw value puts the preview
+        // behind the anchor by the transit age and the slider then
+        // jumps back on the owner's seeked telemetry. Extrapolate
+        // exactly like the anchor (videoPositionNow), never behind
+        // the requested position.
         const target = seekChanged
-            ? Math.max(0, Number(videoState.seekPosition) || 0)
+            ? Math.max(Math.max(0, Number(videoState.seekPosition) || 0), videoPositionNow())
             : videoPositionNow();
         const drift = (panelVideo.currentTime || 0) - target;
         // The audible owner is the clock: never seek it back to its
@@ -9708,6 +9716,8 @@ function setProgressVisual(input, fill, percent, force = false, refreshValueText
 // when it is actually playing this session; otherwise extrapolate from
 // the last telemetry sample.
 function videoDisplayPosition() {
+    const pending = pendingSeekPosition();
+    if (pending !== null) return pending;
     const video = getPanelVideo();
     if (videoState.playing && videoState.mediaType !== "image" && video
         && video.dataset.sessionId && video.dataset.sessionId === videoState.sessionId
@@ -9718,6 +9728,44 @@ function videoDisplayPosition() {
             : Math.max(0, video.currentTime);
     }
     return videoPositionNow();
+}
+
+// Pending-seek position extrapolated to now, or null when there is
+// none for this session / it expired (server state has taken over).
+function pendingSeekPosition() {
+    if (!pendingSeek || pendingSeek.sessionId !== (videoState.sessionId || "")) return null;
+    // Pause/resume after the seek: the server anchor is truth again
+    // (extrapolating a paused video, or freezing a resumed one,
+    // dessyncs the slider until expiry).
+    if (pendingSeek.playing !== Boolean(videoState.playing)) { pendingSeek = null; return null; }
+    const age = (performance.now() - pendingSeek.at) / 1000;
+    if (age > 3) { pendingSeek = null; return null; }
+    const position = pendingSeek.position + (pendingSeek.playing ? age : 0);
+    const total = Math.max(0, Number(videoState.duration) || 0);
+    return total > 0 ? Math.min(Math.max(0, position), total) : Math.max(0, position);
+}
+
+function requestSeek(position) {
+    const total = Math.max(0, Number(videoState.duration) || 0);
+    const target = total > 0
+        ? Math.min(Math.max(0, position), total) : Math.max(0, position);
+    pendingSeek = {
+        sessionId: videoState.sessionId || "", position: target,
+        at: performance.now(), playing: Boolean(videoState.playing)
+    };
+    const pending = pendingSeek;
+    return videoAction("seek", { position: target }).then(result => {
+        if (!result && pendingSeek === pending) pendingSeek = null;
+        return result;
+    });
+}
+
+// ±10/15 from the live position (preview/anchor/pending seek), never
+// from videoState.currentTime: that sample is up to a heartbeat old,
+// so +15 netted ~+10 and rapid clicks recomputed the same target.
+function seekRelative(deltaSeconds) {
+    const base = pendingSeekPosition() ?? videoDisplayPosition();
+    return requestSeek(base + deltaSeconds);
 }
 
 let videoHudClockTimer = 0;
@@ -9895,7 +9943,7 @@ function seekFromRange(input) {
     }
     const target = total * (Math.max(0, Math.min(100, Number(input.value) || 0)) / 100);
     input.dataset.seeking = "true";
-    return videoAction("seek", { position: target }).finally(() => {
+    return requestSeek(target).finally(() => {
         delete input.dataset.seeking;
         delete input.dataset.dragging;
         renderVideoPlayer();
@@ -9945,8 +9993,8 @@ for (const id of ["miniProgressInput", "fsProgressInput"]) {
 
 // Mini-player controls
 document.getElementById("miniPlayPause")?.addEventListener("click", () => videoAction(videoState.playing ? "pause" : "resume"));
-document.getElementById("miniRewind10")?.addEventListener("click", () => videoAction("seek", { position: Math.max(0, (Number(videoState.currentTime) || 0) - 10) }));
-document.getElementById("miniForward15")?.addEventListener("click", () => videoAction("seek", { position: Math.min(Number(videoState.duration) || Infinity, (Number(videoState.currentTime) || 0) + 15) }));
+document.getElementById("miniRewind10")?.addEventListener("click", () => seekRelative(-10));
+document.getElementById("miniForward15")?.addEventListener("click", () => seekRelative(15));
 document.getElementById("miniExpand")?.addEventListener("click", openFullscreenModal);
 document.getElementById("miniClose")?.addEventListener("click", () => videoAction("stop"));
 document.getElementById("miniVolume")?.addEventListener("input", (e) => queueVolumeChange(e.target.value));
@@ -9956,8 +10004,8 @@ document.getElementById("miniVolume")?.addEventListener("blur", flushPendingVolu
 // Maximized panel controls follow the configured panel engine and stay muted locally.
 document.getElementById("fullscreenBack")?.addEventListener("click", closeFullscreenModal);
 document.getElementById("fsPlayPause")?.addEventListener("click", () => videoAction(videoState.playing ? "pause" : "resume"));
-document.getElementById("fsRewind10")?.addEventListener("click", () => videoAction("seek", { position: Math.max(0, (Number(videoState.currentTime) || 0) - 10) }));
-document.getElementById("fsForward15")?.addEventListener("click", () => videoAction("seek", { position: Math.min(Number(videoState.duration) || Infinity, (Number(videoState.currentTime) || 0) + 15) }));
+document.getElementById("fsRewind10")?.addEventListener("click", () => seekRelative(-10));
+document.getElementById("fsForward15")?.addEventListener("click", () => seekRelative(15));
 document.getElementById("fsVolume")?.addEventListener("input", (e) => queueVolumeChange(e.target.value));
 document.getElementById("fsVolume")?.addEventListener("change", flushPendingVolume);
 document.getElementById("fsVolume")?.addEventListener("blur", flushPendingVolume);

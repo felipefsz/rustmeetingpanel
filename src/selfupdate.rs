@@ -106,15 +106,275 @@ pub(crate) fn csrf_rejected() -> axum::response::Response {
 }
 
 /// Download client: no total timeout (a slow link needs >30 s for the
-/// exe), only connect + per-read stalls.
+/// exe), only connect + per-read stalls. The wait for the response
+/// headers / first body byte gets its own, longer budget
+/// (`UPDATE_DOWNLOAD_FIRST_BYTE_TIMEOUT_SECS`): the Alpha ZIP comes
+/// through nightly.link, which resolves the artifact and redirects to
+/// Azure before any byte flows, and that hop can be slow without the
+/// download being dead.
 fn download_client() -> reqwest::Client {
     reqwest::Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(15))
-        .read_timeout(std::time::Duration::from_secs(30))
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .read_timeout(std::time::Duration::from_secs(60))
         .redirect(reqwest::redirect::Policy::limited(5))
         .user_agent(concat!("MeetingPanel/", env!("CARGO_PKG_VERSION")))
         .build()
         .unwrap_or_default()
+}
+
+/// Transient download failures (the nightly.link hop failing inside
+/// `send()` before any HTTP answer is the known one) retry the whole
+/// download this many attempts in total, with backoff between them.
+/// The digest gate makes a restarted download safe: partial bytes are
+/// discarded and only a full, hash-matching file is ever installed.
+/// Mirrored in Android `UpdatePolicy.kt` — change both together.
+const UPDATE_DOWNLOAD_MAX_ATTEMPTS: u32 = 3;
+const UPDATE_DOWNLOAD_FIRST_BYTE_TIMEOUT_SECS: u64 = 90;
+
+/// Pause after a failed attempt (1-based): 1 s, then 3 s. Zero when
+/// no further attempt follows.
+fn update_download_backoff(failed_attempt: u32) -> std::time::Duration {
+    match failed_attempt {
+        1 => std::time::Duration::from_secs(1),
+        2 => std::time::Duration::from_secs(3),
+        _ => std::time::Duration::ZERO,
+    }
+}
+
+/// Why a download attempt failed, classified so the operator (and the
+/// retry policy) can tell a dead proxy hop from a refused artifact.
+/// `code` is the stable machine name; `label` is the PT explanation.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum DownloadFailureKind {
+    Dns,
+    Connect,
+    Timeout,
+    Tls,
+    TlsCertificate,
+    Http(u16),
+    Redirect,
+    Body,
+    TooLarge,
+    LocalIo,
+    Unknown,
+}
+
+impl DownloadFailureKind {
+    fn code(self) -> &'static str {
+        match self {
+            Self::Dns => "updateDownloadDns",
+            Self::Connect => "updateDownloadConnect",
+            Self::Timeout => "updateDownloadTimeout",
+            Self::Tls => "updateDownloadTls",
+            Self::TlsCertificate => "updateDownloadTlsCertificate",
+            Self::Http(_) => "updateDownloadHttp",
+            Self::Redirect => "updateDownloadRedirect",
+            Self::Body => "updateDownloadBody",
+            Self::TooLarge => "updateDownloadTooLarge",
+            Self::LocalIo => "updateDownloadLocalIo",
+            Self::Unknown => "updateDownloadUnknown",
+        }
+    }
+
+    fn label(self) -> String {
+        match self {
+            Self::Dns => "não consegui resolver o endereço do servidor de atualização (DNS)".into(),
+            Self::Connect => "não consegui conectar ao servidor de atualização".into(),
+            Self::Timeout => "o servidor de atualização demorou demais para responder".into(),
+            Self::Tls => "a conexão segura (TLS) com o servidor de atualização falhou".into(),
+            Self::TlsCertificate => {
+                "o certificado do servidor de atualização não foi aceito".into()
+            }
+            Self::Http(status) => format!("o servidor de atualização respondeu HTTP {status}"),
+            Self::Redirect => "o download foi redirecionado de forma recusada".into(),
+            Self::Body => "o download foi interrompido no meio".into(),
+            Self::TooLarge => "o arquivo de atualização é grande demais".into(),
+            Self::LocalIo => "não consegui gravar o arquivo baixado neste computador".into(),
+            Self::Unknown => "o download da atualização falhou".into(),
+        }
+    }
+
+    /// Only transient causes retry: network/DNS/timeout, a body cut
+    /// mid-stream, and HTTP 429/5xx (proxy/rate-limit hiccups). A 404
+    /// (artifact gone), a bad redirect, an oversize file or a local
+    /// disk error would fail identically on every retry.
+    fn retryable(self) -> bool {
+        match self {
+            Self::Dns | Self::Connect | Self::Timeout | Self::Tls | Self::Body => true,
+            Self::Http(status) => status == 429 || status >= 500,
+            Self::TlsCertificate
+            | Self::Redirect
+            | Self::TooLarge
+            | Self::LocalIo
+            | Self::Unknown => false,
+        }
+    }
+}
+
+struct DownloadFailure {
+    kind: DownloadFailureKind,
+    /// Underlying cause chain, URL-free (redirect targets carry
+    /// signed query strings that must never reach the UI/log).
+    cause: String,
+}
+
+impl DownloadFailure {
+    fn new(kind: DownloadFailureKind, cause: impl Into<String>) -> Self {
+        Self {
+            kind,
+            cause: cause.into(),
+        }
+    }
+
+    fn message(&self, host: &str, attempts: u32) -> String {
+        let tried = if attempts > 1 {
+            format!(" (tentei {attempts} vezes)")
+        } else {
+            String::new()
+        };
+        let cause = if self.cause.is_empty() {
+            String::new()
+        } else {
+            format!(" Causa: {}.", self.cause)
+        };
+        format!(
+            "Falha ao baixar a atualização de {host}: {}{tried}.{cause} Confira a internet e tente de novo; nada foi alterado. [{}]",
+            self.kind.label(),
+            self.kind.code()
+        )
+    }
+}
+
+/// Strip URLs (and anything after them) from an error string:
+/// reqwest appends " for url (…)" and Azure redirect URLs carry a
+/// signed `sig=` query that is a credential-like token.
+fn sanitize_error_text(raw: &str) -> String {
+    let mut out = String::new();
+    for token in raw.split_whitespace() {
+        if token.contains("://") || token.starts_with("sig=") {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(token.trim_matches(|c| c == '(' || c == ')'));
+    }
+    out.trim_end_matches(" for url").trim().to_string()
+}
+
+/// Full cause chain of an error ("error sending request" alone hides
+/// whether DNS, TLS or a reset connection killed the nightly.link
+/// hop), sanitized and capped.
+fn error_cause_chain(error: &dyn std::error::Error) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut current: Option<&dyn std::error::Error> = Some(error);
+    while let Some(err) = current {
+        let text = sanitize_error_text(&err.to_string());
+        if !text.is_empty() && parts.last() != Some(&text) {
+            parts.push(text);
+        }
+        current = err.source();
+    }
+    let joined = parts.join(": ");
+    if joined.chars().count() > 300 {
+        format!("{}…", joined.chars().take(300).collect::<String>())
+    } else {
+        joined
+    }
+}
+
+/// Pure classification from the cause text + reqwest's own flags, so
+/// tests can pin every branch without a network. A `send()` failure
+/// before any HTTP answer (the nightly.link case) lands in
+/// Dns/Connect/Timeout/Tls/Body by its cause, never in a bare
+/// "error sending request".
+fn classify_download_cause(
+    cause: &str,
+    is_timeout: bool,
+    is_connect: bool,
+    is_redirect: bool,
+    is_body: bool,
+) -> DownloadFailureKind {
+    let text = cause.to_ascii_lowercase();
+    if is_redirect {
+        return DownloadFailureKind::Redirect;
+    }
+    if text.contains("certificate")
+        || text.contains("certificado")
+        || text.contains("invalid peer")
+        || text.contains("unknown issuer")
+    {
+        return DownloadFailureKind::TlsCertificate;
+    }
+    if text.contains("dns")
+        || text.contains("failed to lookup")
+        || text.contains("name or service not known")
+        || text.contains("no such host")
+        || text.contains("nodename nor servname")
+        || text.contains("temporary failure in name resolution")
+    {
+        return DownloadFailureKind::Dns;
+    }
+    if is_timeout
+        || text.contains("timed out")
+        || text.contains("timeout")
+        || text.contains("deadline has elapsed")
+    {
+        return DownloadFailureKind::Timeout;
+    }
+    if text.contains("tls")
+        || text.contains("ssl")
+        || text.contains("handshake")
+        || text.contains("rustls")
+    {
+        return DownloadFailureKind::Tls;
+    }
+    if is_body
+        || text.contains("incomplete message")
+        || text.contains("connection closed")
+        || text.contains("connection reset")
+        || text.contains("broken pipe")
+        || text.contains("unexpected eof")
+    {
+        // Cut before/while the body flowed: a fresh attempt restarts
+        // from byte zero and the digest gate proves the result.
+        return DownloadFailureKind::Body;
+    }
+    if is_connect
+        || text.contains("connection refused")
+        || text.contains("network is unreachable")
+        || text.contains("error sending request")
+        || text.contains("error trying to connect")
+    {
+        return DownloadFailureKind::Connect;
+    }
+    DownloadFailureKind::Unknown
+}
+
+fn classify_reqwest_error(error: &reqwest::Error) -> DownloadFailure {
+    if let Some(status) = error.status() {
+        return DownloadFailure::new(
+            DownloadFailureKind::Http(status.as_u16()),
+            error_cause_chain(error),
+        );
+    }
+    let cause = error_cause_chain(error);
+    let kind = classify_download_cause(
+        &cause,
+        error.is_timeout(),
+        error.is_connect(),
+        error.is_redirect(),
+        error.is_body() || error.is_decode(),
+    );
+    // A request-kind error with no recognizable cause still failed
+    // before an HTTP answer existed: treat it as the transient
+    // connect hop it is, not as an unknown permanent failure.
+    let kind = if kind == DownloadFailureKind::Unknown && error.is_request() {
+        DownloadFailureKind::Connect
+    } else {
+        kind
+    };
+    DownloadFailure::new(kind, cause)
 }
 
 fn client() -> reqwest::Client {
@@ -513,7 +773,10 @@ async fn fetch_json(root: &Path, url: &str, force: bool) -> Result<(Value, bool)
             if has_cache {
                 return Ok((cached_body, true));
             }
-            return Err(FetchError::failed(format!("Sem conexão com o GitHub: {e}")));
+            return Err(FetchError::failed(format!(
+                "Sem conexão com o GitHub: {}",
+                error_cause_chain(&e)
+            )));
         }
     };
     let status = response.status();
@@ -1469,6 +1732,129 @@ fn exe_head_is_mz(path: &Path) -> bool {
         .is_ok_and(|()| &head == b"MZ")
 }
 
+/// One download attempt: fresh client (no pooled connection to a
+/// proxy hop that just died), generous first-byte budget for the
+/// headers and for the first body chunk, then the client's per-read
+/// stall timeout. Returns bytes written + SHA-256 hex.
+async fn download_update_attempt(
+    url: &reqwest::Url,
+    download_path: &Path,
+) -> Result<(u64, String), DownloadFailure> {
+    let first_byte = std::time::Duration::from_secs(UPDATE_DOWNLOAD_FIRST_BYTE_TIMEOUT_SECS);
+    let mut response = match tokio::time::timeout(first_byte, download_client().get(url.clone()).send()).await {
+        Ok(Ok(response)) => response,
+        Ok(Err(e)) => return Err(classify_reqwest_error(&e)),
+        Err(_) => {
+            return Err(DownloadFailure::new(
+                DownloadFailureKind::Timeout,
+                format!(
+                    "sem resposta em {UPDATE_DOWNLOAD_FIRST_BYTE_TIMEOUT_SECS}s (esperando o redirecionamento/primeiro byte)"
+                ),
+            ))
+        }
+    };
+    let status = response.status();
+    if !status.is_success() {
+        return Err(DownloadFailure::new(
+            DownloadFailureKind::Http(status.as_u16()),
+            format!("HTTP {}", status.as_u16()),
+        ));
+    }
+    if !allowed_download_host(response.url()) {
+        let host = response.url().host_str().unwrap_or("?").to_string();
+        return Err(DownloadFailure::new(
+            DownloadFailureKind::Redirect,
+            format!("redirecionado para {host}, fora da lista permitida"),
+        ));
+    }
+    let mut file = std::fs::File::create(download_path).map_err(|e| {
+        DownloadFailure::new(
+            DownloadFailureKind::LocalIo,
+            format!("sem permissão para gravar ao lado do exe: {e}"),
+        )
+    })?;
+    let mut written: u64 = 0;
+    let mut hasher = Sha256::new();
+    let mut first_chunk = true;
+    loop {
+        let chunk = if first_chunk {
+            match tokio::time::timeout(first_byte, response.chunk()).await {
+                Ok(chunk) => chunk,
+                Err(_) => {
+                    return Err(DownloadFailure::new(
+                        DownloadFailureKind::Timeout,
+                        format!(
+                            "sem o primeiro byte em {UPDATE_DOWNLOAD_FIRST_BYTE_TIMEOUT_SECS}s depois da resposta"
+                        ),
+                    ))
+                }
+            }
+        } else {
+            response.chunk().await
+        };
+        let Some(chunk) = chunk.map_err(|e| classify_reqwest_error(&e))? else {
+            break;
+        };
+        first_chunk = false;
+        written += chunk.len() as u64;
+        if written > MAX_EXE_BYTES {
+            return Err(DownloadFailure::new(
+                DownloadFailureKind::TooLarge,
+                format!("passou do teto de {} MB", MAX_EXE_BYTES / (1024 * 1024)),
+            ));
+        }
+        hasher.update(&chunk);
+        use std::io::Write;
+        file.write_all(&chunk).map_err(|e| {
+            DownloadFailure::new(
+                DownloadFailureKind::LocalIo,
+                format!("falha ao gravar: {e}"),
+            )
+        })?;
+    }
+    drop(file);
+    if written == 0 {
+        return Err(DownloadFailure::new(
+            DownloadFailureKind::Body,
+            "resposta vazia (0 bytes)",
+        ));
+    }
+    let digest: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    Ok((written, digest))
+}
+
+/// Download with retry/backoff on transient failures only. Partial
+/// files from failed attempts are removed before the next try (and
+/// after the last), so a truncated ZIP/exe never lingers as if it
+/// were the staged update.
+async fn download_update_file(
+    url: reqwest::Url,
+    download_path: &Path,
+) -> Result<(u64, String), String> {
+    let host = url
+        .host_str()
+        .unwrap_or("servidor de atualização")
+        .to_string();
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        match download_update_attempt(&url, download_path).await {
+            Ok(done) => return Ok(done),
+            Err(failure) => {
+                let _ = std::fs::remove_file(download_path);
+                if !failure.kind.retryable() || attempt >= UPDATE_DOWNLOAD_MAX_ATTEMPTS {
+                    return Err(failure.message(&host, attempt));
+                }
+                tokio::time::sleep(update_download_backoff(attempt)).await;
+            }
+        }
+    }
+}
+
 async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
     // The release/artifact asset is the Windows exe; on Linux/AppImage
     // the swap would install a binary that cannot run here. Update by
@@ -1533,39 +1919,10 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
     let backup: PathBuf = exe.with_extension("old.exe");
 
     // Download streamed to disk, capped, host re-checked after
-    // redirects, SHA-256 computed while streaming.
-    let mut response = download_client()
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| format!("Falha ao baixar a atualização: {e}"))?
-        .error_for_status()
-        .map_err(|e| format!("Download recusado: {e}"))?;
-    if !allowed_download_host(response.url()) {
-        return Err("Download redirecionado para fora do GitHub; recusado.".into());
-    }
-    let mut file = std::fs::File::create(&download_path)
-        .map_err(|e| format!("Sem permissão para gravar ao lado do exe: {e}"))?;
-    let mut written: u64 = 0;
-    let mut hasher = Sha256::new();
-    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
-        written += chunk.len() as u64;
-        if written > MAX_EXE_BYTES {
-            drop(file);
-            let _ = std::fs::remove_file(&download_path);
-            return Err("Arquivo de atualização grande demais; recusado.".into());
-        }
-        hasher.update(&chunk);
-        use std::io::Write;
-        file.write_all(&chunk)
-            .map_err(|e| format!("Falha ao gravar atualização: {e}"))?;
-    }
-    drop(file);
-    let digest: String = hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    // redirects, SHA-256 computed while streaming; transient hops
+    // (nightly.link failing before any HTTP answer) retry with
+    // backoff inside `download_update_file`.
+    let (written, digest) = download_update_file(url, &download_path).await?;
     if let Err(message) = verify_digest(&digest, offer.asset_digest.as_deref()) {
         let _ = std::fs::remove_file(&download_path);
         return Err(message);
@@ -2273,6 +2630,108 @@ mod tests {
             &HeaderMap::new(),
             "rate limit"
         ));
+    }
+
+    #[test]
+    fn download_retry_backoff_and_retryable_kinds() {
+        assert_eq!(UPDATE_DOWNLOAD_MAX_ATTEMPTS, 3);
+        assert_eq!(
+            update_download_backoff(1),
+            std::time::Duration::from_secs(1)
+        );
+        assert_eq!(
+            update_download_backoff(2),
+            std::time::Duration::from_secs(3)
+        );
+        assert_eq!(update_download_backoff(3), std::time::Duration::ZERO);
+        // First-byte budget must outlast a slow nightly.link redirect.
+        assert!(UPDATE_DOWNLOAD_FIRST_BYTE_TIMEOUT_SECS >= 60);
+        for kind in [
+            DownloadFailureKind::Dns,
+            DownloadFailureKind::Connect,
+            DownloadFailureKind::Timeout,
+            DownloadFailureKind::Tls,
+            DownloadFailureKind::Body,
+            DownloadFailureKind::Http(429),
+            DownloadFailureKind::Http(502),
+            DownloadFailureKind::Http(503),
+        ] {
+            assert!(kind.retryable(), "{kind:?}");
+        }
+        for kind in [
+            DownloadFailureKind::TlsCertificate,
+            DownloadFailureKind::Http(404),
+            DownloadFailureKind::Http(403),
+            DownloadFailureKind::Redirect,
+            DownloadFailureKind::TooLarge,
+            DownloadFailureKind::LocalIo,
+            DownloadFailureKind::Unknown,
+        ] {
+            assert!(!kind.retryable(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn download_failure_classification_by_cause() {
+        let classify = |cause: &str| classify_download_cause(cause, false, false, false, false);
+        assert_eq!(
+            classify("error sending request: dns error: failed to lookup address information"),
+            DownloadFailureKind::Dns
+        );
+        assert_eq!(
+            classify("error sending request: client error (Connect): connection refused"),
+            DownloadFailureKind::Connect
+        );
+        // The nightly.link send() failure: no HTTP answer, hyper cut it.
+        assert_eq!(
+            classify("error sending request: connection closed before message completed"),
+            DownloadFailureKind::Body
+        );
+        assert_eq!(
+            classify("error sending request"),
+            DownloadFailureKind::Connect
+        );
+        assert_eq!(
+            classify("invalid peer certificate: UnknownIssuer"),
+            DownloadFailureKind::TlsCertificate
+        );
+        assert_eq!(classify("tls handshake eof"), DownloadFailureKind::Tls);
+        assert_eq!(
+            classify_download_cause("operation timed out", true, false, false, false),
+            DownloadFailureKind::Timeout
+        );
+        assert_eq!(
+            classify_download_cause("too many redirects", false, false, true, false),
+            DownloadFailureKind::Redirect
+        );
+        assert_eq!(
+            classify("something entirely new"),
+            DownloadFailureKind::Unknown
+        );
+    }
+
+    #[test]
+    fn download_failure_message_has_cause_and_no_signed_url() {
+        let failure = DownloadFailure::new(
+            DownloadFailureKind::Connect,
+            sanitize_error_text(
+                "error sending request for url (https://x.blob.core.windows.net/a.zip?sig=SECRET) : connection refused",
+            ),
+        );
+        let message = failure.message("nightly.link", 3);
+        assert!(message.contains("nightly.link"), "{message}");
+        assert!(message.contains("tentei 3 vezes"), "{message}");
+        assert!(message.contains("connection refused"), "{message}");
+        assert!(message.contains("[updateDownloadConnect]"), "{message}");
+        assert!(
+            !message.contains("SECRET") && !message.contains("sig="),
+            "{message}"
+        );
+        // One attempt (non-retryable) does not claim retries happened.
+        let single = DownloadFailure::new(DownloadFailureKind::Http(404), "HTTP 404")
+            .message("nightly.link", 1);
+        assert!(single.contains("HTTP 404"), "{single}");
+        assert!(!single.contains("tentei"), "{single}");
     }
 
     #[test]

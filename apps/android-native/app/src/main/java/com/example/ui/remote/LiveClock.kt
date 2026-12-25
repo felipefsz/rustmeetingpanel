@@ -12,6 +12,7 @@ import com.example.core.ServerOffsetEstimator
 import com.example.core.mediaAnchorBaseMs
 import com.example.core.mediaExtrapolates
 import com.example.core.parseIsoEpochMs
+import com.example.core.pendingSeekBaseSeconds
 
 /**
  * Relógio vivo ÚNICO da tela do remote: uma âncora monotônica por
@@ -37,6 +38,34 @@ class LiveClock {
   // Trava do DOWN (crítico bloco 22): state/telemetria em voo que
   // pousa depois do freeze não reancora running até LIVE/POLLING.
   private var frozen = false
+  // Seek pedido por este aparelho, ainda não confirmado (seekRevision
+  // não subiu): a posição exibida e a base do próximo ±10/15 usam o
+  // alvo pendente extrapolado por até 3 s — sem isto o 2º toque
+  // rápido repetia o mesmo alvo absoluto (sem efeito) e o slider
+  // ficava na posição velha até o state voltar.
+  private var pendingSeekSession: String = ""
+  private var pendingSeekPositionSeconds: Double? = null
+  private var pendingSeekAtMs: Long = 0L
+  private var pendingSeekPlaying: Boolean = false
+  private var lastSeekRevision: Long? = null
+
+  fun notePendingSeek(
+    sessionId: String,
+    positionSeconds: Double,
+    playing: Boolean,
+    nowMs: Long = System.currentTimeMillis(),
+  ) {
+    pendingSeekSession = sessionId
+    pendingSeekPositionSeconds = positionSeconds
+    pendingSeekAtMs = nowMs
+    pendingSeekPlaying = playing
+  }
+
+  private fun clearPendingSeek() {
+    pendingSeekSession = ""
+    pendingSeekPositionSeconds = null
+    pendingSeekPlaying = false
+  }
 
   /** Precisa de tick periódico? Snapshot: o loop da tela é chaveado
    * nisto, não no state inteiro (SSE/telemetria reiniciava o delay). */
@@ -99,6 +128,7 @@ class LiveClock {
    */
   fun freezeMedia(nowMs: Long = SystemClock.elapsedRealtime()) {
     frozen = true
+    clearPendingSeek()
     for (anchor in listOf(mediaAnchor, timerAnchor, segmentAnchor)) {
       if (anchor.key.isEmpty() || !anchor.running) continue
       anchor.reconcile(
@@ -192,6 +222,15 @@ class LiveClock {
     receiptWallMs: Long? = null,
   ) {
     if (frozen) return
+    // Seek confirmado (seekRevision subiu) ou pausa depois do seek:
+    // a âncora do servidor volta a mandar, pendente sai.
+    if (lastSeekRevision != null && v.seekRevision != lastSeekRevision) {
+      clearPendingSeek()
+    }
+    lastSeekRevision = v.seekRevision
+    if (pendingSeekPositionSeconds != null && v.playing != pendingSeekPlaying) {
+      clearPendingSeek()
+    }
     // Só extrapola com reprodução confirmada (playing + status
     // "playing"), igual ao painel: no comando o servidor já marca
     // playing com status "loading" e extrapolar daí adiantava a
@@ -280,8 +319,14 @@ class LiveClock {
    */
   fun mediaPositionSeconds(sessionId: String, serverSeconds: Double): Double {
     val now = nowForRead()
-    return if (mediaAnchor.key.isEmpty() || mediaAnchor.key != sessionId) serverSeconds
-    else mediaAnchor.valueMs(now) / 1000.0
+    val anchored =
+      if (mediaAnchor.key.isEmpty() || mediaAnchor.key != sessionId) serverSeconds
+      else mediaAnchor.valueMs(now) / 1000.0
+    if (pendingSeekSession != sessionId) return anchored
+    return pendingSeekBaseSeconds(
+      pendingSeekPositionSeconds, pendingSeekAtMs,
+      System.currentTimeMillis(), pendingSeekPlaying, anchored,
+    )
   }
 }
 

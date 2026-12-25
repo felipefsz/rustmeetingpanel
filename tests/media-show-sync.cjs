@@ -212,4 +212,33 @@ for (const src of [mediaJs, remote]) {
   assert.match(src, /failedLankMedia\.set\(key, Date\.now\(\)\)/);
 }
 
+// --- Bloco 25: seek ±10/15 e slider sem dessync ---
+// Painel: relativo parte da posição viva/pendente, nunca da amostra
+// crua do heartbeat (currentTime até ~5 s velho: +15 netava ~+10 e
+// clique rápido repetia o mesmo alvo absoluto = sem efeito).
+assert.doesNotMatch(panelJs, /videoState\.currentTime\) \|\| 0\) [-+] 1[05]/);
+assert.match(panelJs, /function seekRelative\(deltaSeconds\) \{\s*const base = pendingSeekPosition\(\) \?\? videoDisplayPosition\(\);/);
+assert.equal((panelJs.match(/seekRelative\(-10\)/g) || []).length, 3);
+assert.equal((panelJs.match(/seekRelative\(15\)/g) || []).length, 3);
+// Preview pousa no alvo extrapolado do instante do seek, não no cru.
+assert.match(panelJs, /Math\.max\(Math\.max\(0, Number\(videoState\.seekPosition\) \|\| 0\), videoPositionNow\(\)\)/);
+// Overlay: idem (base seekPosition + idade desde telemetryAt) e seek
+// pendente (readyState<1) reaplica sem depender de commandChanged.
+assert.match(overlayJs, /if \(force \|\| commandChanged \|\| ownerChanged \|\| seekChanged\)/);
+assert.match(overlayJs, /const base = seekChanged && !force\s*\? Number\(video\.seekPosition\) \|\| 0\s*: Number\(video\.currentTime\) \|\| 0;\s*let target = base \+ elapsed;/);
+
+// --- Bloco 25 (frente B): título verdade do estado + fonte 1ª vez ---
+// Reveal repetido (tick) não cancela a animação de entrada; fonte
+// que carrega depois do 1º fit invalida a assinatura (senão o título
+// ficava no fallback e mudava sozinho); imagem carregando com título
+// ligado já mostra o título (sem sumir/reentrar na troca de cena).
+assert.match(overlayJs, /title\.dataset\.motionSession === sessionId\) \{\s*fitMediaTitleText\(\);/);
+assert.match(overlayJs, /document\.fonts\?\.addEventListener\?\.\("loadingdone"/);
+assert.match(overlayJs, /document\.fonts\?\.status \|\| ""/);
+assert.match(overlayJs, /else if \(titleVisible && !\(nodes\.mediaImage\.complete/);
+// Servidor: identidade do play = item tocado; referência prefere id
+// exato à cópia custom com sourceId = id do oficial.
+assert.match(videoRs, /Id exato primeiro \(bloco 25\)/);
+assert.match(videoRs, /Identidade = item tocado \(bloco 25\)/);
+
 console.log("media-show-sync checks passed");

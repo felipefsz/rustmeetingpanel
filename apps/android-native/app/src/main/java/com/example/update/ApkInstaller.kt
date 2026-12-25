@@ -13,8 +13,14 @@ import android.os.Build
 import androidx.annotation.StringRes
 import com.example.R
 import com.example.core.DigestVerdict
+import com.example.core.DownloadFailureKind
+import com.example.core.UPDATE_DOWNLOAD_FIRST_BYTE_TIMEOUT_SECONDS
+import com.example.core.UPDATE_DOWNLOAD_MAX_ATTEMPTS
 import com.example.core.UpdateOffer
+import com.example.core.classifyDownloadFailure
 import com.example.core.isAllowedDownloadUrl
+import com.example.core.isRetryableDownloadFailure
+import com.example.core.updateDownloadBackoffMs
 import com.example.core.verifyDigest
 import java.io.File
 import java.io.FileInputStream
@@ -31,6 +37,30 @@ import okhttp3.Request
 
 /** Teto do APK/ZIP baixado (meta do app ≤15 MB; teto folgado anti-abuso). */
 private const val MAX_DOWNLOAD_BYTES = 200L * 1024 * 1024
+
+/** Falha de download já classificada (causa + código HTTP quando houve
+ *  resposta): a UI mostra o texto da causa, nunca um genérico sem motivo. */
+class DownloadFailureException(
+  val kind: DownloadFailureKind,
+  val httpCode: Int? = null,
+  cause: Throwable? = null,
+) : IOException("download $kind${httpCode?.let { " HTTP $it" }.orEmpty()}", cause) {
+  val retryable: Boolean
+    get() = isRetryableDownloadFailure(kind, httpCode)
+}
+
+/** Classifica uma IOException de rede pela cadeia de causas. */
+private fun classifiedDownloadFailure(error: IOException): DownloadFailureException {
+  val classes = mutableListOf<String>()
+  val messages = mutableListOf<String>()
+  var current: Throwable? = error
+  while (current != null) {
+    classes += current.javaClass.name
+    current.message?.let { messages += it }
+    current = current.cause
+  }
+  return DownloadFailureException(classifyDownloadFailure(classes, messages), cause = error)
+}
 
 sealed interface InstallOutcome {
   /** Sessão enviada ao sistema; a confirmação é do Android (tela dele). */
@@ -78,6 +108,23 @@ fun isInstalledTestSigned(context: Context): Boolean? {
   return digests == setOf(com.example.core.TEST_SIGNING_CERT_SHA256)
 }
 
+/** Texto da UI por causa classificada; HTTP leva o código como argumento. */
+@StringRes
+fun downloadFailureMessageRes(kind: DownloadFailureKind): Int =
+  when (kind) {
+    DownloadFailureKind.DNS -> R.string.update_download_dns
+    DownloadFailureKind.CONNECT -> R.string.update_download_connect
+    DownloadFailureKind.TIMEOUT -> R.string.update_download_timeout
+    DownloadFailureKind.TLS -> R.string.update_download_tls
+    DownloadFailureKind.TLS_CERTIFICATE -> R.string.update_download_tls_certificate
+    DownloadFailureKind.HTTP -> R.string.update_download_http
+    DownloadFailureKind.REDIRECT -> R.string.update_download_redirect
+    DownloadFailureKind.BODY -> R.string.update_download_body
+    DownloadFailureKind.TOO_LARGE -> R.string.update_download_too_large
+    DownloadFailureKind.LOCAL_IO -> R.string.update_download_local_io
+    DownloadFailureKind.UNKNOWN -> R.string.update_download_failed
+  }
+
 /**
  * Baixa, confere SHA-256 (fail-closed) e entrega ao PackageInstaller.
  * Nunca instala em silêncio: o Android pede confirmação do usuário, e a
@@ -85,12 +132,15 @@ fun isInstalledTestSigned(context: Context): Boolean? {
  */
 class ApkInstaller(private val context: Context) {
 
+  // readTimeout do OkHttp cobre esperar a resposta/1º byte E o intervalo
+  // entre leituras: 90 s dá folga pro redirect do nightly.link (que
+  // resolve o artefato antes de qualquer byte) sem travar pra sempre.
   private val client: OkHttpClient =
     OkHttpClient.Builder()
       .followRedirects(false)
       .followSslRedirects(false)
-      .connectTimeout(15, TimeUnit.SECONDS)
-      .readTimeout(60, TimeUnit.SECONDS)
+      .connectTimeout(20, TimeUnit.SECONDS)
+      .readTimeout(UPDATE_DOWNLOAD_FIRST_BYTE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
       .build()
 
   /**
@@ -145,6 +195,8 @@ class ApkInstaller(private val context: Context) {
         InstallOutcome.SentToSystem
       } catch (e: CancellationException) {
         throw e
+      } catch (e: DownloadFailureException) {
+        InstallOutcome.Refused(downloadFailureMessageRes(e.kind), e.httpCode?.toString())
       } catch (_: IOException) {
         InstallOutcome.Refused(R.string.update_download_failed)
       } catch (_: Exception) {
@@ -157,8 +209,39 @@ class ApkInstaller(private val context: Context) {
       }
     }
 
-  /** GET com redirects manuais: cada salto precisa estar na allowlist. */
+  /**
+   * Download com retry/backoff só em causa transitória (o salto do
+   * nightly.link morrendo antes de qualquer resposta HTTP é o caso
+   * conhecido). Cada tentativa recomeça do byte zero — o gate SHA-256
+   * prova o arquivo final — e avisa progresso (0, 0) = "conectando"
+   * indeterminado até o 1º chunk, nunca 0% parado.
+   */
   private fun downloadWithSha256(
+    offer: UpdateOffer,
+    dest: File,
+    onProgress: (Long, Long) -> Unit,
+  ): String {
+    var attempt = 0
+    while (true) {
+      attempt++
+      onProgress(0L, 0L)
+      try {
+        return downloadAttemptWithSha256(offer, dest, onProgress)
+      } catch (e: DownloadFailureException) {
+        dest.delete()
+        if (!e.retryable || attempt >= UPDATE_DOWNLOAD_MAX_ATTEMPTS) throw e
+        try {
+          Thread.sleep(updateDownloadBackoffMs(attempt))
+        } catch (interrupted: InterruptedException) {
+          Thread.currentThread().interrupt()
+          throw e
+        }
+      }
+    }
+  }
+
+  /** GET com redirects manuais: cada salto precisa estar na allowlist. */
+  private fun downloadAttemptWithSha256(
     offer: UpdateOffer,
     dest: File,
     onProgress: (Long, Long) -> Unit,
@@ -166,37 +249,68 @@ class ApkInstaller(private val context: Context) {
     var url = offer.downloadUrl
     var redirects = 0
     while (true) {
-      if (!isAllowedDownloadUrl(url)) throw IOException("redirect fora da allowlist")
+      if (!isAllowedDownloadUrl(url)) {
+        throw DownloadFailureException(DownloadFailureKind.REDIRECT)
+      }
       val req =
         Request.Builder().url(url).header("User-Agent", "MeetingPanel-Android").get().build()
-      client.newCall(req).execute().use { resp ->
-        if (resp.code in 300..399) {
-          val location = resp.header("Location") ?: throw IOException("redirect sem destino")
-          if (++redirects > 5) throw IOException("redirects demais")
-          // Resolve relativo contra a URL atual; o próximo giro confere a allowlist.
-          url = resp.request.url.resolve(location)?.toString()
-            ?: throw IOException("redirect inválido")
-          return@use
-        }
-        if (resp.code != 200) throw IOException("HTTP ${resp.code}")
-        val body = resp.body ?: throw IOException("sem corpo")
-        val digest = MessageDigest.getInstance("SHA-256")
-        var total = 0L
-        body.byteStream().use { input ->
-          FileOutputStream(dest).use { output ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-              val read = input.read(buffer)
-              if (read < 0) break
-              total += read
-              if (total > MAX_DOWNLOAD_BYTES) throw IOException("arquivo grande demais")
-              digest.update(buffer, 0, read)
-              output.write(buffer, 0, read)
-              onProgress(total, offer.sizeBytes)
+      try {
+        client.newCall(req).execute().use { resp ->
+          if (resp.code in 300..399) {
+            val location =
+              resp.header("Location")
+                ?: throw DownloadFailureException(DownloadFailureKind.REDIRECT)
+            if (++redirects > 5) {
+              throw DownloadFailureException(DownloadFailureKind.REDIRECT)
+            }
+            // Resolve relativo contra a URL atual; o próximo giro confere a allowlist.
+            url =
+              resp.request.url.resolve(location)?.toString()
+                ?: throw DownloadFailureException(DownloadFailureKind.REDIRECT)
+            return@use
+          }
+          if (resp.code != 200) {
+            throw DownloadFailureException(DownloadFailureKind.HTTP, resp.code)
+          }
+          val body =
+            resp.body ?: throw DownloadFailureException(DownloadFailureKind.BODY)
+          val digest = MessageDigest.getInstance("SHA-256")
+          var total = 0L
+          body.byteStream().use { input ->
+            val output =
+              try {
+                FileOutputStream(dest)
+              } catch (e: IOException) {
+                throw DownloadFailureException(DownloadFailureKind.LOCAL_IO, cause = e)
+              }
+            output.use {
+              val buffer = ByteArray(64 * 1024)
+              while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > MAX_DOWNLOAD_BYTES) {
+                  throw DownloadFailureException(DownloadFailureKind.TOO_LARGE)
+                }
+                digest.update(buffer, 0, read)
+                try {
+                  output.write(buffer, 0, read)
+                } catch (e: IOException) {
+                  throw DownloadFailureException(DownloadFailureKind.LOCAL_IO, cause = e)
+                }
+                onProgress(total, offer.sizeBytes)
+              }
             }
           }
+          if (total <= 0L) throw DownloadFailureException(DownloadFailureKind.BODY)
+          return digest.digest().joinToString("") { "%02x".format(it) }
         }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+      } catch (e: DownloadFailureException) {
+        throw e
+      } catch (e: IOException) {
+        // Rede antes/durante a resposta (DNS, conexão, timeout, TLS,
+        // corpo cortado): classifica pela causa p/ retry + mensagem.
+        throw classifiedDownloadFailure(e)
       }
     }
   }

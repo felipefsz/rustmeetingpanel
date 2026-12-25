@@ -169,6 +169,57 @@ fun timerOvertimeSeconds(t: RemoteTimer, extraElapsedSeconds: Int = 0): Int {
 }
 
 /**
+ * Otimista do timer espelhando o servidor (ops.rs timer_reset/
+ * adjust/start/pause). Bloco 25: zerar demorava no APK porque o
+ * otimista zerava só `elapsedSeconds` — `elapsedMillis`/`startedAt`
+ * velhos reancoravam o LiveClock no valor antigo até o SSE voltar.
+ * Aqui toda ação limpa/atualiza a âncora junto: a UI zera no toque.
+ */
+fun optimisticTimer(t: RemoteTimer, action: String, value: Int = 0, mode: String = ""): RemoteTimer {
+  fun reset(timer: RemoteTimer) =
+    timer.copy(
+      status = "idle",
+      remainingSeconds = timer.durationSeconds,
+      elapsedSeconds = 0,
+      elapsedMillis = 0L,
+      startedAt = "",
+      zeroAt = "",
+    )
+  return when (action) {
+    // startedAt velho faria o exato contar o tempo pausado; sem ele a
+    // âncora nasce do elapsedMillis pausado e o SSE confirma a fase.
+    "start" -> t.copy(status = "running", startedAt = "", zeroAt = "")
+    "pause" -> t.copy(status = "paused", startedAt = "")
+    "reset" -> reset(t)
+    "setDuration" -> reset(t.copy(durationSeconds = value.coerceAtLeast(1)))
+    // Servidor também reseta ao trocar o modo.
+    "displayMode" -> reset(t.copy(displayMode = mode.ifBlank { t.displayMode }))
+    "adjust" -> {
+      val baseMs = if (t.elapsedMillis != 0L) t.elapsedMillis else t.elapsedSeconds * 1000L
+      if (t.displayMode == "stopwatch") {
+        val elapsedMs = (baseMs + value * 1000L).coerceAtLeast(0L)
+        t.copy(
+          elapsedMillis = elapsedMs,
+          elapsedSeconds = (elapsedMs / 1000L).toInt(),
+          remainingSeconds = (elapsedMs / 1000L).toInt(),
+          startedAt = "",
+        )
+      } else {
+        val remainingMs = (t.durationSeconds * 1000L - baseMs + value * 1000L).coerceAtLeast(0L)
+        val elapsedMs = t.durationSeconds * 1000L - remainingMs
+        t.copy(
+          elapsedMillis = elapsedMs,
+          elapsedSeconds = Math.floorDiv(elapsedMs, 1000L).toInt(),
+          remainingSeconds = ((remainingMs + 999L) / 1000L).toInt(),
+          startedAt = "",
+        )
+      }
+    }
+    else -> t
+  }
+}
+
+/**
  * Horário da reunião de hoje (meetingStartTodayRemote): manual das
  * settings ou hub (/api/calendar meetingTimes). Retorna "HH:mm" ou null
  * se hoje não é dia de reunião / sem horário.

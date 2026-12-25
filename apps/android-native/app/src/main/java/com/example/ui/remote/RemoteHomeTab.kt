@@ -428,7 +428,18 @@ internal fun TimerCard(
             )
           }
           // Controles secundários com alvos generosos (sem aperto em 1 linha).
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          // Mesma altura topo/base (bloco 25): a linha cresce com a
+          // fonte (IntrinsicSize.Min) e os três botões esticam juntos;
+          // heightIn(min) sozinho deixava alturas diferentes quando um
+          // rótulo crescia mais que os outros.
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier =
+              Modifier.fillMaxWidth()
+                .height(IntrinsicSize.Min)
+                .heightIn(min = 48.dp)
+                .testTag("timer_transport_row"),
+          ) {
             OutlinedButton(
               onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -440,8 +451,8 @@ internal fun TimerCard(
               },
               shape = RoundedCornerShape(PanelRadius.button),
               contentPadding = PaddingValues(horizontal = 8.dp),
-              modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text("−1m", maxLines = 1) }
+              modifier = Modifier.weight(1f).fillMaxHeight().testTag("timer_minus_button"),
+            ) { Text("−1m", maxLines = 1, softWrap = false) }
             OutlinedButton(
               onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -453,8 +464,8 @@ internal fun TimerCard(
               },
               shape = RoundedCornerShape(PanelRadius.button),
               contentPadding = PaddingValues(horizontal = 8.dp),
-              modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text("+1m", maxLines = 1) }
+              modifier = Modifier.weight(1f).fillMaxHeight().testTag("timer_plus_button"),
+            ) { Text("+1m", maxLines = 1, softWrap = false) }
             OutlinedButton(
               onClick = {
                 if (t.isRunning) confirmReset = true
@@ -465,8 +476,8 @@ internal fun TimerCard(
               },
               shape = RoundedCornerShape(PanelRadius.button),
               contentPadding = PaddingValues(horizontal = 8.dp),
-              modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("timer_reset_button"),
-            ) { Text(context.str(R.string.timer_reset), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+              modifier = Modifier.weight(1f).fillMaxHeight().testTag("timer_reset_button"),
+            ) { Text(context.str(R.string.timer_reset), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
           }
         }
         if (caps.showPresetsAndManual) {
@@ -494,18 +505,34 @@ internal fun TimerCard(
           Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            // Campo e Aplicar na MESMA altura (bloco 22).
-            modifier = Modifier.fillMaxWidth().height(56.dp),
+            // Campo Minutos e Aplicar na MESMA altura topo/base
+            // (bloco 25): nada de height(56.dp) fixo — com fonte
+            // grande o campo pedia mais que 56 e o rótulo/texto
+            // cortava dentro da linha travada. IntrinsicSize.Min +
+            // piso de 56: a linha cresce com o conteúdo e os dois
+            // esticam juntos (fillMaxHeight).
+            modifier =
+              Modifier.fillMaxWidth()
+                .height(IntrinsicSize.Min)
+                .heightIn(min = 56.dp)
+                .testTag("timer_custom_row"),
           ) {
             OutlinedTextField(
               customMin,
               { customMin = it.filter(Char::isDigit).take(3); customError = false },
-              label = { Text(stringResource(R.string.timer_custom_label)) },
+              label = {
+                Text(
+                  stringResource(R.string.timer_custom_label),
+                  maxLines = 1,
+                  softWrap = false,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              },
               isError = customError,
               singleLine = true,
               shape = RoundedCornerShape(PanelRadius.button),
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-              modifier = Modifier.weight(1f).fillMaxHeight(),
+              modifier = Modifier.weight(1f).fillMaxHeight().testTag("timer_custom_field"),
             )
             OutlinedButton(
               onClick = {
@@ -521,8 +548,15 @@ internal fun TimerCard(
                 }
               },
               shape = RoundedCornerShape(PanelRadius.button),
-              modifier = Modifier.fillMaxHeight(),
-            ) { Text(stringResource(R.string.timer_custom_apply)) }
+              modifier = Modifier.fillMaxHeight().testTag("timer_custom_apply_button"),
+            ) {
+              Text(
+                stringResource(R.string.timer_custom_apply),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
           }
           if (customError) {
             Text(

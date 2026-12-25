@@ -215,3 +215,34 @@ fun playbackSpeedForDrift(driftMs: Long): Float {
 
 /** Deriva (ms) acima da qual o seguidor busca em vez de acelerar. */
 const val MEDIA_SEEK_DRIFT_MS = 600L
+
+/**
+ * Base p/ seek relativo (±10/15 s): o seek que este aparelho acabou
+ * de pedir e o servidor ainda não confirmou vence a posição fresca
+ * por até 3 s (extrapolado se tocando). Sem isto o 2º toque rápido
+ * relia a posição da composição/âncora velha e repetia o MESMO alvo
+ * absoluto — avançar/retroceder "sem efeito". Confirmado ou expirado,
+ * vale a posição fresca da âncora.
+ */
+fun pendingSeekBaseSeconds(
+  pendingPositionSeconds: Double?,
+  pendingAtMs: Long,
+  nowMs: Long,
+  playing: Boolean,
+  freshPositionSeconds: Double,
+): Double {
+  if (pendingPositionSeconds == null) return freshPositionSeconds
+  val ageMs = nowMs - pendingAtMs
+  if (ageMs < 0L || ageMs > 3_000L) return freshPositionSeconds
+  return pendingPositionSeconds + if (playing) ageMs / 1000.0 else 0.0
+}
+
+/** Alvo absoluto de seek relativo, clamp 0..duração (0 = desconhecida). */
+fun relativeSeekTargetSeconds(
+  baseSeconds: Double,
+  deltaSeconds: Double,
+  durationSeconds: Double,
+): Double {
+  val target = (baseSeconds + deltaSeconds).coerceAtLeast(0.0)
+  return if (durationSeconds > 0) target.coerceAtMost(durationSeconds) else target
+}

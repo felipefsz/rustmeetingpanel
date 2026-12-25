@@ -97,6 +97,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.MediaTitleToggleAction
 import com.example.core.MediaTypeFilter
 import com.example.core.RemoteMediaItem
 import com.example.core.RemoteState
@@ -104,6 +105,9 @@ import com.example.core.filterMediaByType
 import com.example.core.findSavedMedia
 import com.example.core.mediaCanDelete
 import com.example.core.mediaDeleteBody
+import com.example.core.mediaItemMatchesOnAir
+import com.example.core.mediaTitleToggleAction
+import com.example.core.mediaTitleVisibleOnAir
 import com.example.core.displaySongs
 import com.example.core.meetingIsWeekend
 import com.example.network.AndroidSessionCookieStore
@@ -180,7 +184,7 @@ internal fun MediaTab(
   val selected =
     items.firstOrNull { it.key == selectedKey }
       ?: items.firstOrNull {
-        anyOnAir && (video.sourceId == it.sourceId || video.sourceId == it.id)
+        anyOnAir && mediaItemMatchesOnAir(video.sourceId, it)
       }
       ?: items.firstOrNull()
 
@@ -209,22 +213,37 @@ internal fun MediaTab(
   // Fallback p/ servidor antigo (ignora showTitle no play): setTitle
   // quando a sessão REAL chega — nunca na sessão otimista preview-*.
   var pendingShowTitleForKey by remember { mutableStateOf<String?>(null) }
+  // Identidade (sourceId) da imagem NO AR quando o desejo é dela e
+  // ela pode não estar na lista (ex. mídia de parte): a fila mira
+  // quem está no ar, nunca a pré-selecionada (bloco 25).
+  var pendingTitleSourceId by remember { mutableStateOf<String?>(null) }
   var pendingTitleVisible by remember { mutableStateOf(true) }
-  LaunchedEffect(pendingShowTitleForKey) {
-    if (pendingShowTitleForKey != null) {
-      delay(6_000)
+  LaunchedEffect(pendingShowTitleForKey, pendingTitleSourceId) {
+    if (pendingShowTitleForKey != null || pendingTitleSourceId != null) {
+      // Play com resolve de link pode levar até o timeout do
+      // servidor (20 s): desejo de ocultar não pode expirar antes.
+      delay(20_000)
       pendingShowTitleForKey = null
+      pendingTitleSourceId = null
     }
   }
-  LaunchedEffect(pendingShowTitleForKey, anyOnAir, video.sourceId, video.sessionId) {
-    val targetKey = pendingShowTitleForKey ?: return@LaunchedEffect
-    val target = allItems.firstOrNull { it.key == targetKey } ?: return@LaunchedEffect
-    val isNowOnAir = anyOnAir && (video.sourceId == target.sourceId || video.sourceId == target.id)
+  LaunchedEffect(
+    pendingShowTitleForKey, pendingTitleSourceId, anyOnAir, video.sourceId, video.sessionId,
+  ) {
+    if (pendingShowTitleForKey == null && pendingTitleSourceId == null) {
+      return@LaunchedEffect
+    }
+    val target = allItems.firstOrNull { it.key == pendingShowTitleForKey }
+    val isNowOnAir =
+      anyOnAir &&
+        ((target != null && mediaItemMatchesOnAir(video.sourceId, target)) ||
+          (pendingTitleSourceId != null && pendingTitleSourceId == video.sourceId))
     if (isNowOnAir && video.sessionId.isNotBlank() && !video.sessionId.startsWith("preview-")) {
       // Só aplica se o servidor ainda não está no desejo (bloco 23):
       // fallback cego ressuscitava título que o usuário já tirou.
       val want = pendingTitleVisible
       pendingShowTitleForKey = null
+      pendingTitleSourceId = null
       if (video.showTitle != want) {
         post(
           "/api/video",
@@ -240,42 +259,80 @@ internal fun MediaTab(
     }
   }
 
-  fun toggleMediaTitle(item: RemoteMediaItem) {
-    if (!item.isImage || !item.available) return
-    val itemOnAir = anyOnAir && (video.sourceId == item.sourceId || video.sourceId == item.id)
-    val visible = !(itemOnAir && video.showTitle)
-    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-    if (!itemOnAir) {
-      pendingShowTitleForKey = item.key
-      pendingTitleVisible = true
-      playItem(item, showTitle = true)
-    } else if (video.sessionId.startsWith("preview-")) {
-      // Sessão otimista: setTitle com preview-* não pousa no servidor;
-      // guarda o desejo p/ aplicar na sessão real (tirar incluído).
-      pendingShowTitleForKey = item.key
-      pendingTitleVisible = visible
-      post(
-        "/api/video",
-        JSONObject().putAll(
-          "action" to "setTitle",
-          "visible" to visible,
-          "sessionId" to video.sessionId,
-        ),
-        if (visible) context.str(R.string.media_title_visible)
-        else context.str(R.string.media_state_title_hidden),
-      )
+  // Verdade do overlay (bloco 25): título da imagem NO AR, mesmo com
+  // outra pré-selecionada. Com desejo pendente na sessão otimista, o
+  // rótulo já mostra o desejo (toque responde na hora) e o setTitle
+  // real pousa quando a sessão chega — sem POST preview-* que o
+  // servidor descarta em silêncio deixando app x overlay divergentes.
+  val pendingTitleTarget =
+    pendingShowTitleForKey?.let { key -> allItems.firstOrNull { it.key == key } }
+  val pendingTitleForOnAir =
+    anyOnAir &&
+      ((pendingTitleTarget != null &&
+        mediaItemMatchesOnAir(video.sourceId, pendingTitleTarget)) ||
+        (pendingTitleSourceId != null && pendingTitleSourceId == video.sourceId))
+  val displayTitleOnAir =
+    if (pendingTitleForOnAir) {
+      pendingTitleVisible && video.mediaType == "image"
     } else {
-      pendingShowTitleForKey = null
-      post(
-        "/api/video",
-        JSONObject().putAll(
-          "action" to "setTitle",
-          "visible" to visible,
-          "sessionId" to video.sessionId,
-        ),
-        if (visible) context.str(R.string.media_title_visible)
-        else context.str(R.string.media_state_title_hidden),
+      mediaTitleVisibleOnAir(anyOnAir, video)
+    }
+
+  fun toggleMediaTitle(item: RemoteMediaItem) {
+    if (
+      !displayTitleOnAir && !pendingTitleForOnAir &&
+        (!item.isImage || !item.available)
+    ) {
+      return
+    }
+    val itemOnAir = anyOnAir && mediaItemMatchesOnAir(video.sourceId, item)
+    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    when (
+      mediaTitleToggleAction(
+        itemOnAir, displayTitleOnAir, video.sessionId, pendingTitleForOnAir,
       )
+    ) {
+      MediaTitleToggleAction.PLAY_WITH_TITLE -> {
+        pendingShowTitleForKey = item.key
+        pendingTitleSourceId = null
+        pendingTitleVisible = true
+        playItem(item, showTitle = true)
+      }
+      MediaTitleToggleAction.QUEUE_FOR_REAL_SESSION -> {
+        // Fila mira a imagem NO AR (A), não a pré-selecionada (B):
+        // mirar B nunca aplicava (B não entrava no ar) e o título
+        // de A ficava no overlay com o app dizendo oculto.
+        val onAirItem =
+          if (itemOnAir) {
+            item
+          } else {
+            allItems.firstOrNull { mediaItemMatchesOnAir(video.sourceId, it) }
+          }
+        pendingShowTitleForKey = onAirItem?.key
+        pendingTitleSourceId = video.sourceId.ifBlank { null }
+        pendingTitleVisible = !displayTitleOnAir
+        onNotice(
+          context.str(
+            if (pendingTitleVisible) R.string.media_title_visible
+            else R.string.media_state_title_hidden
+          )
+        )
+      }
+      MediaTitleToggleAction.HIDE_ON_AIR, MediaTitleToggleAction.SET_TITLE -> {
+        val visible = !displayTitleOnAir
+        pendingShowTitleForKey = null
+        pendingTitleSourceId = null
+        post(
+          "/api/video",
+          JSONObject().putAll(
+            "action" to "setTitle",
+            "visible" to visible,
+            "sessionId" to video.sessionId,
+          ),
+          if (visible) context.str(R.string.media_title_visible)
+          else context.str(R.string.media_state_title_hidden),
+        )
+      }
     }
   }
 
@@ -291,7 +348,7 @@ internal fun MediaTab(
   }
 
   val mediaItemCard: @Composable (RemoteMediaItem, Modifier) -> Unit = { item, cardModifier ->
-    val onAir = anyOnAir && (video.sourceId == item.sourceId || video.sourceId == item.id)
+    val onAir = anyOnAir && mediaItemMatchesOnAir(video.sourceId, item)
     val isSel = selectedKey == item.key && !onAir
     val cardBg =
       when {
@@ -444,6 +501,7 @@ internal fun MediaTab(
               onValueChangeFinished = {
                 if (canOperate) seekPos?.let { frac ->
                   seekHold = frac to System.currentTimeMillis()
+                  clock.notePendingSeek(video.sessionId, frac * effDur, video.playing)
                   post(
                     "/api/video",
                     JSONObject().putAll(
@@ -504,11 +562,15 @@ internal fun MediaTab(
             ) {
               OutlinedButton(
                 onClick = {
+                  val target =
+                    (clock.mediaPositionSeconds(video.sessionId, video.currentTimeSeconds) - 10)
+                      .coerceAtLeast(0.0)
+                  clock.notePendingSeek(video.sessionId, target, video.playing)
                   post(
                     "/api/video",
                     JSONObject().putAll(
                       "action" to "seek",
-                      "position" to (clock.mediaPositionSeconds(video.sessionId, video.currentTimeSeconds) - 10).coerceAtLeast(0.0),
+                      "position" to target,
                       "sessionId" to video.sessionId,
                     ),
                     null,
@@ -543,11 +605,14 @@ internal fun MediaTab(
               }
               OutlinedButton(
                 onClick = {
+                  val target =
+                    clock.mediaPositionSeconds(video.sessionId, video.currentTimeSeconds) + 15
+                  clock.notePendingSeek(video.sessionId, target, video.playing)
                   post(
                     "/api/video",
                     JSONObject().putAll(
                       "action" to "seek",
-                      "position" to clock.mediaPositionSeconds(video.sessionId, video.currentTimeSeconds) + 15,
+                      "position" to target,
                       "sessionId" to video.sessionId,
                     ),
                     null,
@@ -571,7 +636,7 @@ internal fun MediaTab(
       }
     }
     selected?.let { sel ->
-      val selOnAir = anyOnAir && (video.sourceId == sel.sourceId || video.sourceId == sel.id)
+      val selOnAir = anyOnAir && mediaItemMatchesOnAir(video.sourceId, sel)
       Card(
         shape = RoundedCornerShape(PanelRadius.card),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -700,8 +765,8 @@ internal fun MediaTab(
       }
     }
     if (canOperate && selected != null) {
-      val onAir = anyOnAir && (video.sourceId == selected.sourceId || video.sourceId == selected.id)
-      val titleOn = onAir && video.showTitle
+      val onAir = anyOnAir && mediaItemMatchesOnAir(video.sourceId, selected)
+      val titleOn = displayTitleOnAir
       val selIdx = items.indexOfFirst { it.key == selected.key }
       Column(
         Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
@@ -794,9 +859,9 @@ internal fun MediaTab(
   // Barra fixa de cenas ("Exibir" + "Exibir título"), sempre visível como .media-show-bar no /remote.
   val mediaShowBar: @Composable () -> Unit = {
     if (canOperate && selected != null) {
-      val onAir = anyOnAir && (video.sourceId == selected.sourceId || video.sourceId == selected.id)
-      val titleOn = onAir && video.showTitle
-      val canToggleTitle = selected.isImage && selected.available
+      val onAir = anyOnAir && mediaItemMatchesOnAir(video.sourceId, selected)
+      val titleOn = displayTitleOnAir
+      val canToggleTitle = titleOn || (selected.isImage && selected.available)
       // Sem container/divisor: só os botões flutuando sobre a lista
       // (fundo sólido atrás era a queixa; vãos mostram o conteúdo).
       Row(
@@ -857,9 +922,9 @@ internal fun MediaTab(
           MediaSceneButton(
             label = if (titleOn) context.str(R.string.media_title_visible) else context.str(R.string.media_show_title),
             hint = when {
+              titleOn -> context.str(R.string.media_title_tap_hide)
               !selected.isImage -> context.str(R.string.media_title_images_only)
               !selected.available -> context.str(R.string.media_unavailable)
-              titleOn -> context.str(R.string.media_title_tap_hide)
               else -> context.str(R.string.media_state_title_hidden)
             },
             icon = Icons.Rounded.Title,
@@ -1150,7 +1215,7 @@ internal fun MediaTab(
   if (fullscreenPreview && (fullscreenItem ?: selected) != null) {
     // Foto/mídia fixada na abertura: SSE/seleção não trocam o preview.
     val sel = fullscreenItem ?: selected!!
-    val selOnAir = anyOnAir && (video.sourceId == sel.sourceId || video.sourceId == sel.id)
+    val selOnAir = anyOnAir && mediaItemMatchesOnAir(video.sourceId, sel)
     var controlsVisible by remember { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
     val fsBarColor = Color(0xFF171A1B).copy(alpha = glassAlpha(reduceTransparency))
@@ -1279,6 +1344,7 @@ internal fun MediaTab(
                     onValueChangeFinished = {
                       if (canOperate) seekPos?.let { frac ->
                         seekHold = frac to System.currentTimeMillis()
+                        clock.notePendingSeek(video.sessionId, frac * effDur, video.playing)
                         post(
                           "/api/video",
                           JSONObject().putAll(
@@ -1303,11 +1369,15 @@ internal fun MediaTab(
                 ) {
                   OutlinedButton(
                     onClick = {
+                      val target =
+                        (clock.mediaPositionSeconds(video.sessionId, video.currentTimeSeconds) - 10)
+                          .coerceAtLeast(0.0)
+                      clock.notePendingSeek(video.sessionId, target, video.playing)
                       post(
                         "/api/video",
                         JSONObject().putAll(
                           "action" to "seek",
-                          "position" to (pos - 10).coerceAtLeast(0.0),
+                          "position" to target,
                           "sessionId" to video.sessionId,
                         ),
                         null,
@@ -1339,11 +1409,14 @@ internal fun MediaTab(
                   }
                   OutlinedButton(
                     onClick = {
+                      val target =
+                        clock.mediaPositionSeconds(video.sessionId, video.currentTimeSeconds) + 15
+                      clock.notePendingSeek(video.sessionId, target, video.playing)
                       post(
                         "/api/video",
                         JSONObject().putAll(
                           "action" to "seek",
-                          "position" to pos + 15,
+                          "position" to target,
                           "sessionId" to video.sessionId,
                         ),
                         null,
@@ -1498,9 +1571,9 @@ internal fun MediaTab(
         Text(if (item.available) context.str(R.string.media_local_copy_ready) else context.str(R.string.media_online_only))
         if (item.durationSeconds > 0) Text(context.str(R.string.media_duration, fmt(item.durationSeconds)))
         if (canOperate) {
-          val itemOnAir = anyOnAir && (video.sourceId == item.sourceId || video.sourceId == item.id)
-          val itemTitleOn = itemOnAir && video.showTitle
-          val itemCanTitle = item.isImage && item.available
+          val itemOnAir = anyOnAir && mediaItemMatchesOnAir(video.sourceId, item)
+          val itemTitleOn = displayTitleOnAir
+          val itemCanTitle = itemTitleOn || (item.isImage && item.available)
           Button(
             onClick = {
               details = null
@@ -1533,8 +1606,8 @@ internal fun MediaTab(
           ) {
             Text(
               when {
-                !item.isImage -> context.str(R.string.media_title_images_only)
                 itemTitleOn -> context.str(R.string.media_title_visible)
+                !item.isImage -> context.str(R.string.media_title_images_only)
                 else -> context.str(R.string.media_show_title)
               }
             )
@@ -1578,17 +1651,17 @@ internal fun MediaTab(
       selectedKey = selected?.key,
       canOperate = canOperate,
       anyOnAir = anyOnAir,
-      titleVisibleOnAir = anyOnAir && video.showTitle,
-      isOnAir = { item -> anyOnAir && (video.sourceId == item.sourceId || video.sourceId == item.id) },
+      titleVisibleOnAir = displayTitleOnAir,
+      isOnAir = { item -> anyOnAir && mediaItemMatchesOnAir(video.sourceId, item) },
       onSelect = { item ->
         selectedKey = item.key
-        if (anyOnAir && video.sourceId != item.sourceId && video.sourceId != item.id) {
+        if (anyOnAir && !mediaItemMatchesOnAir(video.sourceId, item)) {
           onNotice(context.str(R.string.media_selected_swap_toast, item.title.ifBlank { item.name }))
         }
       },
       onShow = { item ->
         selectedKey = item.key
-        if (anyOnAir && (video.sourceId == item.sourceId || video.sourceId == item.id)) {
+        if (anyOnAir && mediaItemMatchesOnAir(video.sourceId, item)) {
           liveConfirm = LiveMediaConfirm.Hide(video.title.ifBlank { context.str(R.string.phase_media) })
         } else if (anyOnAir) {
           liveConfirm = LiveMediaConfirm.Swap(video.title.ifBlank { context.str(R.string.phase_media) }, item)

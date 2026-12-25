@@ -55,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,7 +63,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -108,9 +111,19 @@ internal fun PartsTab(
   operatePost: OperatePoster = { _, _, _ -> Result.success(RemoteResponse(200, JSONObject())) },
   reduceTransparency: Boolean = false,
   isLandscape: Boolean = false,
+  // Paisagem: largura máxima da barra Anterior/Exibir/Próxima já
+  // dividida com o No ar pelo shell (landscapePartsFooterSplit) —
+  // sem isso 320 (No ar) + 440 (botões) sobrepunham em celular
+  // deitado estreito/zoom de exibição (bloco 25).
+  actionBarMaxWidth: Dp = 440.dp,
+  // Altura MEDIDA da barra Anterior/Exibir/Próxima p/ o shell
+  // levantar o No ar acima dela (fonte grande cresce a barra;
+  // offset fixo sobrepunha — bloco 25).
+  onActionBarHeight: (Dp) -> Unit = {},
   post: Poster,
 ) {
   val context = LocalContext.current
+  val density = LocalDensity.current
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
   var details by remember { mutableStateOf<RemotePart?>(null) }
@@ -127,13 +140,24 @@ internal fun PartsTab(
       ?: programAll.firstOrNull { it.id == s.overlay.activePartId }
       ?: programAll.firstOrNull()
   val partOnAir = s.overlay.visible && s.overlay.mode == "part"
+  // Sem barra, altura zero: o shell não levanta o No ar à toa com
+  // a medida velha de uma barra que já saiu.
+  if (!canOperate || selected == null) {
+    SideEffect { onActionBarHeight(0.dp) }
+  }
 
   val searchField: @Composable () -> Unit = {
     Row(
-      Modifier.fillMaxWidth().padding(vertical = 8.dp),
+      // Mesma altura topo/base (bloco 25, mesmo padrão do
+      // Minutos/Aplicar): linha cresce com a fonte, campo e
+      // Adicionar esticam juntos — height(56.dp) fixo no botão
+      // desalinhava o topo com fonte grande.
+      Modifier.fillMaxWidth()
+        .padding(vertical = 8.dp)
+        .height(IntrinsicSize.Min)
+        .heightIn(min = 56.dp),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
-      // Base na mesma reta (bloco 23).
-      verticalAlignment = Alignment.Bottom,
+      verticalAlignment = Alignment.CenterVertically,
     ) {
       OutlinedTextField(
         value = query,
@@ -150,7 +174,7 @@ internal fun PartsTab(
               }
             }
           } else null,
-        modifier = Modifier.weight(1f),
+        modifier = Modifier.weight(1f).fillMaxHeight().testTag("parts_search_field"),
       )
       if (canOperate) {
         OutlinedButton(
@@ -160,7 +184,7 @@ internal fun PartsTab(
           },
           shape = RoundedCornerShape(PanelRadius.button),
           contentPadding = PaddingValues(horizontal = 12.dp),
-          modifier = Modifier.height(56.dp).testTag("part_add_button"),
+          modifier = Modifier.fillMaxHeight().testTag("part_add_button"),
         ) {
           Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(4.dp))
@@ -308,7 +332,18 @@ internal fun PartsTab(
     if (canOperate && selected != null) {
       // Sem container: só os botões flutuando sobre a lista.
       Row(
-          Modifier.fillMaxWidth().widthIn(max = if (isLandscape && !isTablet) 440.dp else 560.dp).testTag("parts_action_bar"),
+          // widthIn ANTES do fillMaxWidth: na ordem antiga o
+          // fillMaxWidth vencia e a barra ocupava a largura toda
+          // por cima do No ar na paisagem (bloco 25). Altura única
+          // topo/base p/ Desfazer/Anterior/Exibir/Próxima.
+          Modifier.widthIn(max = if (isLandscape && !isTablet) actionBarMaxWidth else 560.dp)
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .heightIn(min = 58.dp)
+            .onSizeChanged { size ->
+              onActionBarHeight(with(density) { size.height.toDp() })
+            }
+            .testTag("parts_action_bar"),
           horizontalArrangement = Arrangement.spacedBy(6.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -324,7 +359,7 @@ internal fun PartsTab(
                 containerColor = undoBg,
                 contentColor = bestOnColor(undoBg),
               ),
-              modifier = Modifier.size(58.dp).testTag("parts_undo_button"),
+              modifier = Modifier.width(58.dp).fillMaxHeight().testTag("parts_undo_button"),
             ) {
               Icon(
                 Icons.AutoMirrored.Rounded.Undo,
@@ -354,8 +389,12 @@ internal fun PartsTab(
             ),
             shape = RoundedCornerShape(PanelRadius.button),
             contentPadding = PaddingValues(horizontal = 8.dp),
-            modifier = Modifier.weight(1f).heightIn(min = 58.dp).testTag("parts_prev_button"),
-          ) { Text(context.str(R.string.parts_previous), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            modifier =
+              Modifier.then(
+                if (isLandscape && !isTablet) Modifier.widthIn(min = 88.dp)
+                else Modifier.weight(1f)
+              ).fillMaxHeight().testTag("parts_prev_button"),
+          ) { Text(context.str(R.string.parts_previous), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
           Button(
             onClick = {
               haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -375,10 +414,13 @@ internal fun PartsTab(
             ),
             shape = RoundedCornerShape(PanelRadius.button),
             contentPadding = PaddingValues(horizontal = 8.dp),
-            modifier = Modifier.weight(1.4f).heightIn(min = 58.dp).testTag("parts_show_button"),
+            modifier =
+              Modifier.weight(if (isLandscape && !isTablet) 1f else 1.4f)
+                .fillMaxHeight().testTag("parts_show_button"),
           ) {
             Text(
               maxLines = 1,
+              softWrap = false,
               overflow = TextOverflow.Ellipsis,
               text = when {
                 partOnAir && s.overlay.activePartId == selected.id -> context.str(R.string.guided_hide_part)
@@ -409,8 +451,12 @@ internal fun PartsTab(
             ),
             shape = RoundedCornerShape(PanelRadius.button),
             contentPadding = PaddingValues(horizontal = 8.dp),
-            modifier = Modifier.weight(1f).heightIn(min = 58.dp).testTag("parts_next_button"),
-          ) { Text(context.str(R.string.parts_next), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            modifier =
+              Modifier.then(
+                if (isLandscape && !isTablet) Modifier.widthIn(min = 88.dp)
+                else Modifier.weight(1f)
+              ).fillMaxHeight().testTag("parts_next_button"),
+          ) { Text(context.str(R.string.parts_next), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
         }
     }
   }
@@ -711,4 +757,66 @@ private fun PartQuickControlsBlock(
     Spacer(Modifier.width(6.dp))
     Text(stringResource(R.string.part_edit))
   }
+}
+
+/**
+ * Base do No ar levantado (acima da barra de ação): respiro de
+ * baixo da barra (12) + altura MEDIDA dela + vão (12). O fixo
+ * 82 dp supunha barra de 58 dp p/ sempre; com fonte grande a
+ * barra cresce e o No ar cobria Anterior/Exibir/Próxima.
+ * Piso de 58 mantém os 82 dp de sempre antes da 1ª medida.
+ */
+internal fun noAirLiftedBottomPadding(actionBarHeight: Dp): Dp =
+  12.dp + actionBarHeight.coerceAtLeast(58.dp) + 12.dp
+
+/** Divisão do rodapé paisagem de Partes: No ar à esquerda, botões à direita. */
+internal data class LandscapePartsFooterSplit(
+  val noAirMaxWidth: Dp,
+  val actionBarMaxWidth: Dp,
+  /** Sem largura p/ os dois na mesma linha: No ar sobe p/ cima dos botões. */
+  val noAirLifted: Boolean,
+)
+
+/**
+ * Bloco 25: antes era fixo No ar 320 + botões 440 = 760 dp mais
+ * rail/respiros — sobrepunha em celular deitado (800 dp ou menos,
+ * zoom de exibição) e Anterior/Próxima quebravam por peso.
+ * Agora a largura real manda: os botões têm prioridade (Anterior/
+ * Próxima intrínsecos, nunca quebram salvo fonte enorme, quando só
+ * o Exibir/Atualizar elipsa), o No ar encolhe primeiro até o piso
+ * funcional e, se nem assim couber, sobe p/ cima da linha dos
+ * botões em vez de cobri-los (mesmo padrão do tablet estreito).
+ *
+ * Reservas: rail 92 (80+12), respiro esquerdo do No ar 12, respiro
+ * direito dos botões 28 (padding da aba 16 + end 12), vão entre as
+ * barras 12 e folga de 12 p/ inset lateral (cutout/nav deitada)
+ * que encolhe o conteúdo sem o shell saber.
+ */
+internal fun landscapePartsFooterSplit(shellWidth: Dp, fontScale: Float): LandscapePartsFooterSplit {
+  val fs = fontScale.coerceIn(0.85f, 2f)
+  val usable = shellWidth - 156.dp
+  val desiredAction = 440.dp * (1f + 0.35f * (fs - 1f).coerceIn(0f, 1f))
+  // Piso dos botões: Anterior+Próxima intrínsecos + Desfazer +
+  // Exibir mínimo; cresce com a fonte p/ não quebrar os rótulos.
+  val minAction = 340.dp * (1f + 0.5f * (fs - 1f).coerceIn(0f, 1f))
+  val minNoAir = 200.dp
+  val desiredNoAir = 320.dp
+  if (usable < minNoAir + minAction) {
+    return LandscapePartsFooterSplit(
+      noAirMaxWidth = desiredNoAir,
+      // Sozinha na linha, a barra usa a largura toda do conteúdo.
+      actionBarMaxWidth = minOf(desiredAction, shellWidth - 136.dp).coerceAtLeast(minAction),
+      noAirLifted = true,
+    )
+  }
+  var noAir = (usable * 0.42f).coerceIn(minNoAir, desiredNoAir)
+  var action = usable - noAir
+  if (action > desiredAction) {
+    action = desiredAction
+    noAir = minOf(desiredNoAir, usable - action)
+  } else if (action < minAction) {
+    action = minAction
+    noAir = usable - action
+  }
+  return LandscapePartsFooterSplit(noAir, action, noAirLifted = false)
 }

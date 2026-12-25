@@ -171,7 +171,13 @@ function ensureExternalFonts(enabled) {
         stylesheet.id = "jwRemoteFonts";
         stylesheet.rel = "stylesheet";
         stylesheet.href = "/jw-remote.css";
-        stylesheet.addEventListener("load", requestLayoutFit, { once: true });
+        stylesheet.addEventListener("load", () => {
+            // Fonte chegou depois do 1º fit (bloco 25): sem invalidar
+            // a assinatura, o título ficava na fonte/tamanho do
+            // fallback e mudava sozinho na 1ª exibição.
+            mediaTitleFitSignature = "";
+            requestLayoutFit();
+        }, { once: true });
         document.head.append(stylesheet);
     }
     else if (!enabled && existing) {
@@ -646,6 +652,10 @@ function fitSectionHeading() {
 // margem direita); metade da tela é só o teto de ALTURA — texto
 // longo encolhe p/ caber nele, nunca corta letra nem vira parede.
 let mediaTitleFitSignature = "";
+document.fonts?.addEventListener?.("loadingdone", () => {
+    mediaTitleFitSignature = "";
+    requestLayoutFit();
+});
 function fitMediaTitleText() {
     const card = nodes.mediaTitleLowerThird;
     if (!card || card.hidden) return;
@@ -657,6 +667,9 @@ function fitMediaTitleText() {
     const signature = [label?.textContent || "", title?.textContent || "",
         window.innerWidth, window.innerHeight, getUserScale(),
         document.body.dataset.outputResolution || "",
+        document.body.dataset.onlineFonts || "",
+        getComputedStyle(document.body).getPropertyValue("--resolution-scale"),
+        document.fonts?.status || "",
         card.dataset.widthLayout || "", card.dataset.section || ""].join("|");
     if (signature === mediaTitleFitSignature && card.clientWidth > 0) return;
     mediaTitleFitSignature = signature;
@@ -1799,6 +1812,15 @@ function hideOverlayImageScene() {
 function revealMediaTitleLowerThird(sessionId) {
     const title = nodes.mediaTitleLowerThird;
     if (!title || !sessionId) return;
+    // Já visível nesta sessão (tick de estado/telemetria): só refit
+    // se o texto mudou. Cancelar aqui matava a animação de entrada
+    // no meio e o título pulava p/ o frame final (bloco 25).
+    if (!title.hidden && !title.classList.contains("is-exiting")
+        && title.dataset.motionSession === sessionId) {
+        fitMediaTitleText();
+        fitRuleWidths();
+        return;
+    }
     const wasHidden = title.hidden;
     const wasExiting = title.classList.contains("is-exiting");
     window.clearTimeout(mediaTitleExitTimer);
@@ -1828,6 +1850,10 @@ function revealMediaTitleLowerThird(sessionId) {
 function hideMediaTitleLowerThird(immediate = false) {
     const title = nodes.mediaTitleLowerThird;
     if (!title) return;
+    if (title.hidden && !title.classList.contains("is-exiting")) {
+        title.setAttribute("aria-hidden", "true");
+        return;
+    }
     if (!immediate && title.classList.contains("is-exiting") && mediaTitleExitTimer !== null) return;
     const token = ++mediaTitleTransitionToken;
     window.clearTimeout(mediaTitleExitTimer);
@@ -1874,7 +1900,7 @@ function applyVideoCommand(video, force = false) {
     const commandChanged = appliedVideoCommand !== video.commandRevision;
     const seekChanged = appliedSeekRevision !== -1
         && appliedSeekRevision !== video.seekRevision;
-    if (force || commandChanged || ownerChanged) {
+    if (force || commandChanged || ownerChanged || seekChanged) {
         appliedVideoCommand = video.commandRevision;
         appliedAudioOwner = ownerId;
         // Exactly one audio owner, elected by the server: only the
@@ -1919,15 +1945,20 @@ function applyVideoCommand(video, force = false) {
         // it plays its old local position behind the app.
         if (seekChanged || force || joining || (ownerChanged && (ownsAudio || ownerId === "server"))) {
             if (overlayVideoElement.readyState >= 1) {
-                let target;
-                if (seekChanged && !force) {
-                    target = Number(video.seekPosition) || 0;
-                } else {
-                    const reportedAt = Number(video.telemetryAt) || 0;
-                    const elapsed = video.playing && video.status === "playing" && reportedAt
-                        ? Math.min(6, Math.max(0, (serverNowMs() - reportedAt) / 1000)) : 0;
-                    target = (Number(video.currentTime) || 0) + elapsed;
-                }
+                // Explicit seek: seekPosition was true at
+                // telemetryAt (server stamped the seek instant).
+                // Landing on the raw value left this output behind
+                // the anchor by the transit age; the seeked
+                // telemetry then re-anchored everyone backwards and
+                // the panel/app slider jumped. Extrapolate from the
+                // seek instant exactly like a join/owner handoff.
+                const reportedAt = Number(video.telemetryAt) || 0;
+                const elapsed = video.playing && video.status === "playing" && reportedAt
+                    ? Math.min(6, Math.max(0, (serverNowMs() - reportedAt) / 1000)) : 0;
+                const base = seekChanged && !force
+                    ? Number(video.seekPosition) || 0
+                    : Number(video.currentTime) || 0;
+                let target = base + elapsed;
                 target = Math.min(target, overlayVideoElement.duration || Infinity);
                 const drift = Math.abs((overlayVideoElement.currentTime || 0) - target);
                 if (seekChanged || joining || drift > 0.6
@@ -2054,6 +2085,13 @@ function renderVideoState(video, visible) {
         }
         if (failed) {
             if (titleVisible) revealMediaTitleLowerThird(video.sessionId);
+        } else if (titleVisible && !(nodes.mediaImage.complete && nodes.mediaImage.naturalWidth > 0)) {
+            // Troca imagem->imagem com título ligado: ele continua no
+            // ar durante a carga (palco preto + título), sem sumir e
+            // reentrar quando a imagem chega (bloco 25). O load só
+            // revela a imagem; o reveal repetido é no-op.
+            scene.hidden = false;
+            revealMediaTitleLowerThird(video.sessionId);
         } else if (nodes.mediaImage.complete && nodes.mediaImage.naturalWidth > 0) {
             if (nodes.mediaImage.hidden) fadeInMedia(nodes.mediaImage);
             nodes.mediaImage.hidden = false;

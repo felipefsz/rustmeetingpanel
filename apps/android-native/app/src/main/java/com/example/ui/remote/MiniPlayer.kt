@@ -95,7 +95,9 @@ import com.example.core.RemoteState
 import com.example.core.MEDIA_SEEK_DRIFT_MS
 import com.example.core.mediaAnchorBaseMs
 import com.example.core.mediaExtrapolates
+import com.example.core.pendingSeekBaseSeconds
 import com.example.core.playbackSpeedForDrift
+import com.example.core.relativeSeekTargetSeconds
 import com.example.network.TargetResolver
 import com.example.ui.shell.glassAlpha
 import com.example.ui.shell.glassBorder
@@ -405,6 +407,7 @@ internal fun rememberSyncedMutedPlayer(
     val confirmedNow by rememberUpdatedState(mediaExtrapolates(v.playing, v.status))
     val sessionNow by rememberUpdatedState(v.sessionId)
     val serverSecondsNow by rememberUpdatedState(v.currentTimeSeconds)
+    val seekRevisionNow by rememberUpdatedState(v.seekRevision)
     DisposableEffect(player) {
       val listener =
         object : androidx.media3.common.Player.Listener {
@@ -454,6 +457,7 @@ internal fun rememberSyncedMutedPlayer(
       var overThresholdChecks = 0
       var lastSeekAtMs = 0L
       var wasConfirmed = false
+      var appliedSeekRevision = seekRevisionNow
       while (true) {
         delay(250)
         // Sem servidor: pausa, não persegue âncora velha e arma o
@@ -464,15 +468,37 @@ internal fun rememberSyncedMutedPlayer(
           overThresholdChecks = 0
           continue
         }
+        val anchorMs =
+          (clock.mediaPositionSeconds(sessionNow, serverSecondsNow) * 1000).toLong()
+            .coerceAtLeast(0L)
+        val targetMs =
+          if (player.duration > 0) anchorMs.coerceIn(0L, player.duration) else anchorMs
+        // Seek EXPLÍCITO do operador (seekRevision mudou) fura os
+        // gates anti-loop abaixo (cooldown 8 s, 4 checagens, alvo
+        // dentro do buffer): +15 p/ região sem buffer nunca seekava
+        // e só a velocidade (+8%) perseguia — avançar "sem efeito"
+        // por minutos; o 2º seek dentro do cooldown idem. Também
+        // fura o continue de buffering: seekTo durante buffering
+        // retargeta o ExoPlayer (seek anterior ainda carregando).
+        if (seekRevisionNow != appliedSeekRevision) {
+          appliedSeekRevision = seekRevisionNow
+          overThresholdChecks = 0
+          lastSeekAtMs = android.os.SystemClock.elapsedRealtime()
+          if (kotlin.math.abs(player.currentPosition - targetMs) > 250L) {
+            player.setPlaybackSpeed(1.0f)
+            player.seekTo(targetMs)
+          }
+          if (player.duration <= 0 ||
+            player.playbackState == androidx.media3.common.Player.STATE_BUFFERING ||
+            player.playbackState == androidx.media3.common.Player.STATE_IDLE
+          ) continue
+        }
         // Buffering: a posição local congela por rede, não por
         // deriva — corrigir aqui virava seek em loop.
         if (player.duration <= 0 ||
           player.playbackState == androidx.media3.common.Player.STATE_BUFFERING ||
           player.playbackState == androidx.media3.common.Player.STATE_IDLE
         ) continue
-        val targetMs =
-          (clock.mediaPositionSeconds(sessionNow, serverSecondsNow) * 1000).toLong()
-            .coerceIn(0L, player.duration)
         val driftMs = player.currentPosition - targetMs
         if (holder.seekPending) {
           holder.seekPending = false
@@ -913,6 +939,36 @@ internal fun MiniPlayerBar(
               val effDur = effectiveMediaDurationSeconds(s)
               val pos = clock.mediaPositionSeconds(v.sessionId, v.currentTimeSeconds)
                 .coerceIn(0.0, if (effDur > 0) effDur else Double.MAX_VALUE)
+              var seekPos by remember(v.sessionId) { mutableStateOf<Float?>(null) }
+              var seekHold by remember(v.sessionId) {
+                mutableStateOf<Pair<Float, Long>?>(null)
+              }
+              // Seek pedido e ainda não confirmado: base do próximo
+              // ±10/15 e hold do slider (senão o 2º toque rápido
+              // repetia o mesmo alvo absoluto = sem efeito, e o
+              // slider ficava na posição velha até o state voltar).
+              var pendingSeek by remember(v.sessionId) {
+                mutableStateOf<Pair<Double, Long>?>(null)
+              }
+              fun requestSeek(targetSeconds: Double) {
+                val target = relativeSeekTargetSeconds(targetSeconds, 0.0, effDur)
+                pendingSeek = target to System.currentTimeMillis()
+                if (effDur > 0) {
+                  seekHold = (target / effDur).toFloat() to System.currentTimeMillis()
+                }
+                clock.notePendingSeek(v.sessionId, target, v.playing)
+                onSeek(target)
+              }
+              fun requestRelativeSeek(deltaSeconds: Double) {
+                // Posição fresca no clique (a da composição tem até
+                // 1 s do tick), ou o seek pendente extrapolado.
+                val fresh = clock.mediaPositionSeconds(v.sessionId, v.currentTimeSeconds)
+                val base = pendingSeekBaseSeconds(
+                  pendingSeek?.first, pendingSeek?.second ?: 0L,
+                  System.currentTimeMillis(), v.playing, fresh,
+                )
+                requestSeek(relativeSeekTargetSeconds(base, deltaSeconds, effDur))
+              }
               Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -926,10 +982,6 @@ internal fun MiniPlayerBar(
                   modifier = Modifier.testTag("miniplayer_fullscreen_pos"),
                 )
                 if (effDur > 0) {
-                  var seekPos by remember(v.sessionId) { mutableStateOf<Float?>(null) }
-                  var seekHold by remember(v.sessionId) {
-                    mutableStateOf<Pair<Float, Long>?>(null)
-                  }
                   LaunchedEffect(v.currentTimeSeconds, seekHold) {
                     val hold = seekHold ?: return@LaunchedEffect
                     val serverFrac = (v.currentTimeSeconds / effDur).toFloat()
@@ -952,8 +1004,7 @@ internal fun MiniPlayerBar(
                     },
                     onValueChangeFinished = {
                       if (canOperate) seekPos?.let { frac ->
-                        seekHold = frac to System.currentTimeMillis()
-                        onSeek(frac * effDur)
+                        requestSeek(frac * effDur)
                       }
                       seekPos = null
                     },
@@ -988,7 +1039,7 @@ internal fun MiniPlayerBar(
                   OutlinedButton(
                     onClick = {
                       touchControls()
-                      onSeek((pos - 10).coerceAtLeast(0.0))
+                      requestRelativeSeek(-10.0)
                     },
                     colors = ButtonDefaults.outlinedButtonColors(
                       contentColor = Color(0xFFF4F1EA)
@@ -1022,7 +1073,7 @@ internal fun MiniPlayerBar(
                   OutlinedButton(
                     onClick = {
                       touchControls()
-                      onSeek(pos + 15)
+                      requestRelativeSeek(15.0)
                     },
                     colors = ButtonDefaults.outlinedButtonColors(
                       contentColor = Color(0xFFF4F1EA)

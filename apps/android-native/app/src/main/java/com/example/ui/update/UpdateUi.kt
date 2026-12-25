@@ -295,10 +295,17 @@ fun UpdateSheet(
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
           )
         } else {
+          // Até o 1º chunk: conectando/esperando redirect, indeterminado.
           LinearProgressIndicator(
             modifier = Modifier.fillMaxWidth().height(4.dp),
             color = ext.tealAccent,
             trackColor = ext.hairline,
+          )
+          Text(
+            text = stringResource(R.string.update_connecting),
+            style = MaterialTheme.typography.bodyMedium,
+            color = ext.muted,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
           )
         }
       }

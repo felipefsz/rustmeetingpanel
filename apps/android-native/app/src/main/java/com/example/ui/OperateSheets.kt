@@ -1093,8 +1093,10 @@ fun MediaOverviewSheet(
       ?: items.firstOrNull()
   val selIdxInFiltered = filtered.indexOfFirst { it.key == selected?.key }
   val selOnAir = selected != null && isOnAir(selected)
-  val selTitleOn = selOnAir && titleVisibleOnAir
-  val canToggleTitle = selected != null && selected.isImage && selected.available
+  // Verdade do overlay (bloco 25): título no ar mesmo com outra
+  // pré-selecionada; toque oculta o que está na tela.
+  val selTitleOn = titleVisibleOnAir
+  val canToggleTitle = selTitleOn || (selected != null && selected.isImage && selected.available)
   val officialBadge = stringResource(R.string.media_badge_official)
 
   fun stepSelection(offset: Int) {
@@ -1399,9 +1401,9 @@ fun MediaOverviewSheet(
           MediaSceneButton(
             label = if (selTitleOn) context.str(R.string.media_title_visible) else context.str(R.string.media_show_title),
             hint = when {
+              selTitleOn -> context.str(R.string.media_title_tap_hide)
               selected?.isImage != true -> context.str(R.string.media_title_images_only)
               !selected.available -> context.str(R.string.media_unavailable)
-              selTitleOn -> context.str(R.string.media_title_tap_hide)
               else -> context.str(R.string.media_state_title_hidden)
             },
             icon = Icons.Rounded.Title,
