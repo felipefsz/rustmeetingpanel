@@ -2645,7 +2645,7 @@ mod tests {
         );
         assert_eq!(update_download_backoff(3), std::time::Duration::ZERO);
         // First-byte budget must outlast a slow nightly.link redirect.
-        assert!(UPDATE_DOWNLOAD_FIRST_BYTE_TIMEOUT_SECS >= 60);
+        const { assert!(UPDATE_DOWNLOAD_FIRST_BYTE_TIMEOUT_SECS >= 60) }
         for kind in [
             DownloadFailureKind::Dns,
             DownloadFailureKind::Connect,
