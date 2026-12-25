@@ -134,7 +134,7 @@ internal fun HomeTab(
     contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    item(key = "k1") {
+    item(key = "k1", contentType = "k1") {
       androidx.compose.material3.Surface(
         shape = RoundedCornerShape(PanelRadius.card),
         color = MaterialTheme.colorScheme.surface,
@@ -194,10 +194,10 @@ internal fun HomeTab(
       }
     }
     if (meetingIsWeekend(s)) {
-      item(key = "k2") { OpeningSongRow(s, onOpenSong) }
+      item(key = "k2", contentType = "k2") { OpeningSongRow(s, onOpenSong) }
     }
     if (canOperate) {
-      item(key = "k3") {
+      item(key = "k3", contentType = "k3") {
         GuidedActionButton(
           s = s,
           clock = clock,
@@ -209,8 +209,8 @@ internal fun HomeTab(
           post = post,
         )
       }
-      item(key = "k4") { NextCueButton(s, pendingPosts, post) }
-      item(key = "k5") {
+      item(key = "k4", contentType = "k4") { NextCueButton(s, pendingPosts, post) }
+      item(key = "k5", contentType = "k5") {
         CollapsibleCategory(
           title = context.str(R.string.home_quick_actions),
           testTag = "home_quick_actions_category",
@@ -306,7 +306,7 @@ internal fun HomeTab(
         }
       }
     } else {
-      item(key = "k6") {
+      item(key = "k6", contentType = "k6") {
         Card(
           shape = RoundedCornerShape(PanelRadius.card),
           colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -317,7 +317,7 @@ internal fun HomeTab(
         }
       }
     }
-    item(key = "k7") {
+    item(key = "k7", contentType = "k7") {
       CollapsibleCategory(
         title = context.str(R.string.home_timer_card),
         testTag = "home_timer_category",
@@ -325,7 +325,7 @@ internal fun HomeTab(
         TimerCard(s, canOperate, post, calendarJson, scheduledZeroAtMs, onSchedule, clock)
       }
     }
-    item(key = "k8") {
+    item(key = "k8", contentType = "k8") {
       CollapsibleCategory(
         title = context.str(R.string.lt_section),
         testTag = "home_lower_category",
@@ -333,7 +333,7 @@ internal fun HomeTab(
         QuickLowerThirdStrip(s, canOperate, post, onOpenSheet = onOpenLowerSheet, onNotice = onNotice)
       }
     }
-    item(key = "k9") {
+    item(key = "k9", contentType = "k9") {
       OutlinedButton(
         onClick = { goTab(NativeTab.TIMELINE) },
         shape = RoundedCornerShape(PanelRadius.button),

@@ -28,9 +28,26 @@ import com.example.core.pendingSeekBaseSeconds
  */
 class LiveClock {
   val tickMs = mutableLongStateOf(runCatching { SystemClock.elapsedRealtime() }.getOrDefault(0L))
+  // Bloco 27: tick POR DOMÍNIO. Antes um tick único: a virada do
+  // segundo da mídia recompunha as folhas do timer/segmento (e a do
+  // timer, as da mídia), e o segundo de parede entrava sempre na
+  // assinatura — até 2 escritas/s mostrando o mesmo segundo quando a
+  // fase da âncora não coincidia com a do relógio monotônico.
+  // tickMs segue como espelho (teste/compat), sem leitor em produção.
+  private val timerTickMs = mutableLongStateOf(tickMs.longValue)
+  private val segmentTickMs = mutableLongStateOf(tickMs.longValue)
+  private val mediaTickMs = mutableLongStateOf(tickMs.longValue)
   // Instante fresco p/ handlers (não é snapshot: não dispara recomposição).
   private var freshNowMs: Long = tickMs.longValue
-  private var lastVisibleSignature: String = ""
+  private var lastTimerKey: String? = null
+  private var lastSegmentKey: String? = null
+  private var lastMediaKey: String? = null
+  private var lastTimerSec = Long.MIN_VALUE
+  private var lastSegmentSec = Long.MIN_VALUE
+  private var lastMediaSec = Long.MIN_VALUE
+  private var lastTimerRunning: Boolean? = null
+  private var lastSegmentRunning: Boolean? = null
+  private var lastMediaRunning: Boolean? = null
   private val serverOffset = ServerOffsetEstimator()
   private val timerAnchor = MonotonicAnchor()
   private val segmentAnchor = MonotonicAnchor()
@@ -263,35 +280,73 @@ class LiveClock {
   }
 
   /**
-   * Avança o relógio: [freshNowMs] sempre; o tick de exibição só
-   * quando a assinatura dos segundos visíveis muda (ou [force] numa
-   * reconciliação com âncora nova). Retorna se a UI precisa recompor.
+   * Avança o relógio: [freshNowMs] sempre; cada tick de domínio só
+   * quando o segundo VISÍVEL dele vira (chave/running também contam).
+   * Segundo de parede só no modo relógio (displayMode=clock), único
+   * que o mostra. Sem alocação: comparação em primitivos, sem a
+   * string de assinatura montada a cada poll de 200 ms.
+   * Retorna se alguma folha precisa recompor.
    */
-  fun advanceTick(nowMs: Long, force: Boolean = false): Boolean {
+  fun advanceTick(
+    nowMs: Long,
+    force: Boolean = false,
+    wallNowMs: Long = System.currentTimeMillis(),
+  ): Boolean {
     freshNowMs = nowMs
-    val sig =
-      listOf(timerAnchor, segmentAnchor, mediaAnchor)
-        .joinToString("|") { "${it.key}:${it.valueMs(nowMs) / 1000L}:${it.running}" } +
-        "|wall:${nowMs / 1000L}"
-    if (!force && sig == lastVisibleSignature) return false
-    // force só escreve se algo visível mudou de fato (reconcile de
-    // telemetria a cada ~1 s não pode recompor as folhas à toa).
-    if (sig == lastVisibleSignature && tickMs.longValue != 0L) return false
-    lastVisibleSignature = sig
-    tickMs.longValue = nowMs
-    return true
+    // Modo relógio mostra hora de PAREDE: a virada é a do relógio
+    // real, não a do monotônico (fases diferentes = segundo fora
+    // de fase com o relógio do aparelho/painel).
+    val timerSec =
+      if (timerAnchor.key.endsWith("|clock")) wallNowMs / 1000L
+      else timerAnchor.valueMs(nowMs) / 1000L
+    val segmentSec = segmentAnchor.valueMs(nowMs) / 1000L
+    val mediaSec = mediaAnchor.valueMs(nowMs) / 1000L
+    var wrote = false
+    if (
+      force || timerSec != lastTimerSec || timerAnchor.key != lastTimerKey ||
+        timerAnchor.running != lastTimerRunning
+    ) {
+      lastTimerSec = timerSec
+      lastTimerKey = timerAnchor.key
+      lastTimerRunning = timerAnchor.running
+      timerTickMs.longValue = nowMs
+      wrote = true
+    }
+    if (
+      force || segmentSec != lastSegmentSec || segmentAnchor.key != lastSegmentKey ||
+        segmentAnchor.running != lastSegmentRunning
+    ) {
+      lastSegmentSec = segmentSec
+      lastSegmentKey = segmentAnchor.key
+      lastSegmentRunning = segmentAnchor.running
+      segmentTickMs.longValue = nowMs
+      wrote = true
+    }
+    if (
+      force || mediaSec != lastMediaSec || mediaAnchor.key != lastMediaKey ||
+        mediaAnchor.running != lastMediaRunning
+    ) {
+      lastMediaSec = mediaSec
+      lastMediaKey = mediaAnchor.key
+      lastMediaRunning = mediaAnchor.running
+      mediaTickMs.longValue = nowMs
+      wrote = true
+    }
+    if (wrote) tickMs.longValue = nowMs
+    return wrote
   }
 
-  private fun nowForRead(): Long {
-    // Subscreve o tick (recompõe na virada do segundo) mas calcula
-    // com o instante fresco: handler e composição veem o mesmo valor.
-    tickMs.longValue
-    return maxOf(freshNowMs, tickMs.longValue)
+  private fun nowForRead(tick: androidx.compose.runtime.MutableLongState): Long {
+    // Subscreve só o tick do domínio (recompõe na virada do segundo
+    // dele) mas calcula com o instante fresco: handler e composição
+    // veem o mesmo valor.
+    tick.longValue
+    return maxOf(freshNowMs, tick.longValue)
   }
 
   /** Elapsed do timer em ms (lê o tick: recompõe só a folha). */
   fun timerElapsedMs(t: RemoteTimer): Long {
-    val now = nowForRead()
+    val now = nowForRead(timerTickMs)
     return if (timerAnchor.key.isEmpty()) {
       if (t.elapsedMillis > 0L) t.elapsedMillis else t.elapsedSeconds * 1000L
     } else {
@@ -301,13 +356,13 @@ class LiveClock {
 
   /** Segundos além da base do servidor p/ overtime/pacing. */
   fun timerExtraSeconds(t: RemoteTimer): Int {
-    val now = nowForRead()
+    val now = nowForRead(timerTickMs)
     return if (timerAnchor.key.isEmpty()) 0
     else timerAnchor.extraSeconds(t.elapsedSeconds, now)
   }
 
   fun segmentExtraSeconds(segmentElapsedSeconds: Int): Int {
-    val now = nowForRead()
+    val now = nowForRead(segmentTickMs)
     return if (segmentAnchor.key.isEmpty()) 0
     else segmentAnchor.extraSeconds(segmentElapsedSeconds, now)
   }
@@ -318,7 +373,7 @@ class LiveClock {
    * nunca vaza: vale a posição do servidor da sessão pedida.
    */
   fun mediaPositionSeconds(sessionId: String, serverSeconds: Double): Double {
-    val now = nowForRead()
+    val now = nowForRead(mediaTickMs)
     val anchored =
       if (mediaAnchor.key.isEmpty() || mediaAnchor.key != sessionId) serverSeconds
       else mediaAnchor.valueMs(now) / 1000.0

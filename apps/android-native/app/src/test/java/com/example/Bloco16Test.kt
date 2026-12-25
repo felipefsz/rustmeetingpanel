@@ -59,9 +59,10 @@ class Bloco16LogicTest {
     assertTrue(clock.advanceTick(11_050))
     assertEquals(11_050L, clock.tickMs.longValue)
     assertFalse(clock.advanceTick(11_300))
-    // Reconcile de telemetria sem virada também não escreve.
+    // Reconcile força repintura (âncora nova pode mudar fração/slider
+    // sem virada de segundo) — bloco 27.
     clock.reconcile(state, nowMs = 11_400)
-    assertEquals(11_050L, clock.tickMs.longValue)
+    assertEquals(11_400L, clock.tickMs.longValue)
   }
 
   @Test

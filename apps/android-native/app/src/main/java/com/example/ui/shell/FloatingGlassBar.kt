@@ -96,7 +96,7 @@ fun FloatingGlassBar(
     color = containerColor,
     contentColor = MaterialTheme.colorScheme.onSurface,
     border = glassBorder(),
-    shadowElevation = 6.dp,
+    shadowElevation = 4.dp,
   ) {
     // Altura intrínseca com mínimo 64: fonte grande cresce a barra sem
     // cortar o rótulo nem expandir pra tela toda (fillMaxHeight interno).
@@ -208,7 +208,7 @@ fun MediaLowerSegmented(
     shape = RoundedCornerShape(999.dp),
     color = glassSurfaceColor(reduceTransparency),
     border = glassBorder(),
-    shadowElevation = 6.dp,
+    shadowElevation = 4.dp,
   ) {
     Row(modifier = Modifier.widthIn(min = 240.dp).padding(4.dp).selectableGroup()) {
       listOf(

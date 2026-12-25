@@ -36,10 +36,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -83,6 +85,31 @@ object MediaPreviewCache {
 
   fun get(key: String): Bitmap? = if (key.isBlank()) null else cache.get(key)
 
+  private fun keyFor(url: String, maxLongestPx: Int): String =
+    if (maxLongestPx >= 1920) url else "$url#$maxLongestPx"
+
+  private val buckets = listOf(384, 448, 512, 640, 768, 960, 1280, 1920)
+
+  /**
+   * Menor bucket em cache que cobre o pedido (>= exibido), ou o
+   * integral: leitura síncrona p/ a 1ª composição do item reciclado
+   * já nascer com o pôster, sem frame de shimmer. Bucket 0 (ainda
+   * não medido) devolve o integral se houver — sem flash de
+   * shimmer esperando a 1ª medição (crítico bloco 27).
+   */
+  fun getWithBucket(url: String, maxLongestPx: Int): Pair<Bitmap, Int>? {
+    if (url.isBlank()) return null
+    if (maxLongestPx <= 0) return get(url)?.let { it to 1920 }
+    for (bucket in buckets) {
+      if (bucket < maxLongestPx) continue
+      cache.get(keyFor(url, bucket))?.let { return it to bucket }
+    }
+    return null
+  }
+
+  fun get(url: String, maxLongestPx: Int): Bitmap? =
+    getWithBucket(url, maxLongestPx)?.first
+
   fun put(key: String, bitmap: Bitmap) {
     if (key.isBlank()) return
     cache.put(key, bitmap)
@@ -112,8 +139,8 @@ object MediaPreviewCache {
    * bucket 1920, qualidade integral onde ela aparece.
    */
   suspend fun load(url: String, host: String, maxLongestPx: Int = 1920): Bitmap? {
-    val key = if (maxLongestPx >= 1920) url else "$url#$maxLongestPx"
-    get(key)?.let { return it }
+    val key = keyFor(url, maxLongestPx)
+    get(url, maxLongestPx)?.let { return it }
     // Sem computeIfAbsent: download que falha na hora completava
     // dentro do compute e o invokeOnCompletion removia do mapa
     // ainda dentro dele (ConcurrentHashMap: Recursive update).
@@ -146,7 +173,10 @@ object MediaPreviewCache {
       // gigante/HTML de erro não estoura a RAM do aparelho simples.
       val bytes =
         conn.inputStream.use { input ->
-          val out = ByteArrayOutputStream()
+          val out = ByteArrayOutputStream(
+            // Presize com teto: contentLength gigante não pré-aloca MBs.
+            conn.contentLengthLong.coerceIn(16 * 1024L, 256 * 1024L).toInt()
+          )
           val buffer = ByteArray(16 * 1024)
           while (true) {
             val read = input.read(buffer)
@@ -218,7 +248,10 @@ internal fun posterDecodeBucket(displayLongestPx: Int): Int =
   when {
     displayLongestPx <= 0 -> 0
     displayLongestPx <= 384 -> 384
+    displayLongestPx <= 448 -> 448
+    displayLongestPx <= 512 -> 512
     displayLongestPx <= 640 -> 640
+    displayLongestPx <= 768 -> 768
     displayLongestPx <= 960 -> 960
     displayLongestPx <= 1280 -> 1280
     else -> 1920
@@ -251,15 +284,26 @@ internal fun ShimmerBox(
         label = "shimmerShift",
       )
     Box(
-      modifier.drawBehind {
-        val shift = shiftState.value
-        drawRect(
+      modifier.drawWithCache {
+        val brush =
           Brush.linearGradient(
             colors = listOf(base, highlight, base),
-            start = Offset(shift, 0f),
-            end = Offset(shift + 360f, 180f),
+            start = Offset(0f, 0f),
+            end = Offset(360f, 180f),
           )
-        )
+        onDrawBehind {
+          // Retângulo EXPANDIDO: traduzir o rect do tamanho exato
+          // deixava faixa descoberta (transparente) no lado oposto
+          // ao deslocamento. Expandido cobre a caixa em todo o
+          // curso (-300..900); fora do gradiente vale a cor base.
+          withTransform({ translate(shiftState.value, 0f) }) {
+            drawRect(
+              brush = brush,
+              topLeft = Offset(-900f, 0f),
+              size = Size(size.width + 1800f, size.height),
+            )
+          }
+        }
       }
     )
   }
@@ -271,7 +315,22 @@ internal fun ShimmerBox(
  */
 @Composable
 internal fun MediaPreviewImage(host: String, item: RemoteMediaItem) {
-  val raw = if (item.isImage) item.playUrl.ifBlank { item.poster } else item.poster
+  MediaPreviewImage(
+    host = host,
+    raw = if (item.isImage) item.playUrl.ifBlank { item.poster } else item.poster,
+    isImage = item.isImage,
+    title = item.title,
+  )
+}
+
+/**
+ * Variante com parâmetros primitivos p/ itens de lista: RemoteMediaItem
+ * carrega JSONObject (instável), então a versão com item recompunha a
+ * cada tick de telemetria mesmo sem o pôster mudar; com String/Boolean
+ * o Compose pula o pôster inteiro no scroll/tick.
+ */
+@Composable
+internal fun MediaPreviewImage(host: String, raw: String, isImage: Boolean, title: String) {
   val isLocalPreview = raw.startsWith("preview://")
   val url =
     when {
@@ -287,14 +346,14 @@ internal fun MediaPreviewImage(host: String, item: RemoteMediaItem) {
   // novo e mesmo tamanho não dispara onSizeChanged de novo.
   var decodeBucket by remember { mutableIntStateOf(0) }
   var loadedBucket by remember(url) {
-    mutableIntStateOf(if (url.isNotBlank() && MediaPreviewCache.get(url) != null) 1920 else 0)
+    mutableIntStateOf(MediaPreviewCache.getWithBucket(url, decodeBucket)?.second ?: 0)
   }
   var state by remember(url, isLocalPreview) {
     mutableStateOf<PreviewImageState>(
       when {
         isLocalPreview -> PreviewImageState.PreviewPlaceholder
         url.isBlank() -> PreviewImageState.Error
-        else -> MediaPreviewCache.get(url)?.let { PreviewImageState.Success(it) }
+        else -> MediaPreviewCache.get(url, decodeBucket)?.let { PreviewImageState.Success(it) }
           ?: PreviewImageState.Loading
       }
     )
@@ -313,9 +372,13 @@ internal fun MediaPreviewImage(host: String, item: RemoteMediaItem) {
     if (state is PreviewImageState.Success && decodeBucket in 1..loadedBucket) {
       return@LaunchedEffect
     }
-    MediaPreviewCache.get(url)?.let { cached ->
-      loadedBucket = 1920
-      state = PreviewImageState.Success(cached)
+    // Antes de esperar medição: integral/maior em cache entra já
+    // (bucket 0 inclusive), sem flash de shimmer.
+    MediaPreviewCache.getWithBucket(url, decodeBucket)?.let { (cached, bucket) ->
+      loadedBucket = bucket
+      if ((state as? PreviewImageState.Success)?.bitmap !== cached) {
+        state = PreviewImageState.Success(cached)
+      }
       return@LaunchedEffect
     }
     if (decodeBucket <= 0) return@LaunchedEffect // espera a 1ª medição
@@ -340,8 +403,8 @@ internal fun MediaPreviewImage(host: String, item: RemoteMediaItem) {
   when (val current = state) {
     is PreviewImageState.Success -> {
       Image(
-        bitmap = current.bitmap.asImageBitmap(),
-        contentDescription = item.title,
+        bitmap = remember(current.bitmap) { current.bitmap.asImageBitmap() },
+        contentDescription = title,
         modifier = Modifier.fillMaxSize(),
         contentScale = ContentScale.Fit,
       )
@@ -350,8 +413,8 @@ internal fun MediaPreviewImage(host: String, item: RemoteMediaItem) {
       Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         ShimmerBox(Modifier.fillMaxSize())
         Icon(
-          if (item.isImage) Icons.Rounded.Image else Icons.Rounded.PlayArrow,
-          contentDescription = item.title,
+          if (isImage) Icons.Rounded.Image else Icons.Rounded.PlayArrow,
+          contentDescription = title,
           tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
           modifier = Modifier.size(32.dp),
         )
@@ -365,8 +428,8 @@ internal fun MediaPreviewImage(host: String, item: RemoteMediaItem) {
           modifier = Modifier.padding(8.dp),
         ) {
           Icon(
-            if (item.isImage) Icons.Rounded.Image else Icons.Rounded.PlayArrow,
-            contentDescription = item.title,
+            if (isImage) Icons.Rounded.Image else Icons.Rounded.PlayArrow,
+            contentDescription = title,
             tint = OnOverlayLight.copy(alpha = 0.9f),
             modifier = Modifier.size(34.dp),
           )

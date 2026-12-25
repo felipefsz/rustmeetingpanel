@@ -131,7 +131,7 @@ internal fun MoreTab(
     contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    item(key = "k1") {
+    item(key = "k1", contentType = "k1") {
       OutlinedButton(
         onClick = onOpenSettings,
         shape = RoundedCornerShape(PanelRadius.button),
@@ -143,15 +143,15 @@ internal fun MoreTab(
       }
     }
 
-    item(key = "k2") { SectionTitle(context.str(R.string.more_meeting_section)) }
-    item(key = "k3") {
+    item(key = "k2", contentType = "k2") { SectionTitle(context.str(R.string.more_meeting_section)) }
+    item(key = "k3", contentType = "k3") {
       OutlinedButton(
         onClick = onOpenWeek,
         shape = RoundedCornerShape(PanelRadius.button),
         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("more_week_button"),
       ) { Text(context.str(R.string.more_choose_week_date)) }
     }
-    item(key = "k4") {
+    item(key = "k4", contentType = "k4") {
       val modeOptions = listOf(
         "auto" to R.string.meeting_type_auto,
         "midweek" to R.string.meeting_type_midweek,
@@ -179,10 +179,10 @@ internal fun MoreTab(
       }
     }
     if (meetingIsWeekend(s)) {
-      item(key = "k5") { OpeningSongRow(s, onOpenSong) }
+      item(key = "k5", contentType = "k5") { OpeningSongRow(s, onOpenSong) }
     }
 
-    item(key = "k6") {
+    item(key = "k6", contentType = "k6") {
       Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -241,8 +241,8 @@ internal fun MoreTab(
       }
     }
 
-    item(key = "k7") { SectionTitle(context.str(R.string.more_session_section)) }
-    item(key = "k8") {
+    item(key = "k7", contentType = "k7") { SectionTitle(context.str(R.string.more_session_section)) }
+    item(key = "k8", contentType = "k8") {
       Card(
         shape = RoundedCornerShape(PanelRadius.card),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -302,8 +302,8 @@ internal fun MoreTab(
 
 
 
-    item(key = "k9") { SectionTitle(context.str(R.string.more_congregation_section)) }
-    item(key = "k10") {
+    item(key = "k9", contentType = "k9") { SectionTitle(context.str(R.string.more_congregation_section)) }
+    item(key = "k10", contentType = "k10") {
       var confirmSwitch by remember { mutableStateOf<RemoteProfile?>(null) }
       Card(
         shape = RoundedCornerShape(PanelRadius.card),
@@ -408,8 +408,8 @@ internal fun MoreTab(
     }
 
     // Cabeçalho corrigido (antes usava phase_idle = "Antes de começar").
-    item(key = "k11") { SectionTitle(context.str(R.string.more_preflight_section)) }
-    item(key = "k12") {
+    item(key = "k11", contentType = "k11") { SectionTitle(context.str(R.string.more_preflight_section)) }
+    item(key = "k12", contentType = "k12") {
       var open by remember { mutableStateOf(false) }
       var report by remember { mutableStateOf<JSONObject?>(null) }
       var loading by remember { mutableStateOf(false) }
@@ -534,7 +534,7 @@ internal fun MoreTab(
       }
     }
 
-    item(key = "k13") {
+    item(key = "k13", contentType = "k13") {
       OutlinedButton(
         onClick = onScanNewQr,
         shape = RoundedCornerShape(PanelRadius.button),
@@ -545,7 +545,7 @@ internal fun MoreTab(
         Text(context.str(R.string.more_scan_other_pc))
       }
     }
-    item(key = "k14") {
+    item(key = "k14", contentType = "k14") {
       OutlinedButton(
         onClick = onChangePc,
         shape = RoundedCornerShape(PanelRadius.button),

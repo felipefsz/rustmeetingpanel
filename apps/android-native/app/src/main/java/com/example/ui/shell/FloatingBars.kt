@@ -106,10 +106,14 @@ internal fun glassBorder(onDark: Boolean = false): BorderStroke {
   val ext = LocalMeetingPanelColors.current
   val base = if (onDark) OverlayBorderDark else ext.hairline
   val top = if (onDark) GlassHighlightDark else ext.glassHighlight
-  return BorderStroke(
-    width = 1.dp,
-    brush = Brush.verticalGradient(listOf(top, base.copy(alpha = 0.9f))),
-  )
+  // Brush novo a cada recomposição invalidava o desenho da borda das
+  // barras; só recria quando as cores do tema mudam de verdade.
+  return androidx.compose.runtime.remember(top, base) {
+    BorderStroke(
+      width = 1.dp,
+      brush = Brush.verticalGradient(listOf(top, base.copy(alpha = 0.9f))),
+    )
+  }
 }
 
 /** Voltar redondo flutuante (HIG / Instagram): círculo glass de 48dp. */
@@ -137,7 +141,7 @@ fun FloatingBackButton(
     color = if (onDark) OverlayScrimDark else glassSurfaceColor(reduceTransparency),
     contentColor = if (onDark) OnOverlayLight else MaterialTheme.colorScheme.onSurface,
     border = glassBorder(onDark = onDark),
-    shadowElevation = 6.dp,
+    shadowElevation = 4.dp,
   ) {
     Box(contentAlignment = Alignment.Center) {
       Icon(
@@ -183,7 +187,7 @@ fun FloatingTopBar(
       shape = RoundedCornerShape(999.dp),
       color = glassSurfaceColor(reduceTransparency),
       border = glassBorder(),
-      shadowElevation = 6.dp,
+      shadowElevation = 4.dp,
     ) {
       Row(
         Modifier.padding(horizontal = 16.dp, vertical = 5.dp).heightIn(min = 48.dp),
@@ -241,8 +245,15 @@ fun FloatingTabBar(
   val haptics = LocalHapticFeedback.current
   val solidSurface = MaterialTheme.colorScheme.surface
   val containerColor = glassSurfaceColor(reduceTransparency)
-  val thumbFg = ensureContrast(ext.tealAccent, solidSurface, 4.5f)
-  val idleFg = ensureContrast(MaterialTheme.colorScheme.onSurfaceVariant, solidSurface, 4.5f)
+  val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+  val thumbFg =
+    androidx.compose.runtime.remember(ext.tealAccent, solidSurface) {
+      ensureContrast(ext.tealAccent, solidSurface, 4.5f)
+    }
+  val idleFg =
+    androidx.compose.runtime.remember(onSurfaceVariant, solidSurface) {
+      ensureContrast(onSurfaceVariant, solidSurface, 4.5f)
+    }
   val thumbFraction by
     animateFloatAsState(
       targetValue = selectedIndex.coerceIn(0, items.lastIndex.coerceAtLeast(0)).toFloat(),
@@ -256,7 +267,7 @@ fun FloatingTabBar(
     color = containerColor,
     contentColor = MaterialTheme.colorScheme.onSurface,
     border = glassBorder(),
-    shadowElevation = 6.dp,
+    shadowElevation = 4.dp,
   ) {
     BoxWithConstraints(
       Modifier.fillMaxWidth().padding(5.dp)
@@ -367,8 +378,15 @@ fun FloatingRail(
   val haptics = LocalHapticFeedback.current
   val solidSurface = MaterialTheme.colorScheme.surface
   val containerColor = glassSurfaceColor(reduceTransparency)
-  val thumbFg = ensureContrast(ext.tealAccent, solidSurface, 4.5f)
-  val idleFg = ensureContrast(MaterialTheme.colorScheme.onSurfaceVariant, solidSurface, 4.5f)
+  val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+  val thumbFg =
+    androidx.compose.runtime.remember(ext.tealAccent, solidSurface) {
+      ensureContrast(ext.tealAccent, solidSurface, 4.5f)
+    }
+  val idleFg =
+    androidx.compose.runtime.remember(onSurfaceVariant, solidSurface) {
+      ensureContrast(onSurfaceVariant, solidSurface, 4.5f)
+    }
   val thumbFraction by
     animateFloatAsState(
       targetValue = selectedIndex.coerceIn(0, items.lastIndex.coerceAtLeast(0)).toFloat(),
@@ -382,7 +400,7 @@ fun FloatingRail(
     color = containerColor,
     contentColor = MaterialTheme.colorScheme.onSurface,
     border = glassBorder(),
-    shadowElevation = 6.dp,
+    shadowElevation = 4.dp,
   ) {
     BoxWithConstraints(Modifier.width(80.dp).padding(6.dp)) {
       // Paisagem baixa: item encolhe p/ caber (5x64 estourava 360dp).
@@ -495,8 +513,16 @@ fun PanelSegmentedControl(
     )
   val innerRadius = (cornerRadius - 3.dp).coerceAtLeast(6.dp)
   val activeBg = MaterialTheme.colorScheme.surface
-  val activeFg = ensureContrast(MaterialTheme.colorScheme.onSurface, activeBg, 4.5f)
-  val idleFg = ensureContrast(MaterialTheme.colorScheme.onSurfaceVariant, ext.surfaceSoft, 4.5f)
+  val onSurface = MaterialTheme.colorScheme.onSurface
+  val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+  val activeFg =
+    androidx.compose.runtime.remember(onSurface, activeBg) {
+      ensureContrast(onSurface, activeBg, 4.5f)
+    }
+  val idleFg =
+    androidx.compose.runtime.remember(onSurfaceVariant, ext.surfaceSoft) {
+      ensureContrast(onSurfaceVariant, ext.surfaceSoft, 4.5f)
+    }
   Surface(
     modifier = modifier.fillMaxWidth(),
     shape = RoundedCornerShape(cornerRadius),

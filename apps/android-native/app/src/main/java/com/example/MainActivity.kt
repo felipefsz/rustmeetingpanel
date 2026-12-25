@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
-import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -85,6 +84,7 @@ class MainActivity : FragmentActivity() {
     val splashScreen = installSplashScreen()
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
+    preferHighRefreshRate()
     // Check discreto e espaçado (abertura + periódico com o app aberto +
     // retorno em onResume); nada baixa sem toque (ver UpdateController).
     updateController.checkIfStale()
@@ -113,14 +113,21 @@ class MainActivity : FragmentActivity() {
       // Barras do sistema seguem o tema DO APP (não o do sistema):
       // enableEdgeToEdge() padrão usa o modo do sistema e punha
       // gradiente/ícones escuros sobre o modo branco do app.
+      // Só quando o tema muda: SideEffect roda a cada recomposição do
+      // root (tick de estado/SSE) e enableEdgeToEdge mexe no
+      // WindowInsetsController toda vez — trabalho de janela por tick.
+      val appliedDarkTheme = remember { mutableStateOf<Boolean?>(null) }
       SideEffect {
-        val style =
-          if (darkTheme) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-          else SystemBarStyle.light(
-            android.graphics.Color.TRANSPARENT,
-            android.graphics.Color.TRANSPARENT,
-          )
-        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        if (appliedDarkTheme.value != darkTheme) {
+          appliedDarkTheme.value = darkTheme
+          val style =
+            if (darkTheme) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            else SystemBarStyle.light(
+              android.graphics.Color.TRANSPARENT,
+              android.graphics.Color.TRANSPARENT,
+            )
+          enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        }
       }
       ProvideAppLanguage(uiState.languageChoice ?: "system") {
       MeetingPanelTheme(darkTheme = darkTheme) {
@@ -129,7 +136,20 @@ class MainActivity : FragmentActivity() {
         // Gate real da sessão (null = sem estado do PC, bloqueia instalar);
         // holder p/ revalidar depois do download com o valor do momento.
         val sessionMeetingActive = remember { mutableStateOf<Boolean?>(false) }
-        val windowSizeClass = calculateWindowSizeClass(this)
+        // Recalcula só quando a configuração muda (rotação/fonte/janela),
+        // não a cada recomposição do root.
+        val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+        // calculateWindowSizeClass é @Composable (não entra em remember);
+        // mesmo cálculo a partir da configuração, só quando ela muda.
+        val windowSizeClass =
+          remember(configuration.screenWidthDp, configuration.screenHeightDp) {
+            androidx.compose.material3.windowsizeclass.WindowSizeClass.calculateFromSize(
+              androidx.compose.ui.unit.DpSize(
+                configuration.screenWidthDp.dp,
+                configuration.screenHeightDp.dp,
+              )
+            )
+          }
         val isTwoPane = windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
 
         // Processa deep links (atalhos ou Quick Tile) respeitando a trava biométrica quando ligada
@@ -362,8 +382,37 @@ class MainActivity : FragmentActivity() {
     }
   }
 
+  /**
+   * Pede a maior taxa do painel (até 120 Hz) na mesma resolução: sem o
+   * hint, telas adaptativas (Samsung etc.) podem segurar o app em 60 Hz
+   * mesmo com o aparelho em 120 Hz. É só preferência — o sistema ainda
+   * pode baixar por bateria/economia; aparelho 60 Hz não muda nada.
+   */
+  private fun preferHighRefreshRate() {
+    if (android.os.Build.VERSION.SDK_INT < 30) return
+    val display = display ?: return
+    val current = display.mode
+    val best =
+      display.supportedModes
+        .filter {
+          it.physicalWidth == current.physicalWidth &&
+            it.physicalHeight == current.physicalHeight
+        }
+        .maxByOrNull { it.refreshRate }
+        ?: return
+    // Sem early-return por modo atual: reaplicar no onResume precisa
+    // reassentar o hint mesmo se o sistema já voltou p/ 120 Hz.
+    if (best.refreshRate <= 61f) return
+    val attrs = window.attributes
+    attrs.preferredRefreshRate = best.refreshRate.coerceAtMost(120f)
+    window.attributes = attrs
+  }
+
   override fun onResume() {
     super.onResume()
+    // O sistema pode derrubar o hint de refresh ao voltar de
+    // segundo plano/economia: reaplica a cada retorno.
+    preferHighRefreshRate()
     // Voltou depois de horas/dias: verifica se a cadência venceu e
     // reconfere a permissão de instalar (pode ter mudado nas configurações).
     updateController.checkIfStale()

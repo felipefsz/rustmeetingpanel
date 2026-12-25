@@ -400,7 +400,14 @@ internal fun MediaTab(
           Modifier.fillMaxWidth().height(72.dp)
             .clip(RoundedCornerShape(PanelRadius.floating))
             .background(MediaStageBg)
-        ) { MediaPreviewImage(host, item) }
+        ) {
+          MediaPreviewImage(
+            host = host,
+            raw = if (item.isImage) item.playUrl.ifBlank { item.poster } else item.poster,
+            isImage = item.isImage,
+            title = item.title,
+          )
+        }
         Text(
           item.title.ifBlank { item.name },
           fontWeight = FontWeight.Bold,
@@ -1182,7 +1189,7 @@ internal fun MediaTab(
           if (selected != null || anyOnAir) {
             item(key = "media_detail_body", contentType = "detail") { mediaDetailBody() }
           }
-          items(rows, key = { row -> "row:" + row.joinToString("|") { it.key } }, contentType = { "media_row" }) { pair ->
+          items(rows, key = { row -> row.first().key }, contentType = { "media_row" }) { pair ->
             Row(
               Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),

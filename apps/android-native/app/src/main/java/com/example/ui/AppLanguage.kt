@@ -89,7 +89,19 @@ fun Context.str(@StringRes res: Int, vararg args: Any): String =
 @Composable
 fun ProvideAppLanguage(choice: String, content: @Composable () -> Unit) {
   val base = LocalContext.current
-  val localized = remember(base, choice) { base.withAppLanguage(choice) }
+  // Config do SISTEMA (fora do provider): com configChanges no
+  // manifesto, rotacionar não recria a Activity e base/choice não
+  // mudam — sem estas chaves primitivas o contexto localizado
+  // congelava screenWidthDp/orientação da 1ª composição e o
+  // isTwoPane nunca virava com idioma forçado (crítico bloco 27).
+  val systemConfig = LocalConfiguration.current
+  val localized =
+    remember(
+      base, choice,
+      systemConfig.screenWidthDp, systemConfig.screenHeightDp,
+      systemConfig.smallestScreenWidthDp, systemConfig.orientation,
+      systemConfig.fontScale, systemConfig.densityDpi, systemConfig.uiMode,
+    ) { base.withAppLanguage(choice) }
   // Trocar o LocalContext esconde a Activity dos locals que derivam dela
   // (rememberLauncherForActivityResult etc.): repassa os owners originais.
   val activity = base as? androidx.activity.ComponentActivity

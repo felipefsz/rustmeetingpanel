@@ -421,7 +421,7 @@ internal fun PersistentNoAirBar(
     color = surfaceColor,
     contentColor = MaterialTheme.colorScheme.onSurface,
     border = barBorder,
-    shadowElevation = 6.dp,
+    shadowElevation = 4.dp,
     modifier =
       modifier
         .then(if (compact) Modifier.wrapContentWidth() else Modifier.fillMaxWidth())

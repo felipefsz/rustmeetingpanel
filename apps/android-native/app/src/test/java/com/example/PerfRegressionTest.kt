@@ -51,8 +51,10 @@ class PerfRegressionTest {
   @Test
   fun posterBucketCoversDisplayWithoutFullSizeThumb() {
     assertEquals(0, posterDecodeBucket(0))
-    // Thumb de grade ~510 px físicos: bucket 640, nunca 1920.
-    assertEquals(640, posterDecodeBucket(510))
+    // Thumb de grade ~408-510 px físicos: bucket justo acima do
+    // exibido (448/512), nunca 640/1920 (pixels/RAM a mais no LRU).
+    assertEquals(448, posterDecodeBucket(408))
+    assertEquals(512, posterDecodeBucket(510))
     assertEquals(384, posterDecodeBucket(264))
     // Preview largo e tela cheia: qualidade integral onde aparece.
     assertEquals(1280, posterDecodeBucket(1080))

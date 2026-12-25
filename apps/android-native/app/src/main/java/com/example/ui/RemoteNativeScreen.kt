@@ -73,6 +73,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -135,6 +136,7 @@ import com.example.ui.remote.MoreTab
 import com.example.ui.remote.NativeTab
 import com.example.ui.remote.PartsTab
 import com.example.ui.remote.PersistentNoAirBar
+import com.example.ui.remote.Poster
 import com.example.ui.remote.QUICK
 import com.example.ui.remote.QrManagerSheet
 import com.example.ui.remote.RemoteSettingsInfoSheet
@@ -580,6 +582,32 @@ fun RemoteNativeScreen(
   var showLowerSheet by remember { mutableStateOf(false) }
   var showQrManagerSheet by remember { mutableStateOf(false) }
 
+  // Bloco 27: callbacks ESTÁVEIS p/ as abas/barras. Antes cada
+  // recomposição da tela (notice, pendingPosts, undo, SSE) criava
+  // lambdas novas (::post, { showWeekSheet = true }...) e a aba
+  // inteira recompunha por parâmetro instável, mesmo com o state
+  // igual. rememberUpdatedState aponta sempre p/ a função atual
+  // (captura state/session/connection frescos, sem stale).
+  val postRef = rememberUpdatedState(::post)
+  val stablePost: Poster = remember { { path, body, msg -> postRef.value(path, body, msg) } }
+  val operatePostRef = rememberUpdatedState(::operatePost)
+  val stableOperatePost: OperatePoster =
+    remember { { path, body, timeout -> operatePostRef.value(path, body, timeout) } }
+  val noticeRef = rememberUpdatedState(::showNotice)
+  val stableNotice: (String) -> Unit = remember { { msg -> noticeRef.value(msg) } }
+  val undoRef = rememberUpdatedState(::performUndo)
+  val stableUndo: () -> Unit = remember { { undoRef.value() } }
+  val openWeek: () -> Unit = remember { { showWeekSheet = true } }
+  val openSong: () -> Unit = remember { { showSongSheet = true } }
+  val openSettings: () -> Unit = remember { { showSettingsSheet = true } }
+  val openLower: () -> Unit = remember { { showLowerSheet = true } }
+  val openQrManager: () -> Unit = remember { { showQrManagerSheet = true } }
+  val goTabStable: (NativeTab) -> Unit = remember { { tab = it } }
+  val selectTabIndex: (Int) -> Unit = remember { { tab = NativeTab.entries[it] } }
+  val scheduleStable: (Long) -> Unit = remember { { scheduledZeroAtMs = it } }
+  val actionBarHeightStable: (androidx.compose.ui.unit.Dp) -> Unit =
+    remember { { height -> if (height != partsActionBarHeight) partsActionBarHeight = height } }
+
   // Pareamento nativo: claim direto na API.
   LaunchedEffect(host, targetUrl) {
     if (previewState != null) return@LaunchedEffect
@@ -873,72 +901,94 @@ fun RemoteNativeScreen(
   val surfaceBg = baseScheme.surface
   val appBg = baseScheme.background
 
-  val rawAccent = hexColor(pub?.accent.orEmpty(), if (dark) Color(0xFF2A6B77) else baseExt.monthAccent)
-  val rawLine = hexColor(pub?.line.orEmpty(), if (dark) Color(0xFF577375) else baseExt.monthLine)
-  val rawTitle = hexColor(pub?.title.orEmpty(), if (dark) Color(0xFF4F2B0F) else baseExt.monthTitle)
-  val rawAccentSoft = hexColor(pub?.accentSoft.orEmpty(), baseExt.monthLineSoft)
-  val rawLineSoft = hexColor(pub?.lineSoft.orEmpty(), baseExt.monthLineSoft)
-  val rawSoft = hexColor(pub?.soft.orEmpty(), baseExt.monthSoft)
+  // Bloco 27: alvos da paleta memoizados — o solver de contraste
+  // (13 chamadas ensureContrast/luminância) rodava em TODA
+  // recomposição da tela (notice, pending, SSE, troca de aba),
+  // mesmo com a capa/tema iguais. Só recalcula quando a cor da
+  // publicação, o modo escuro ou o esquema base mudam.
+  val paletteTargets =
+    remember(
+      pub?.accent, pub?.line, pub?.title, pub?.accentSoft, pub?.lineSoft, pub?.soft,
+      dark, baseScheme, baseExt,
+    ) {
+      val rawAccent = hexColor(pub?.accent.orEmpty(), if (dark) Color(0xFF2A6B77) else baseExt.monthAccent)
+      val rawLine = hexColor(pub?.line.orEmpty(), if (dark) Color(0xFF577375) else baseExt.monthLine)
+      val rawTitle = hexColor(pub?.title.orEmpty(), if (dark) Color(0xFF4F2B0F) else baseExt.monthTitle)
+      val rawAccentSoft = hexColor(pub?.accentSoft.orEmpty(), baseExt.monthLineSoft)
+      val rawLineSoft = hexColor(pub?.lineSoft.orEmpty(), baseExt.monthLineSoft)
+      val rawSoft = hexColor(pub?.soft.orEmpty(), baseExt.monthSoft)
 
-  val monthAccentFillTarget =
-    if (dark) {
-      val lum = ContrastSolver.relativeLuminance(rawAccent.toArgb())
-      when {
-        lum > 0.35 -> blend(rawAccent, PaperDark, 0.42f)
-        lum < 0.04 -> blend(rawAccent, OnOverlayLight, 0.16f)
-        else -> rawAccent
-      }
-    } else {
-      rawAccent
+      val monthAccentFillTarget =
+        if (dark) {
+          val lum = ContrastSolver.relativeLuminance(rawAccent.toArgb())
+          when {
+            lum > 0.35 -> blend(rawAccent, PaperDark, 0.42f)
+            lum < 0.04 -> blend(rawAccent, OnOverlayLight, 0.16f)
+            else -> rawAccent
+          }
+        } else {
+          rawAccent
+        }
+      val monthAccentTextTarget =
+        ensureContrast(
+          if (dark) blend(rawAccent, OnOverlayLight, 0.34f) else rawAccent,
+          surfaceBg,
+          4.5f,
+        )
+      val monthLineTarget =
+        ensureContrast(
+          if (dark) blend(rawLine, OnOverlayLight, 0.30f) else rawLine,
+          surfaceBg,
+          3.0f,
+        )
+      val monthTitleTarget =
+        ensureContrast(
+          if (dark) blend(rawTitle, OnOverlayLight, 0.52f) else rawTitle,
+          appBg,
+          4.5f,
+        )
+      val accentSoftTarget =
+        if (dark) {
+          blend(SurfaceDark, rawAccent, 0.28f)
+        } else {
+          if (ContrastSolver.relativeLuminance(rawAccentSoft.toArgb()) < 0.65) {
+            blend(SurfaceLight, rawAccent, 0.14f)
+          } else {
+            rawAccentSoft
+          }
+        }
+      val lineSoftTarget =
+        if (dark) {
+          blend(HairlineDark, rawLine, 0.28f)
+        } else {
+          if (ContrastSolver.relativeLuminance(rawLineSoft.toArgb()) < 0.55) {
+            blend(SurfaceLight, rawLine, 0.22f)
+          } else {
+            rawLineSoft
+          }
+        }
+      val monthSoftTarget =
+        if (dark) {
+          blend(PaperDark, rawTitle, 0.14f)
+        } else {
+          if (ContrastSolver.relativeLuminance(rawSoft.toArgb()) < 0.72) {
+            blend(PaperLight, rawTitle, 0.08f)
+          } else {
+            rawSoft
+          }
+        }
+        listOf(
+          monthAccentFillTarget, monthAccentTextTarget, monthLineTarget,
+          monthTitleTarget, accentSoftTarget, lineSoftTarget, monthSoftTarget,
+        )
     }
-  val monthAccentTextTarget =
-    ensureContrast(
-      if (dark) blend(rawAccent, OnOverlayLight, 0.34f) else rawAccent,
-      surfaceBg,
-      4.5f,
-    )
-  val monthLineTarget =
-    ensureContrast(
-      if (dark) blend(rawLine, OnOverlayLight, 0.30f) else rawLine,
-      surfaceBg,
-      3.0f,
-    )
-  val monthTitleTarget =
-    ensureContrast(
-      if (dark) blend(rawTitle, OnOverlayLight, 0.52f) else rawTitle,
-      appBg,
-      4.5f,
-    )
-  val accentSoftTarget =
-    if (dark) {
-      blend(SurfaceDark, rawAccent, 0.28f)
-    } else {
-      if (ContrastSolver.relativeLuminance(rawAccentSoft.toArgb()) < 0.65) {
-        blend(SurfaceLight, rawAccent, 0.14f)
-      } else {
-        rawAccentSoft
-      }
-    }
-  val lineSoftTarget =
-    if (dark) {
-      blend(HairlineDark, rawLine, 0.28f)
-    } else {
-      if (ContrastSolver.relativeLuminance(rawLineSoft.toArgb()) < 0.55) {
-        blend(SurfaceLight, rawLine, 0.22f)
-      } else {
-        rawLineSoft
-      }
-    }
-  val monthSoftTarget =
-    if (dark) {
-      blend(PaperDark, rawTitle, 0.14f)
-    } else {
-      if (ContrastSolver.relativeLuminance(rawSoft.toArgb()) < 0.72) {
-        blend(PaperLight, rawTitle, 0.08f)
-      } else {
-        rawSoft
-      }
-    }
+  val monthAccentFillTarget = paletteTargets[0]
+  val monthAccentTextTarget = paletteTargets[1]
+  val monthLineTarget = paletteTargets[2]
+  val monthTitleTarget = paletteTargets[3]
+  val accentSoftTarget = paletteTargets[4]
+  val lineSoftTarget = paletteTargets[5]
+  val monthSoftTarget = paletteTargets[6]
 
   val monthAccentFill by
     animateColorAsState(monthAccentFillTarget, tween(STANDARD, easing = Ease), label = "monthAccentFill")
@@ -955,39 +1005,50 @@ fun RemoteNativeScreen(
   val monthSoft by
     animateColorAsState(monthSoftTarget, tween(STANDARD, easing = Ease), label = "monthSoft")
 
-  val onPrimaryDyn = bestOnColor(monthAccentFill)
-  val onPrimaryContainerCand = ensureContrast(monthAccentText, accentSoft, 4.5f)
-  val onPrimaryContainerDyn =
-    if (ContrastSolver.contrastRatio(onPrimaryContainerCand.toArgb(), accentSoft.toArgb()) >= 4.5f) {
-      onPrimaryContainerCand
-    } else {
-      bestOnColor(accentSoft)
+  // ext/dynScheme com identidade estável: instância nova a cada
+  // recomposição invalidava todos os leitores de
+  // LocalMeetingPanelColors/MaterialTheme na subárvore (aba
+  // inteira), mesmo com as cores iguais.
+  val (ext, dynScheme) =
+    remember(
+      monthAccentFill, monthAccentText, monthLine, monthTitle,
+      accentSoft, lineSoft, monthSoft, baseExt, baseScheme, dark, surfaceBg,
+    ) {
+      val onPrimaryDyn = bestOnColor(monthAccentFill)
+      val onPrimaryContainerCand = ensureContrast(monthAccentText, accentSoft, 4.5f)
+      val onPrimaryContainerDyn =
+        if (ContrastSolver.contrastRatio(onPrimaryContainerCand.toArgb(), accentSoft.toArgb()) >= 4.5f) {
+          onPrimaryContainerCand
+        } else {
+          bestOnColor(accentSoft)
+        }
+      val secContainerDyn = baseScheme.secondaryContainer
+      val onSecContainerDyn = bestOnColor(secContainerDyn)
+      val ministrySafe = if (dark) baseExt.ministry else ensureContrast(baseExt.ministry, surfaceBg, 4.5f)
+      val ext =
+        baseExt.copy(
+          tealAccent = monthAccentText,
+          treasures = if (dark) baseExt.treasures else ensureContrast(baseExt.treasures, surfaceBg, 4.5f),
+          ministry = ministrySafe,
+          hairline = lineSoft,
+          monthTitle = monthTitle,
+          monthLine = monthLine,
+          monthAccent = monthAccentFill,
+          monthLineSoft = lineSoft,
+          monthSoft = monthSoft,
+        )
+      val dynScheme =
+        baseScheme.copy(
+          primary = monthAccentFill,
+          onPrimary = onPrimaryDyn,
+          primaryContainer = accentSoft,
+          onPrimaryContainer = onPrimaryContainerDyn,
+          secondaryContainer = secContainerDyn,
+          onSecondaryContainer = onSecContainerDyn,
+          outline = lineSoft,
+        )
+        ext to dynScheme
     }
-  val secContainerDyn = baseScheme.secondaryContainer
-  val onSecContainerDyn = bestOnColor(secContainerDyn)
-  val ministrySafe = if (dark) baseExt.ministry else ensureContrast(baseExt.ministry, surfaceBg, 4.5f)
-  val ext =
-    baseExt.copy(
-      tealAccent = monthAccentText,
-      treasures = if (dark) baseExt.treasures else ensureContrast(baseExt.treasures, surfaceBg, 4.5f),
-      ministry = ministrySafe,
-      hairline = lineSoft,
-      monthTitle = monthTitle,
-      monthLine = monthLine,
-      monthAccent = monthAccentFill,
-      monthLineSoft = lineSoft,
-      monthSoft = monthSoft,
-    )
-  val dynScheme =
-    baseScheme.copy(
-      primary = monthAccentFill,
-      onPrimary = onPrimaryDyn,
-      primaryContainer = accentSoft,
-      onPrimaryContainer = onPrimaryContainerDyn,
-      secondaryContainer = secContainerDyn,
-      onSecondaryContainer = onSecContainerDyn,
-      outline = lineSoft,
-    )
 
   CompositionLocalProvider(LocalMeetingPanelColors provides ext) {
     MaterialTheme(colorScheme = dynScheme) {
@@ -996,14 +1057,16 @@ fun RemoteNativeScreen(
         color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
       ) {
-      BoxWithConstraints(
-        Modifier.fillMaxSize().background(
+      val bgBrush =
+        remember(ext.monthSoft, dynScheme.background) {
           Brush.verticalGradient(
             0f to ext.monthSoft,
-            0.32f to MaterialTheme.colorScheme.background,
-            1f to MaterialTheme.colorScheme.background,
+            0.32f to dynScheme.background,
+            1f to dynScheme.background,
           )
-        )
+        }
+      BoxWithConstraints(
+        Modifier.fillMaxSize().background(bgBrush)
       ) {
         val shellMaxWidth = maxWidth
         val isTablet = maxWidth >= 600.dp && maxHeight >= 480.dp
@@ -1054,7 +1117,7 @@ fun RemoteNativeScreen(
               FloatingRail(
                 items = navItems,
                 selectedIndex = NativeTab.entries.indexOf(tab),
-                onSelect = { tab = NativeTab.entries[it] },
+                onSelect = selectTabIndex,
                 reduceTransparency = reduceTransparency,
               )
             }
@@ -1274,19 +1337,19 @@ fun RemoteNativeScreen(
                           s = currentState,
                           clock = liveClock,
                           canOperate = canOperate,
-                          post = ::post,
-                          onOpenWeek = { showWeekSheet = true },
-                          onOpenSong = { showSongSheet = true },
+                          post = stablePost,
+                          onOpenWeek = openWeek,
+                          onOpenSong = openSong,
                           calendarJson = calendarJson,
                           scheduledZeroAtMs = scheduledZeroAtMs,
-                          onSchedule = { scheduledZeroAtMs = it },
-                          onNotice = ::showNotice,
-                          onOpenLowerSheet = { showLowerSheet = true },
-                          onOpenQrManager = { showQrManagerSheet = true },
+                          onSchedule = scheduleStable,
+                          onNotice = stableNotice,
+                          onOpenLowerSheet = openLower,
+                          onOpenQrManager = openQrManager,
                           pendingPosts = pendingPosts,
                           bottomPadding = barsInset,
                           topPadding = topInset,
-                          goTab = { tab = it },
+                          goTab = goTabStable,
                         )
 
                       NativeTab.TIMELINE ->
@@ -1295,14 +1358,14 @@ fun RemoteNativeScreen(
                           clock = liveClock,
                           canOperate = canOperate,
                           isTablet = isTablet,
-                          onOpenWeek = { showWeekSheet = true },
+                          onOpenWeek = openWeek,
                           pendingPosts = pendingPosts,
                           bottomPadding = barsInset,
                           topPadding = topInset,
                           calendarJson = calendarJson,
                           scheduledZeroAtMs = scheduledZeroAtMs,
-                          onSchedule = { scheduledZeroAtMs = it },
-                          post = ::post,
+                          onSchedule = scheduleStable,
+                          post = stablePost,
                         )
 
                       NativeTab.MEDIA ->
@@ -1316,12 +1379,12 @@ fun RemoteNativeScreen(
                           bottomPadding = barsInset,
                           topPadding = topInset,
                           canUndo = undoPrev != null && canOperate,
-                          onUndo = ::performUndo,
+                          onUndo = stableUndo,
                           reduceTransparency = reduceTransparency,
-                          post = ::post,
-                          operatePost = ::operatePost,
-                          onNotice = ::showNotice,
-                          onOpenSong = { showSongSheet = true },
+                          post = stablePost,
+                          operatePost = stableOperatePost,
+                          onNotice = stableNotice,
+                          onOpenSong = openSong,
                         )
 
                       NativeTab.PARTS ->
@@ -1329,22 +1392,18 @@ fun RemoteNativeScreen(
                           s = currentState,
                           canOperate = canOperate,
                           isTablet = isTablet,
-                          onOpenWeek = { showWeekSheet = true },
+                          onOpenWeek = openWeek,
                           bottomPadding = barsInset,
                           topPadding = topInset,
                           canUndo = undoPrev != null && canOperate,
-                          onUndo = ::performUndo,
-                          onNotice = ::showNotice,
-                          operatePost = ::operatePost,
+                          onUndo = stableUndo,
+                          onNotice = stableNotice,
+                          operatePost = stableOperatePost,
                           reduceTransparency = reduceTransparency,
                           isLandscape = isLandscape,
                           actionBarMaxWidth = partsFooterSplit?.actionBarMaxWidth ?: 440.dp,
-                          onActionBarHeight = { height ->
-                            if (height != partsActionBarHeight) {
-                              partsActionBarHeight = height
-                            }
-                          },
-                          post = ::post,
+                          onActionBarHeight = actionBarHeightStable,
+                          post = stablePost,
                         )
 
                       NativeTab.MORE ->
@@ -1354,13 +1413,13 @@ fun RemoteNativeScreen(
                           host = host,
                           onChangePc = onChangePc,
                           onScanNewQr = onScanNewQr,
-                          post = ::post,
-                          onNotice = ::showNotice,
-                          onOpenWeek = { showWeekSheet = true },
-                          onOpenSong = { showSongSheet = true },
-                          onOpenSettings = { showSettingsSheet = true },
-                          onOpenLowerSheet = { showLowerSheet = true },
-                          onOpenQrManager = { showQrManagerSheet = true },
+                          post = stablePost,
+                          onNotice = stableNotice,
+                          onOpenWeek = openWeek,
+                          onOpenSong = openSong,
+                          onOpenSettings = openSettings,
+                          onOpenLowerSheet = openLower,
+                          onOpenQrManager = openQrManager,
                           bottomPadding = barsInset,
                           topPadding = topInset,
                         )
@@ -1397,7 +1456,7 @@ fun RemoteNativeScreen(
                     modifier = Modifier
                       .widthIn(max = 520.dp)
                       .semantics { liveRegion = LiveRegionMode.Polite },
-                    shadowElevation = 6.dp,
+                    shadowElevation = 4.dp,
                   ) {
                     Row(
                       modifier = Modifier.heightIn(min = 48.dp),
@@ -1420,7 +1479,7 @@ fun RemoteNativeScreen(
                       )
                       if (showUndo) {
                         TextButton(
-                          onClick = ::performUndo,
+                          onClick = stableUndo,
                           colors = ButtonDefaults.textButtonColors(contentColor = toastAction),
                           contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                           modifier = Modifier
@@ -1589,7 +1648,7 @@ fun RemoteNativeScreen(
                         null,
                       )
                     },
-                    post = ::post,
+                    post = stablePost,
                     live = effectiveConnection != RemoteConnection.DOWN,
                     modifier = barModifier,
                   )
@@ -1602,7 +1661,7 @@ fun RemoteNativeScreen(
                     reduceTransparency = reduceTransparency,
                     onTogglePause = togglePause,
                     onHideLive = hideLive,
-                    onUndo = ::performUndo,
+                    onUndo = stableUndo,
                     modifier = barModifier,
                     undoKey = undoRevision,
                     undoLabel = undoLabel,
@@ -1615,7 +1674,7 @@ fun RemoteNativeScreen(
               FloatingTabBar(
                 items = navItems,
                 selectedIndex = NativeTab.entries.indexOf(tab),
-                onSelect = { tab = NativeTab.entries[it] },
+                onSelect = selectTabIndex,
                 reduceTransparency = reduceTransparency,
                 modifier = Modifier
                   .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -1635,8 +1694,8 @@ fun RemoteNativeScreen(
             canOperate,
             host,
             previewState != null,
-            ::operatePost,
-            ::showNotice,
+            stableOperatePost,
+            stableNotice,
           ) { showWeekSheet = false }
         }
 
@@ -1646,8 +1705,8 @@ fun RemoteNativeScreen(
             canOperate,
             host,
             previewState != null,
-            ::operatePost,
-            ::showNotice,
+            stableOperatePost,
+            stableNotice,
           ) { showSongSheet = false }
         }
 
@@ -1655,8 +1714,8 @@ fun RemoteNativeScreen(
           LowerThirdSheet(
             s = currentState,
             canOperate = canOperate,
-            post = ::post,
-            onNotice = ::showNotice,
+            post = stablePost,
+            onNotice = stableNotice,
             onDismiss = { showLowerSheet = false },
           )
         }
@@ -1665,8 +1724,8 @@ fun RemoteNativeScreen(
           QrManagerSheet(
             s = currentState,
             canOperate = canOperate,
-            post = ::post,
-            onNotice = ::showNotice,
+            post = stablePost,
+            onNotice = stableNotice,
             onDismiss = { showQrManagerSheet = false },
           )
         }
@@ -1686,7 +1745,7 @@ fun RemoteNativeScreen(
             connectionLabel = connLabel,
             isPreview = previewState != null,
             canOperate = canOperate,
-            post = ::post,
+            post = stablePost,
             themeChoice = themeChoice,
             onSelectTheme = onSelectTheme,
             languageChoice = languageChoice,

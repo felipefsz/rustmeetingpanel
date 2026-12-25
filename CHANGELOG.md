@@ -4,6 +4,16 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 27: fluidez do app (scroll/navegação sem engasgo):
+  tick de relógio por domínio (timer/segmento/mídia) sem
+  recompor folha vizinha nem duplicar escrita no mesmo segundo;
+  callbacks das abas estáveis e paleta memoizada (aba não
+  recompõe inteira por notice/SSE com estado igual); pôsteres
+  com buckets de decode mais finos, cache síncrono sem flash
+  de shimmer e reuso de bucket maior; preferência por maior
+  taxa de atualização da tela (até 120 Hz) e sombra das
+  superfícies glass mais leve, transparência mantida.
+
 - Bloco 26: ícone do APK sem corte na máscara (arte adaptive de
   1,16× estourava a janela visível de 72dp/safe zone de 66dp;
   agora 0,80× = 52,8dp, canto dentro do raio da máscara

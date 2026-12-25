@@ -22,6 +22,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -159,8 +160,14 @@ class MainViewModel(
       }
     }
 
+    // Bloco 27: distinctUntilChanged em todos os coletores — o
+    // DataStore reemite TODOS os flows a cada preferência gravada
+    // (ex.: tema/keepScreenOn nas configurações do remote) e o
+    // callback de rede repete o mesmo valor; sem isto, savedPcs
+    // reemitido disparava probe de rede + update do uiState global
+    // (recompõe a raiz e a tela remota) sem nada ter mudado.
     viewModelScope.launch {
-      lanProber.hasWifiFlow.collect { wifiActive ->
+      lanProber.hasWifiFlow.distinctUntilChanged().collect { wifiActive ->
         _uiState.update { it.copy(hasWifi = wifiActive) }
         if (wifiActive && _uiState.value.route == ShellRoute.Connect) {
           refreshSavedReachability()
@@ -169,7 +176,7 @@ class MainViewModel(
     }
 
     viewModelScope.launch {
-      prefs.savedPcs.collect { pcs ->
+      prefs.savedPcs.distinctUntilChanged().collect { pcs ->
         shortcutSync.syncShortcuts(pcs)
         _uiState.update { state ->
           val nextInput =
@@ -187,25 +194,25 @@ class MainViewModel(
     }
 
     viewModelScope.launch {
-      prefs.keepScreenOn.collect { keepOn ->
+      prefs.keepScreenOn.distinctUntilChanged().collect { keepOn ->
         _uiState.update { it.copy(keepScreenOn = keepOn) }
       }
     }
 
     viewModelScope.launch {
-      prefs.biometricLockEnabled.collect { enabled ->
+      prefs.biometricLockEnabled.distinctUntilChanged().collect { enabled ->
         _uiState.update { it.copy(biometricLockEnabled = enabled) }
       }
     }
 
     viewModelScope.launch {
-      prefs.liveNotificationEnabled.collect { enabled ->
+      prefs.liveNotificationEnabled.distinctUntilChanged().collect { enabled ->
         _uiState.update { it.copy(liveNotificationEnabled = enabled) }
       }
     }
 
     viewModelScope.launch {
-      prefs.themeChoice.collect { choice ->
+      prefs.themeChoice.distinctUntilChanged().collect { choice ->
         _uiState.update { it.copy(themeChoice = choice) }
       }
     }
@@ -213,7 +220,7 @@ class MainViewModel(
     viewModelScope.launch {
       // Falha de leitura não pode travar a splash: cai p/ sistema.
       runCatching {
-        prefs.languageChoice.collect { choice ->
+        prefs.languageChoice.distinctUntilChanged().collect { choice ->
           _uiState.update { it.copy(languageChoice = choice) }
         }
       }.onFailure {

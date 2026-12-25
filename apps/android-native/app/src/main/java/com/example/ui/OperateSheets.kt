@@ -1010,7 +1010,7 @@ fun MediaSceneButton(
     border =
       if (floating && !active) glassBorder()
       else BorderStroke(if (active) 1.5.dp else 1.dp, borderColor),
-    shadowElevation = if (floating) 6.dp else 0.dp,
+    shadowElevation = if (floating) 4.dp else 0.dp,
     modifier =
       modifier
         .heightIn(min = 58.dp)

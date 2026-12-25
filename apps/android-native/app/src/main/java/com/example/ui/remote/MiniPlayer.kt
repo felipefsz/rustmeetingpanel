@@ -654,7 +654,7 @@ internal fun MiniPlayerBar(
     color = glassSurfaceColor(reduceTransparency),
     contentColor = MaterialTheme.colorScheme.onSurface,
     border = glassBorder(),
-    shadowElevation = 6.dp,
+    shadowElevation = 4.dp,
     modifier = modifier.fillMaxWidth().testTag("miniplayer_bar"),
   ) {
     Row(
@@ -800,7 +800,7 @@ internal fun MiniPlayerBar(
             color = fsBarColor,
             contentColor = Color(0xFFF4F1EA),
             border = glassBorder(onDark = true),
-            shadowElevation = 6.dp,
+            shadowElevation = 4.dp,
             modifier = Modifier.size(72.dp)
               .clickable {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
