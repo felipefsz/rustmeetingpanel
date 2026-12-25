@@ -65,7 +65,7 @@ import com.example.core.QrCustomItem
 import com.example.core.RemoteState
 import com.example.core.availableQrResources
 import com.example.core.createQrBitmap
-import com.example.core.overlayResourceBody
+import com.example.core.qrActionBody
 import com.example.core.qrCustomItemsSettingsBody
 import com.example.ui.shell.FloatingBackButton
 import com.example.ui.shell.glassBorder
@@ -82,7 +82,7 @@ import com.example.ui.theme.ensureContrast
  * Gerenciador de Códigos QR standalone (1:1 com `/painel`):
  * - Alterna entre todos os QRs reconhecidos da semana e links personalizados.
  * - Gera prévia QR nítida preto-sobre-branco via ZXing.
- * - Coloca no ar (`POST /api/state` overlay.resource + `POST /api/action` "qr") e
+ * - Coloca no ar (`POST /api/action` "qr" com resource no corpo) e
  *   gerencia `settings.qrCustomItems` via `POST /api/settings`.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -277,11 +277,10 @@ internal fun QrManagerSheet(
                 post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
               } else {
                 post(
-                  "/api/state",
-                  overlayResourceBody(current, simpleDisplay = simpleDisplay, selectedPartId = s.overlay.selectedPartId),
-                  null,
+                  "/api/action",
+                  qrActionBody(current, simpleDisplay = simpleDisplay, selectedPartId = s.overlay.selectedPartId),
+                  context.str(R.string.notice_qr_on_air),
                 )
-                post("/api/action", sceneBody("qr"), context.str(R.string.notice_qr_on_air))
               }
             },
             colors = ButtonDefaults.buttonColors(

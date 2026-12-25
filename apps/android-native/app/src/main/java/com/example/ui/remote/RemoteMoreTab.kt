@@ -83,6 +83,7 @@ import com.example.core.meetingIsWeekend
 import com.example.core.meetingTypeBody
 import com.example.network.RemoteApi
 import com.example.ui.OpeningSongRow
+import com.example.ui.TutorialSheet
 import com.example.ui.shell.PanelSegmentedControl
 import com.example.ui.shell.glassBorder
 import com.example.ui.str
@@ -125,6 +126,7 @@ internal fun MoreTab(
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
   val canOperate = session?.canOperate == true
+  var showTutorial by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
   LazyColumn(
     Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -534,6 +536,36 @@ internal fun MoreTab(
       }
     }
 
+    item(key = "k_help_title", contentType = "k_help_title") { SectionTitle(context.str(R.string.more_help_section)) }
+    item(key = "k_help", contentType = "k_help") {
+      Card(
+        onClick = { showTutorial = true },
+        shape = RoundedCornerShape(PanelRadius.card),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = glassBorder(),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("more_tutorial_button"),
+      ) {
+        Row(
+          Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Icon(Icons.Rounded.HelpOutline, contentDescription = null, tint = ext.tealAccent, modifier = Modifier.size(22.dp))
+          Column(Modifier.weight(1f)) {
+            Text(context.str(R.string.tutorial_open), fontWeight = FontWeight.SemiBold)
+            Text(
+              context.str(R.string.tutorial_subtitle),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+      }
+      if (showTutorial) TutorialSheet(onDismiss = { showTutorial = false })
+    }
     item(key = "k13", contentType = "k13") {
       OutlinedButton(
         onClick = onScanNewQr,

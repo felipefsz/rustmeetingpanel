@@ -4,6 +4,18 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 28: UI/UX do app + QR pelo celular corrigido. Tela de
+  conectar com card "Como funciona" (3 passos); ajuda/tutorial
+  novo em accordion (conectar, operar, mídias/título/QR, partes/
+  lower, temporizador, problemas), acessível da guia Mais e das
+  configurações da tela inicial; menus expansíveis em accordion
+  (abrir um fecha os outros) nas configurações inicial e do
+  controle. QR acionado pelo app não ia ao overlay (nem o
+  pré-definido): o app gravava o resource via POST /api/state,
+  rota localhost-only — agora a ação "qr" carrega o resource no
+  corpo e o servidor grava + exibe atomicamente, sem afrouxar
+  a segurança da LAN.
+
 - Bloco 27: fluidez do app (scroll/navegação sem engasgo):
   tick de relógio por domínio (timer/segmento/mídia) sem
   recompor folha vizinha nem duplicar escrita no mesmo segundo;

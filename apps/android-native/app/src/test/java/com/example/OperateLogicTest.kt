@@ -306,6 +306,12 @@ class OperateLogicTest {
     val filtered = com.example.core.availableQrResources(selectedOnly)
     assertEquals(listOf("p2", "c1"), filtered.map { it.id })
 
+    // Bloco 28: QR num POST só, resource no corpo da ação.
+    val qrBody = com.example.core.qrActionBody(all[2], simpleDisplay = false, selectedPartId = "")
+    assertEquals("qr", qrBody.getString("action"))
+    assertEquals("https://example.org/f", qrBody.getJSONObject("resource").getString("url"))
+    assertEquals("Formulário", qrBody.getJSONObject("resource").getString("title"))
+
     assertEquals("weekend", com.example.core.meetingTypeBody("weekend").getString("mode"))
     assertEquals("auto", com.example.core.meetingTypeBody("unknown").getString("mode"))
   }

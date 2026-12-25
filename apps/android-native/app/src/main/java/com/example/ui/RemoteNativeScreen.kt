@@ -1863,7 +1863,24 @@ private fun applyLocalPreviewAction(
           insertionReturnItemId = "", insertionInsertedItemId = "",
           elapsedSeconds = 0, completedSeconds = 0, segmentElapsedSeconds = 0,
           completedItemIds = emptyList(), actualCompletedSeconds = 0))
-        "qr" -> cur.copy(overlay = cur.overlay.copy(visible = true, mode = "qr"))
+        "qr" -> {
+          // Otimista com o resource do corpo (bloco 28): a barra No ar
+          // e o gerenciador já mostram o QR certo antes do SSE.
+          val res = body.optJSONObject("resource")
+          cur.copy(
+            overlay = cur.overlay.copy(
+              visible = true,
+              mode = "qr",
+              resource = if (res == null) cur.overlay.resource else com.example.core.RemoteResource(
+                label = res.optString("label"),
+                title = res.optString("title"),
+                subtitle = res.optString("subtitle"),
+                url = res.optString("url"),
+                caption = res.optString("caption"),
+              ),
+            )
+          )
+        }
         "select" ->
           cur.copy(overlay = cur.overlay.copy(selectedPartId = body.optString("partId", cur.overlay.selectedPartId)))
         "part" -> {

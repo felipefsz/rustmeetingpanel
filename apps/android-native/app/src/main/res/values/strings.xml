@@ -852,5 +852,27 @@
     <string name="settings_qr_parts">Partes no QR</string>
     <string name="settings_qr_parts_empty">Nenhuma parte carregada ainda — abra a semana da reunião primeiro.</string>
     <string name="settings_qr_parts_none">Nenhuma parte marcada: o QR não vai aparecer em nenhuma parte.</string>
+    <string name="tutorial_title">Como usar o app</string>
+    <string name="tutorial_eyebrow">AJUDA E TUTORIAL</string>
+    <string name="tutorial_intro">Toque numa seção para abrir. Só uma fica aberta por vez.</string>
+    <string name="tutorial_open">Ajuda e tutorial</string>
+    <string name="tutorial_connect_title">1. Conectar ao computador</string>
+    <string name="tutorial_connect_body">Deixe PC e celular no mesmo Wi-Fi. No painel do PC, ligue o acesso na rede local, gere o QR (Operar ou Só ver) e escaneie aqui. Sem câmera, cole o link do QR ou procure o PC na rede.</string>
+    <string name="tutorial_meeting_title">2. Operar a reunião</string>
+    <string name="tutorial_meeting_body">Na aba Início ficam o acionamento rápido, o temporizador e as lower thirds. No Roteiro, toque para selecionar a etapa e use Mostrar/Ocultar: ao ocultar, a próxima já fica selecionada. A barra No ar mostra o que está no overlay agora.</string>
+    <string name="tutorial_media_title">3. Mídias, título e QR</string>
+    <string name="tutorial_media_body">Em Mídias, Exibir coloca a mídia no ar e Exibir título mostra só o título dela. Segure uma mídia para ver maior. O QR da reunião fica em Mais ou no acionamento rápido: escolha o código e toque em Exibir no OBS.</string>
+    <string name="tutorial_parts_title">4. Partes e lower thirds</string>
+    <string name="tutorial_parts_body">Em Partes, Anterior/Próxima navegam e Atualizar troca o que está no ar. Lower thirds: selecione LT1–LT4 e toque em Exibir selecionadas. Segurar um item abre as ações dele.</string>
+    <string name="tutorial_timer_title">5. Temporizador e ritmo</string>
+    <string name="tutorial_timer_body">O temporizador pode começar agora ou programado para zerar no horário da reunião. Comentários iniciais começam sozinhos ao fim do cântico inicial; os finais são manuais, depois do estudo.</string>
+    <string name="tutorial_trouble_title">Se algo não funcionar</string>
+    <string name="tutorial_trouble_body">Confira o mesmo Wi-Fi, se o servidor está aberto no PC e se o overlay está aberto no OBS. Puxe para atualizar ou toque em Atualizar. Se o QR não aparecer, confirme que ele foi exibido e que nenhuma mídia cobriu a cena depois.</string>
+    <string name="connect_steps_title">Como funciona</string>
+    <string name="connect_step1">Mesmo Wi-Fi no PC e no celular</string>
+    <string name="connect_step2">No PC, gere o QR Operar ou Só ver</string>
+    <string name="connect_step3">Escaneie e controle do celular</string>
+    <string name="more_help_section">Ajuda</string>
+    <string name="tutorial_subtitle">Conectar, operar, mídias, partes e temporizador</string>
 </resources>
 

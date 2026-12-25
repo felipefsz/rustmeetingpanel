@@ -819,5 +819,27 @@
     <string name="settings_qr_parts">Parts in the QR</string>
     <string name="settings_qr_parts_empty">No parts loaded yet — open the meeting week first.</string>
     <string name="settings_qr_parts_none">No part checked: the QR will not appear on any part.</string>
+    <string name="tutorial_title">How to use the app</string>
+    <string name="tutorial_eyebrow">HELP AND TUTORIAL</string>
+    <string name="tutorial_intro">Tap a section to open it. Only one stays open at a time.</string>
+    <string name="tutorial_open">Help and tutorial</string>
+    <string name="tutorial_connect_title">1. Connect to the computer</string>
+    <string name="tutorial_connect_body">Keep the PC and phone on the same Wi-Fi. In the PC panel, turn on local network access, generate the QR (Operate or View only) and scan it here. Without a camera, paste the QR link or search for the PC on the network.</string>
+    <string name="tutorial_meeting_title">2. Run the meeting</string>
+    <string name="tutorial_meeting_body">Home has quick actions, the timer and lower thirds. In the Timeline, tap to select a step and use Show/Hide: hiding pre-selects the next one. The On air bar shows what is on the overlay now.</string>
+    <string name="tutorial_media_title">3. Media, title and QR</string>
+    <string name="tutorial_media_body">In Media, Show puts the media on air and Show title shows only its title. Press and hold media to preview it bigger. The meeting QR is in More or quick actions: pick the code and tap Show in OBS.</string>
+    <string name="tutorial_parts_title">4. Parts and lower thirds</string>
+    <string name="tutorial_parts_body">In Parts, Previous/Next navigate and Update swaps what is on air. Lower thirds: select LT1–LT4 and tap Show selected. Press and hold an item for its actions.</string>
+    <string name="tutorial_timer_title">5. Timer and pace</string>
+    <string name="tutorial_timer_body">The timer can start now or be scheduled to reach zero at the meeting time. Opening comments start automatically when the opening song ends; closing comments are manual, after the study.</string>
+    <string name="tutorial_trouble_title">If something does not work</string>
+    <string name="tutorial_trouble_body">Check the same Wi-Fi, that the server is open on the PC and that the overlay is open in OBS. Pull to refresh or tap Refresh. If the QR does not appear, confirm it was shown and no media covered the scene afterwards.</string>
+    <string name="connect_steps_title">How it works</string>
+    <string name="connect_step1">Same Wi-Fi on PC and phone</string>
+    <string name="connect_step2">On the PC, generate the Operate or View-only QR</string>
+    <string name="connect_step3">Scan it and control from your phone</string>
+    <string name="more_help_section">Help</string>
+    <string name="tutorial_subtitle">Connect, run, media, parts and timer</string>
 </resources>
 

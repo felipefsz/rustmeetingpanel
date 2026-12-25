@@ -708,6 +708,24 @@ fun overlayResourceBody(
     },
   )
 
+/**
+ * QR no ar num POST só (bloco 28): /api/state é localhost-only, então
+ * o resource viaja no corpo da ação qr e o servidor grava + exibe
+ * atomicamente (pré-definido da semana e custom).
+ */
+fun qrActionBody(
+  resource: QrResourceOption?,
+  simpleDisplay: Boolean = false,
+  selectedPartId: String = "",
+): JSONObject {
+  val overlay = overlayResourceBody(resource, simpleDisplay, selectedPartId).getJSONObject("overlay")
+  return JSONObject().apply {
+    put("action", "qr")
+    put("resource", overlay.getJSONObject("resource"))
+    if (overlay.has("studyMaterialIndex")) put("studyMaterialIndex", overlay.getInt("studyMaterialIndex"))
+  }
+}
+
 fun qrCustomItemsSettingsBody(items: List<QrCustomItem>): JSONObject =
   JSONObject().put(
     "settings",

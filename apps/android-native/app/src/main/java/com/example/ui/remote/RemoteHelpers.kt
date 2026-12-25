@@ -1055,12 +1055,17 @@ internal fun CollapsibleCategory(
   title: String,
   testTag: String,
   initiallyExpanded: Boolean = true,
+  // Modo controlado (accordion): quem chama guarda qual categoria está
+  // aberta e fecha as outras ao abrir uma (pedido Andrey bloco 28).
+  expandedOverride: Boolean? = null,
+  onExpandedChange: ((Boolean) -> Unit)? = null,
   content: @Composable () -> Unit,
 ) {
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
-  var expanded by rememberSaveable(testTag) { mutableStateOf(initiallyExpanded) }
+  var ownExpanded by rememberSaveable(testTag) { mutableStateOf(initiallyExpanded) }
+  val expanded = expandedOverride ?: ownExpanded
   Column(Modifier.fillMaxWidth()) {
     Row(
       Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -1075,7 +1080,9 @@ internal fun CollapsibleCategory(
         }
         .clickable {
           haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-          expanded = !expanded
+          val next = !expanded
+          ownExpanded = next
+          onExpandedChange?.invoke(next)
         }
         .padding(horizontal = 4.dp, vertical = 6.dp)
         .testTag(testTag),

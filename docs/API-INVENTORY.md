@@ -83,6 +83,8 @@ superfície documentada do Stream Deck.
 | POST | `/api/speaker` | `Invoke-SpeakerToggle` (StateUpdates.ps1) | 2 |
 | POST | `/api/program` | `Update-ProgramFromRequest` (StateUpdates.ps1) | 2 |
 | POST | `/api/action` | despacho: speaker/nextCue/timeline/timer/apresentação (Operation.ps1, StateUpdates.ps1, Timer.ps1) | 2 |
+
+> Ação `qr` aceita `resource` (+ `studyMaterialIndex`) no corpo e grava + exibe atomicamente — caminho do app remoto, que não pode `POST /api/state` (localhost-only). Resource presente exige URL http(s) válida.
 | POST | `/api/notification` | `Add-NotificationFromRequest` (StateUpdates.ps1) | 2 |
 | POST | `/api/meeting-type` | `Switch-MeetingType` (Meetings.ps1) | 2 |
 | POST | `/api/video` | `Invoke-VideoCommand` (Media.ps1) | 2 |

@@ -355,12 +355,30 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
             let mut speaker: Option<i64> = None;
             match name {
                 "qr" => {
-                    if state["overlay"]["resource"]["url"]
-                        .as_str()
-                        .unwrap_or("")
-                        .trim()
-                        .is_empty()
-                    {
+                    // Bloco 28: o app remoto não pode POST /api/state
+                    // (localhost-only), então o resource vem no corpo da
+                    // própria ação, atômico — igual "part" já fazia.
+                    if let Some(resource) = body.get("resource") {
+                        validate_resource(resource)?;
+                        // Resource presente sem URL válida não pode
+                        // apagar o salvo e pôr QR em branco no ar.
+                        let url = resource["url"].as_str().unwrap_or("").trim();
+                        if !url.starts_with("http://") && !url.starts_with("https://") {
+                            return Err("Informe um link válido antes de exibir o código QR.");
+                        }
+                    }
+                    let effective_url = body
+                        .get("resource")
+                        .and_then(|r| r["url"].as_str())
+                        .map(str::trim)
+                        .filter(|u| !u.is_empty())
+                        .unwrap_or_else(|| {
+                            state["overlay"]["resource"]["url"]
+                                .as_str()
+                                .unwrap_or("")
+                                .trim()
+                        });
+                    if effective_url.is_empty() {
                         return Err("Informe um link válido antes de exibir o código QR.");
                     }
                 }
@@ -408,6 +426,15 @@ fn apply_action(state: &mut Value, body: &Value) -> Result<(), &'static str> {
                     state["overlay"]["visible"] = json!(true);
                     state["overlay"]["mode"] = json!(name);
                     state["overlay"]["activeSpeakerIndices"] = json!([]);
+                    if name == "qr" {
+                        if let Some(resource) = body.get("resource") {
+                            let _ = set_resource(state, resource);
+                        }
+                        if let Some(index) = body.get("studyMaterialIndex").and_then(Value::as_i64)
+                        {
+                            state["overlay"]["studyMaterialIndex"] = json!(index.max(0));
+                        }
+                    }
                     if name == "cover" {
                         // Transient quick-action variant; absent = the
                         // configured default (settings.coverDisplayMode).
@@ -650,12 +677,45 @@ mod tests {
     }
 
     #[test]
+    fn qr_with_resource_in_body_airs_atomically() {
+        // App remoto (operate) não grava resource via /api/state;
+        // a ação qr carrega o resource e põe no ar de uma vez.
+        let mut state = fixture();
+        apply_action(
+            &mut state,
+            &json!({"action": "qr", "studyMaterialIndex": 2,
+                "resource": {"label": "Material", "title": "Leitura",
+                    "subtitle": "", "url": "https://exemplo.org/qr",
+                    "caption": "Leia"}}),
+        )
+        .unwrap();
+        assert_eq!(state["overlay"]["visible"], true);
+        assert_eq!(state["overlay"]["mode"], "qr");
+        assert_eq!(
+            state["overlay"]["resource"]["url"],
+            "https://exemplo.org/qr"
+        );
+        assert_eq!(state["overlay"]["resource"]["title"], "Leitura");
+        assert_eq!(state["overlay"]["studyMaterialIndex"], 2);
+        // Resource vazio com URL já salva: erro, nada apaga.
+        let before = state.clone();
+        assert!(apply_action(
+            &mut state,
+            &json!({"action": "qr", "resource": {"url": ""}}),
+        )
+        .is_err());
+        assert_eq!(state, before);
+    }
+
+    #[test]
     fn errors_leave_state_and_video_untouched() {
         let bodies = [
             json!({"action": "speaker-toggle"}),
             json!({"action": "speaker-toggle", "index": 9}),
             json!({"action": "speaker", "index": -1}),
             json!({"action": "qr"}),
+            json!({"action": "qr", "resource": {"url": "ftp://exemplo"}}),
+            json!({"action": "qr", "resource": {"url": "  "}}),
             json!({"action": "part", "partId": "p2",
                 "resource": {"url": "ftp://exemplo", "label": "x"}}),
             json!({"action": "part", "partId": "p2", "resource": "x"}),

@@ -103,6 +103,7 @@ internal fun RemoteSettingsInfoSheet(
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
   val st = state?.settings
+  var openSettingsCategory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>("settings_category_preferences") }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -151,6 +152,8 @@ internal fun RemoteSettingsInfoSheet(
       CollapsibleCategory(
         title = context.str(R.string.remote_settings_controls_section),
         testTag = "settings_category_preferences",
+        expandedOverride = openSettingsCategory == "settings_category_preferences",
+        onExpandedChange = { open -> openSettingsCategory = if (open) "settings_category_preferences" else null },
         initiallyExpanded = true,
       ) {
       Card(
@@ -217,6 +220,8 @@ internal fun RemoteSettingsInfoSheet(
         CollapsibleCategory(
           title = context.str(R.string.update_section_title),
           testTag = "settings_category_update",
+          expandedOverride = openSettingsCategory == "settings_category_update",
+          onExpandedChange = { open -> openSettingsCategory = if (open) "settings_category_update" else null },
           initiallyExpanded = false,
         ) {
         Card(
@@ -242,6 +247,8 @@ internal fun RemoteSettingsInfoSheet(
         CollapsibleCategory(
           title = context.str(R.string.settings_panel_live_section),
           testTag = "settings_category_panel",
+          expandedOverride = openSettingsCategory == "settings_category_panel",
+          onExpandedChange = { open -> openSettingsCategory = if (open) "settings_category_panel" else null },
           initiallyExpanded = false,
         ) {
         Card(
@@ -606,6 +613,8 @@ internal fun RemoteSettingsInfoSheet(
       CollapsibleCategory(
         title = context.str(R.string.settings_pc_only_section),
         testTag = "settings_category_pc_only",
+        expandedOverride = openSettingsCategory == "settings_category_pc_only",
+        onExpandedChange = { open -> openSettingsCategory = if (open) "settings_category_pc_only" else null },
         initiallyExpanded = false,
       ) {
       Card(
@@ -628,6 +637,8 @@ internal fun RemoteSettingsInfoSheet(
       CollapsibleCategory(
         title = context.str(R.string.remote_settings_info_section),
         testTag = "settings_category_info",
+        expandedOverride = openSettingsCategory == "settings_category_info",
+        onExpandedChange = { open -> openSettingsCategory = if (open) "settings_category_info" else null },
         initiallyExpanded = false,
       ) {
       Card(
@@ -692,6 +703,8 @@ internal fun RemoteSettingsInfoSheet(
       CollapsibleCategory(
         title = context.str(R.string.remote_settings_actions_section),
         testTag = "settings_category_actions",
+        expandedOverride = openSettingsCategory == "settings_category_actions",
+        onExpandedChange = { open -> openSettingsCategory = if (open) "settings_category_actions" else null },
         initiallyExpanded = false,
       ) {
       OutlinedButton(

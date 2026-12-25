@@ -394,6 +394,7 @@ internal fun HomeSettingsSheet(
   val ext = LocalMeetingPanelColors.current
   val context = LocalContext.current
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var openSettingsCategory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>("home_settings_category_language") }
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
@@ -425,6 +426,8 @@ internal fun HomeSettingsSheet(
       CollapsibleCategory(
         title = stringResource(R.string.settings_section_language),
         testTag = "home_settings_category_language",
+        expandedOverride = openSettingsCategory == "home_settings_category_language",
+        onExpandedChange = { open -> openSettingsCategory = if (open) "home_settings_category_language" else null },
       ) {
         LanguageSelector(languageChoice, onSelectLanguage)
       }
@@ -433,6 +436,8 @@ internal fun HomeSettingsSheet(
         CollapsibleCategory(
           title = stringResource(R.string.update_section_title),
           testTag = "home_settings_category_update",
+          expandedOverride = openSettingsCategory == "home_settings_category_update",
+          onExpandedChange = { open -> openSettingsCategory = if (open) "home_settings_category_update" else null },
           initiallyExpanded = false,
         ) {
         UpdateSection(
@@ -450,6 +455,8 @@ internal fun HomeSettingsSheet(
       CollapsibleCategory(
         title = stringResource(R.string.settings_section_security),
         testTag = "home_settings_category_security",
+        expandedOverride = openSettingsCategory == "home_settings_category_security",
+        onExpandedChange = { open -> openSettingsCategory = if (open) "home_settings_category_security" else null },
         initiallyExpanded = false,
       ) {
       SecurityAndSystemCard(
@@ -467,6 +474,8 @@ internal fun HomeSettingsSheet(
       CollapsibleCategory(
         title = stringResource(R.string.settings_section_diagnostics),
         testTag = "home_settings_category_diagnostics",
+        expandedOverride = openSettingsCategory == "home_settings_category_diagnostics",
+        onExpandedChange = { open -> openSettingsCategory = if (open) "home_settings_category_diagnostics" else null },
         initiallyExpanded = false,
       ) {
       ConnectionTestCard(
@@ -480,6 +489,8 @@ internal fun HomeSettingsSheet(
       CollapsibleCategory(
         title = stringResource(R.string.settings_section_help),
         testTag = "home_settings_category_help",
+        expandedOverride = openSettingsCategory == "home_settings_category_help",
+        onExpandedChange = { open -> openSettingsCategory = if (open) "home_settings_category_help" else null },
         initiallyExpanded = false,
       ) {
       OutlinedButton(
@@ -492,6 +503,19 @@ internal fun HomeSettingsSheet(
         Spacer(Modifier.width(8.dp))
         Text(stringResource(R.string.settings_reopen_guide))
       }
+
+      var showTutorial by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+      OutlinedButton(
+        onClick = { showTutorial = true },
+        shape = RoundedCornerShape(PanelRadius.button),
+        border = BorderStroke(1.dp, ext.hairline),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("home_settings_tutorial_button"),
+      ) {
+        Icon(Icons.AutoMirrored.Rounded.HelpOutline, null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(R.string.tutorial_open))
+      }
+      if (showTutorial) TutorialSheet(onDismiss = { showTutorial = false })
 
       TextButton(
         onClick = onPreviewClick,
@@ -921,6 +945,8 @@ private fun ConnectionPrimaryColumn(
     }
   }
 
+  if (uiState.savedPcs.isEmpty()) ConnectStepsCard()
+
   if (uiState.savedPcs.isNotEmpty()) {
     SavedPcsSection(
       savedPcs = uiState.savedPcs,
@@ -933,6 +959,54 @@ private fun ConnectionPrimaryColumn(
       onRenamePc = onRenamePc,
       onUnpairPcClick = onUnpairPcClick,
     )
+  }
+}
+
+/** Como funciona (bloco 28): 3 passos numerados, régua de seção do painel. */
+@Composable
+private fun ConnectStepsCard() {
+  val ext = LocalMeetingPanelColors.current
+  val steps =
+    listOf(
+      R.string.connect_step1 to ext.treasures,
+      R.string.connect_step2 to ext.ministry,
+      R.string.connect_step3 to ext.wine,
+    )
+  Surface(
+    modifier = Modifier.fillMaxWidth().testTag("connect_steps_card"),
+    shape = RoundedCornerShape(PanelRadius.card),
+    color = MaterialTheme.colorScheme.surface,
+    border = glassBorder(),
+    shadowElevation = 1.dp,
+  ) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      Text(
+        stringResource(R.string.connect_steps_title),
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+      )
+      steps.forEachIndexed { index, (labelRes, accent) ->
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+          Box(
+            Modifier.size(28.dp).clip(CircleShape).background(accent.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              "${index + 1}",
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.Bold,
+              color = accent,
+            )
+          }
+          Text(
+            stringResource(labelRes),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+          )
+        }
+      }
+    }
   }
 }
 
