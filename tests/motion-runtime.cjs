@@ -47,6 +47,11 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
                 lowerThird.innerHTML = '<div class="speaker-accent"></div><div class="speaker-copy"><div class="speaker-rule"></div>Nome</div>';
                 document.body.append(lowerThird);
                 const lowerThirdAnimated = window.PanelMotion.lowerThirdEnter(lowerThird);
+                const lowerThirdEnterTotal = Math.round(Math.max(...[lowerThird, ...lowerThird.querySelectorAll("*")]
+                    .flatMap((el) => el.getAnimations().map((a) => {
+                        const t = a.effect.getTiming();
+                        return (t.delay || 0) + (t.duration || 0);
+                    }))));
                 const lowerThirdDuration = window.PanelMotion.lowerThirdExit(lowerThird);
                 const videoScene = document.createElement("section");
                 videoScene.append(document.createElement("video"));
@@ -72,6 +77,7 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
                     closeDuration,
                 revealed,
                 lowerThirdAnimated,
+                lowerThirdEnterTotal,
                 lowerThirdDuration,
                 videoAnimated,
                 reducedAnimated,
@@ -85,6 +91,7 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
                 closeDuration: 180,
                 revealed: true,
                 lowerThirdAnimated: true,
+                lowerThirdEnterTotal: 340,
                 lowerThirdDuration: 340,
                 videoAnimated: false,
                 reducedAnimated: true,
@@ -97,7 +104,10 @@ const base = process.env.PANEL_TEST_URL || "http://127.0.0.1:9387";
                     scene: 0.46,
                     exit: 0.3,
                     dialogExit: 0.18,
+                    lowerThirdEnter: 0.34,
                     lowerThirdExit: 0.34,
+                    coverCrossfade: 0.76,
+                    lowerBuildEasing: "cubic-bezier(0.33, 0.6, 0.3, 1)",
                     mobileScale: 0.8,
                     reducedScale: 0.55,
                     maxStagger: 16

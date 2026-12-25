@@ -57,6 +57,7 @@
     "test:versioninfo": "node ./tests/versioninfo-static.cjs",
     "test:backup-drill": "node ./tests/backup-drill.cjs",
     "test:report-checklist": "node ./tests/report-checklist.cjs",
+    "test:closing-gate": "node ./tests/closing-gate.cjs",
     "test:week-calendar": "node ./tests/week-calendar.cjs",
     "test:media-hard": "node ./tests/media-hard.cjs",
     "test:seek-timer": "node ./tests/seek-timer.cjs",

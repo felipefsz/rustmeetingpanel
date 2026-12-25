@@ -73,6 +73,13 @@ Só no PC por desenho (não é falta): configurações do sistema, criar/
 editar/excluir perfis/congregação (trocar em uso pode), upload, backup,
 OBS, atualizar o programa do PC (canal do servidor).
 
+Relatório da reunião (Frente C): aba Mais gera a prévia com os mesmos
+números/texto do PC (`buildMeetingReportText` + checklist fresco do
+`/api/preflight`, como imprimir/exportar no PC) e oferece compartilhar,
+copiar, salvar `.txt` (mesmo nome do PC) e imprimir (PrintManager).
+Comentários finais no app seguem o gate estrito do servidor: só com o
+estudo contando ou concluído.
+
 ## Astryx e bibliotecas — avaliação
 
 - **Astryx** (Meta, MIT, beta): é React/StyleX **web**; no Android entram

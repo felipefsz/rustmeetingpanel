@@ -156,6 +156,12 @@ const video = (body, headers) => post("/api/video", body, headers);
     const seek = await video({ action: "seek", position: 60, sessionId: session,
       ack: "compact", commandId: seekId });
     assert.equal(seek.json.applied.overlay.video.currentTime, 60);
+    // Frente A: seek tocando = "loading" até o dono confirmar
+    // (âncora congelada no alvo; "playing" extrapolava sem o
+    // elemento andar e o seeked puxava slider/app p/ trás).
+    assert.equal(seek.json.applied.overlay.video.status, "loading",
+      "seek marks loading until owner confirms");
+    assert.equal(seek.json.applied.overlay.video.observedStatus, "loading");
     assert.ok(Math.abs(seek.json.applied.overlay.video.telemetryAt - seek.json.serverNow) < 2000,
       "seek anchors target at server now (no +sample-age jump)");
     const seekRetry = await video({ action: "seek", position: 10, sessionId: session,
@@ -199,8 +205,18 @@ const video = (body, headers) => post("/api/video", body, headers);
       `pause froze interpolated position, not stale sample: ${pausedAt}`);
     assert.ok(Math.abs(r.json.applied.overlay.video.telemetryAt - r.json.serverNow) < 2000,
       "pause anchor stamped at freeze instant");
+    // Seek pausado: alvo exato, status segue "paused".
+    r = await video({ action: "seek", position: 30, sessionId: session,
+      ack: "compact", commandId: cid() });
+    assert.equal(r.json.applied.overlay.video.currentTime, 30);
+    assert.equal(r.json.applied.overlay.video.status, "paused",
+      "paused seek stays paused at exact target");
+    r = await video({ action: "seek", position: pausedAt, sessionId: session,
+      ack: "compact", commandId: cid() });
     r = await video({ action: "resume", sessionId: session, ack: "compact", commandId: cid() });
-    assert.equal(r.json.applied.overlay.video.currentTime, pausedAt,
+    assert.equal(r.json.applied.overlay.video.status, "loading");
+    assert.equal(r.json.applied.overlay.video.observedStatus, "loading");
+    assert.ok(Math.abs(r.json.applied.overlay.video.currentTime - pausedAt) < 0.001,
       "resume keeps frozen position");
     assert.ok(Math.abs(r.json.applied.overlay.video.telemetryAt - r.json.serverNow) < 2000,
       "resume re-anchors (paused age never added)");

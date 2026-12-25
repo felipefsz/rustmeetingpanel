@@ -34,6 +34,7 @@ class MonotonicAnchor {
     toleranceMs: Long = 1_500L,
     neverBackwards: Boolean = false,
     sampleKey: String = "",
+    exactWhenStopped: Boolean = false,
   ) {
     // Mesma amostra (telemetryAt+seekRevision) tocando: a âncora já
     // interpola a partir dela — reancorar na base velha só volta o
@@ -53,8 +54,13 @@ class MonotonicAnchor {
       // o servidor manda só segundos inteiros truncados — antes o
       // cronômetro voltava até ~1 s ao parar e dessincronizava do
       // painel. Divergência grande = servidor manda (seek/reset).
+      // exactWhenStopped (mídia): o servidor manda a posição
+      // pausada em ms exatos (âncora congelada no comando + sync
+      // do dono) — congelar no previsto local deixava o app até
+      // ~tolerância fora do painel/overlay no pause. Timer segue
+      // no previsto (servidor trunca p/ segundos inteiros).
       val freezeAtPredicted =
-        initialized && newKey == key && running && !isRunning &&
+        !exactWhenStopped && initialized && newKey == key && running && !isRunning &&
           abs(serverValueMs - valueMs(nowMs)) <= toleranceMs
       key = newKey
       baseMs = if (freezeAtPredicted) valueMs(nowMs) else serverValueMs
@@ -219,7 +225,10 @@ const val MEDIA_SEEK_DRIFT_MS = 600L
 /**
  * Base p/ seek relativo (±10/15 s): o seek que este aparelho acabou
  * de pedir e o servidor ainda não confirmou vence a posição fresca
- * por até 3 s (extrapolado se tocando). Sem isto o 2º toque rápido
+ * por até 3 s, no alvo EXATO (sem extrapolar): o dono ainda está
+ * buscando/carregando (servidor em "loading", âncora congelada no
+ * alvo) — extrapolar pelo tempo de espera adiantava o app e a
+ * confirmação puxava o slider p/ trás. Sem isto o 2º toque rápido
  * relia a posição da composição/âncora velha e repetia o MESMO alvo
  * absoluto — avançar/retroceder "sem efeito". Confirmado ou expirado,
  * vale a posição fresca da âncora.
@@ -234,7 +243,7 @@ fun pendingSeekBaseSeconds(
   if (pendingPositionSeconds == null) return freshPositionSeconds
   val ageMs = nowMs - pendingAtMs
   if (ageMs < 0L || ageMs > 3_000L) return freshPositionSeconds
-  return pendingPositionSeconds + if (playing) ageMs / 1000.0 else 0.0
+  return pendingPositionSeconds
 }
 
 /** Alvo absoluto de seek relativo, clamp 0..duração (0 = desconhecida). */

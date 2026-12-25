@@ -4,6 +4,17 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 33: seek/slider/±15 sem atraso no overlay (seek tocando
+  congela âncora em loading até dono confirmar; app pousa no alvo
+  exato e pause confirmado exato); título de mídia e lower thirds
+  com altura padrão igual à grade cheia e entrada/saída na mesma
+  velocidade rápida (340 ms); capa da Sentinela encolhe só a
+  citação, preservando fonte de data/rótulos/publicação, com ícone
+  watchtower na cena do estudo; comentários finais só liberam com
+  estudo contando ou concluído (ocultar cântico não pula a
+  Sentinela); relatório da reunião no Android com prévia,
+  compartilhar, copiar, salvar .txt e imprimir, em paridade com o PC.
+
 - Bloco 32: "somente leitura" mesmo com permissão de operador +
   animação de instalando. Aparelho já pareado só-ver que
   re-pareava com QR de operador podia ficar com o cookie velho

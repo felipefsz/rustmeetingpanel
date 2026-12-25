@@ -1511,14 +1511,30 @@ function panelTelemetryTick() {
         || !video.sessionId
         // Element still bound to the previous session: its clock
         // must never be reported into the new one.
-        || element.dataset.sessionId !== video.sessionId) return;
+        || element.dataset.sessionId !== video.sessionId
+        // Seek do servidor ainda não aplicado ao elemento: reportar
+        // agora gravaria a posição pré-seek com a commandRevision
+        // nova e rebobinaria todo mundo. syncPanelPreview aplica e
+        // o evento seeked chama este tick de novo.
+        || element.dataset.seekRevision !== String(video.seekRevision || 0)) return;
     // NET-01: 5 s heartbeat while playing, one report per transition
     // (pause/ended/session change), silence while paused. Consumers
     // extrapolate the position from telemetryAt between heartbeats.
-    const status = element.ended ? "ended" : element.paused ? "paused" : "playing";
-    const key = `${video.sessionId}|${status}`;
+    // A chave inclui seekRevision + status REAL reportado: seek do
+    // dono tocando mantinha status "playing" e só reportava no
+    // heartbeat (até 5 s de âncora congelada em loading); seek
+    // pausado nunca reportava (silêncio pausado). Loading em
+    // qualquer posição, igual ao overlay.
+    const status = element.ended ? "ended" : element.paused ? "paused"
+        : element.seeking || element.readyState < 3 ? "loading" : "playing";
+    const key = `${video.sessionId}|${video.seekRevision || 0}|${status}`;
     const transition = key !== panelTelemetryKey;
-    if (!transition && (status !== "playing" || Date.now() - panelTelemetryAt < 5000)) return;
+    // Heartbeat também em "loading": seek/buffer do dono > 15 s sem
+    // report fazia o relógio virtual do servidor deslocar o dono
+    // (status loading sem telemetria = dono incapaz) e a âncora
+    // andava sem o elemento. 5 s, só enquanto carrega.
+    if (!transition && ((status !== "playing" && status !== "loading")
+        || Date.now() - panelTelemetryAt < 5000)) return;
     // A failed transition is retried by this same tick (the key is
     // only stamped after a confirmed send), with short backoff so a
     // down server is not hit every second; a new transition (key
@@ -1538,7 +1554,7 @@ function panelTelemetryTick() {
         currentTime: element.currentTime || 0,
         sampledAt: Date.now(),
         duration: Number.isFinite(element.duration) ? element.duration : 0,
-        status: element.readyState < 3 && element.currentTime < 0.5 ? "loading" : element.paused ? "paused" : "playing"
+        status
     }) }).then(() => {
         panelTelemetryKey = key;
         panelTelemetryAt = Date.now();
@@ -1550,7 +1566,12 @@ function panelTelemetryTick() {
         panelTelemetryFailures += 1;
         panelTelemetryRetryAt = Date.now()
             + Math.min(8000, 1000 * 2 ** Math.min(3, panelTelemetryFailures - 1));
-    }).finally(() => { panelTelemetryPending = false; });
+    }).finally(() => {
+        panelTelemetryPending = false;
+        // Trailing: seek/transição durante o voo reporta já, sem
+        // esperar o tick de 1 s (a chave nova fura o heartbeat).
+        panelTelemetryTick();
+    });
 }
 window.setInterval(panelTelemetryTick, 1000);
 // Background tab: timers are throttled (up to 1/min) while audible
@@ -1560,6 +1581,13 @@ window.setInterval(panelTelemetryTick, 1000);
 // still gates sends to the 5 s heartbeat / transitions.
 document.getElementById("panelVideo")
     ?.addEventListener("timeupdate", panelTelemetryTick);
+// Dono: seeked/waiting/playing/pause reportam na hora (transição),
+// sem esperar heartbeat/tick — é o report que tira o servidor do
+// "loading" do seek e solta overlay/app na posição exata.
+for (const eventName of ["seeked", "waiting", "playing", "pause"]) {
+    document.getElementById("panelVideo")
+        ?.addEventListener(eventName, panelTelemetryTick);
+}
 
 document.getElementById("videoFileInput").addEventListener("change", event => {
     const file = event.target.files?.[0];

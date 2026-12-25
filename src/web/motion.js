@@ -14,6 +14,9 @@
         scene: 0.46,
         exit: 0.30,
         dialogExit: 0.18,
+        // Entrada e saída da lower third/título: mesma velocidade
+        // rápida, total 0.34s nas duas (card 0.24 + cauda 0.10).
+        lowerThirdEnter: 0.34,
         lowerThirdExit: 0.34,
         coverCrossfade: 0.76,
         // Lower-third build easing: smooth settle, monotonic — no
@@ -412,23 +415,26 @@
         const accentWidth = Math.max(1, Math.round(accent.getBoundingClientRect().width) || 12);
         // Same synchronized build as the CSS speaker lower: rounded
         // bar middle-to-ends overlapping the left-to-right clip reveal.
+        // Espelho exato da saída (total POLICY.lowerThirdEnter =
+        // lowerThirdExit): barra 0.15, card 0.24 a partir de 0.10,
+        // texto e régua dentro da revelação, tudo fechando em 0.34.
         const body = animate(target, {
             clipPath: [`inset(0 calc(100% - ${accentWidth}px) 0 0)`, "inset(0 0% 0 0)", "inset(-60px -60px -60px -60px)"]
-        }, { duration: 0.56, delay: 0.06, times: [0, 0.88, 1], easing: POLICY.lowerBuildEasing });
+        }, { duration: POLICY.standard, delay: 0.1, times: [0, 0.88, 1], easing: POLICY.lowerBuildEasing });
         const bar = animate(accent, {
             opacity: [1, 1],
             transform: ["scaleY(0)", "scaleY(1)"]
-        }, { duration: POLICY.standard });
+        }, { duration: POLICY.quick });
         animate(copy, {
             opacity: [0, 1],
             transform: ["translateX(-10px)", "translateX(0)"]
-        }, { duration: 0.4, delay: 0.12 });
+        }, { duration: POLICY.quick, delay: 0.1 });
         if (rule) {
             rule.style.transformOrigin = "0 50%";
             animate(rule, {
                 opacity: [1, 1],
                 transform: ["scaleX(0)", "scaleX(1)"]
-            }, { duration: POLICY.standard, delay: POLICY.standard });
+            }, { duration: POLICY.quick, delay: 0.19 });
         }
         // No settle teardown: clearing the committed final frames
         // (clip-path/opacity/transform) forced a layer repaint in OBS

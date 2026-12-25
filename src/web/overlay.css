@@ -34,11 +34,13 @@
     --motion-duration-scene: 460ms;
     --motion-duration-exit: 300ms;
     --motion-duration-dialog-exit: 180ms;
+    /* Lower third/title: entrada e saída na mesma velocidade rápida
+       (total 340ms nas duas; card 240 + cauda da barra 100). */
     --motion-duration-lower-third-exit: 340ms;
-    --motion-duration-lower-third: 560ms;
+    --motion-duration-lower-third: 340ms;
     --motion-duration-cover-crossfade: 760ms;
     --motion-ease-lower-build: cubic-bezier(0.33, 0.6, 0.3, 1);
-    --motion-delay-lower-third: 60ms;
+    --motion-delay-lower-third: 100ms;
     --motion-delay-lower-third-exit: 190ms;
     --motion-duration-loading: 1.35s;
     --motion-duration-live: 1.8s;
@@ -332,6 +334,11 @@ body:not(.has-jw-icons) .official-icon-glyph { display: none; }
 
 .section-icon[data-section="neutral"] .official-icon-glyph::before {
     content: "\e658";
+}
+
+/* Estudo de A Sentinela: glifo watchtower da fonte JW Icons. */
+.section-icon[data-section="watchtower"] .official-icon-glyph::before {
+    content: "\e890";
 }
 
 .icon-fallback {
@@ -791,23 +798,23 @@ body:not([data-motion="off"]) .scene.is-changing .part-image-wrap {
 .speaker-rule, .media-title-rule { transform-origin: 0 50%; }
 
 body:not([data-motion="off"]) .speaker-card.is-entering .speaker-accent {
-    animation: lower-third-bar-in var(--motion-duration-standard) var(--motion-ease) both;
+    animation: lower-third-bar-in var(--motion-duration-quick) var(--motion-ease) both;
 }
 /* One synchronized build: the rounded bar grows middle-to-ends while,
    overlapping it, white + border + shadow are revealed left-to-right
    by a single clip and the text cascades inside that reveal. No
    static white layer, no bar starting after the white. */
 body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-entering {
-    animation: lower-third-card-build-in var(--motion-duration-lower-third) var(--motion-delay-lower-third) var(--motion-ease-lower-build) backwards;
+    animation: lower-third-card-build-in var(--motion-duration-standard) var(--motion-delay-lower-third) var(--motion-ease-lower-build) backwards;
 }
 body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-entering .speaker-name {
-    animation: lower-third-text-in var(--motion-duration-standard) var(--motion-stagger-medium) var(--motion-ease) backwards;
+    animation: lower-third-text-in var(--motion-duration-quick) var(--motion-delay-lower-third) var(--motion-ease) backwards;
 }
 body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-entering .speaker-description {
-    animation: lower-third-text-in var(--motion-duration-standard) var(--motion-duration-standard) var(--motion-ease) backwards;
+    animation: lower-third-text-in var(--motion-duration-quick) calc(var(--motion-delay-lower-third) + var(--motion-stagger-short)) var(--motion-ease) backwards;
 }
 body:not([data-motion="off"]) .speaker-card.is-entering .speaker-rule {
-    animation: rule-in var(--motion-duration-standard) var(--motion-duration-standard) var(--motion-ease) both;
+    animation: rule-in var(--motion-duration-quick) var(--motion-delay-lower-third-exit) var(--motion-ease) both;
 }
 body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-exiting {
     animation: lower-third-card-build-out var(--motion-duration-standard) var(--motion-ease-exit) both;
@@ -1413,13 +1420,16 @@ body[data-surface="overlay"] .media-title-lower-third {
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
 }
-body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-accent { animation: lower-third-bar-in var(--motion-duration-standard) var(--motion-ease) both; }
-body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) { animation: lower-third-card-build-in var(--motion-duration-lower-third) var(--motion-delay-lower-third) var(--motion-ease-lower-build) backwards; }
-body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) .media-title-label { animation: lower-third-text-in var(--motion-duration-standard) var(--motion-stagger-medium) var(--motion-ease) backwards; }
-body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) .media-title-copy h2 { animation: lower-third-text-in var(--motion-duration-standard) var(--motion-duration-standard) var(--motion-ease) backwards; }
-body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-rule { animation: rule-in var(--motion-duration-standard) var(--motion-duration-standard) var(--motion-ease) both; }
+body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-accent { animation: lower-third-bar-in var(--motion-duration-quick) var(--motion-ease) both; }
+body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) { animation: lower-third-card-build-in var(--motion-duration-standard) var(--motion-delay-lower-third) var(--motion-ease-lower-build) backwards; }
+body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) .media-title-label { animation: lower-third-text-in var(--motion-duration-quick) var(--motion-delay-lower-third) var(--motion-ease) backwards; }
+body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) .media-title-copy h2 { animation: lower-third-text-in var(--motion-duration-quick) calc(var(--motion-delay-lower-third) + var(--motion-stagger-short)) var(--motion-ease) backwards; }
+body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-rule { animation: rule-in var(--motion-duration-quick) var(--motion-delay-lower-third-exit) var(--motion-ease) both; }
 body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third.is-exiting:not([hidden]) {
     animation: lower-third-card-build-out var(--motion-duration-standard) var(--motion-ease-exit) both;
+}
+body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third.is-exiting:not([hidden]) .media-title-rule {
+    animation: lower-third-rule-out var(--motion-duration-quick) var(--motion-ease-exit) both;
 }
 body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third.is-exiting:not([hidden]) .media-title-accent {
     animation: lower-third-bar-out var(--motion-duration-quick) var(--motion-delay-lower-third-exit) var(--motion-ease-exit) both;
@@ -1612,9 +1622,11 @@ body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:n
     width: calc(100vw - 2 * max(16px, 4vw));
     max-width: calc(100vw - 2 * max(16px, 4vw));
 }
-/* Grid must not read as an empty strip: type and padding grow with
-   the division (the rule already follows the text via fitRuleWidths). */
-.speaker-scene[data-width-layout="grid"] .speaker-copy {
+/* Altura do padrão (content) igual à da grade cheia: fonte, padding
+   e fluxo (flex: margem não colapsa) são os mesmos nos dois modos —
+   a grade cheia muda só a largura (a régua segue o texto via
+   fitRuleWidths). Não deve ler como faixa vazia em nenhum dos dois. */
+.speaker-copy {
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -1622,28 +1634,28 @@ body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:n
     padding-bottom: clamp(12px, 1.55vw, calc(30px * var(--resolution-scale)));
     padding-inline: clamp(14px, 1.6vw, calc(31px * var(--resolution-scale)));
 }
-.speaker-scene[data-width-layout="grid"][data-count="1"] .speaker-copy h2 {
+.speaker-scene[data-count="1"] .speaker-copy h2 {
     font-size: calc(min(calc(88px * var(--resolution-scale)), 4.6vw) * var(--user-type-scale));
 }
-.speaker-scene[data-width-layout="grid"][data-count="1"] .speaker-copy p:last-child {
+.speaker-scene[data-count="1"] .speaker-copy p:last-child {
     font-size: calc(min(calc(46px * var(--resolution-scale)), 2.4vw) * var(--user-type-scale));
 }
-.speaker-scene[data-width-layout="grid"][data-count="2"] .speaker-copy h2 {
+.speaker-scene[data-count="2"] .speaker-copy h2 {
     font-size: calc(min(calc(72px * var(--resolution-scale)), 3.75vw) * var(--user-type-scale));
 }
-.speaker-scene[data-width-layout="grid"][data-count="2"] .speaker-copy p:last-child {
+.speaker-scene[data-count="2"] .speaker-copy p:last-child {
     /* ~half the 68-72px name: hierarchy holds, still TV-legible. */
     font-size: calc(min(calc(36px * var(--resolution-scale)), 1.9vw) * var(--user-type-scale));
 }
-.media-title-lower-third[data-width-layout="grid"] .media-title-copy {
+.media-title-lower-third .media-title-copy {
     padding-top: clamp(12px, 1.75vw, calc(34px * var(--resolution-scale)));
     padding-bottom: clamp(12px, 1.75vw, calc(34px * var(--resolution-scale)));
     padding-inline: clamp(14px, 1.7vw, calc(32px * var(--resolution-scale)));
 }
-.media-title-lower-third[data-width-layout="grid"] .media-title-label {
+.media-title-lower-third .media-title-label {
     font-size: calc(min(calc(30px * var(--resolution-scale)), 1.56vw) * var(--user-type-scale));
 }
-.media-title-lower-third[data-width-layout="grid"] .media-title-copy h2 {
+.media-title-lower-third .media-title-copy h2 {
     font-size: calc(min(calc(72px * var(--resolution-scale)), 3.75vw) * var(--user-type-scale));
 }
 /* Manual + grid + a single lower third goes to the right margin too:
@@ -1670,8 +1682,8 @@ body[data-motion="reduced"] .speaker-card.is-exiting .speaker-rule {
 /* With a description the card was ~1/4 of the screen height. No-desc
    metrics stay as approved; with desc, type/padding step down a notch
    (still sized for a 50-70" TV at 15-20 m, and overlayScale small/large
-   keeps multiplying on top). Heights at 1920x1080, 1 lower: content
-   ~190px -> ~168px, grid ~230px -> ~196px. */
+   keeps multiplying on top). Height at 1920x1080, 1 lower ~196px in
+   both width modes (content follows the text, grid fills). */
 .speaker-card[data-has-description="true"] .speaker-copy {
     padding-top: clamp(calc(11px * var(--resolution-scale)), 1.4vh, calc(16px * var(--resolution-scale)));
     padding-bottom: clamp(calc(12px * var(--resolution-scale)), 1.5vh, calc(17px * var(--resolution-scale)));
@@ -1698,20 +1710,20 @@ body[data-motion="reduced"] .speaker-card.is-exiting .speaker-rule {
 .speaker-scene[data-count="4"] .speaker-card[data-has-description="true"] .speaker-copy p:last-child {
     font-size: calc(25px * var(--resolution-scale) * var(--user-type-scale));
 }
-.speaker-scene[data-width-layout="grid"] .speaker-card[data-has-description="true"] .speaker-copy {
+.speaker-card[data-has-description="true"] .speaker-copy {
     padding-top: clamp(10px, 1.15vw, calc(22px * var(--resolution-scale)));
     padding-bottom: clamp(10px, 1.15vw, calc(22px * var(--resolution-scale)));
 }
-.speaker-scene[data-width-layout="grid"][data-count="1"] .speaker-card[data-has-description="true"] .speaker-copy h2 {
+.speaker-scene[data-count="1"] .speaker-card[data-has-description="true"] .speaker-copy h2 {
     font-size: calc(min(calc(76px * var(--resolution-scale)), 4vw) * var(--user-type-scale));
 }
-.speaker-scene[data-width-layout="grid"][data-count="1"] .speaker-card[data-has-description="true"] .speaker-copy p:last-child {
+.speaker-scene[data-count="1"] .speaker-card[data-has-description="true"] .speaker-copy p:last-child {
     font-size: calc(min(calc(38px * var(--resolution-scale)), 2vw) * var(--user-type-scale));
 }
-.speaker-scene[data-width-layout="grid"][data-count="2"] .speaker-card[data-has-description="true"] .speaker-copy h2 {
+.speaker-scene[data-count="2"] .speaker-card[data-has-description="true"] .speaker-copy h2 {
     font-size: calc(min(calc(64px * var(--resolution-scale)), 3.35vw) * var(--user-type-scale));
 }
-.speaker-scene[data-width-layout="grid"][data-count="2"] .speaker-card[data-has-description="true"] .speaker-copy p:last-child {
+.speaker-scene[data-count="2"] .speaker-card[data-has-description="true"] .speaker-copy p:last-child {
     font-size: calc(min(calc(33px * var(--resolution-scale)), 1.75vw) * var(--user-type-scale));
 }
 
@@ -1726,18 +1738,18 @@ body[data-motion="reduced"] .speaker-card.is-exiting .speaker-rule {
 }
 .speaker-rule { height: calc(4px * var(--resolution-scale)); min-height: 3px; }
 .speaker-accent, .media-title-accent { border-radius: calc(var(--accent-width, 12px) / 2); }
-/* Grid (full division) must not read as an empty strip: type steps up
-   a notch within the height already approved for described cards. */
-.speaker-scene[data-width-layout="grid"][data-count="1"] .speaker-card[data-has-description="true"] .speaker-copy h2 {
+/* Described cards: type steps up a notch within the height already
+   approved (same in content and full-grid width modes). */
+.speaker-scene[data-count="1"] .speaker-card[data-has-description="true"] .speaker-copy h2 {
     font-size: calc(min(calc(82px * var(--resolution-scale)), 4.3vw) * var(--user-type-scale));
 }
-.speaker-scene[data-width-layout="grid"][data-count="1"] .speaker-card[data-has-description="true"] .speaker-copy p:last-child {
+.speaker-scene[data-count="1"] .speaker-card[data-has-description="true"] .speaker-copy p:last-child {
     font-size: calc(min(calc(38px * var(--resolution-scale)), 2vw) * var(--user-type-scale));
 }
-.speaker-scene[data-width-layout="grid"][data-count="2"] .speaker-card[data-has-description="true"] .speaker-copy h2 {
+.speaker-scene[data-count="2"] .speaker-card[data-has-description="true"] .speaker-copy h2 {
     font-size: calc(min(calc(68px * var(--resolution-scale)), 3.55vw) * var(--user-type-scale));
 }
-.speaker-scene[data-width-layout="grid"][data-count="2"] .speaker-card[data-has-description="true"] .speaker-copy p:last-child {
+.speaker-scene[data-count="2"] .speaker-card[data-has-description="true"] .speaker-copy p:last-child {
     font-size: calc(min(calc(36px * var(--resolution-scale)), 1.9vw) * var(--user-type-scale));
 }
 

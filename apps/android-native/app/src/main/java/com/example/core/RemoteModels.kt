@@ -292,6 +292,8 @@ data class RemoteTimelineSegment(
   val isOpening: Boolean,
   val disabled: Boolean,
   val raw: JSONObject,
+  /** false = fora do ritmo/relatório (temporizador, placeholders). */
+  val countsInPacing: Boolean = true,
 )
 
 data class RemoteTimeline(
@@ -317,6 +319,8 @@ data class RemoteTimeline(
   // ocultar volta à parte de retorno, não avança.
   val insertionReturnItemId: String = "",
   val insertionInsertedItemId: String = "",
+  /** Tempo real por segmento (relatório da reunião, paridade PC). */
+  val actualSecondsByItemId: Map<String, Int> = emptyMap(),
 )
 
 data class RemoteTimer(
@@ -719,6 +723,10 @@ data class RemoteState(
         pendingCoverAt = t.str("pendingCoverAt"),
         insertionReturnItemId = t.optJSONObject("insertion")?.optString("returnItemId") ?: "",
         insertionInsertedItemId = t.optJSONObject("insertion")?.optString("insertedItemId") ?: "",
+        actualSecondsByItemId =
+          t.optJSONObject("actualSecondsByItemId")?.let { actuals ->
+            actuals.keys().asSequence().associateWith { id -> actuals.int(id) }
+          } ?: emptyMap(),
         schedule =
           t.objects("schedule").mapIndexed { index, s ->
             RemoteTimelineSegment(
@@ -737,6 +745,7 @@ data class RemoteState(
               manualOnly = s.bool("manualOnly"),
               isOpening = s.bool("isOpening"),
               disabled = s.bool("disabled"),
+              countsInPacing = s.bool("countsInPacing", default = true),
               raw = s,
             )
           },

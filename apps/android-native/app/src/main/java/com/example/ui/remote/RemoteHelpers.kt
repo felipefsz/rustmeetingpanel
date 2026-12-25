@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.GuidedTimerStart
+import com.example.core.closingCommentsUnlocked
 import com.example.core.displaySongs
 import com.example.core.RemoteState
 import com.example.core.guidedTimerStart
@@ -607,18 +608,25 @@ internal fun guidedStep(context: Context, s: RemoteState, clock: LiveClock? = nu
     val secs = tl.schedule.firstOrNull { it.id == "opening-comments" }?.durationSeconds ?: 60
     return GuidedStep("opening", context.str(R.string.guided_opening_comments_start), "${context.str(R.string.guided_one_minute)} · ${fmt(secs)}")
   }
-  if (tl.activeItemId == "closing-comments" && tl.phase != "running") {
-    val secs = tl.schedule.firstOrNull { it.id == "closing-comments" }?.durationSeconds ?: 180
-    return GuidedStep("closing", context.str(R.string.guided_closing_comments_start), "${context.str(R.string.guided_after_bible_study)} · ${fmt(secs)}")
-  }
   val closingIdx = tl.schedule.indexOfFirst { it.id == "closing-comments" }
   val fromStudy =
     closingIdx > 0 && tl.schedule[closingIdx - 1].id == tl.activeItemId && tl.phase == "running"
-  val closingUnlocked =
-    closingIdx > 0 &&
-      (tl.completedItemIds.contains(tl.schedule[closingIdx - 1].id) || fromStudy ||
-        tl.activeItemId == "closing-comments" || tl.expectedItemId == "closing-comments")
-  if (closingUnlocked && !(tl.activeItemId == "closing-comments" && tl.phase == "running")) {
+  // Gate estrito (servidor/painel/remote): estudo running/concluído só.
+  // Finais ready/paused ou esperado=finais sem estudo não oferecem.
+  val closingUnlocked = closingCommentsUnlocked(tl)
+  if (tl.activeItemId == "closing-comments" && tl.phase != "running" && closingUnlocked &&
+    "closing-comments" !in tl.completedItemIds) {
+    val secs = tl.schedule.firstOrNull { it.id == "closing-comments" }?.durationSeconds ?: 180
+    return GuidedStep("closing", context.str(R.string.guided_closing_comments_start), "${context.str(R.string.guided_after_bible_study)} · ${fmt(secs)}")
+  }
+  // Só oferece os finais quando eles são o passo esperado (igual
+  // painel/remote): estudo concluído sozinho não pode prender o
+  // guiado nos finais depois deles feitos ou do cântico final
+  // esperado — aí o passo é o cântico/fim, não reiniciar os finais.
+  if (closingUnlocked && "closing-comments" !in tl.completedItemIds &&
+    !(tl.activeItemId == "closing-comments" && tl.phase == "running") &&
+    (tl.activeItemId == "closing-comments" ||
+      tl.expectedItemId == "closing-comments" || fromStudy)) {
     return GuidedStep(
       "closing",
       if (fromStudy) context.str(R.string.guided_advance_closing) else context.str(R.string.guided_closing_comments_start),
@@ -649,7 +657,7 @@ internal fun guidedStep(context: Context, s: RemoteState, clock: LiveClock? = nu
         }
         "song" -> return GuidedStep("song", context.str(R.string.guided_show_media), nextSeg.title)
         "closing" ->
-          return GuidedStep(
+          if (closingUnlocked) return GuidedStep(
             "closing",
             context.str(R.string.guided_closing_comments_start),
             "${context.str(R.string.guided_after_bible_study)} · ${fmt(nextSeg.durationSeconds)}",

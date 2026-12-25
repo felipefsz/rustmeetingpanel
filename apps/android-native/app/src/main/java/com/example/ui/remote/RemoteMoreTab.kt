@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
@@ -130,6 +131,7 @@ internal fun MoreTab(
   val haptics = LocalHapticFeedback.current
   val canOperate = session?.canOperate == true
   var showTutorial by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+  var showReport by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
   LazyColumn(
     Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -308,6 +310,28 @@ internal fun MoreTab(
         )
       }
       if (showTutorial) TutorialSheet(onDismiss = { showTutorial = false })
+    }
+    // Relatório da reunião (paridade PC): gerar/prévia/compartilhar/
+    // copiar/salvar/imprimir — leitura, vale também só-ver.
+    item(key = "report", contentType = "report") {
+      MoreGroupCard(accent = ext.tealAccent) {
+        MoreNavRow(
+          icon = Icons.Rounded.Assessment,
+          tint = ext.tealAccent,
+          title = context.str(R.string.report_title),
+          subtitle = context.str(R.string.report_subtitle),
+          testTag = "more_report_button",
+          onClick = { showReport = true },
+        )
+      }
+      if (showReport) {
+        MeetingReportSheet(
+          s = s,
+          host = host,
+          onNotice = onNotice,
+          onDismiss = { showReport = false },
+        )
+      }
     }
 
     // 5) Congregação ---------------------------------------------------------

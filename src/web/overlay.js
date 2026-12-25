@@ -127,7 +127,10 @@ const fallbackIcons = {
     treasures: '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 8 91 50 50 92 9 50 50 8Z"/><path d="m50 8 14 42-14 42L36 50 50 8ZM9 50h82"/></svg>',
     ministry: '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 88V17"/><path d="M50 40C28 36 25 21 29 12c15 2 22 12 21 28ZM50 55c22-4 25-19 21-28-15 2-22 12-21 28ZM50 70c-19-3-23-16-20-25 14 2 21 11 20 25ZM50 84c18-3 22-14 19-23-14 2-20 10-19 23Z"/></svg>',
     life: '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M21 64c0-18 15-31 33-31 17 0 29 11 29 25 0 14-12 25-31 25H33c-7 0-12-8-12-19Z"/><path d="M29 55c-11-8-17 0-17 10 0 8 8 13 17 8M72 44c10-13 21-4 16 7"/><circle cx="63" cy="53" r="2"/><path d="M66 65c-7 5-13 5-20 0M39 82v8M66 82v8"/></svg>',
-    neutral: '<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="34"/><path d="M50 29v42M29 50h42"/></svg>'
+    neutral: '<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="34"/><path d="M50 29v42M29 50h42"/></svg>',
+    // Torre de vigia desenhada (fallback sem a fonte JW Icons; o
+    // glifo oficial é watchtower U+E890 em overlay.css).
+    watchtower: '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 4v8M24 27 50 12l26 15H24Z"/><path d="M30 27v17h40V27M38 44l3 48h18l3-48M28 92h44"/><path d="M45 80V66a5 5 0 0 1 10 0v14"/></svg>'
 };
 
 function selectedPart(meeting, selectedId) {
@@ -185,8 +188,15 @@ function ensureExternalFonts(enabled) {
     }
 }
 
-function setSectionIcon(section) {
-    const key = fallbackIcons[section] ? section : "neutral";
+function setSectionIcon(section, part, meeting) {
+    // Estudo de A Sentinela (fim de semana): ícone da torre
+    // (watchtower U+E890), não o neutro. sectionKey segue "neutral"
+    // p/ cor/contrato; só o ícone muda. Estudo bíblico do meio de
+    // semana continua na seção "life" (ovelha).
+    const isWatchtowerStudy = meeting?.type === "weekend"
+        && part?.study && typeof part.study === "object";
+    const key = isWatchtowerStudy ? "watchtower"
+        : fallbackIcons[section] ? section : "neutral";
     nodes.sectionIcon.dataset.section = key;
     nodes.iconFallback.innerHTML = fallbackIcons[key];
 }
@@ -230,7 +240,7 @@ function officialGlyphsRender() {
     const tofu = glyphSignature("\u{10FFFF}");
     const unassignedPua = glyphSignature("\ue000");
     if (!tofu || !unassignedPua) return false;
-    return ["\ue720", "\ue898", "\ue800", "\ue658"].every((glyph) => {
+    return ["\ue720", "\ue898", "\ue800", "\ue658", "\ue890"].every((glyph) => {
         const signature = glyphSignature(glyph);
         if (!signature || signature.advance <= 0 || signature.ink < 40) return false;
         const sameAs = (reference) => signature.hash === reference.hash
@@ -243,10 +253,10 @@ function officialGlyphsRender() {
 
 function loadOfficialIcons() {
     if (!document.fonts?.load) return;
-    // Every section glyph must load AND render; a partial font would
+    // Every section glyph (incl. watchtower) must load AND render; a partial font would
     // leave one section blank now that the drawn fallback hides under
-    // the glyph. Fallback stays until all four are proven on canvas.
-    Promise.all(["\ue720", "\ue898", "\ue800", "\ue658"]
+    // the glyph. Fallback stays until all five are proven on canvas.
+    Promise.all(["\ue720", "\ue898", "\ue800", "\ue658", "\ue890"]
         .map((glyph) => document.fonts.load('44px "JW Icons"', glyph)))
         .then((results) => {
             const loaded = results.every((fonts) => fonts?.length > 0
@@ -541,36 +551,22 @@ function fitSpeakerText() {
         // Rule width is fitRuleWidths' job (never past either text).
     }
 }
+function coverTextScale() {
+    // Landscape vive no canvas fixo 1920x1080 escalado por transform,
+    // então só a escala do usuário vale; portrait empilha no tamanho
+    // real do viewport, e o tipo segue a largura contra a referência
+    // de 1080 — por isso o override de escala daqui (guardado por
+    // root no renderer: render/ResizeObserver reusam, nunca voltam
+    // p/ a escala cheia por cima do fit portrait).
+    return getCoverScale()
+        * (window.innerHeight > window.innerWidth ? Math.min(1, window.innerWidth / 1080) : 1);
+}
 function fitCoverText() {
     if (overlay.classList.contains("is-hidden") || overlay.dataset.mode !== "cover") return;
-    const copy = document.querySelector(".cover-copy");
-    // Landscape cover lives on a fixed 1920x1080 canvas scaled by
-    // transform, so only the user scale applies there. Portrait cover
-    // stacks at real viewport size (overlay.css), so type follows the
-    // portrait width against the 1080-wide reference instead.
-    const scale = getCoverScale()
-        * (window.innerHeight > window.innerWidth ? Math.min(1, window.innerWidth / 1080) : 1);
-    const targets = [
-        [document.querySelector(".cover-label"), 38 * scale, 26 * scale],
-        [nodes.coverDate, 100 * scale, 42 * scale],
-        [document.querySelector(".cover-reading > p"), 36 * scale, 24 * scale],
-        [nodes.coverScripture, 72 * scale, 32 * scale],
-        [nodes.coverPublication, 36 * scale, 24 * scale]
-    ];
-    targets.forEach(([element, size]) => { element.style.fontSize = `${size}px`; });
-    // Encolhe uniforme x0.98 (bloco 19): todos os tamanhos descem na
-    // mesma proporção, preservando a hierarquia capa (data >
-    // escritura > rótulos) em vez de achatar um item por vez.
-    let guard = 0;
-    while (overflows(copy) && guard++ < 180) {
-        if (!targets.some(([element, size, min]) => element.textContent.trim() && size > min)) break;
-        targets.forEach((target) => {
-            target[1] = Math.max(target[2], target[1] * 0.98);
-            target[0].style.fontSize = `${target[1]}px`;
-        });
-    }
+    // Fit compartilhado com o preview do painel (cover-renderer.js):
+    // Sentinela encolhe só a citação; meio de semana, uniforme.
+    window.MeetingCoverRenderer?.fitText(nodes.coverScene, coverTextScale());
 }
-
 function fitQrText() {
     if (overlay.classList.contains("is-hidden") || overlay.dataset.mode !== "qr") return;
     const layout = nodes.qrScene.querySelector(".qr-layout");
@@ -1087,18 +1083,19 @@ function renderSpeakers(display, settings, animationLevel) {
                 card.classList.remove("is-entering");
                 void card.offsetWidth;
                 card.classList.add("is-entering");
-                // Build is 60ms delay + 560ms clip; removing the class
-                // earlier popped the full white card in at once. The
-                // token keeps a stale timer from cutting a re-entry.
+                // Build total is 340ms, same fast speed as the exit;
+                // removing the class earlier popped the full white
+                // card in at once. The token keeps a stale timer
+                // from cutting a re-entry.
                 window.setTimeout(() => {
                     if (card.dataset.enterToken === String(enterToken)) card.classList.remove("is-entering");
-                }, 680);
+                }, 380);
             }
         }
         // No update dip right after entering: a signature change in the
         // first syncs read as a blink at the end of the entrance.
         else if (isActive && wasActive && contentChanged && animationLevel !== "off"
-            && Date.now() - Number(card.dataset.enteredAt || 0) > 800) {
+            && Date.now() - Number(card.dataset.enteredAt || 0) > 400) {
             if (!window.PanelMotion?.speakerUpdate(card)) {
                 card.classList.remove("is-updating");
                 void card.offsetWidth;
@@ -1277,7 +1274,7 @@ function render(nextState) {
         }
         setImage(nodes.coverImage, "");
     }
-    else if (window.MeetingCoverRenderer) window.MeetingCoverRenderer.render(nodes.coverScene, meeting, coverLabels);
+    else if (window.MeetingCoverRenderer) window.MeetingCoverRenderer.render(nodes.coverScene, meeting, coverLabels, coverTextScale());
     else {
         document.querySelector(".cover-label").textContent = meeting.type === "weekend" ? coverLabels.weekendLabel : coverLabels.midweekLabel;
         document.querySelector(".cover-reading > p").textContent = meeting.type === "weekend" ? coverLabels.studyText : coverLabels.bibleReading;
@@ -1306,7 +1303,7 @@ function render(nextState) {
         nodes.partLayout.dataset.section = section;
         nodes.partLayout.dataset.hasImage = hasMedia ? "true" : "false";
         nodes.partLayout.dataset.media = mediaMode;
-        setSectionIcon(section);
+        setSectionIcon(section, part, meeting);
         nodes.partSection.textContent = part.section || "";
         nodes.partTitle.textContent = part.title || "";
         nodes.partTitle.hidden = displayOptions.title === false;
@@ -1654,7 +1651,10 @@ function bindOverlayVideoEvents() {
     element.addEventListener("ended", () => { if (isCurrent()) void sendVideoTelemetry("ended"); });
     // NET-01 transitions report at once; the heartbeat below only
     // covers steady playing, and a paused video sends nothing.
-    for (const eventName of ["pause", "seeked"]) {
+    for (const eventName of ["pause", "seeked", "waiting", "stalled"]) {
+        // waiting/stalled = dono carregando (seek/buffer): reporta
+        // "loading" na hora p/ a âncora congelar; sem isto o status
+        // seguia "playing" e painel/app andavam sem o overlay.
         element.addEventListener(eventName, () => { if (isCurrent()) void sendVideoTelemetry(); });
     }
     element.addEventListener("error", () => { if (isCurrent() && element.error) void sendVideoTelemetry("error"); });
@@ -2134,14 +2134,26 @@ async function sendVideoTelemetry(action = "sync") {
     // One flight at a time (retries included): a transition landing
     // mid-flight is queued once, never sent in parallel/duplicated.
     if (videoTelemetryPending) {
-        if (action !== "sync") videoTelemetryQueuedAction = action;
+        // Trailing sync: transição (seeked/pause/waiting) que pousa
+        // durante um heartbeat em voo NÃO pode se perder — pausado
+        // não há heartbeat atrás e a âncora ficava velha até o
+        // próximo comando. Coalesce em 1 envio ao fim do voo.
+        videoTelemetryQueuedAction = action;
         return;
     }
     // Never report the pre-seek clock: joining mid-song, this element
-    // sits at 0 until the frozen position is applied; reporting it
-    // would rewind everyone. Ended/error still go through.
-    if (action === "sync" && (!initialSeekApplied
-        || overlayVideoElement.readyState < 1 || overlayVideoElement.seeking)) return;
+    // sits at 0 until the frozen position is applied, and a seek
+    // command not yet applied to the element (metadata pending)
+    // still shows the old position; reporting either would rewind
+    // everyone. Once the seek IS applied, currentTime is already
+    // the target while seeking/buffering: report it as "loading"
+    // (waiting/heartbeat) so telemetryAt stays fresh — silence
+    // > 15 s in loading made the server virtual clock displace
+    // this owner and run the anchor ahead of the element.
+    // Ended/error still go through.
+    const seekPending = appliedSeekRevision !== -1
+        && appliedSeekRevision !== (video.seekRevision || 0);
+    if (action === "sync" && (!initialSeekApplied || seekPending)) return;
     if (action === "error") {
         if (mediaFailed(video)) return;
         markMediaFailed(video);
@@ -2171,8 +2183,12 @@ async function sendVideoTelemetry(action = "sync") {
                     // the transit. Server sanity-clamps skewed clocks.
                     sampledAt: Date.now(),
                     duration: Number.isFinite(overlayVideoElement.duration) ? overlayVideoElement.duration : 0,
+                    // Loading em qualquer posição (não só < 0,5 s):
+                    // seek p/ 60 s bufferizando reportava "playing"
+                    // e a âncora extrapolava sem o elemento andar.
                     status: currentState?.overlay?.video?.playing && overlayVideoElement.dataset.autoplay === "blocked" ? "awaiting-autoplay"
-                        : overlayVideoElement.readyState < 3 && overlayVideoElement.currentTime < 0.5 ? "loading" : overlayVideoElement.paused ? "paused" : "playing"
+                        : overlayVideoElement.paused ? "paused"
+                        : overlayVideoElement.seeking || overlayVideoElement.readyState < 3 ? "loading" : "playing"
                 })});
                 if (!response.ok) throw new Error("telemetry rejected");
                 lastVideoTelemetryAt = Date.now();
@@ -2183,7 +2199,7 @@ async function sendVideoTelemetry(action = "sync") {
         videoTelemetryPending = false;
         const queued = videoTelemetryQueuedAction;
         videoTelemetryQueuedAction = "";
-        if (queued && queued !== action && sessionId === activeVideoSession) {
+        if (queued && sessionId === activeVideoSession) {
             void sendVideoTelemetry(queued);
         }
     }

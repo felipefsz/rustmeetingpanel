@@ -38,11 +38,19 @@ for (const file of ["src/web/panel.js", "src/web/overlay.js", "src/web/remote.ht
 const overlay = read("src/web/overlay.js");
 assert.match(overlay, /Date\.now\(\) - lastVideoTelemetryAt >= 5000/);
 assert.match(overlay, /!overlayVideoElement\.paused && !overlayVideoElement\.ended/);
-assert.match(overlay, /\["pause", "seeked"\]/, "transitions send at once");
+assert.match(overlay, /\["pause", "seeked", "waiting", "stalled"\]/,
+  "transitions (incl. loading) send at once");
+assert.match(overlay, /videoTelemetryQueuedAction = action;/,
+  "trailing sync coalesces during a flight, never dropped");
+assert.match(overlay, /!initialSeekApplied \|\| seekPending/,
+  "overlay reports loading while seeking once the seek is applied (fresh telemetryAt, no virtual-clock displacement)");
+assert.doesNotMatch(overlay, /readyState < 1 \|\| overlayVideoElement\.seeking/,
+  "seeking must not silence owner telemetry");
 assert.doesNotMatch(overlay, /setInterval\(\(\) => sendVideoTelemetry\(\), 250\)/);
 const mediaPanel = read("src/web/media-panel.js");
 assert.match(mediaPanel, /Date\.now\(\) - panelTelemetryAt < 5000/);
-assert.match(mediaPanel, /status !== "playing"/, "paused panel owner is silent");
+assert.match(mediaPanel, /status !== "playing" && status !== "loading"/,
+  "paused panel owner is silent; loading owner heartbeats (no virtual-clock displacement)");
 assert.doesNotMatch(mediaPanel, /\}, 250\);/);
 assert.match(read("src/video.rs"), /\{"ok": true, "revision": state\["revision"\]\}/,
   "sync ack is small, not the whole state");

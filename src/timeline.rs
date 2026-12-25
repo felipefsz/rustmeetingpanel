@@ -1150,13 +1150,18 @@ pub fn start_for_timer(state: &mut Value, now: Zoned, new_session_id: &str) -> b
     }
     ensure_timeline(state);
     // Manual-only segment (closing comments): the operator pressing the
-    // card timer is the only thing that starts it counting.
+    // card timer starts it counting — but only through the same gate as
+    // the explicit click (study running/completed). A closing segment
+    // left `ready`/`paused` without the study never starts from here.
     if ps(&state["operation"]["timeline"], &["activeItemId"]) == "closing-comments"
         && matches!(
             ps(&state["operation"]["timeline"], &["phase"]).as_str(),
             "ready" | "paused"
         )
     {
+        if !closing_comments_unlocked(state) {
+            return false;
+        }
         return set_active_event(
             state,
             "closing-comments",
@@ -1258,11 +1263,47 @@ pub fn start_for_timer(state: &mut Value, now: Zoned, new_session_id: &str) -> b
     true
 }
 
+/// The one closing-comments gate, mirrored exactly by panel, /remote
+/// and the Android app: unlocked only while the Bible study segment
+/// (the segment right before closing comments) is `running` — manual
+/// advance before its clock ends, booked as it stands — or once that
+/// study segment is completed. Nothing else unlocks: a skipped study
+/// (final song active/completed, expected past closing, last-completed
+/// past the study), the study merely prepared/paused/waiting, or the
+/// closing segment itself sitting `ready`/`paused` all stay locked.
+/// Closing comments already counting report unlocked (idempotent).
+pub fn closing_comments_unlocked(state: &Value) -> bool {
+    let timeline = &state["operation"]["timeline"];
+    if ps(timeline, &["activeItemId"]) == "closing-comments"
+        && ps(timeline, &["phase"]) == "running"
+    {
+        return true;
+    }
+    let events = schedule(state);
+    let Some(closing_index) = events
+        .iter()
+        .position(|e| ps(e, &["id"]) == "closing-comments")
+    else {
+        return false;
+    };
+    let Some(predecessor) = closing_index.checked_sub(1).map(|i| &events[i]) else {
+        return false;
+    };
+    let predecessor_id = ps(predecessor, &["id"]);
+    if predecessor_id.is_empty() {
+        return false;
+    }
+    (ps(timeline, &["activeItemId"]) == predecessor_id && ps(timeline, &["phase"]) == "running")
+        || arr(&timeline["completedItemIds"])
+            .iter()
+            .any(|id| s(id) == predecessor_id)
+}
+
 /// Operator explicitly clicked closing comments: activate that segment
 /// (booking/completing whatever was counting) so the card timer's time
 /// lands on the closing row. Manual-only is preserved — nothing calls
-/// this automatically. Refuses only when disabled, absent (0 s), or
-/// the meeting is already complete.
+/// this automatically. Refuses when disabled, absent (0 s), the
+/// meeting is already complete, or the study gate above is locked.
 pub fn start_closing_comments(state: &mut Value, now: Zoned, new_session_id: &str) -> bool {
     if !enabled(state) {
         return false;
@@ -1280,35 +1321,10 @@ pub fn start_closing_comments(state: &mut Value, now: Zoned, new_session_id: &st
     {
         return true;
     }
-    // Only after the Bible study: the segment before closing comments
-    // must be completed — or the meeting must already have moved past
-    // it (study skipped, final song or a later segment active/expected/
-    // completed), which also unlocks. Never before/during the study.
-    // Clicking again after they ran restarts them: the gate stays open.
-    let events = schedule(state);
-    let closing_index = events
-        .iter()
-        .position(|e| ps(e, &["id"]) == "closing-comments");
-    let predecessor_index = closing_index.and_then(|i| i.checked_sub(1));
-    let timeline = &state["operation"]["timeline"];
-    let completed: Vec<String> = arr(&timeline["completedItemIds"]).iter().map(s).collect();
-    let index_of = |id: &str| events.iter().position(|e| ps(e, &["id"]) == id);
-    let passed_study = predecessor_index.is_some_and(|pi| {
-        completed.iter().any(|id| index_of(id).is_some_and(|i| i >= pi))
-            || [ps(timeline, &["lastCompletedItemId"]),
-                ps(timeline, &["activeItemId"])]
-                .iter().any(|id| index_of(id).is_some_and(|i| i > pi))
-            // Expected = closing is normal while the study still runs;
-            // only expecting a segment past closing means it was skipped.
-            || closing_index.is_some_and(|ci|
-                index_of(&ps(timeline, &["expectedItemId"])).is_some_and(|i| i > ci))
-            // Manual advance: the operator may move from the study
-            // straight to closing comments before the study clock ends
-            // (the study segment is booked as it stands).
-            || index_of(&ps(timeline, &["activeItemId"])) == Some(pi)
-    });
-    let unlocked = passed_study;
-    if !unlocked {
+    // Study running/completed only (see closing_comments_unlocked).
+    // Clicking again after they ran restarts them: the study stays
+    // completed, so the gate stays open.
+    if !closing_comments_unlocked(state) {
         return false;
     }
     set_active_event(
@@ -2646,8 +2662,8 @@ mod tests {
         );
         st["operation"]["timeline"]["phase"] = json!("complete");
         assert!(!start_closing_comments(&mut st, now(), "sess5"));
-        // Study skipped but the meeting already moved past it (final
-        // song active): closing unlocks instead of staying decorative.
+        // Study skipped, meeting already past it (final song active):
+        // still locked — only the study running/completed unlocks.
         let mut st = state();
         sync_schedule(&mut st, &[], "Comentários iniciais");
         assert!(set_active_event(
@@ -2658,15 +2674,59 @@ mod tests {
             now(),
             "sess6"
         ));
-        assert!(start_closing_comments(
+        assert!(!closing_comments_unlocked(&st));
+        assert!(!start_closing_comments(
             &mut st,
             now() + SignedDuration::from_secs(60),
             "sess7"
         ));
-        assert_eq!(
-            st["operation"]["timeline"]["activeItemId"],
-            "closing-comments"
-        );
+        // Final song completed / expected past closing / last-completed
+        // past the study: none of these unlock either.
+        let mut st = state();
+        sync_schedule(&mut st, &[], "Comentários iniciais");
+        st["operation"]["timeline"]["completedItemIds"] =
+            json!(["official-song:1:153", "closing-comments"]);
+        st["operation"]["timeline"]["lastCompletedItemId"] = json!("official-song:1:153");
+        st["operation"]["timeline"]["expectedItemId"] = json!("official-song:1:153");
+        assert!(!closing_comments_unlocked(&st));
+        assert!(!start_closing_comments(&mut st, now(), "sess8"));
+        // Study merely prepared/paused/waiting (not running): locked.
+        for phase in ["ready", "paused", "waiting"] {
+            let mut st = state();
+            sync_schedule(&mut st, &[], "Comentários iniciais");
+            assert!(set_active_event(
+                &mut st,
+                "p3",
+                Some(phase),
+                true,
+                now(),
+                "sess9"
+            ));
+            assert!(!closing_comments_unlocked(&st), "phase {phase}");
+            assert!(
+                !start_closing_comments(&mut st, now(), "sess10"),
+                "phase {phase}"
+            );
+        }
+        // Closing segment itself ready/paused without the study: the
+        // explicit click and the card timer both stay locked.
+        for phase in ["ready", "paused"] {
+            let mut st = state();
+            sync_schedule(&mut st, &[], "Comentários iniciais");
+            st["operation"]["timeline"]["activeItemId"] = json!("closing-comments");
+            st["operation"]["timeline"]["phase"] = json!(phase);
+            assert!(!closing_comments_unlocked(&st), "phase {phase}");
+            assert!(
+                !start_closing_comments(&mut st, now(), "sess11"),
+                "phase {phase}"
+            );
+            assert!(!start_for_timer(&mut st, now(), "sess12"), "phase {phase}");
+            // With the study completed the same ready segment starts.
+            st["operation"]["timeline"]["completedItemIds"] = json!(["p3"]);
+            assert!(closing_comments_unlocked(&st), "phase {phase}");
+            assert!(start_for_timer(&mut st, now(), "sess13"), "phase {phase}");
+            assert_eq!(st["operation"]["timeline"]["phase"], "running");
+        }
     }
 
     #[test]

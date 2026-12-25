@@ -1957,19 +1957,18 @@ function partPrimaryLabel() {
   if (partOnAir()) return "No ar — ocultar parte";
   return "Exibir parte";
 }
-// Same gate as panel/backend: closing comments unlock from the Bible
-// study itself (manual advance) or once the meeting moved past it.
+// Same gate as panel/backend: closing comments unlock only while the
+// Bible study segment (right before them) is running, or once it is
+// completed. Skipped study / prepared study / closing ready never do.
 function closingUnlockedRemote() {
   const tl = state?.operation?.timeline || {};
   if (tl.activeItemId === "closing-comments" && tl.phase === "running") return true;
   const items = timelineItemsRemote();
   const closingIdx = items.findIndex((i) => i.id === "closing-comments");
   if (closingIdx <= 0) return false;
-  const idxOf = (id) => items.findIndex((i) => i.id === id);
-  return (tl.completedItemIds || []).some((id) => idxOf(id) >= closingIdx - 1)
-    || [tl.lastCompletedItemId, tl.activeItemId].some((id) => idxOf(id) > closingIdx - 1)
-    || idxOf(tl.expectedItemId) > closingIdx
-    || idxOf(tl.activeItemId) === closingIdx - 1;
+  const predecessorId = items[closingIdx - 1].id;
+  return (tl.activeItemId === predecessorId && tl.phase === "running")
+    || (tl.completedItemIds || []).includes(predecessorId);
 }
 async function startCommentsRemote(kind, btn) {
   if (readonly) { toast("Somente leitura neste aparelho."); return; }
@@ -2455,7 +2454,7 @@ function renderTimeline() {
           part && ["Detalhes", () => openPartDetails(part)],
           item.kind === "song" && ["Ver cânticos", () => tabsCtl.show("media")],
           part && !readonly && ["Exibir parte no OBS", () => sendScene({ kind: "part", partId: part.id }, btn)],
-          item.id === "closing-comments" && !readonly &&
+          item.id === "closing-comments" && !readonly && closingUnlockedRemote() &&
             ["Iniciar comentários finais", () => startCommentsRemote("closing", btn)],
           item.id === "opening-comments" && !readonly &&
             ["Iniciar comentários iniciais", () => startCommentsRemote("opening", btn)],

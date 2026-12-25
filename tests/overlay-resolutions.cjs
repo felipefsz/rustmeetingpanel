@@ -43,6 +43,16 @@ const meeting = {
 };
 let revision = 0;
 let state;
+let activeMeeting = meeting;
+const weekendMeeting = {
+  year: 2026, week: 2, type: "weekend", dateRange: "5–11 de janeiro",
+  bibleReading: "“Os justos possuirão a terra e viverão nela para sempre, com paz abundante e alegria, porque Jeová ama a justiça e não abandonará os seus leais em nenhum momento da vida deles” — Salmo 37:28, 29",
+  publication: { title: "A Sentinela", period: "Novembro de 2026", coverPath: "/cover-test.svg" },
+  program: [
+    { id: "weekend-2026-2-talk", number: 1, title: "Discurso Público", detail: "", duration: "30 min", section: "Discurso Público", sectionKey: "neutral", imagePath: "" },
+    { id: "weekend-2026-2-study", number: 2, title: "Continue a confiar em Jeová em tempos difíceis", detail: "Objetivo do estudo", duration: "60 min", section: "Estudo de A Sentinela", sectionKey: "neutral", imagePath: "/part-test.svg", study: { book: "A Sentinela", chapter: "", subject: "", title: "Continue a confiar em Jeová em tempos difíceis", imagePath: "/part-test.svg" } }
+  ]
+};
 let outputResolution = "auto";
 let widthLayout = "content";
 let mediaTitle = "";
@@ -52,7 +62,7 @@ function setState(overlay, timer) {
     revision,
     overlay: { visible: true, mode: "cover", performanceMode: "low", selectedPartId: "p1", speakers, activeSpeakerIndices: [], ...overlay },
     settings: { sourceLanguage: "pt", outputResolution, lowerThirdTwoLayout: widthLayout },
-    meeting, timer: timer || { displayMode: "timer", remainingSeconds: 300 }, lastError: ""
+    meeting: activeMeeting, timer: timer || { displayMode: "timer", remainingSeconds: 300 }, lastError: ""
   };
 }
 const scenes = {
@@ -192,6 +202,7 @@ const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160
     const longTitle = "Como a confiança em Jeová ajuda a família a enfrentar tempos difíceis sem perder a alegria, a paz interior e a esperança nas promessas do Reino de Deus para o futuro";
     for (const [vname, width, height] of [["1080p", 1920, 1080], ["720p", 1280, 720], ["retrato", 1080, 1920], ["estreito", 800, 600]]) {
       const fonts = {};
+      const heights = {};
       for (const layout of ["content", "grid"]) {
         for (const [kind, text] of [["curto", "Imagem da semana"], ["longo", longTitle]]) {
           widthLayout = layout;
@@ -240,6 +251,7 @@ const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160
             assert.ok(m.lines >= 2, `${tag}: texto longo em ${m.lines} linhas (fonte ${m.titleFont}px, altura ${Math.round(m.cardH)}px)`);
           }
           fonts[`${layout}/${kind}`] = m.titleFont;
+          heights[`${layout}/${kind}`] = m.cardH;
           if (process.env.MEDIA_TITLE_SCREENSHOT_DIR) {
             await page.screenshot({ path: path.join(process.env.MEDIA_TITLE_SCREENSHOT_DIR, `media-title-${vname}-${layout}-${kind}.png`) });
           }
@@ -250,11 +262,192 @@ const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160
         assert.ok(fonts[`${layout}/longo`] >= fonts[`${layout}/curto`] * 0.55,
           `mediaTitle ${vname}/${layout}: fonte respeitada no texto longo (${fonts[`${layout}/curto`]} -> ${fonts[`${layout}/longo`]})`);
       }
+      assert.ok(Math.abs(heights["content/curto"] - heights["grid/curto"]) <= 2,
+        `mediaTitle ${vname}: altura padrão = grade cheia (${Math.round(heights["content/curto"])}px x ${Math.round(heights["grid/curto"])}px)`);
     }
     widthLayout = "content";
     mediaTitle = "";
+
+    // Frente B: altura padrão (content) = grade cheia nas lower
+    // thirds; entrada/saída na mesma velocidade rápida (340ms);
+    // capa da Sentinela encolhe só a citação, com paridade no
+    // preview; cena da parte do estudo mostra o ícone watchtower.
+    async function openOverlay(tag, viewport = { width: 1920, height: 1080 }) {
+      const page = await browser.newPage({ viewport });
+      page.on("pageerror", (e) => errors.push(`${tag}: ${e}`));
+      await page.route("**/api/**", async (route) => {
+        const url = new URL(route.request().url()).pathname;
+        const body = url === "/api/health" ? { ok: true, appName: "Meeting Panel", releaseVersion: "2.5.0" } : url === "/api/state" ? state : { ok: true, state };
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+      });
+      await page.goto(`${base}/overlay.html`, { waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(650);
+      return page;
+    }
+    const shortSpeakers = [
+      { name: "Maria Silva", description: "Dirigente" },
+      { name: "João Santos", description: "Ajudante" }
+    ];
+    for (const [count, withDesc] of [[1, true], [2, true], [1, false]]) {
+      const measured = {};
+      for (const layout of ["content", "grid"]) {
+        widthLayout = layout;
+        setState({ visible: false, mode: "cover", speakers: shortSpeakers.map((sp) => withDesc ? sp : { name: sp.name, description: "" }), activeSpeakerIndices: count === 1 ? [0] : [0, 1] });
+        const page = await openOverlay(`lt-height ${count}/${withDesc}/${layout}`);
+        measured[layout] = await page.evaluate(() => [...document.querySelectorAll(".speaker-card.is-visible")]
+          .map((card) => ({ w: card.getBoundingClientRect().width, h: card.getBoundingClientRect().height })));
+        if (count === 1 && withDesc && layout === "content") {
+          const totals = await page.evaluate(() => {
+            const total = (els) => Math.max(...els.flatMap((el) => el.getAnimations()
+              .map((a) => { const t = a.effect.getTiming(); return (t.delay || 0) + (t.duration || 0); })));
+            document.body.dataset.motion = "full"; // cena roda em performance low (motion off)
+            const card = document.querySelector(".speaker-card.is-visible");
+            const parts = [card, card.querySelector(".speaker-accent"), card.querySelector(".speaker-name"),
+              card.querySelector(".speaker-description"), card.querySelector(".speaker-rule")];
+            card.classList.remove("is-entering", "is-exiting"); void card.offsetWidth;
+            card.classList.add("is-entering");
+            const enter = total(parts);
+            card.classList.remove("is-entering"); void card.offsetWidth;
+            card.classList.add("is-exiting");
+            const exit = total(parts);
+            return { enter, exit };
+          });
+          assert.ok(Math.abs(totals.enter - 340) <= 1 && Math.abs(totals.exit - 340) <= 1,
+            `lower third entrada/saída mesma velocidade rápida 340ms (entrou ${totals.enter}ms, saiu ${totals.exit}ms)`);
+        }
+        await page.close();
+      }
+      assert.equal(measured.content.length, count, `lt ${count}: cards content`);
+      measured.content.forEach((card, index) => {
+        assert.ok(Math.abs(card.h - measured.grid[index].h) <= 2,
+          `lower third ${count} desc=${withDesc}: altura padrão ${Math.round(card.h)}px = grade cheia ${Math.round(measured.grid[index].h)}px`);
+      });
+      if (count === 1) assert.ok(measured.grid[0].w > measured.content[0].w + 100,
+        `lower third 1: grade cheia só muda a largura (${Math.round(measured.content[0].w)}px -> ${Math.round(measured.grid[0].w)}px)`);
+    }
+    widthLayout = "content";
+
+    // Título de mídia (fallback CSS): entrada = saída = 340ms.
+    mediaTitle = "Imagem da semana";
+    scenes.mediaTitle();
+    {
+      const page = await openOverlay("media-title-motion");
+      const totals = await page.evaluate(() => {
+        const total = (els) => Math.max(...els.flatMap((el) => el.getAnimations()
+          .map((a) => { const t = a.effect.getTiming(); return (t.delay || 0) + (t.duration || 0); })));
+        const card = document.querySelector("#mediaTitleLowerThird");
+        window.PanelMotion?.cancel(card);
+        document.body.dataset.motion = "full";
+        document.body.dataset.motionEngine = "css";
+        card.hidden = true; void card.offsetWidth; card.hidden = false;
+        const parts = [card, card.querySelector(".media-title-accent"), card.querySelector(".media-title-label"),
+          card.querySelector(".media-title-copy h2"), card.querySelector(".media-title-rule")];
+        const enter = total(parts);
+        card.classList.add("is-exiting");
+        const exit = total(parts);
+        return { enter, exit };
+      });
+      assert.ok(Math.abs(totals.enter - 340) <= 1 && Math.abs(totals.exit - 340) <= 1,
+        `título entrada/saída mesma velocidade rápida 340ms (entrou ${totals.enter}ms, saiu ${totals.exit}ms)`);
+      await page.close();
+    }
+    mediaTitle = "";
+
+    // Capa da Sentinela: fit só na citação + paridade do preview.
+    activeMeeting = weekendMeeting;
+    scenes.cover();
+    {
+      const page = await openOverlay("weekend-cover");
+      const cover = await page.evaluate((meetingArg) => {
+        const font = (sel) => Number.parseFloat(getComputedStyle(document.querySelector(sel)).fontSize);
+        const copy = document.querySelector(".cover-copy");
+        const overlayFonts = {
+          label: font("[data-cover-label]"), date: font("[data-cover-date]"),
+          scripture: font("[data-cover-scripture]"), publication: font("[data-cover-publication]"),
+          clipped: copy.scrollHeight > copy.clientHeight + 2,
+          coverType: document.querySelector("#coverScene").dataset.coverType
+        };
+        // Preview do painel: mesmo renderer, canvas 16:9 pequeno.
+        const preview = document.createElement("div");
+        preview.className = "meeting-cover-preview";
+        preview.style.cssText = "position:fixed;left:0;top:0;width:430px;visibility:hidden";
+        preview.style.setProperty("--cover-type-scale", "0.94");
+        preview.innerHTML = `<div class="cover-output-frame" data-cover-frame><div class="cover-layout">
+          <div class="cover-copy"><p class="cover-label" data-cover-label></p><h1 data-cover-date></h1>
+          <div class="cover-reading"><p data-cover-reading-label></p><strong data-cover-scripture></strong></div>
+          <div class="cover-rule"></div><p class="cover-publication" data-cover-publication></p></div>
+          <figure class="cover-art-wrap"><img data-cover-image alt=""></figure></div></div>`;
+        document.body.append(preview);
+        window.MeetingCoverRenderer.render(preview, meetingArg, {
+          weekendLabel: "Reunião do fim de semana", studyText: "Texto de estudo", watchtowerStudy: "ESTUDO DE A SENTINELA"
+        });
+        const pfont = (sel) => Number.parseFloat(getComputedStyle(preview.querySelector(sel)).fontSize);
+        const pcopy = preview.querySelector(".cover-copy");
+        const previewFonts = {
+          label: pfont("[data-cover-label]"), date: pfont("[data-cover-date]"),
+          scripture: pfont("[data-cover-scripture]"), publication: pfont("[data-cover-publication]"),
+          clipped: pcopy.scrollHeight > pcopy.clientHeight + 2
+        };
+        preview.remove();
+        return { overlayFonts, previewFonts };
+      }, weekendMeeting);
+      const base94 = { label: 38 * 0.94, date: 100 * 0.94, publication: 36 * 0.94 };
+      assert.equal(cover.overlayFonts.coverType, "weekend", "capa Sentinela marcada weekend");
+      for (const key of ["label", "date", "publication"]) {
+        assert.ok(Math.abs(cover.overlayFonts[key] - base94[key]) <= 1,
+          `capa Sentinela: ${key} não encolhe (${cover.overlayFonts[key]}px ≈ ${base94[key].toFixed(1)}px)`);
+      }
+      assert.ok(cover.overlayFonts.scripture < 72 * 0.94 - 2 && cover.overlayFonts.scripture >= 22 * 0.94 - 1,
+        `capa Sentinela: só a citação encolhe (${cover.overlayFonts.scripture}px)`);
+      assert.equal(cover.overlayFonts.clipped, false, "capa Sentinela sem corte");
+      assert.equal(cover.previewFonts.clipped, false, "preview da capa Sentinela sem corte");
+      for (const key of ["label", "date", "scripture", "publication"]) {
+        assert.ok(Math.abs(cover.previewFonts[key] - cover.overlayFonts[key]) <= 1,
+          `preview paridade ${key}: ${cover.previewFonts[key]}px = overlay ${cover.overlayFonts[key]}px`);
+      }
+      await page.close();
+    }
+
+    // Capa portrait estreita: escala portrait (largura/1080) vence e
+    // render/ResizeObserver do renderer não voltam p/ a escala cheia.
+    {
+      const page = await openOverlay("weekend-cover-portrait", { width: 720, height: 1280 });
+      await page.waitForTimeout(400);
+      const fonts = await page.evaluate(() => {
+        const font = (sel) => Number.parseFloat(getComputedStyle(document.querySelector(sel)).fontSize);
+        return { label: font("[data-cover-label]"), date: font("[data-cover-date]") };
+      });
+      const portraitScale = 0.94 * (720 / 1080);
+      assert.ok(Math.abs(fonts.date - 100 * portraitScale) <= 1,
+        `capa portrait: data na escala portrait (${fonts.date}px ≈ ${(100 * portraitScale).toFixed(1)}px, não ${(100 * 0.94).toFixed(1)}px)`);
+      assert.ok(Math.abs(fonts.label - 38 * portraitScale) <= 1,
+        `capa portrait: rótulo na escala portrait (${fonts.label}px)`);
+      await page.close();
+    }
+
+    // Cena mostrar parte: estudo da Sentinela com ícone watchtower;
+    // discurso segue neutro.
+    for (const [partId, expected] of [["weekend-2026-2-study", "watchtower"], ["weekend-2026-2-talk", "neutral"]]) {
+      setState({ mode: "part", selectedPartId: partId });
+      const page = await openOverlay(`part-icon ${partId}`);
+      const icon = await page.evaluate(() => {
+        const el = document.querySelector("#sectionIcon");
+        const glyph = getComputedStyle(el.querySelector(".official-icon-glyph"), "::before").content;
+        return {
+          section: el.dataset.section,
+          glyphCode: glyph && glyph.length >= 2 ? glyph.codePointAt(1) : 0,
+          fallbackSvg: Boolean(el.querySelector(".icon-fallback svg"))
+        };
+      });
+      assert.equal(icon.section, expected, `ícone da parte ${partId}: ${icon.section}`);
+      assert.equal(icon.glyphCode, expected === "watchtower" ? 0xe890 : 0xe658,
+        `glifo ${expected} U+${icon.glyphCode.toString(16).toUpperCase()}`);
+      assert.equal(icon.fallbackSvg, true, `fallback desenhado ${expected} presente`);
+      await page.close();
+    }
+    activeMeeting = meeting;
     assert.deepEqual(errors, [], `no page errors (${errors.join("; ")})`);
-    console.log("Overlay resolution checks passed (720p, 1080p, 4K, ultrawide, portrait × cover/part/QR/clock/4 speakers/media title + title full-length-to-right-margin/height-capped/content/grid).");
+    console.log("Overlay resolution checks passed (720p, 1080p, 4K, ultrawide, portrait × cover/part/QR/clock/4 speakers/media title + title full-length/height-capped + altura padrão=grade cheia LT/título + entrada/saída 340ms + capa Sentinela fit só citação/preview paridade + ícone watchtower).");
   } finally {
     await browser.close();
     server.close();

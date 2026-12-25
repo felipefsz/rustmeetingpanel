@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -69,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.PacingKind
 import com.example.core.RemoteState
+import com.example.core.closingCommentsUnlocked
 import com.example.core.displaySongs
 import com.example.core.RemoteTimelineSegment
 import com.example.core.pacingInfo
@@ -272,6 +274,8 @@ internal fun TimelineTab(
     val expected = seg.id == preselectedId && !active
     val counting = active && (tl.phase == "running" || tl.phase == "media")
     val done = seg.id in tl.completedItemIds
+    // Finais travados até o estudo contar/concluir (gate do servidor).
+    val closingLocked = seg.id == "closing-comments" && !closingCommentsUnlocked(tl)
     val bg by
       animateColorAsState(
         when {
@@ -295,6 +299,7 @@ internal fun TimelineTab(
         active && tl.phase == "paused" -> context.str(R.string.timeline_paused)
         active -> context.str(R.string.timeline_prepared)
         done -> context.str(R.string.a11y_state_done)
+        closingLocked -> context.str(R.string.closing_locked)
         expected -> context.str(R.string.a11y_state_selected)
         else -> null
       }
@@ -319,9 +324,12 @@ internal fun TimelineTab(
             onClickLabel = context.str(R.string.timeline_select_cd),
             onLongClickLabel =
               context.str(
-                if (seg.kind == "opening" || seg.kind == "closing")
-                  R.string.timeline_start_timer_cd
-                else R.string.timeline_air_cd
+                when {
+                  closingLocked -> R.string.common_details
+                  seg.kind == "opening" || seg.kind == "closing" ->
+                    R.string.timeline_start_timer_cd
+                  else -> R.string.timeline_air_cd
+                }
               ),
             onClick = {
               // Toque só seleciona (painel/remote): nunca põe no ar nem
@@ -373,6 +381,7 @@ internal fun TimelineTab(
           Text(
             listOfNotNull(
               if (seg.durationKnown) fmt(seg.durationSeconds) else null,
+              if (closingLocked) context.str(R.string.guided_after_bible_study) else null,
               when {
                 counting -> context.str(R.string.timeline_counting)
                 active && tl.phase == "paused" -> context.str(R.string.timeline_paused)
@@ -400,7 +409,14 @@ internal fun TimelineTab(
             )
           }
         }
-        if (active) {
+        if (closingLocked) {
+          Icon(
+            Icons.Rounded.Lock,
+            contentDescription = null,
+            tint = subFg,
+            modifier = Modifier.padding(end = 16.dp).size(20.dp),
+          )
+        } else if (active) {
           Icon(
             Icons.Rounded.Check,
             contentDescription = a11yState,
@@ -474,8 +490,15 @@ internal fun TimelineTab(
           )
         )
       },
-      text = { Text(seg.title.ifBlank { seg.id }) },
+      text = {
+        Text(
+          if (seg.id == "closing-comments" && !closingCommentsUnlocked(s.timeline))
+            seg.title.ifBlank { seg.id } + "\n\n" + context.str(R.string.closing_locked)
+          else seg.title.ifBlank { seg.id }
+        )
+      },
       confirmButton = {
+        if (seg.id != "closing-comments" || closingCommentsUnlocked(s.timeline))
         TextButton(
           onClick = {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)

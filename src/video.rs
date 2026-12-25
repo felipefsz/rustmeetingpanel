@@ -213,6 +213,36 @@ fn apply_playback_error(video: &mut Value) -> bool {
     true
 }
 
+/// Seek command (Frente A): the target is NOT playing yet — the
+/// owner element still has to seek/buffer, so status drops to
+/// "loading" (anchor frozen at the target, followers held) until
+/// the owner's seeked/playing report confirms. Keeping "playing"
+/// extrapolated the anchor ahead of the real element and the
+/// seeked telemetry then pulled panel/app sliders backwards.
+/// Paused seek stays "paused" at the exact target.
+fn apply_seek(video: &mut Value, position: f64, now_ms: i64) {
+    let mut position = position.max(0.0);
+    let duration = number(&video["duration"]);
+    if duration > 0.0 {
+        position = position.min(duration);
+    }
+    video["currentTime"] = json!(position);
+    video["seekPosition"] = json!(position);
+    // Anchor the target at now (bloco 16): with the old
+    // telemetryAt, clients interpolated target + up to 6 s of
+    // sample age and the preview/HUD jumped ahead of the seek
+    // until the next sync.
+    video["telemetryAt"] = json!(now_ms);
+    video["seekRevision"] = json!(video["seekRevision"].as_i64().unwrap_or(0) + 1);
+    let status = if video["playing"] == true || video["desiredPlaying"] == true {
+        "loading"
+    } else {
+        "paused"
+    };
+    video["status"] = json!(status);
+    video["observedStatus"] = json!(status);
+}
+
 pub async fn video(
     State(app): State<Arc<AppState>>,
     headers: axum::http::HeaderMap,
@@ -736,6 +766,7 @@ pub async fn video(
                             v["playing"] = json!(true);
                             v["desiredPlaying"] = json!(true);
                             v["status"] = json!("loading");
+                            v["observedStatus"] = json!("loading");
                             v["error"] = json!("");
                             v["errorCode"] = json!("");
                         }
@@ -750,20 +781,7 @@ pub async fn video(
                             v["volume"] = json!(number(&body["volume"]).clamp(0.0, 100.0));
                         }
                         "seek" => {
-                            let mut position = number(&body["position"]).max(0.0);
-                            let duration = number(&v["duration"]);
-                            if duration > 0.0 {
-                                position = position.min(duration);
-                            }
-                            v["currentTime"] = json!(position);
-                            v["seekPosition"] = json!(position);
-                            // Anchor the target at now (bloco 16):
-                            // with the old telemetryAt, clients
-                            // interpolated target + up to 6 s of
-                            // sample age and the preview/HUD jumped
-                            // ahead of the seek until the next sync.
-                            v["telemetryAt"] = json!(crate::clock::now_ms());
-                            v["seekRevision"] = json!(v["seekRevision"].as_i64().unwrap_or(0) + 1);
+                            apply_seek(v, number(&body["position"]), crate::clock::now_ms());
                         }
                         _ => {}
                     }
@@ -962,6 +980,34 @@ mod tests {
         assert!(!telemetry_is_owner("panel", "ov-abc", "ov-abc", false, 0));
         assert!(!telemetry_is_owner("overlay", "ov-abc", "ov-abc", false, 0));
         assert!(!telemetry_is_owner("", "panel-abc", "panel-abc", true, 1));
+    }
+
+    #[test]
+    fn seek_marks_loading_until_owner_confirms() {
+        // Playing seek: anchor frozen at target (status loading),
+        // never extrapolated ahead of the seeking owner element.
+        let mut video = json!({"playing": true, "desiredPlaying": true,
+            "status": "playing", "observedStatus": "playing",
+            "currentTime": 45.0, "duration": 190, "seekRevision": 2,
+            "telemetryAt": 900_000});
+        apply_seek(&mut video, 60.0, 1_000_000);
+        assert_eq!(video["currentTime"], 60.0);
+        assert_eq!(video["seekPosition"], 60.0);
+        assert_eq!(video["seekRevision"], 3);
+        assert_eq!(video["status"], "loading");
+        assert_eq!(video["observedStatus"], "loading");
+        assert_eq!(
+            crate::timeline::anchored_video_position(&video, 1_005_000),
+            60.0,
+            "loading anchor must not run ahead of the owner"
+        );
+        // Paused seek: exact target, stays paused. Clamp to duration.
+        let mut paused = json!({"playing": false, "desiredPlaying": false,
+            "status": "paused", "duration": 90, "seekRevision": 0});
+        apply_seek(&mut paused, 120.0, 1_000_000);
+        assert_eq!(paused["currentTime"], 90.0);
+        assert_eq!(paused["status"], "paused");
+        assert_eq!(paused["observedStatus"], "paused");
     }
 
     #[test]

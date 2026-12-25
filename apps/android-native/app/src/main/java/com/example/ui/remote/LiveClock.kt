@@ -71,11 +71,26 @@ class LiveClock {
     positionSeconds: Double,
     playing: Boolean,
     nowMs: Long = System.currentTimeMillis(),
+    monotonicMs: Long = runCatching { SystemClock.elapsedRealtime() }.getOrDefault(0L),
   ) {
     pendingSeekSession = sessionId
     pendingSeekPositionSeconds = positionSeconds
     pendingSeekAtMs = nowMs
     pendingSeekPlaying = playing
+    // Âncora otimista: pousa JÁ no alvo, congelada (dono ainda
+    // buscando; servidor confirma em "loading" no mesmo alvo e só
+    // anda no report "playing" do dono). Sem isto a âncora seguia
+    // na posição velha e o player perseguia o lugar errado até a
+    // confirmação; extrapolar adiantava e voltava no pouso.
+    if (sessionId.isNotEmpty()) {
+      mediaAnchor.reconcile(
+        newKey = sessionId,
+        serverValueMs = (positionSeconds * 1000.0).toLong().coerceAtLeast(0L),
+        isRunning = false,
+        nowMs = monotonicMs,
+        exactWhenStopped = true,
+      )
+    }
   }
 
   private fun clearPendingSeek() {
@@ -248,6 +263,17 @@ class LiveClock {
     if (pendingSeekPositionSeconds != null && v.playing != pendingSeekPlaying) {
       clearPendingSeek()
     }
+    // Seek otimista ainda não confirmado: snapshot/telemetria com a
+    // posição PRÉ-seek não pode reancorar p/ trás (a âncora já está
+    // no alvo). Expira em 3 s (comando falhou: servidor volta a
+    // mandar); seekRevision nova limpa acima e confirma de verdade.
+    if (pendingSeekPositionSeconds != null && pendingSeekSession == v.sessionId) {
+      if (System.currentTimeMillis() - pendingSeekAtMs > 3_000L) {
+        clearPendingSeek()
+      } else {
+        return
+      }
+    }
     // Só extrapola com reprodução confirmada (playing + status
     // "playing"), igual ao painel: no comando o servidor já marca
     // playing com status "loading" e extrapolar daí adiantava a
@@ -276,6 +302,9 @@ class LiveClock {
       // seek sobe seekRevision/telemetryAt e reancora de verdade.
       sampleKey =
         if (v.telemetryAtMs > 0L) "${v.telemetryAtMs}|${v.seekRevision}" else "",
+      // Pause/loading: posição do servidor é exata (ms), sem
+      // congelar no previsto local.
+      exactWhenStopped = true,
     )
   }
 

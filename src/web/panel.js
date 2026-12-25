@@ -3672,26 +3672,21 @@ function autoSelectNextAfterPartHidden(partId) {
     else preselectTimelineItem(next.id);
 }
 
-// Closing comments unlock only after the Bible study segment (the one
-// right before them) — exact mirror of the backend gate
-// (timeline::start_closing_comments): study completed, OR the meeting
-// already moved past it (study skipped: a later segment completed, or
-// last-completed/active past the study, or expected past closing).
-// Expected = closing while the study still runs does NOT unlock.
+// Closing comments unlock only while the Bible study segment (the one
+// right before them) is running, or once it is completed — exact
+// mirror of the backend gate (timeline::closing_comments_unlocked).
+// A skipped study (final song active/completed, expected past
+// closing), the study merely prepared/paused, or the closing segment
+// itself sitting ready/paused never unlock.
 function closingCommentsUnlocked() {
     const timeline = state?.operation?.timeline || {};
     if (timeline.activeItemId === "closing-comments" && timeline.phase === "running") return true;
     const items = timelineItems();
     const closingIndex = items.findIndex((item) => item.id === "closing-comments");
     if (closingIndex <= 0) return false;
-    const predecessorIndex = closingIndex - 1;
-    const indexOf = (id) => items.findIndex((item) => item.id === id);
-    return (timeline.completedItemIds || []).some((id) => indexOf(id) >= predecessorIndex)
-        || [timeline.lastCompletedItemId, timeline.activeItemId]
-            .some((id) => indexOf(id) > predecessorIndex)
-        || indexOf(timeline.expectedItemId) > closingIndex
-        // Manual advance from the study itself (before its clock ends).
-        || indexOf(timeline.activeItemId) === predecessorIndex;
+    const predecessorId = items[closingIndex - 1].id;
+    return (timeline.activeItemId === predecessorId && timeline.phase === "running")
+        || (timeline.completedItemIds || []).includes(predecessorId);
 }
 
 // Armed automation (pending cover / pending prepare) is visible and
@@ -4533,7 +4528,7 @@ async function startClosingComments() {
         notifyKey("timelineClosingComplete", "Reunião concluída; reinicie a linha do tempo para usar os comentários finais.", "error");
         return;
     }
-    if (activeId !== "closing-comments" && !closingCommentsUnlocked()) {
+    if (!closingCommentsUnlocked()) {
         notifyKey("timelineClosingLocked", "Comentários finais só depois do estudo bíblico.", "error");
         return;
     }
@@ -4650,7 +4645,7 @@ function nextTimelineStep() {
         return { label: uiText("timelineStartOpeningComments", "Iniciar comentários iniciais"),
             advance: true, run: startOpeningComments };
     }
-    if (activeId === "closing-comments" && phase !== "running") {
+    if (activeId === "closing-comments" && phase !== "running" && closingCommentsUnlocked()) {
         return { label: uiText("timelineStartClosingComments", "Iniciar comentários finais"),
             advance: true, run: startClosingComments };
     }
@@ -9667,11 +9662,16 @@ function syncPanelPreview() {
             try { panelVideo.currentTime = Math.min(target, limit); } catch (_) {}
             panelVideo.playbackRate = 1;
         } else {
+            // Seek já pousado (drift <= 0,05): conta como aplicado,
+            // senão seekChanged ficava eterno e a telemetria do
+            // dono (media-panel) nunca liberava o report do seek.
+            if (seekChanged) panelAppliedSeekRevision = videoState.seekRevision || 0;
             // Rate nudging is for the muted follower only; the audible
             // owner is the clock and always plays at 1x.
             panelVideo.playbackRate = ownsAudio
                 ? 1 : previewSyncRate(drift, Boolean(videoState.playing));
         }
+        panelVideo.dataset.seekRevision = String(panelAppliedSeekRevision);
         if (videoState.playing && !heldForOwner) {
             const promise = panelVideo.play();
             if (promise?.catch) promise.catch(() => schedulePanelVideoRetry());
