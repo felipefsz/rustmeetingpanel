@@ -94,7 +94,8 @@ porte) · `docs/PLAYLIST-FIXTURES.md` (fixtures .jwlplaylist) ·
 `docs/CLAUDE-REVIEW-ANALYSIS.md` (veredito item a item da revisão externa
 00–10 de 2026-12-19: válidas/já existe/adiadas 2.8/3.0) ·
 `docs/PLANO-B.md` (falhas ao vivo: overlay, suspensão, isolamento de rede, backup) ·
-`docs/RELEASE-CHECKLIST.md` (checklist de publicação, regra dos .md).
+`docs/RELEASE-CHECKLIST.md` (checklist de publicação, regra dos .md) ·
+`docs/ANDROID-COMPOSE-CLI.md` (Android CLI/Compose atuais e prioridade).
 
 Outros: `legacy/ps1/README.md` (legado v1.1.0, sem manutenção) ·
 `packages/releases/README.md` (assets de release) · `tests/README.md`

@@ -206,11 +206,11 @@ internal fun PartsTab(
       ),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      item(key = "parts_search") { searchField() }
+      item(key = "parts_search", contentType = "search") { searchField() }
       program.groupBy { it.section.ifBlank { context.str(R.string.parts_program_fallback) } }
         .forEach { (section, parts) ->
-          item { SectionTitle(section) }
-          items(parts, key = { it.id }) { part ->
+          item(key = "section:$section", contentType = "section") { SectionTitle(section) }
+          items(parts, key = { it.id }, contentType = { "part" }) { part ->
             val isSelected = part.id == s.overlay.selectedPartId
             val isActive = partOnAir && part.id == s.overlay.activePartId
             val cardBg =

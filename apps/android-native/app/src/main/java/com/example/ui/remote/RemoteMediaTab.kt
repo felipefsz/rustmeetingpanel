@@ -449,7 +449,7 @@ internal fun MediaTab(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      items(items, key = { it.key }) { item ->
+      items(items, key = { it.key }, contentType = { "media" }) { item ->
         mediaItemCard(item, Modifier.fillMaxWidth())
       }
     }
@@ -1116,6 +1116,7 @@ internal fun MediaTab(
         itemsIndexed(
           songs,
           key = { idx, song -> "song:$idx:${song.id}:${song.number}:${song.occurrence}" },
+          contentType = { _, _ -> "song" },
         ) { _, song -> songCard(song) }
       }
       mediaActionsHeader()
@@ -1158,15 +1159,16 @@ internal fun MediaTab(
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        item(key = "media_search_head") { searchAndHeaderBlock() }
-        item(key = "media_songs_title") { SectionTitle(context.str(R.string.media_songs)) }
+        item(key = "media_search_head", contentType = "search") { searchAndHeaderBlock() }
+        item(key = "media_songs_title", contentType = "section") { SectionTitle(context.str(R.string.media_songs)) }
         itemsIndexed(
           songs,
           key = { idx, song -> "song:$idx:${song.id}:${song.number}:${song.occurrence}" },
+          contentType = { _, _ -> "song" },
         ) { _, song -> songCard(song) }
-        item(key = "media_actions_head") { mediaActionsHeader() }
+        item(key = "media_actions_head", contentType = "actions") { mediaActionsHeader() }
         if (allItems.isEmpty()) {
-          item(key = "media_empty_state") {
+          item(key = "media_empty_state", contentType = "empty") {
             EmptyStateCard(
               icon = Icons.Rounded.Image,
               title = context.str(R.string.empty_media_title),
@@ -1178,9 +1180,9 @@ internal fun MediaTab(
           }
         } else {
           if (selected != null || anyOnAir) {
-            item(key = "media_detail_body") { mediaDetailBody() }
+            item(key = "media_detail_body", contentType = "detail") { mediaDetailBody() }
           }
-          items(rows, key = { row -> "row:" + row.joinToString("|") { it.key } }) { pair ->
+          items(rows, key = { row -> "row:" + row.joinToString("|") { it.key } }, contentType = { "media_row" }) { pair ->
             Row(
               Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),

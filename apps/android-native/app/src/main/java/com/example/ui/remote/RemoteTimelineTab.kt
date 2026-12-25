@@ -436,7 +436,7 @@ internal fun TimelineTab(
         contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        items(tl.schedule, key = { it.id }) { seg -> segmentCard(seg) }
+        items(tl.schedule, key = { it.id }, contentType = { "segment" }) { seg -> segmentCard(seg) }
       }
       Column(
         Modifier.width(340.dp).fillMaxHeight()
@@ -459,7 +459,7 @@ internal fun TimelineTab(
           summaryBlock()
         }
       }
-      items(tl.schedule, key = { it.id }) { seg -> segmentCard(seg) }
+      items(tl.schedule, key = { it.id }, contentType = { "segment" }) { seg -> segmentCard(seg) }
     }
   }
   confirm?.let { seg ->

@@ -541,7 +541,7 @@ fun OpeningSongSheet(
         Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 380.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        item(key = "header_note") {
+        item(key = "header_note", contentType = "header") {
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
               context.str(R.string.song_opening_body),
@@ -572,7 +572,7 @@ fun OpeningSongSheet(
           }
         }
         if (filtered.isEmpty()) {
-          item(key = "empty") {
+          item(key = "empty", contentType = "empty") {
             Text(
               when (status) {
                 "loading" -> context.str(R.string.song_loading)
@@ -584,7 +584,7 @@ fun OpeningSongSheet(
             )
           }
         }
-        items(filtered, key = { it.number }) { song ->
+        items(filtered, key = { it.number }, contentType = { "song" }) { song ->
           val isSel = song.number == selected
           val isCurrent = song.number == (current?.number ?: -1)
           val songBg = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
@@ -1259,7 +1259,7 @@ fun MediaOverviewSheet(
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         if (filtered.isEmpty()) {
-          item {
+          item(key = "media_empty", contentType = "empty") {
             Text(
               context.str(R.string.media_none_found),
               color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1271,7 +1271,7 @@ fun MediaOverviewSheet(
           val group = mediaGroupOf(item, context.str(R.string.shell_segment_media))
           if (group != lastGroup) {
             lastGroup = group
-            item(key = "group:$group") {
+            item(key = "group:$group", contentType = "section") {
               Text(
                 group.uppercase(),
                 style = MaterialTheme.typography.labelMedium,
@@ -1281,7 +1281,7 @@ fun MediaOverviewSheet(
               )
             }
           }
-          item(key = item.key) {
+          item(key = item.key, contentType = "media") {
             val onAir = isOnAir(item)
             val isSel = item.key == selected?.key
             val rowBg =

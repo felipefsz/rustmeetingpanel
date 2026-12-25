@@ -6,8 +6,8 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Safe zone One UI: arte maior, centrada (54,54), sem encostar na máscara. -->
-    <group android:scaleX="1.16" android:scaleY="1.16" android:pivotX="54" android:pivotY="54">
+    <!-- Safe zone: janela visível 72dp (18..90) de 108; arte 66x58dp a 0.80 = 52,8x46,4dp; canto a 35,2dp do centro < raio 36 da máscara redonda, sem corte no círculo. -->
+    <group android:scaleX="0.80" android:scaleY="0.80" android:pivotX="54" android:pivotY="54">
     <!-- Tela paper (#F6F5F2) -->
     <path
         android:fillColor="#F6F5F2"

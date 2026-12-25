@@ -4,6 +4,14 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 26: ícone do APK sem corte na máscara (arte adaptive de
+  1,16× estourava a janela visível de 72dp/safe zone de 66dp;
+  agora 0,80× = 52,8dp, canto dentro do raio da máscara
+  redonda, foreground e monochrome);
+  listas lazy com `contentType` (reuso de slots, dica atual de
+  performance do Compose) e preview só-debug do ícone p/
+  renderizar com a Android CLI (`android preview`) sem emulador.
+
 - Bloco 25: seek ±10/15 s e slider sem dessincronizar (painel,
   overlay e app partem da posição viva/seek pendente extrapolado,
   nunca da amostra velha do heartbeat — o 2º toque rápido repetia
