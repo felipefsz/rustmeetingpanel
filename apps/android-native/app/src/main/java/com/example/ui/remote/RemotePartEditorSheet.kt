@@ -68,6 +68,7 @@ import com.example.ui.theme.LowerThirdInk
 import com.example.ui.theme.LowerThirdSubInk
 import com.example.ui.theme.MediaStageBg
 import com.example.ui.theme.OnOverlayLight
+import com.example.ui.theme.PanelControl
 import com.example.ui.theme.PanelRadius
 import com.example.ui.theme.TealAccentDark
 import com.example.ui.userMessage
@@ -589,7 +590,7 @@ internal fun PartEditorSheet(
         },
         enabled = canOperate && !busy,
         shape = RoundedCornerShape(PanelRadius.button),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("part_editor_save_button"),
+        modifier = Modifier.fillMaxWidth().heightIn(min = PanelControl.fieldBoxHeight).testTag("part_editor_save_button"),
       ) {
         Text(stringResource(R.string.part_save), fontWeight = FontWeight.Bold)
       }
@@ -600,7 +601,7 @@ internal fun PartEditorSheet(
           enabled = !busy,
           shape = RoundedCornerShape(PanelRadius.button),
           colors = ButtonDefaults.outlinedButtonColors(contentColor = ext.wine),
-          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("part_editor_delete_button"),
+          modifier = Modifier.fillMaxWidth().heightIn(min = PanelControl.fieldBoxHeight).testTag("part_editor_delete_button"),
         ) { Text(stringResource(R.string.common_delete)) }
       }
     }

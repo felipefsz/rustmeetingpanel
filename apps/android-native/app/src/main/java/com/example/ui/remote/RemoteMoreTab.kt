@@ -1,41 +1,45 @@
 package com.example.ui.remote
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -47,9 +51,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -63,12 +65,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,16 +97,14 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /**
- * Aba Mais UNIFICADA (corrige duplicação entre MoreTab e MoreScreen):
- * - Reunião (semana/data + cântico de abertura no fim de semana).
- * - Sessão atual (PC, reunião, papel, perfil).
- * - Prontidão (título corrigido: more_preflight_section em vez de phase_idle!) +
- *   checklist pré-reunião acessível com ícones+rótulos (não só bolinha colorida).
- * - Aparência & Aparelho: Tema (Sistema/Claro/Escuro), Idioma (PT/EN/Sistema),
- *   Notificação do timer (switch mesclado), Reduzir transparência (switch mesclado).
- * - Congregação (troca segura com confirmação quando há item no ar).
- * - LowerCard conectado com onNotice.
- * - Escanear outro QR / Trocar de PC.
+ * Aba Mais — redesign bloco 29 (organização de app grande de configurações):
+ * 1. Hero da sessão (PC + reunião + papel/perfil em pílulas), sem lista solta.
+ * 2. Configurações como linha de navegação destacada (chip de ícone + chevron).
+ * 3. Reunião agrupada num card só: semana/data + tipo (+ cântico inicial).
+ * 4. Grade 2×2 de atalhos com chip tingido e estado: Lower, QR, Checklist, Ajuda.
+ * 5. Congregação: avatar com inicial, ativa destacada, "Trocar" em pílula.
+ * 6. Ações de PC agrupadas num card (ler QR / trocar de PC).
+ * Funções, rotas e testTags idênticos aos de antes; paleta intocada.
  */
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -131,246 +133,281 @@ internal fun MoreTab(
   LazyColumn(
     Modifier.fillMaxSize().padding(horizontal = 16.dp),
     contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    item(key = "k1", contentType = "k1") {
-      OutlinedButton(
-        onClick = onOpenSettings,
-        shape = RoundedCornerShape(PanelRadius.button),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("more_open_settings_button"),
-      ) {
-        Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(context.str(R.string.more_open_settings))
+    // 1) Hero da sessão -----------------------------------------------------
+    item(key = "hero", contentType = "hero") {
+      MoreGroupCard(accent = ext.tealAccent) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+          ) {
+            MoreIconChip(Icons.Rounded.Computer, ext.tealAccent, size = 52.dp, iconSize = 27.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text(
+                context.str(R.string.more_session_section).uppercase(),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp,
+                color = ext.tealAccent,
+              )
+              Text(
+                host.ifBlank { "—" },
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              s.meeting?.label?.takeIf { it.isNotBlank() }?.let { label ->
+                Text(
+                  label,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+          }
+          @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+          androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            MorePill(
+              icon = if (canOperate) Icons.Rounded.CheckCircle else Icons.Rounded.Person,
+              text =
+                when {
+                  canOperate -> context.str(R.string.seal_operate)
+                  session != null -> context.str(R.string.seal_view_only)
+                  else -> "—"
+                },
+              tint = if (canOperate) ext.tealAccent else ext.ministry,
+            )
+            s.activeProfile?.name?.takeIf { it.isNotBlank() }?.let { profile ->
+              MorePill(icon = Icons.Rounded.Groups, text = profile, tint = ext.wine)
+            }
+          }
+        }
       }
     }
 
-    item(key = "k2", contentType = "k2") { SectionTitle(context.str(R.string.more_meeting_section)) }
-    item(key = "k3", contentType = "k3") {
-      OutlinedButton(
-        onClick = onOpenWeek,
-        shape = RoundedCornerShape(PanelRadius.button),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("more_week_button"),
-      ) { Text(context.str(R.string.more_choose_week_date)) }
+    // 2) Configurações (linha destacada) ------------------------------------
+    item(key = "settings", contentType = "settings") {
+      MoreGroupCard(accent = null) {
+        MoreNavRow(
+          icon = Icons.Rounded.Settings,
+          tint = ext.tealAccent,
+          title = context.str(R.string.more_open_settings),
+          subtitle = context.str(R.string.more_appearance_section),
+          testTag = "more_open_settings_button",
+          onClick = onOpenSettings,
+        )
+      }
     }
-    item(key = "k4", contentType = "k4") {
+
+    // 3) Reunião ------------------------------------------------------------
+    item(key = "meeting_title", contentType = "header") {
+      MoreSectionHeader(
+        Icons.Rounded.CalendarMonth,
+        ext.treasures,
+        context.str(R.string.more_meeting_section),
+      )
+    }
+    item(key = "meeting", contentType = "meeting") {
       val modeOptions = listOf(
         "auto" to R.string.meeting_type_auto,
         "midweek" to R.string.meeting_type_midweek,
         "weekend" to R.string.meeting_type_weekend,
       )
-      Card(
-        shape = RoundedCornerShape(PanelRadius.card),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = glassBorder(),
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text(context.str(R.string.meeting_type_label), fontWeight = FontWeight.SemiBold)
-          PanelSegmentedControl(
-            labels = modeOptions.map { stringResource(it.second) },
-            selectedIndex = modeOptions.indexOfFirst { it.first == s.settings.meetingMode }.coerceAtLeast(0),
-            onSelect = { idx ->
-              val mode = modeOptions[idx].first
-              post("/api/meeting-type", meetingTypeBody(mode), context.str(modeOptions[idx].second))
-            },
-            itemTestTags = listOf("more_meeting_mode_auto", "more_meeting_mode_midweek", "more_meeting_mode_weekend"),
-            enabled = canOperate,
+      MoreGroupCard(accent = ext.treasures) {
+        Column {
+          MoreNavRow(
+            icon = Icons.Rounded.CalendarMonth,
+            tint = ext.treasures,
+            title = context.str(R.string.more_choose_week_date),
+            subtitle = s.meeting?.label.orEmpty(),
+            testTag = "more_week_button",
+            onClick = onOpenWeek,
           )
+          HorizontalDivider(
+            modifier = Modifier.padding(start = 70.dp, end = 16.dp),
+            color = ext.hairline,
+          )
+          Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              context.str(R.string.meeting_type_label),
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
+            )
+            PanelSegmentedControl(
+              labels = modeOptions.map { stringResource(it.second) },
+              selectedIndex = modeOptions.indexOfFirst { it.first == s.settings.meetingMode }.coerceAtLeast(0),
+              onSelect = { idx ->
+                val mode = modeOptions[idx].first
+                post("/api/meeting-type", meetingTypeBody(mode), context.str(modeOptions[idx].second))
+              },
+              itemTestTags = listOf("more_meeting_mode_auto", "more_meeting_mode_midweek", "more_meeting_mode_weekend"),
+              enabled = canOperate,
+            )
+          }
         }
       }
     }
     if (meetingIsWeekend(s)) {
-      item(key = "k5", contentType = "k5") { OpeningSongRow(s, onOpenSong) }
+      item(key = "song", contentType = "song") { OpeningSongRow(s, onOpenSong) }
     }
 
-    item(key = "k6", contentType = "k6") {
+    // 4) Grade 2×2 de atalhos ----------------------------------------------
+    item(key = "tiles_top", contentType = "tiles") {
       Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Card(
+        MoreTile(
+          icon = Icons.Rounded.Badge,
+          tint = ext.tealAccent,
+          title = context.str(R.string.lt_open_shortcut),
+          subtitle = "${s.overlay.speakers.count { it.name.isNotBlank() }}/${s.settings.speakerSlotCount.coerceAtLeast(1)}",
+          testTag = "more_lower_shortcut",
           onClick = onOpenLowerSheet,
-          shape = RoundedCornerShape(PanelRadius.card),
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-          border = glassBorder(),
-          modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag("more_lower_shortcut"),
-        ) {
-          Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            Icon(Icons.Rounded.Badge, contentDescription = null, tint = ext.tealAccent, modifier = Modifier.size(20.dp))
-            Column(Modifier.weight(1f)) {
-              Text(context.str(R.string.lt_open_shortcut), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-              Text(
-                "${s.overlay.speakers.count { it.name.isNotBlank() }}/${s.settings.speakerSlotCount.coerceAtLeast(1)}",
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-          }
-        }
-        Card(
+          modifier = Modifier.weight(1f).fillMaxHeight(),
+        )
+        val qrOnAir = s.overlay.mode == "qr" && s.overlay.visible
+        MoreTile(
+          icon = Icons.Rounded.QrCode2,
+          tint = ext.ministry,
+          title = context.str(R.string.qr_manager_title),
+          subtitle = if (qrOnAir) context.str(R.string.seal_on_air) else context.str(R.string.qr_show_air),
+          subtitleTint = if (qrOnAir) ext.tealAccent else null,
+          testTag = "more_qr_shortcut",
           onClick = onOpenQrManager,
-          shape = RoundedCornerShape(PanelRadius.card),
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-          border = glassBorder(),
-          modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag("more_qr_shortcut"),
-        ) {
-          Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = ext.tealAccent, modifier = Modifier.size(20.dp))
-            Column(Modifier.weight(1f)) {
-              Text(context.str(R.string.qr_manager_title), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-              Text(
-                if (s.overlay.mode == "qr" && s.overlay.visible) context.str(R.string.seal_on_air)
-                else context.str(R.string.home_qr),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (s.overlay.mode == "qr" && s.overlay.visible) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-          }
-        }
+          modifier = Modifier.weight(1f).fillMaxHeight(),
+        )
       }
     }
-
-    item(key = "k7", contentType = "k7") { SectionTitle(context.str(R.string.more_session_section)) }
-    item(key = "k8", contentType = "k8") {
-      Card(
-        shape = RoundedCornerShape(PanelRadius.card),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = glassBorder(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier.fillMaxWidth(),
+    item(key = "tiles_bottom", contentType = "tiles") {
+      Row(
+        Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        val rows =
-          listOf(
-            context.str(R.string.more_pc, host),
-            context.str(R.string.more_meeting, s.meeting?.label.orEmpty()),
-            context.str(
-              R.string.more_role,
-              when {
-                session?.canOperate == true -> context.str(R.string.seal_operate)
-                session != null -> context.str(R.string.seal_view_only)
-                else -> "—"
-              },
-            ),
-            context.str(R.string.more_profile, s.activeProfile?.name.orEmpty()),
-          )
-        Column(Modifier.fillMaxWidth()) {
-          rows.forEachIndexed { idx, line ->
-            val label = line.substringBefore(":").trim()
-            val value = line.substringAfter(":", "").trim().ifBlank { "—" }
-            Row(
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                modifier = Modifier.weight(1f),
-              )
-            }
-            if (idx < rows.lastIndex) {
-              HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                color = ext.hairline,
-              )
-            }
-          }
-        }
+        PreflightTile(host = host, modifier = Modifier.weight(1f).fillMaxHeight())
+        MoreTile(
+          icon = Icons.Rounded.HelpOutline,
+          tint = ext.wine,
+          title = context.str(R.string.tutorial_open),
+          subtitle = context.str(R.string.tutorial_subtitle),
+          testTag = "more_tutorial_button",
+          onClick = { showTutorial = true },
+          modifier = Modifier.weight(1f).fillMaxHeight(),
+        )
       }
+      if (showTutorial) TutorialSheet(onDismiss = { showTutorial = false })
     }
 
-
-
-    item(key = "k9", contentType = "k9") { SectionTitle(context.str(R.string.more_congregation_section)) }
-    item(key = "k10", contentType = "k10") {
+    // 5) Congregação ---------------------------------------------------------
+    item(key = "congregation_title", contentType = "header") {
+      MoreSectionHeader(
+        Icons.Rounded.Groups,
+        ext.wine,
+        context.str(R.string.more_congregation_section),
+      )
+    }
+    item(key = "congregation", contentType = "congregation") {
       var confirmSwitch by remember { mutableStateOf<RemoteProfile?>(null) }
-      Card(
-        shape = RoundedCornerShape(PanelRadius.card),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = glassBorder(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier.fillMaxWidth(),
-      ) {
+      MoreGroupCard(accent = ext.wine) {
         Column(Modifier.padding(vertical = 4.dp)) {
           if (s.profiles.isEmpty()) {
-            Text(context.str(R.string.more_no_congregation), Modifier.padding(16.dp))
+            Text(
+              context.str(R.string.more_no_congregation),
+              Modifier.padding(16.dp),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
           }
           s.profiles.forEachIndexed { idx, profile ->
             if (idx > 0) {
               HorizontalDivider(
                 color = ext.hairline.copy(alpha = 0.65f),
-                modifier = Modifier.padding(start = 42.dp, end = 16.dp),
+                modifier = Modifier.padding(start = 70.dp, end = 16.dp),
               )
             }
             val active = profile.id == s.activeProfileId
+            val displayName = profile.congregationName.ifBlank { profile.name }
             Row(
-              Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                .combinedClickable(enabled = session?.canOperate == true && !active) {
+              Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                .background(if (active) ext.tealAccent.copy(alpha = 0.09f) else Color.Transparent)
+                .combinedClickable(enabled = canOperate && !active) {
                   haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                   if (s.overlay.visible || mediaOnAir(s)) confirmSwitch = profile
                   else post(
                     "/api/profiles/switch",
                     JSONObject().put("id", profile.id),
-                    context.str(R.string.more_congregation_notice, profile.congregationName.ifBlank { profile.name }),
+                    context.str(R.string.more_congregation_notice, displayName),
                   )
                 }
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
               verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
               Box(
-                Modifier.size(14.dp).clip(CircleShape)
-                  .background(hexColor(profile.color, ext.tealAccent))
-              )
-              Spacer(Modifier.width(12.dp))
+                Modifier.size(42.dp).clip(CircleShape)
+                  .background(hexColor(profile.color, ext.tealAccent)),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(
+                  displayName.trim().firstOrNull()?.uppercase() ?: "?",
+                  color = Color.White,
+                  fontWeight = FontWeight.Bold,
+                  style = MaterialTheme.typography.titleMedium,
+                )
+              }
               Column(Modifier.weight(1f)) {
                 Text(
-                  profile.congregationName.ifBlank { profile.name },
-                  fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                  displayName,
+                  fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
                 )
                 if (profile.name.isNotBlank() && profile.name != profile.congregationName) {
                   Text(
                     profile.name,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                   )
                 }
               }
-              if (active) {
-                Icon(Icons.Rounded.Check, null, tint = ext.tealAccent, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(context.str(R.string.more_active), fontWeight = FontWeight.Bold, color = ext.tealAccent)
-              } else if (session?.canOperate == true) {
-                Text(context.str(R.string.more_switch), color = ext.tealAccent, fontWeight = FontWeight.SemiBold)
+              when {
+                active -> MorePill(
+                  icon = Icons.Rounded.Check,
+                  text = context.str(R.string.more_active),
+                  tint = ext.tealAccent,
+                )
+                canOperate -> Surface(
+                  shape = RoundedCornerShape(PanelRadius.pill),
+                  color = Color.Transparent,
+                  border = androidx.compose.foundation.BorderStroke(1.dp, ext.tealAccent.copy(alpha = 0.55f)),
+                ) {
+                  Text(
+                    context.str(R.string.more_switch),
+                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    color = ext.tealAccent,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelLarge,
+                  )
+                }
               }
             }
           }
           if (session != null && !session.canOperate) {
             Text(
               context.str(R.string.more_congregation_view_only),
-              Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+              Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -409,180 +446,348 @@ internal fun MoreTab(
       }
     }
 
-    // Cabeçalho corrigido (antes usava phase_idle = "Antes de começar").
-    item(key = "k11", contentType = "k11") { SectionTitle(context.str(R.string.more_preflight_section)) }
-    item(key = "k12", contentType = "k12") {
-      var open by remember { mutableStateOf(false) }
-      var report by remember { mutableStateOf<JSONObject?>(null) }
-      var loading by remember { mutableStateOf(false) }
-      var failed by remember { mutableStateOf(false) }
-      val scope = rememberCoroutineScope()
-      fun load() {
-        loading = true; failed = false
-        scope.launch {
-          RemoteApi().fetchJson(host, "/api/preflight")
-            .onSuccess { report = it }
-            .onFailure { failed = true }
-          loading = false
+    // 6) PC: ações agrupadas -------------------------------------------------
+    item(key = "pc_title", contentType = "header") {
+      MoreSectionHeader(
+        Icons.Rounded.Computer,
+        ext.ministry,
+        context.str(R.string.more_pc, host).substringBefore(":").trim(),
+      )
+    }
+    item(key = "pc_actions", contentType = "pc") {
+      MoreGroupCard(accent = ext.ministry) {
+        Column {
+          MoreNavRow(
+            icon = Icons.Rounded.QrCodeScanner,
+            tint = ext.ministry,
+            title = context.str(R.string.more_scan_other_pc),
+            subtitle = "",
+            testTag = "more_scan_qr_button",
+            onClick = onScanNewQr,
+          )
+          HorizontalDivider(
+            modifier = Modifier.padding(start = 70.dp, end = 16.dp),
+            color = ext.hairline,
+          )
+          MoreNavRow(
+            icon = Icons.Rounded.SwapHoriz,
+            tint = ext.wine,
+            title = context.str(R.string.more_switch_pc),
+            subtitle = host,
+            testTag = "more_switch_pc_button",
+            onClick = onChangePc,
+          )
         }
       }
-      OutlinedButton(
-        onClick = { open = true; load() },
-        shape = RoundedCornerShape(PanelRadius.button),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("more_preflight_button"),
-      ) { Text(context.str(R.string.more_checklist)) }
-      if (open) {
-        ModalBottomSheet(
-          onDismissRequest = { open = false },
-          sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        ) {
-          Column(
-            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
-              .padding(horizontal = 16.dp).padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            Text(
-              context.str(R.string.more_checklist_eyebrow),
-              style = MaterialTheme.typography.labelMedium,
-              fontWeight = FontWeight.Bold,
-              color = ext.tealAccent,
-            )
-            Text(context.str(R.string.more_checklist), style = MaterialTheme.typography.titleLarge)
-            when {
-              loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(context.str(R.string.more_checking))
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Peças do redesign (só desta guia): chip de ícone, card de grupo com régua,
+// cabeçalho de seção, linha de navegação, tile da grade e pílula de estado.
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun MoreIconChip(icon: ImageVector, tint: Color, size: Dp = 40.dp, iconSize: Dp = 21.dp) {
+  Box(
+    Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.13f)),
+    contentAlignment = Alignment.Center,
+  ) {
+    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(iconSize))
+  }
+}
+
+@Composable
+private fun MoreGroupCard(accent: Color?, content: @Composable () -> Unit) {
+  Card(
+    shape = RoundedCornerShape(PanelRadius.card),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    border = glassBorder(),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column(Modifier.clip(RoundedCornerShape(PanelRadius.card))) {
+      if (accent != null) {
+        Box(Modifier.fillMaxWidth().height(3.dp).background(accent))
+      }
+      content()
+    }
+  }
+}
+
+@Composable
+private fun MoreSectionHeader(icon: ImageVector, tint: Color, title: String) {
+  Row(
+    Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 0.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    MoreIconChip(icon, tint, size = 30.dp, iconSize = 17.dp)
+    Text(
+      title,
+      style = MaterialTheme.typography.titleMedium,
+      fontWeight = FontWeight.Bold,
+      modifier = Modifier.semantics { heading() },
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+  }
+}
+
+@Composable
+private fun MoreNavRow(
+  icon: ImageVector,
+  tint: Color,
+  title: String,
+  subtitle: String,
+  testTag: String,
+  onClick: () -> Unit,
+) {
+  val haptics = LocalHapticFeedback.current
+  Row(
+    Modifier.fillMaxWidth().heightIn(min = 64.dp)
+      .clickable(role = Role.Button) {
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onClick()
+      }
+      .padding(horizontal = 16.dp, vertical = 12.dp)
+      .testTag(testTag),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(14.dp),
+  ) {
+    MoreIconChip(icon, tint)
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+      Text(title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      if (subtitle.isNotBlank()) {
+        Text(
+          subtitle,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+    Icon(
+      Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+  }
+}
+
+@Composable
+private fun MoreTile(
+  icon: ImageVector,
+  tint: Color,
+  title: String,
+  subtitle: String,
+  testTag: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  subtitleTint: Color? = null,
+) {
+  Card(
+    onClick = onClick,
+    shape = RoundedCornerShape(PanelRadius.card),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    border = glassBorder(),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    modifier = modifier.heightIn(min = 108.dp).testTag(testTag),
+  ) {
+    Column(
+      Modifier.fillMaxSize().padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        MoreIconChip(icon, tint, size = 44.dp, iconSize = 23.dp)
+        Icon(
+          Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.size(20.dp),
+        )
+      }
+      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          title,
+          fontWeight = FontWeight.Bold,
+          style = MaterialTheme.typography.titleSmall,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          subtitle,
+          style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+          color = subtitleTint ?: MaterialTheme.colorScheme.onSurfaceVariant,
+          fontWeight = if (subtitleTint != null) FontWeight.Bold else FontWeight.Normal,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun MorePill(icon: ImageVector, text: String, tint: Color) {
+  Surface(
+    shape = RoundedCornerShape(PanelRadius.pill),
+    color = tint.copy(alpha = 0.12f),
+  ) {
+    Row(
+      Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
+      Text(
+        text,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Bold,
+        color = tint,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+  }
+}
+
+/** Tile do checklist pré-reunião + folha de prontidão (lógica intacta). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PreflightTile(host: String, modifier: Modifier = Modifier) {
+  val context = LocalContext.current
+  val ext = LocalMeetingPanelColors.current
+  var open by remember { mutableStateOf(false) }
+  var report by remember { mutableStateOf<JSONObject?>(null) }
+  var loading by remember { mutableStateOf(false) }
+  var failed by remember { mutableStateOf(false) }
+  val scope = rememberCoroutineScope()
+  fun load() {
+    loading = true; failed = false
+    scope.launch {
+      RemoteApi().fetchJson(host, "/api/preflight")
+        .onSuccess { report = it }
+        .onFailure { failed = true }
+      loading = false
+    }
+  }
+  MoreTile(
+    icon = Icons.Rounded.Checklist,
+    tint = ext.treasures,
+    title = context.str(R.string.more_checklist),
+    subtitle = context.str(R.string.more_preflight_section),
+    testTag = "more_preflight_button",
+    onClick = { open = true; load() },
+    modifier = modifier,
+  )
+  if (open) {
+    ModalBottomSheet(
+      onDismissRequest = { open = false },
+      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+      Column(
+        Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+          .padding(horizontal = 16.dp).padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Text(
+          context.str(R.string.more_checklist_eyebrow),
+          style = MaterialTheme.typography.labelMedium,
+          fontWeight = FontWeight.Bold,
+          color = ext.tealAccent,
+        )
+        Text(context.str(R.string.more_checklist), style = MaterialTheme.typography.titleLarge)
+        when {
+          loading -> Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(context.str(R.string.more_checking))
+          }
+          failed -> Text(context.str(R.string.more_check_failed), color = ext.wine)
+          report != null -> {
+            val entries = mutableListOf<Pair<String, JSONObject>>()
+            listOf("checks" to "", "items" to context.str(R.string.more_readiness_items))
+              .forEach { (key, heading) ->
+                val arr = report?.optJSONArray(key)
+                if (arr != null) for (i in 0 until arr.length()) {
+                  arr.optJSONObject(i)?.let { entries += heading to it }
+                }
               }
-              failed -> Text(context.str(R.string.more_check_failed), color = ext.wine)
-              report != null -> {
-                val entries = mutableListOf<Pair<String, JSONObject>>()
-                listOf("checks" to "", "items" to context.str(R.string.more_readiness_items))
-                  .forEach { (key, heading) ->
-                    val arr = report?.optJSONArray(key)
-                    if (arr != null) for (i in 0 until arr.length()) {
-                      arr.optJSONObject(i)?.let { entries += heading to it }
-                    }
-                  }
-                val pending = entries.count { it.second.optString("status") in setOf("warning", "error") }
-                Text(
-                  if (pending == 0) context.str(R.string.more_all_ready)
-                  else context.str(
-                    R.string.more_pending_items,
-                    pending,
-                    if (pending == 1) context.str(R.string.more_item_singular)
-                    else context.str(R.string.more_item_plural),
-                  ),
-                  fontWeight = FontWeight.SemiBold,
-                )
-                if (entries.isEmpty()) Text(context.str(R.string.more_no_checks))
-                var lastHeading = ""
-                entries.forEach { (heading, entry) ->
-                  if (heading.isNotBlank() && heading != lastHeading) {
-                    lastHeading = heading
-                    SectionTitle(heading)
-                  }
-                  val status = entry.optString("status", "unknown")
-                  val (icon, tint) =
-                    when (status) {
-                      "ok" -> Icons.Rounded.CheckCircle to ext.tealAccent
-                      "warning" -> Icons.Rounded.WarningAmber to ext.ministry
-                      "error" -> Icons.Rounded.ErrorOutline to ext.wine
-                      else -> Icons.Rounded.HelpOutline to MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                  Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                      Text(
-                        entry.optString("label").ifBlank {
-                          entry.optString("title", context.str(R.string.more_check_fallback))
-                        },
-                        fontWeight = FontWeight.SemiBold,
-                      )
-                      val detail = entry.optString("detail")
-                      if (detail.isNotBlank()) {
-                        Text(
-                          detail,
-                          style = MaterialTheme.typography.bodySmall,
-                          color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                      }
-                    }
+            val pending = entries.count { it.second.optString("status") in setOf("warning", "error") }
+            Text(
+              if (pending == 0) context.str(R.string.more_all_ready)
+              else context.str(
+                R.string.more_pending_items,
+                pending,
+                if (pending == 1) context.str(R.string.more_item_singular)
+                else context.str(R.string.more_item_plural),
+              ),
+              fontWeight = FontWeight.SemiBold,
+            )
+            if (entries.isEmpty()) Text(context.str(R.string.more_no_checks))
+            var lastHeading = ""
+            entries.forEach { (heading, entry) ->
+              if (heading.isNotBlank() && heading != lastHeading) {
+                lastHeading = heading
+                SectionTitle(heading)
+              }
+              val status = entry.optString("status", "unknown")
+              val (icon, tint) =
+                when (status) {
+                  "ok" -> Icons.Rounded.CheckCircle to ext.tealAccent
+                  "warning" -> Icons.Rounded.WarningAmber to ext.ministry
+                  "error" -> Icons.Rounded.ErrorOutline to ext.wine
+                  else -> Icons.Rounded.HelpOutline to MaterialTheme.colorScheme.onSurfaceVariant
+                }
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                  Text(
+                    entry.optString("label").ifBlank {
+                      entry.optString("title", context.str(R.string.more_check_fallback))
+                    },
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                  val detail = entry.optString("detail")
+                  if (detail.isNotBlank()) {
                     Text(
-                      when (status) {
-                        "ok" -> context.str(R.string.more_status_ready)
-                        "warning" -> context.str(R.string.more_status_attention)
-                        "error" -> context.str(R.string.more_status_fix)
-                        else -> context.str(R.string.more_status_unverifiable)
-                      },
-                      fontWeight = FontWeight.Bold,
-                      fontSize = 12.sp,
-                      color = tint,
+                      detail,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                   }
                 }
+                Text(
+                  when (status) {
+                    "ok" -> context.str(R.string.more_status_ready)
+                    "warning" -> context.str(R.string.more_status_attention)
+                    "error" -> context.str(R.string.more_status_fix)
+                    else -> context.str(R.string.more_status_unverifiable)
+                  },
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 12.sp,
+                  color = tint,
+                )
               }
             }
-            Spacer(Modifier.height(4.dp))
-            Button(
-              onClick = { load() },
-              enabled = !loading,
-              shape = RoundedCornerShape(PanelRadius.button),
-              modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) { Text(context.str(R.string.more_check_again)) }
           }
         }
+        Spacer(Modifier.height(4.dp))
+        Button(
+          onClick = { load() },
+          enabled = !loading,
+          shape = RoundedCornerShape(PanelRadius.button),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) { Text(context.str(R.string.more_check_again)) }
       }
-    }
-
-    item(key = "k_help_title", contentType = "k_help_title") { SectionTitle(context.str(R.string.more_help_section)) }
-    item(key = "k_help", contentType = "k_help") {
-      Card(
-        onClick = { showTutorial = true },
-        shape = RoundedCornerShape(PanelRadius.card),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = glassBorder(),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("more_tutorial_button"),
-      ) {
-        Row(
-          Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-          Icon(Icons.Rounded.HelpOutline, contentDescription = null, tint = ext.tealAccent, modifier = Modifier.size(22.dp))
-          Column(Modifier.weight(1f)) {
-            Text(context.str(R.string.tutorial_open), fontWeight = FontWeight.SemiBold)
-            Text(
-              context.str(R.string.tutorial_subtitle),
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-          Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-      }
-      if (showTutorial) TutorialSheet(onDismiss = { showTutorial = false })
-    }
-    item(key = "k13", contentType = "k13") {
-      OutlinedButton(
-        onClick = onScanNewQr,
-        shape = RoundedCornerShape(PanelRadius.button),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("more_scan_qr_button"),
-      ) {
-        Icon(Icons.Rounded.QrCodeScanner, null)
-        Spacer(Modifier.width(8.dp))
-        Text(context.str(R.string.more_scan_other_pc))
-      }
-    }
-    item(key = "k14", contentType = "k14") {
-      OutlinedButton(
-        onClick = onChangePc,
-        shape = RoundedCornerShape(PanelRadius.button),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("more_switch_pc_button"),
-      ) { Text(context.str(R.string.more_switch_pc)) }
     }
   }
 }

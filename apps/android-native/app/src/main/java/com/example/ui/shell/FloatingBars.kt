@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -116,7 +117,12 @@ internal fun glassBorder(onDark: Boolean = false): BorderStroke {
   }
 }
 
-/** Voltar redondo flutuante (HIG / Instagram): círculo glass de 48dp. */
+/**
+ * Voltar redondo flutuante (HIG / Instagram): círculo glass de 48dp.
+ * Com [fillHeight] (top bar, bloco 29) o diâmetro acompanha a altura
+ * da pílula vizinha — mesma altura topo/base, inclusive em fonte
+ * grande, quando a pílula cresce e o círculo cresce junto.
+ */
 @Composable
 fun FloatingBackButton(
   onClick: () -> Unit,
@@ -124,12 +130,16 @@ fun FloatingBackButton(
   modifier: Modifier = Modifier,
   reduceTransparency: Boolean = false,
   onDark: Boolean = false,
+  fillHeight: Boolean = false,
 ) {
   val haptics = LocalHapticFeedback.current
   Surface(
     modifier =
       modifier
-        .size(48.dp)
+        .then(
+          if (fillHeight) Modifier.fillMaxHeight().heightIn(min = 48.dp).aspectRatio(1f)
+          else Modifier.size(48.dp)
+        )
         .clip(CircleShape)
         .selectable(selected = false, role = Role.Button) {
           haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -169,7 +179,9 @@ fun FloatingTopBar(
   trailing: @Composable (() -> Unit)? = null,
 ) {
   Row(
-    modifier.fillMaxWidth().testTag("floating_top_bar"),
+    // Altura intrínseca da pílula manda na linha; o círculo voltar
+    // estica até ela (mesma altura topo/base, bloco 29).
+    modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag("floating_top_bar"),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -178,12 +190,13 @@ fun FloatingTopBar(
         onBack,
         backContentDescription ?: stringResource(R.string.nav_back_cd),
         reduceTransparency = reduceTransparency,
+        fillHeight = true,
       )
     }
     Surface(
       // Pílula rente ao texto (não retângulo esticado): cresce só
       // até o conteúdo, teto na largura disponível.
-      modifier = Modifier.weight(1f, fill = false),
+      modifier = Modifier.weight(1f, fill = false).fillMaxHeight().testTag("floating_top_pill"),
       shape = RoundedCornerShape(999.dp),
       color = glassSurfaceColor(reduceTransparency),
       border = glassBorder(),

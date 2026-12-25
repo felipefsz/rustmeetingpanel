@@ -901,7 +901,7 @@ private fun ConnectionPrimaryColumn(
             modifier =
               Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
+                .heightIn(min = 56.dp)
                 .testTag("connect_button"),
             shape = RoundedCornerShape(PanelRadius.button),
             border = BorderStroke(1.dp, ext.tealAccent.copy(alpha = 0.55f)),

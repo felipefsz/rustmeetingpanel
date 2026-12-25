@@ -90,6 +90,7 @@ import com.example.ui.theme.LowerThirdInk
 import com.example.ui.theme.LowerThirdPaper
 import com.example.ui.theme.LowerThirdSubInk
 import com.example.ui.theme.MediaStageBg
+import com.example.ui.theme.PanelControl
 import com.example.ui.theme.PanelRadius
 import com.example.ui.theme.bestOnColor
 import com.example.ui.theme.ensureContrast
@@ -846,7 +847,7 @@ internal fun LowerThirdEditSheet(
               colors = chipColors,
               onClick = { position = pos },
               label = { Text(stringResource(label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-              modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+              modifier = Modifier.weight(1f).heightIn(min = PanelControl.fieldBoxHeight).testTag("lt_position_chip_$pos"),
             )
           }
         }
@@ -875,7 +876,7 @@ internal fun LowerThirdEditSheet(
           onDismiss()
         },
         shape = RoundedCornerShape(PanelRadius.button),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("lt_edit_save_button"),
+        modifier = Modifier.fillMaxWidth().heightIn(min = PanelControl.fieldBoxHeight).testTag("lt_edit_save_button"),
       ) { Text(context.str(R.string.common_save)) }
     }
   }

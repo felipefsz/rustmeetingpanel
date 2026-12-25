@@ -4,6 +4,22 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 29: aba Mais redesenhada no app (hero da sessão com
+  PC/reunião/papel/perfil, configurações em linha destacada,
+  reunião agrupada, grade 2×2 Lower/QR/Checklist/Ajuda,
+  congregação com avatar e ativa destacada, ações de PC
+  agrupadas; Mais desconectado no mesmo padrão) — mesmas
+  funções/rotas, paleta intocada. Botões/pílulas ao lado de
+  campo de texto na mesma caixa do campo (65 dp medidos, piso
+  que cresce com a fonte) em semana, cântico, editor de mídia/
+  parte/lower, QR e Mídias. Início no tablet em master-detail
+  como Mídias (fluxo da reunião à esquerda, temporizador +
+  lower thirds à direita, rolagem por painel; tablet estreito/
+  janela dividida volta à lista única). Menus expansíveis sem
+  flicker (abrir/fechar na mesma duração/curva, chevron girando
+  em vez de trocar de ícone) e círculo voltar na mesma altura
+  da pílula vizinha, inclusive em fonte grande.
+
 - Bloco 28: UI/UX do app + QR pelo celular corrigido. Tela de
   conectar com card "Como funciona" (3 passos); ajuda/tutorial
   novo em accordion (conectar, operar, mídias/título/QR, partes/

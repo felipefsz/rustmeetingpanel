@@ -120,6 +120,7 @@ internal fun HomeTab(
   onOpenLowerSheet: () -> Unit = {},
   onOpenQrManager: () -> Unit = {},
   pendingPosts: Int = 0,
+  isTablet: Boolean = false,
   bottomPadding: androidx.compose.ui.unit.Dp = 16.dp,
   topPadding: androidx.compose.ui.unit.Dp = 8.dp,
   goTab: (NativeTab) -> Unit,
@@ -129,218 +130,287 @@ internal fun HomeTab(
   val haptics = LocalHapticFeedback.current
   val ov = s.overlay
 
-  LazyColumn(
-    Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("home_list"),
-    contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    item(key = "k1", contentType = "k1") {
-      androidx.compose.material3.Surface(
-        shape = RoundedCornerShape(PanelRadius.card),
-        color = MaterialTheme.colorScheme.surface,
-        border = glassBorder(),
-        shadowElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-      ) {
-        Column {
-          Box(Modifier.fillMaxWidth().height(3.dp).background(ext.monthLine))
-          Row(
-            Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+  val weekBlock: @Composable () -> Unit = {
+    androidx.compose.material3.Surface(
+      shape = RoundedCornerShape(PanelRadius.card),
+      color = MaterialTheme.colorScheme.surface,
+      border = glassBorder(),
+      shadowElevation = 1.dp,
+      modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+    ) {
+      Column {
+        Box(Modifier.fillMaxWidth().height(3.dp).background(ext.monthLine))
+        Row(
+          Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          TextButton(
+            onClick = onOpenWeek,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("home_week_button"),
           ) {
-            TextButton(
-              onClick = onOpenWeek,
-              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-              modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("home_week_button"),
+            Row(
+              Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
             ) {
-              Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Text(
-                  s.meeting?.label?.ifBlank { context.str(R.string.guided_choose_week) }
-                    ?: context.str(R.string.guided_choose_week),
-                  style = MaterialTheme.typography.titleMedium,
-                  color = ext.monthTitle,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = Modifier.weight(1f, fill = false),
-                )
-                Spacer(Modifier.width(4.dp))
-                Icon(
-                  Icons.Rounded.KeyboardArrowDown,
-                  contentDescription = null,
-                  tint = ext.tealAccent,
-                )
-              }
-            }
-            androidx.compose.material3.IconButton(
-              onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                post("/api/refresh", refreshCurrentBody(s), context.str(R.string.home_program_updated))
-              },
-              enabled = canOperate,
-              modifier = Modifier.testTag("home_refresh_button"),
-            ) {
+              Text(
+                s.meeting?.label?.ifBlank { context.str(R.string.guided_choose_week) }
+                  ?: context.str(R.string.guided_choose_week),
+                style = MaterialTheme.typography.titleMedium,
+                color = ext.monthTitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+              )
+              Spacer(Modifier.width(4.dp))
               Icon(
-                Icons.Rounded.Refresh,
-                contentDescription = stringResource(R.string.home_refresh_cd),
-                tint = if (canOperate) ext.tealAccent else ext.muted,
+                Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                tint = ext.tealAccent,
               )
             }
           }
-        }
-      }
-    }
-    if (meetingIsWeekend(s)) {
-      item(key = "k2", contentType = "k2") { OpeningSongRow(s, onOpenSong) }
-    }
-    if (canOperate) {
-      item(key = "k3", contentType = "k3") {
-        GuidedActionButton(
-          s = s,
-          clock = clock,
-          pendingPosts = pendingPosts,
-          calendarJson = calendarJson,
-          scheduledZeroAtMs = scheduledZeroAtMs,
-          onSchedule = onSchedule,
-          onOpenWeek = onOpenWeek,
-          post = post,
-        )
-      }
-      item(key = "k4", contentType = "k4") { NextCueButton(s, pendingPosts, post) }
-      item(key = "k5", contentType = "k5") {
-        CollapsibleCategory(
-          title = context.str(R.string.home_quick_actions),
-          testTag = "home_quick_actions_category",
-        ) {
-        val coverMode = ov.coverDisplay.ifBlank { s.settings.coverDisplayMode }
-        val timerActive = ov.visible && ov.mode == "timer"
-        val qrActive = ov.visible && ov.mode == "qr"
-        val hideActive = !ov.visible
-        // 320dp ou fonte grande: 2 colunas (3 quebrava "Temporiz/ador"
-        // e "Ocult/ar" nos prints da matriz bloco 16).
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-          val columns =
-            if (maxWidth < 360.dp || LocalDensity.current.fontScale > 1.3f) 2 else 3
-          @OptIn(ExperimentalLayoutApi::class)
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            maxItemsInEachRow = columns,
+          androidx.compose.material3.IconButton(
+            onClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              post("/api/refresh", refreshCurrentBody(s), context.str(R.string.home_program_updated))
+            },
+            enabled = canOperate,
+            modifier = Modifier.testTag("home_refresh_button"),
           ) {
-            listOf(
-              Triple("cover-yeartext", context.str(R.string.home_cover_yeartext_short), Icons.Rounded.AutoStories),
-              Triple("cover", context.str(R.string.home_cover), Icons.Rounded.Image),
-              Triple("yeartext", context.str(R.string.home_yeartext), Icons.Rounded.FormatQuote),
-            ).forEach { (mode, label, icon) ->
-              SceneTileButton(
-                label = label,
-                icon = icon,
-                accent = ext.treasures,
-                activeFill = MaterialTheme.colorScheme.primary,
-                active = ov.visible && ov.mode == "cover" && coverMode == mode,
-                onClick = {
-                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                  if (ov.visible && ov.mode == "cover" && coverMode == mode) {
-                    post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
-                  } else {
-                    post("/api/action", sceneBody("cover", coverDisplay = mode), label)
-                  }
-                },
-                modifier = Modifier.weight(1f),
-              )
-            }
-            SceneTileButton(
-              label = when (s.timer.displayMode) {
-                "stopwatch" -> context.str(R.string.timer_stopwatch)
-                "clock" -> context.str(R.string.timer_clock)
-                else -> context.str(R.string.home_timer)
-              },
-              icon = Icons.Rounded.Timer,
-              accent = ext.wine,
-              activeFill = LifeWine,
-              active = timerActive,
-              onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                post("/api/action", sceneBody("timer"), context.str(R.string.notice_timer_on_air))
-              },
-              modifier = Modifier.weight(1f),
-            )
-            SceneTileButton(
-              label = context.str(R.string.home_qr),
-              accent = ext.monthLine,
-              activeFill = MaterialTheme.colorScheme.onSurface,
-              active = qrActive,
-              icon = Icons.Rounded.QrCode2,
-              onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                if (qrActive) {
-                  post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
-                } else if (!ov.resource.hasUrl) {
-                  onOpenQrManager()
-                } else {
-                  post("/api/action", sceneBody("qr"), context.str(R.string.notice_qr_on_air))
-                }
-              },
-              onLongClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                onOpenQrManager()
-              },
-              modifier = Modifier.weight(1f).testTag("home_qr_button"),
-            )
-            SceneTileButton(
-              label = context.str(R.string.home_hide),
-              icon = Icons.Rounded.VisibilityOff,
-              accent = ext.muted,
-              active = hideActive,
-              onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
-              },
-              modifier = Modifier.weight(1f),
+            Icon(
+              Icons.Rounded.Refresh,
+              contentDescription = stringResource(R.string.home_refresh_cd),
+              tint = if (canOperate) ext.tealAccent else ext.muted,
             )
           }
         }
-        }
       }
-    } else {
-      item(key = "k6", contentType = "k6") {
-        Card(
-          shape = RoundedCornerShape(PanelRadius.card),
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-          border = BorderStroke(1.dp, ext.hairline),
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Text(context.str(R.string.home_view_only_hint), Modifier.padding(16.dp))
-        }
-      }
-    }
-    item(key = "k7", contentType = "k7") {
-      CollapsibleCategory(
-        title = context.str(R.string.home_timer_card),
-        testTag = "home_timer_category",
-      ) {
-        TimerCard(s, canOperate, post, calendarJson, scheduledZeroAtMs, onSchedule, clock)
-      }
-    }
-    item(key = "k8", contentType = "k8") {
-      CollapsibleCategory(
-        title = context.str(R.string.lt_section),
-        testTag = "home_lower_category",
-      ) {
-        QuickLowerThirdStrip(s, canOperate, post, onOpenSheet = onOpenLowerSheet, onNotice = onNotice)
-      }
-    }
-    item(key = "k9", contentType = "k9") {
-      OutlinedButton(
-        onClick = { goTab(NativeTab.TIMELINE) },
-        shape = RoundedCornerShape(PanelRadius.button),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-      ) { Text(context.str(R.string.home_view_timeline)) }
     }
   }
+  val guidedBlock: @Composable () -> Unit = {
+    GuidedActionButton(
+      s = s,
+      clock = clock,
+      pendingPosts = pendingPosts,
+      calendarJson = calendarJson,
+      scheduledZeroAtMs = scheduledZeroAtMs,
+      onSchedule = onSchedule,
+      onOpenWeek = onOpenWeek,
+      post = post,
+    )
+  }
+  val nextCueBlock: @Composable () -> Unit = {
+    NextCueButton(s, pendingPosts, post)
+  }
+  val quickActionsBlock: @Composable () -> Unit = {
+    CollapsibleCategory(
+      title = context.str(R.string.home_quick_actions),
+      testTag = "home_quick_actions_category",
+    ) {
+      val coverMode = ov.coverDisplay.ifBlank { s.settings.coverDisplayMode }
+      val timerActive = ov.visible && ov.mode == "timer"
+      val qrActive = ov.visible && ov.mode == "qr"
+      val hideActive = !ov.visible
+      // 320dp ou fonte grande: 2 colunas (3 quebrava "Temporiz/ador"
+      // e "Ocult/ar" nos prints da matriz bloco 16).
+      BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns =
+          if (maxWidth < 360.dp || LocalDensity.current.fontScale > 1.3f) 2 else 3
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+          maxItemsInEachRow = columns,
+        ) {
+          listOf(
+            Triple("cover-yeartext", context.str(R.string.home_cover_yeartext_short), Icons.Rounded.AutoStories),
+            Triple("cover", context.str(R.string.home_cover), Icons.Rounded.Image),
+            Triple("yeartext", context.str(R.string.home_yeartext), Icons.Rounded.FormatQuote),
+          ).forEach { (mode, label, icon) ->
+            SceneTileButton(
+              label = label,
+              icon = icon,
+              accent = ext.treasures,
+              activeFill = MaterialTheme.colorScheme.primary,
+              active = ov.visible && ov.mode == "cover" && coverMode == mode,
+              onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (ov.visible && ov.mode == "cover" && coverMode == mode) {
+                  post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
+                } else {
+                  post("/api/action", sceneBody("cover", coverDisplay = mode), label)
+                }
+              },
+              modifier = Modifier.weight(1f),
+            )
+          }
+          SceneTileButton(
+            label = when (s.timer.displayMode) {
+              "stopwatch" -> context.str(R.string.timer_stopwatch)
+              "clock" -> context.str(R.string.timer_clock)
+              else -> context.str(R.string.home_timer)
+            },
+            icon = Icons.Rounded.Timer,
+            accent = ext.wine,
+            activeFill = LifeWine,
+            active = timerActive,
+            onClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              post("/api/action", sceneBody("timer"), context.str(R.string.notice_timer_on_air))
+            },
+            modifier = Modifier.weight(1f),
+          )
+          SceneTileButton(
+            label = context.str(R.string.home_qr),
+            accent = ext.monthLine,
+            activeFill = MaterialTheme.colorScheme.onSurface,
+            active = qrActive,
+            icon = Icons.Rounded.QrCode2,
+            onClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              if (qrActive) {
+                post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
+              } else if (!ov.resource.hasUrl) {
+                onOpenQrManager()
+              } else {
+                post("/api/action", sceneBody("qr"), context.str(R.string.notice_qr_on_air))
+              }
+            },
+            onLongClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+              onOpenQrManager()
+            },
+            modifier = Modifier.weight(1f).testTag("home_qr_button"),
+          )
+          SceneTileButton(
+            label = context.str(R.string.home_hide),
+            icon = Icons.Rounded.VisibilityOff,
+            accent = ext.muted,
+            active = hideActive,
+            onClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+              post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
+            },
+            modifier = Modifier.weight(1f),
+          )
+        }
+      }
+    }
+  }
+  val viewOnlyBlock: @Composable () -> Unit = {
+    Card(
+      shape = RoundedCornerShape(PanelRadius.card),
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+      border = BorderStroke(1.dp, ext.hairline),
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Text(context.str(R.string.home_view_only_hint), Modifier.padding(16.dp))
+    }
+  }
+  val timerBlock: @Composable () -> Unit = {
+    CollapsibleCategory(
+      title = context.str(R.string.home_timer_card),
+      testTag = "home_timer_category",
+    ) {
+      TimerCard(s, canOperate, post, calendarJson, scheduledZeroAtMs, onSchedule, clock)
+    }
+  }
+  val lowerBlock: @Composable () -> Unit = {
+    CollapsibleCategory(
+      title = context.str(R.string.lt_section),
+      testTag = "home_lower_category",
+    ) {
+      QuickLowerThirdStrip(s, canOperate, post, onOpenSheet = onOpenLowerSheet, onNotice = onNotice)
+    }
+  }
+  val timelineButtonBlock: @Composable () -> Unit = {
+    OutlinedButton(
+      onClick = { goTab(NativeTab.TIMELINE) },
+      shape = RoundedCornerShape(PanelRadius.button),
+      modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+    ) { Text(context.str(R.string.home_view_timeline)) }
+  }
+  // Master-detail no tablet (bloco 29), como Mídias/Partes/Timeline:
+  // esquerda flexível com o fluxo da reunião (semana, agora, próxima,
+  // cenas), direita fixa com as ferramentas que ficam à vista
+  // (temporizador + lower thirds), cada painel com rolagem própria.
+  // Largura do detalhe nos valores das abas irmãs: 400 (Mídias) em
+  // tablet largo, 380 (Partes), 340 (Timeline) no estreito/retrato —
+  // esquerda nunca espremida abaixo do utilizável.
+  val singleList: @Composable () -> Unit = {
+    LazyColumn(
+      Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("home_list"),
+      contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      item(key = "k1", contentType = "k1") { weekBlock() }
+      if (meetingIsWeekend(s)) {
+        item(key = "k2", contentType = "k2") { OpeningSongRow(s, onOpenSong) }
+      }
+      if (canOperate) {
+        item(key = "k3", contentType = "k3") { guidedBlock() }
+        item(key = "k4", contentType = "k4") { nextCueBlock() }
+        item(key = "k5", contentType = "k5") { quickActionsBlock() }
+      } else {
+        item(key = "k6", contentType = "k6") { viewOnlyBlock() }
+      }
+      item(key = "k7", contentType = "k7") { timerBlock() }
+      item(key = "k8", contentType = "k8") { lowerBlock() }
+      item(key = "k9", contentType = "k9") { timelineButtonBlock() }
+    }
+  }
+  if (isTablet) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+      // Tablet estreito/janela dividida (conteúdo < 660dp, já sem o
+      // rail): detalhe fixo de 340 espremeria o master p/ < 280dp —
+      // lista única, como no celular (crítico bloco 29).
+      if (maxWidth < 660.dp) {
+        singleList()
+        return@BoxWithConstraints
+      }
+      val detailWidth = when {
+        maxWidth >= 1100.dp -> 400.dp
+        maxWidth >= 900.dp -> 380.dp
+        else -> 340.dp
+      }
+      Row(
+        Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        LazyColumn(
+          Modifier.weight(1f).fillMaxHeight().testTag("home_master_pane"),
+          contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          item(key = "k1", contentType = "k1") { weekBlock() }
+          if (meetingIsWeekend(s)) {
+            item(key = "k2", contentType = "k2") { OpeningSongRow(s, onOpenSong) }
+          }
+          if (canOperate) {
+            item(key = "k3", contentType = "k3") { guidedBlock() }
+            item(key = "k4", contentType = "k4") { nextCueBlock() }
+            item(key = "k5", contentType = "k5") { quickActionsBlock() }
+          } else {
+            item(key = "k6", contentType = "k6") { viewOnlyBlock() }
+          }
+          item(key = "k9", contentType = "k9") { timelineButtonBlock() }
+        }
+        LazyColumn(
+          Modifier.width(detailWidth).fillMaxHeight().testTag("home_detail_pane"),
+          contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          item(key = "k7", contentType = "k7") { timerBlock() }
+          item(key = "k8", contentType = "k8") { lowerBlock() }
+        }
+      }
+    }
+    return
+  }
+
+  singleList()
 }
 
 @Composable

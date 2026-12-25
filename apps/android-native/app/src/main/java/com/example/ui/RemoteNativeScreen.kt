@@ -1347,6 +1347,7 @@ fun RemoteNativeScreen(
                           onOpenLowerSheet = openLower,
                           onOpenQrManager = openQrManager,
                           pendingPosts = pendingPosts,
+                          isTablet = isTablet,
                           bottomPadding = barsInset,
                           topPadding = topInset,
                           goTab = goTabStable,

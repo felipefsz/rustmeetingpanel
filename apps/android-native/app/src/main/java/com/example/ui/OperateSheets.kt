@@ -111,6 +111,7 @@ import com.example.ui.shell.glassAlpha
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.MediaStageBg
 import com.example.ui.theme.PanelMotion
+import com.example.ui.theme.PanelControl
 import com.example.ui.theme.PanelRadius
 import com.example.ui.theme.bestOnColor
 import com.example.ui.theme.ensureContrast
@@ -163,7 +164,9 @@ private fun BusyButton(
     onClick = onClick,
     enabled = enabled && !busy,
     shape = RoundedCornerShape(PanelRadius.button),
-    modifier = modifier.heightIn(min = 52.dp),
+    // Bloco 29: mesma caixa do campo de texto (65 dp medidos, cresce
+    // com a fonte via heightIn — nunca height fixo).
+    modifier = modifier.heightIn(min = PanelControl.fieldBoxHeight),
   ) {
     if (busy) {
       CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -307,13 +310,13 @@ fun WeekSheet(
           selected = mode == "number",
           onClick = { mode = "number" },
           label = { Text(context.str(R.string.week_number)) },
-          modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("week_mode_number"),
+          modifier = Modifier.weight(1f).heightIn(min = PanelControl.fieldBoxHeight).testTag("week_mode_number"),
         )
         FilterChip(
           selected = mode == "date",
           onClick = { mode = "date" },
           label = { Text(context.str(R.string.week_calendar)) },
-          modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("week_mode_date"),
+          modifier = Modifier.weight(1f).heightIn(min = PanelControl.fieldBoxHeight).testTag("week_mode_date"),
         )
       }
       if (mode == "number") {
@@ -325,7 +328,7 @@ fun WeekSheet(
             singleLine = true,
             shape = RoundedCornerShape(PanelRadius.button),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).testTag("week_year_field"),
           )
           OutlinedTextField(
             value = weekText,
@@ -334,7 +337,7 @@ fun WeekSheet(
             singleLine = true,
             shape = RoundedCornerShape(PanelRadius.button),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).testTag("week_week_field"),
           )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -347,7 +350,7 @@ fun WeekSheet(
             },
             enabled = identity != null,
             shape = RoundedCornerShape(PanelRadius.button),
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            modifier = Modifier.weight(1f).heightIn(min = PanelControl.fieldBoxHeight).testTag("week_prev_button"),
           ) { Text(context.str(R.string.week_previous), maxLines = 1, overflow = TextOverflow.Ellipsis) }
           OutlinedButton(
             onClick = {
@@ -355,7 +358,7 @@ fun WeekSheet(
               yearText = t.year.toString(); weekText = t.week.toString()
             },
             shape = RoundedCornerShape(PanelRadius.button),
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            modifier = Modifier.weight(1f).heightIn(min = PanelControl.fieldBoxHeight).testTag("week_this_button"),
           ) { Text(context.str(R.string.week_this), maxLines = 1, overflow = TextOverflow.Ellipsis) }
           OutlinedButton(
             onClick = {
@@ -366,7 +369,7 @@ fun WeekSheet(
             },
             enabled = identity != null,
             shape = RoundedCornerShape(PanelRadius.button),
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            modifier = Modifier.weight(1f).heightIn(min = PanelControl.fieldBoxHeight).testTag("week_next_button"),
           ) { Text(context.str(R.string.parts_next), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
       } else {
@@ -430,7 +433,7 @@ fun WeekSheet(
           },
           enabled = !busy,
           shape = RoundedCornerShape(PanelRadius.button),
-          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+          modifier = Modifier.fillMaxWidth().heightIn(min = PanelControl.fieldBoxHeight).testTag("week_refresh_button"),
         ) { Text(context.str(R.string.week_refresh_current)) }
       }
     }
@@ -535,7 +538,7 @@ fun OpeningSongSheet(
         singleLine = true,
         shape = RoundedCornerShape(PanelRadius.button),
         leadingIcon = { Icon(Icons.Rounded.Search, null) },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag("song_search_field"),
       )
       LazyColumn(
         Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 380.dp),
@@ -656,7 +659,7 @@ fun OpeningSongSheet(
             onClick = { selected = 0 },
             enabled = !busy && current != null && selected != 0,
             shape = RoundedCornerShape(PanelRadius.button),
-            modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+            modifier = Modifier.weight(1f).heightIn(min = PanelControl.fieldBoxHeight).testTag("song_use_program_button"),
           ) { Text(context.str(R.string.song_use_program), maxLines = 1, overflow = TextOverflow.Ellipsis) }
           BusyButton(
             label = if (selected == 0) context.str(R.string.song_back_watchtower) else context.str(R.string.song_save),
@@ -832,14 +835,14 @@ fun MediaEditorSheet(
           colors = chipColors,
           onClick = { type = "video" },
           label = { Text(context.str(R.string.media_video)) },
-          modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+          modifier = Modifier.weight(1f).heightIn(min = PanelControl.fieldBoxHeight).testTag("media_type_video_chip"),
         )
         FilterChip(
           selected = type == "image",
           colors = chipColors,
           onClick = { type = "image" },
           label = { Text(context.str(R.string.media_image)) },
-          modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+          modifier = Modifier.weight(1f).heightIn(min = PanelControl.fieldBoxHeight).testTag("media_type_image_chip"),
         )
       }
       OutlinedTextField(
@@ -870,7 +873,7 @@ fun MediaEditorSheet(
         label = context.str(R.string.media_save),
         busy = busy,
         enabled = true,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag("media_editor_save_button"),
       ) {
         if (url.isBlank()) {
           error = context.str(R.string.media_link_required)

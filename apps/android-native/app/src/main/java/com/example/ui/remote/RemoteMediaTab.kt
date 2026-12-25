@@ -124,6 +124,7 @@ import com.example.ui.shell.glassBorder
 import com.example.ui.str
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.MediaStageBg
+import com.example.ui.theme.PanelControl
 import com.example.ui.theme.PanelRadius
 import com.example.ui.theme.bestOnColor
 import com.example.ui.theme.ensureContrast
@@ -1067,6 +1068,7 @@ internal fun MediaTab(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
+    // Bloco 29: pílulas sob a busca na mesma caixa do campo (65 dp).
     Row(
       Modifier.fillMaxWidth().padding(bottom = 8.dp),
       horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1075,14 +1077,14 @@ internal fun MediaTab(
         OutlinedButton(
           onClick = { editorTarget = null; showEditor = true },
           shape = RoundedCornerShape(PanelRadius.button),
-          modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+          modifier = Modifier.weight(1f).heightIn(min = PanelControl.fieldBoxHeight).testTag("media_add_button"),
           contentPadding = PaddingValues(horizontal = 4.dp),
         ) { Text(context.str(R.string.common_add), fontSize = 13.sp, maxLines = 1) }
         OutlinedButton(
           onClick = { editorTarget = selected; showEditor = true },
           enabled = selected != null,
           shape = RoundedCornerShape(PanelRadius.button),
-          modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+          modifier = Modifier.weight(1f).heightIn(min = PanelControl.fieldBoxHeight).testTag("media_edit_button"),
           contentPadding = PaddingValues(horizontal = 4.dp),
         ) { Text(context.str(R.string.common_edit), fontSize = 13.sp, maxLines = 1) }
         OutlinedButton(
@@ -1090,14 +1092,14 @@ internal fun MediaTab(
           enabled = mediaCanDelete(selected),
           shape = RoundedCornerShape(PanelRadius.button),
           colors = ButtonDefaults.outlinedButtonColors(contentColor = ext.wine),
-          modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+          modifier = Modifier.weight(1f).heightIn(min = PanelControl.fieldBoxHeight).testTag("media_delete_button"),
           contentPadding = PaddingValues(horizontal = 4.dp),
         ) { Text(context.str(R.string.common_delete), fontSize = 13.sp, maxLines = 1) }
       }
       OutlinedButton(
         onClick = { showOverview = true },
         shape = RoundedCornerShape(PanelRadius.button),
-        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        modifier = Modifier.weight(1f).heightIn(min = PanelControl.fieldBoxHeight).testTag("media_overview_button"),
         contentPadding = PaddingValues(horizontal = 4.dp),
       ) { Text(context.str(R.string.media_overview), fontSize = 13.sp, maxLines = 1) }
     }

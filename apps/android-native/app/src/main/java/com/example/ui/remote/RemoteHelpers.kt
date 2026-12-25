@@ -8,6 +8,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -72,6 +73,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -1103,16 +1105,38 @@ internal fun CollapsibleCategory(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
+      // Chevron único girando (trocar o ícone piscava no abrir/fechar).
+      val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(STANDARD, easing = Ease),
+        label = "category_chevron",
+      )
       Icon(
-        if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+        Icons.Rounded.ExpandMore,
         contentDescription = null,
         tint = ext.tealAccent,
+        modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
       )
     }
+    // Abrir/fechar com a MESMA duração e curva: no accordion, abrir uma
+    // categoria fecha a anterior ao mesmo tempo; durações diferentes
+    // (240×150) faziam a altura total oscilar — a tela subia/descia com
+    // flicker (ex.: menu de atualização). Âncora no topo + clip: o
+    // conteúdo nunca empurra o cabeçalho nem vaza durante a animação.
     AnimatedVisibility(
       visible = expanded,
-      enter = expandVertically(tween(STANDARD, easing = Ease)) + fadeIn(tween(QUICK, easing = Ease)),
-      exit = shrinkVertically(tween(QUICK, easing = Ease)) + fadeOut(tween(QUICK, easing = Ease)),
+      enter =
+        expandVertically(
+          animationSpec = tween(STANDARD, easing = Ease),
+          expandFrom = Alignment.Top,
+          clip = true,
+        ) + fadeIn(tween(STANDARD, easing = Ease)),
+      exit =
+        shrinkVertically(
+          animationSpec = tween(STANDARD, easing = Ease),
+          shrinkTowards = Alignment.Top,
+          clip = true,
+        ) + fadeOut(tween(STANDARD, easing = Ease)),
     ) {
       Column(
         Modifier.fillMaxWidth(),

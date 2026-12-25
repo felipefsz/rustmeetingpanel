@@ -74,6 +74,7 @@ import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.LowerThirdInk
 import com.example.ui.theme.LowerThirdSubInk
 import com.example.ui.theme.MediaStageBg
+import com.example.ui.theme.PanelControl
 import com.example.ui.theme.PanelRadius
 import com.example.ui.theme.bestOnColor
 import com.example.ui.theme.ensureContrast
@@ -589,7 +590,7 @@ internal fun QrManagerSheet(
             post("/api/settings", qrCustomItemsSettingsBody(updated), context.str(R.string.qr_custom_saved))
           },
           shape = RoundedCornerShape(PanelRadius.button),
-          modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("qr_custom_save_button"),
+          modifier = Modifier.fillMaxWidth().heightIn(min = PanelControl.fieldBoxHeight).testTag("qr_custom_save_button"),
         ) { Text(stringResource(R.string.common_save), fontWeight = FontWeight.Bold) }
       }
     }

@@ -43,3 +43,15 @@ object PanelRadius {
   val card = 16.dp
   val button = 12.dp
 }
+
+/**
+ * Caixa do campo de texto com rótulo (OutlinedTextField neste tema):
+ * medida real 65 dp em fonte normal — o mínimo M3 de 56 dp não é a
+ * caixa renderizada. Botão/pílula ao lado ou logo acima/abaixo do
+ * campo usa este piso via heightIn (cresce com a fonte, nunca
+ * height fixo) pra topo/base alinharem com o campo (bloco 29).
+ * Campo só com placeholder (sem label) mede 56 dp: não usar aqui.
+ */
+object PanelControl {
+  val fieldBoxHeight = 65.dp
+}
