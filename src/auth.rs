@@ -427,6 +427,12 @@ mod tests {
         // /panel and /app navigations redirect too (accept_html in
         // this helper); without the HTML accept they stay 401 below.
         assert_eq!(authorize(&remote("GET", "/api/state", None)), UNAUTHORIZED);
+        // session_info's local/operate fallback is loopback-only: a
+        // remote caller without a paired session never reaches it.
+        assert_eq!(
+            authorize(&remote("GET", "/api/session", None)),
+            UNAUTHORIZED
+        );
         assert_eq!(
             authorize(&remote("GET", "/cache/x.jpg", None)),
             UNAUTHORIZED

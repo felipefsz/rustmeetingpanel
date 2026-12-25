@@ -4,6 +4,27 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 32: "somente leitura" mesmo com permissão de operador +
+  animação de instalando. Aparelho já pareado só-ver que
+  re-pareava com QR de operador podia ficar com o cookie velho
+  (escrita no CookieManager perdida/atrasada): o app mostrava UI
+  de operador e o PC listava o aparelho como operador, mas a
+  credencial enviada era a de só-ver e a revalidação derrubava
+  a sessão — cena/LT/mídia recusadas. Agora o claim só declara
+  pareado com o token novo como único cookie de sessão no store
+  (limpa e regrava se divergir; divergência corpo×Set-Cookie ou
+  token fora do charset falha fechado sem tocar na sessão atual)
+  e o gate de ação lê a sessão fresca. Instalação já no estado
+  ruim se cura re-pareando com QR de operador. Atualização:
+  depois do download, APK e painel mostram estado animado
+  "Instalando…" (barra indeterminada, sem % inventado) até o
+  resultado real — no APK, sucesso/falha/cancelamento da tela
+  do Android encerram o estado (guarda contra toque duplo e
+  sessão duplicada sobrevive a teto de animação e morte do
+  processo); no painel, toast + barra nas Configurações até
+  recarregar ou dar erro. Reduced motion e leitor de tela
+  respeitados nos dois.
+
 - Bloco 31: "sem conexão" na ação mesmo com o estado chegando.
   O flag DOWN do stream podia ficar velho (coletor morto por
   exceção num evento, janela de backoff) e a ação era recusada

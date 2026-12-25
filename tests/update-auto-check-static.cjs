@@ -33,10 +33,33 @@ assert.match(panel, /mpUpdateDismissed/);
 assert.match(panel, /function updateMeetingActive\(\)/);
 assert.match(panel, /pendingUpdateResult = result; return;/);
 
+// Animação pós-clique: spinner + barra indeterminada (progresso 0 vira
+// aria-valuenow="0", estado indeterminado do ui-kit) no toast e inline
+// nas configurações, até recarregar ou falhar; sem % inventado, pois o
+// servidor baixa+instala numa requisição só.
+assert.match(panel, /function renderUpdateInstalling\(phase\)/);
+assert.match(panel, /renderUpdateInstalling\("installing"\)/);
+assert.match(panel, /renderUpdateInstalling\("reloading"\)/);
+assert.match(panel, /renderUpdateInstalling\("failed"\)/);
+assert.match(panel, /spinner: true,\n            duration: 0,/);
+assert.match(panel, /progress: phase === "reloading" \? 100 : 0/);
+assert.match(panel, /progress\.setAttribute\("aria-valuenow", String\(Math\.round\(percent\)\)\)/);
+assert.match(panel, /if \(!status \|\| !apply \|\| updateApplying\) return;/);
+const panelHtml = read("src/web/panel.html");
+assert.match(panelHtml, /id="updateStatus" role="status" aria-live="polite"/);
+assert.match(panelHtml, /id="updateInstallProgress" class="toast-progress" aria-hidden="true" hidden/);
+// Barra inline fora do toast: sem --toast-tone próprio o segmento fica
+// transparente (a variável só existe em .toast-region .toast).
+assert.match(panelHtml, /id="updateInstallProgress"[^>]*--toast-tone:var\(--teal/);
+// Toast instalando não fecha (é o único estado visível com o diálogo
+// fechado) e o detalhe-instrução é anunciado, não só visual.
+assert.match(panel, /hideClose: true,\n            announceDetail: true,/);
+assert.match(panel, /if \(updateApplying\) return null;/);
+
 // Chaves i18n PT/EN do aviso existem nos dois catálogos.
 for (const file of ["src/web/i18n/pt-BR.json", "src/web/i18n/en-US.json"]) {
   const keys = JSON.parse(read(file)).keys;
-  for (const key of ["updateInstallNow", "updateInstallConfirmTitle", "updateInstallConfirm", "updateToastDetail"]) {
+  for (const key of ["updateInstallNow", "updateInstallConfirmTitle", "updateInstallConfirm", "updateToastDetail", "updateInstalling", "updateInstallingDetail", "updateInstalledReloading"]) {
     assert.ok(keys[key], `${file} sem ${key}`);
   }
 }

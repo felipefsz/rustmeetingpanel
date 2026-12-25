@@ -1450,9 +1450,15 @@ function notify(message, tone = "info", options = {}) {
     detail.hidden = !options.detail;
     // Progress detail (%/ETA) updates constantly inside role=status:
     // keep it visual-only so screen readers hear start/finish, not %.
-    if (Number.isFinite(Number(options.progress)) && options.progress != null) {
+    // announceDetail opts out when the detail is an instruction, not a %.
+    if (!options.announceDetail
+        && Number.isFinite(Number(options.progress)) && options.progress != null) {
         detail.setAttribute("aria-hidden", "true");
     } else detail.removeAttribute("aria-hidden");
+    // Persistent working state (installing): no close button to lose
+    // the only visible state; visibility keeps the grid column.
+    toast.querySelector(".toast-close").style.visibility =
+        options.hideClose ? "hidden" : "";
     const actionButton = toast.querySelector(".toast-action");
     if (actionButton) {
         const action = options.action;
@@ -1466,7 +1472,12 @@ function notify(message, tone = "info", options = {}) {
     if (hasProgress) {
         const percent = Math.max(0, Math.min(100, Number(options.progress) || 0));
         if (options.progressId) progress.id = options.progressId;
+        // aria-valuenow="0" is the ui-kit indeterminate state (bar travels
+        // instead of sitting empty); the bar itself stays aria-hidden.
+        progress.setAttribute("aria-valuenow", String(Math.round(percent)));
         progress.firstElementChild.style.width = `${percent}%`;
+    } else {
+        progress.removeAttribute("aria-valuenow");
     }
     // Reading time scales with length; errors stay long enough to
     // read (history keeps them after). Same corner always.
@@ -10454,6 +10465,9 @@ function updateErrorText(error, fallbackKey, fallback) {
     return uiText(fallbackKey, fallback);
 }
 async function checkForUpdate({ force = true, auto = false } = {}) {
+    // Installing: a check would overwrite the installing status/apply.
+    // updateApplying is declared below; calls only happen after load.
+    if (updateApplying) return null;
     const status = document.getElementById("updateStatus");
     const apply = document.getElementById("updateApply");
     if (!status || !apply) return null;
@@ -10510,21 +10524,80 @@ function updateAvailableText(result) {
         result.prerelease ? `Nova versão de teste disponível: v${result.latestVersion}` : `Nova versão disponível: v${result.latestVersion}`,
         { version: result.latestVersion });
 }
+// Installing state after the click: the server downloads, verifies and
+// installs in this single request (no progress endpoint), so the bar is
+// honestly indeterminate — spinner + travelling bar, never a fake %.
+// Shown both inline in Settings and as a keyed toast (the settings
+// dialog may be closed when applying from the update toast), reusing
+// the media-download toast pattern; reduced motion is handled by
+// ui-kit.css (static bar, slower spinner).
+let updateApplying = false;
+function renderUpdateInstalling(phase) {
+    // phase: "installing" | "reloading" | "failed" | "idle"
+    const bar = document.getElementById("updateInstallProgress");
+    if (bar) {
+        bar.hidden = phase !== "installing" && phase !== "reloading";
+        if (!bar.hidden) {
+            const percent = phase === "reloading" ? 100 : 0;
+            bar.setAttribute("aria-valuenow", String(percent));
+            bar.firstElementChild.style.width = `${percent}%`;
+        }
+    }
+    if (phase === "installing" || phase === "reloading") {
+        notify(uiText(phase === "reloading" ? "updateInstalledReloading" : "updateInstalling",
+            phase === "reloading" ? "Atualizado. Recarregando…"
+                : "Baixando e instalando… o painel reinicia sozinho."), "info", {
+            key: "app-update",
+            id: "updateInstallingToast",
+            spinner: true,
+            duration: 0,
+            hideClose: true,
+            announceDetail: true,
+            record: false,
+            progress: phase === "reloading" ? 100 : 0,
+            detail: phase === "installing"
+                ? uiText("updateInstallingDetail",
+                    "Não feche o painel; quando terminar, ele recarrega sozinho na nova versão.")
+                : ""
+        });
+    }
+}
 async function applyUpdate() {
     const status = document.getElementById("updateStatus");
     const apply = document.getElementById("updateApply");
-    if (!status || !apply) return;
-    if (!await ensureUpdateChannelSaved(status)) return;
+    if (!status || !apply || updateApplying) return;
+    // Guard before the await: a second click while the channel saves
+    // must not start a second apply. Check/channel lock too, so the
+    // installing state cannot be overwritten mid-flight.
+    updateApplying = true;
+    const check = document.getElementById("updateCheck");
+    const channel = document.getElementById("updateChannel");
+    if (check) check.disabled = true;
+    if (channel) channel.disabled = true;
+    if (!await ensureUpdateChannelSaved(status)) {
+        updateApplying = false;
+        if (check) check.disabled = false;
+        if (channel) channel.disabled = false;
+        return;
+    }
     apply.disabled = true;
     status.textContent = uiText("updateInstalling", "Baixando e instalando… o painel reinicia sozinho.");
+    renderUpdateInstalling("installing");
     try {
         await request("/api/update/apply", { method: "POST" });
         status.textContent = uiText("updateInstalledReloading", "Atualizado. Recarregando…");
+        renderUpdateInstalling("reloading");
         setTimeout(() => location.reload(), 2500);
     } catch (error) {
-        status.textContent = updateErrorText(error, "updateApplyFailed",
+        const message = updateErrorText(error, "updateApplyFailed",
             "A atualização falhou; nada foi alterado. Tente de novo daqui a pouco.");
+        status.textContent = message;
+        renderUpdateInstalling("failed");
+        notify(message, "error", { key: "app-update" });
         apply.disabled = false;
+        if (check) check.disabled = false;
+        if (channel) channel.disabled = false;
+        updateApplying = false;
     }
 }
 document.getElementById("updateCheck")?.addEventListener("click", () => { void checkForUpdate({ force: true }); });
@@ -10577,6 +10650,9 @@ function confirmApplyUpdate(result) {
     }, { once: true });
 }
 function maybeToastUpdate(result) {
+    // Installing toast owns the app-update key until reload/failure;
+    // keep the pending offer for after.
+    if (updateApplying) return;
     if (!result?.updateAvailable) { pendingUpdateResult = null; return; }
     if (updateDismissedRecently(result)) return;
     if (updateMeetingActive()) { pendingUpdateResult = result; return; }

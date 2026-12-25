@@ -181,6 +181,7 @@ body[data-motion="off"] [data-ui-trigger] { transition: none; }
 .toast-message { min-width: 0; padding: 1px 0; overflow-wrap: anywhere; }
 .toast-detail { margin-top: 2px; color: var(--ink-soft); font-size: .72rem; font-weight: 600; overflow-wrap: anywhere; }
 .toast-progress { height: 4px; margin-top: 7px; border-radius: var(--ui-radius-full); background: var(--line); overflow: hidden; }
+.toast-progress[hidden] { display: none !important; }
 .toast-progress span { display: block; height: 100%; width: 0; background: var(--toast-tone); transition: width .35s ease; }
 .toast-icon .ui-spinner { width: 16px; height: 16px; }
 body[data-motion="off"] .toast-progress span { transition: none; }

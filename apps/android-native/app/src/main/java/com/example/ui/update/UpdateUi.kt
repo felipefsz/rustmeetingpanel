@@ -30,6 +30,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
@@ -44,6 +45,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -74,6 +77,71 @@ private fun channelLabelRes(channel: UpdateChannel): Int =
     UpdateChannel.DEV -> R.string.update_channel_dev
     UpdateChannel.ALPHA -> R.string.update_channel_alpha
   }
+
+/**
+ * Barra indeterminada (conectando/instalando). Decorativa p/ o TalkBack
+ * (quem anuncia é o texto ao lado; sem isso a barra parada anunciaria
+ * uma % inventada). Com as animações do sistema desligadas (escala do
+ * animador = 0, reduced motion), vira segmento parcial parado — nunca
+ * barra cheia, que leria "terminou" — e o texto diz o estado.
+ */
+@Composable
+private fun IndeterminateBar(modifier: Modifier = Modifier) {
+  val ext = LocalMeetingPanelColors.current
+  val context = LocalContext.current
+  val animationsOff =
+    remember(context) {
+      runCatching {
+        Settings.Global.getFloat(
+          context.contentResolver,
+          Settings.Global.ANIMATOR_DURATION_SCALE,
+          1f,
+        ) == 0f
+      }.getOrDefault(false)
+    }
+  val barModifier =
+    modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(999.dp)).clearAndSetSemantics {}
+  if (animationsOff) {
+    LinearProgressIndicator(
+      progress = { 0.38f },
+      modifier = barModifier,
+      color = ext.tealAccent,
+      trackColor = ext.hairline,
+    )
+  } else {
+    LinearProgressIndicator(
+      modifier = barModifier,
+      color = ext.tealAccent,
+      trackColor = ext.hairline,
+    )
+  }
+}
+
+/**
+ * Estado pós-download: barra animada + "Instalando…" até o resultado real
+ * da sessão do PackageInstaller (ou o app reiniciar na nova versão).
+ * aria-live via liveRegion polite, mesmo padrão dos outros estados.
+ */
+@Composable
+private fun InstallingStatus(
+  modifier: Modifier = Modifier,
+  // Sheet sobre a seção: tags distintas p/ não duplicar na árvore.
+  testTag: String = "update_installing",
+) {
+  val ext = LocalMeetingPanelColors.current
+  Column(
+    modifier = modifier.fillMaxWidth().testTag(testTag),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    IndeterminateBar()
+    Text(
+      text = stringResource(R.string.update_installing_detail),
+      style = MaterialTheme.typography.bodyMedium,
+      color = ext.muted,
+      modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
+  }
+}
 
 /** Abre "instalar apps desconhecidos" deste app nas configurações do Android. */
 @Composable
@@ -121,6 +189,9 @@ fun UpdateBanner(
 ) {
   val offer = state.offer ?: return
   val ext = LocalMeetingPanelColors.current
+  // Baixando/instalando, o banner vira o estado (fechar o sheet não pode
+  // devolver um "nova versão disponível" mudo) e perde o "Depois".
+  val busy = state.downloading || state.installing || state.installAwaitingResult
   Surface(
     onClick = onOpen,
     modifier =
@@ -139,7 +210,15 @@ fun UpdateBanner(
         verticalArrangement = Arrangement.spacedBy(2.dp),
       ) {
         Text(
-          text = stringResource(R.string.update_banner_title, offer.displayVersion),
+          text =
+            when {
+              state.installing || state.installAwaitingResult ->
+                stringResource(R.string.update_installing)
+              state.downloading && state.downloadPercent != null ->
+                stringResource(R.string.update_downloading_percent, state.downloadPercent)
+              state.downloading -> stringResource(R.string.update_connecting)
+              else -> stringResource(R.string.update_banner_title, offer.displayVersion)
+            },
           style = MaterialTheme.typography.titleSmall,
           color = MaterialTheme.colorScheme.onSurface,
           maxLines = 1,
@@ -147,11 +226,15 @@ fun UpdateBanner(
         )
         Text(
           text =
-            stringResource(
-              R.string.update_banner_body,
-              stringResource(channelLabelRes(state.channel)) +
-                if (offer.testSigned) " · " + stringResource(R.string.update_alpha_test_signed) else "",
-            ),
+            if (state.installing || state.installAwaitingResult) {
+              stringResource(R.string.update_confirm_install)
+            } else {
+              stringResource(
+                R.string.update_banner_body,
+                stringResource(channelLabelRes(state.channel)) +
+                  if (offer.testSigned) " · " + stringResource(R.string.update_alpha_test_signed) else "",
+              )
+            },
           style = MaterialTheme.typography.bodyMedium,
           color = ext.muted,
           maxLines = 2,
@@ -165,17 +248,19 @@ fun UpdateBanner(
       ) {
         Text(stringResource(R.string.update_banner_open), maxLines = 1)
       }
-      TextButton(
-        onClick = onDismiss,
-        contentPadding = PaddingValues(horizontal = 8.dp),
-        modifier =
-          Modifier
-            .align(Alignment.CenterVertically)
-            .padding(end = 4.dp)
-            .minimumInteractiveComponentSize()
-            .testTag("update_banner_dismiss"),
-      ) {
-        Text(stringResource(R.string.update_banner_later), color = ext.muted, maxLines = 1)
+      if (!busy) {
+        TextButton(
+          onClick = onDismiss,
+          contentPadding = PaddingValues(horizontal = 8.dp),
+          modifier =
+            Modifier
+              .align(Alignment.CenterVertically)
+              .padding(end = 4.dp)
+              .minimumInteractiveComponentSize()
+              .testTag("update_banner_dismiss"),
+        ) {
+          Text(stringResource(R.string.update_banner_later), color = ext.muted, maxLines = 1)
+        }
       }
     }
   }
@@ -298,11 +383,7 @@ fun UpdateSheet(
           )
         } else {
           // Até o 1º chunk: conectando/esperando redirect, indeterminado.
-          LinearProgressIndicator(
-            modifier = Modifier.fillMaxWidth().height(4.dp),
-            color = ext.tealAccent,
-            trackColor = ext.hairline,
-          )
+          IndeterminateBar()
           Text(
             text = stringResource(R.string.update_connecting),
             style = MaterialTheme.typography.bodyMedium,
@@ -311,9 +392,27 @@ fun UpdateSheet(
           )
         }
       }
+      if (state.installing) {
+        InstallingStatus()
+      }
       Button(
         onClick = onInstall,
-        enabled = !state.downloading && meetingActive == false && !offer.sha256Hex.isNullOrBlank(),
+        enabled =
+          !state.downloading && !state.installAwaitingResult && meetingActive == false &&
+            !offer.sha256Hex.isNullOrBlank(),
+        // Desabilitado por estar trabalhando: o rótulo é o estado
+        // ("Baixando…/Instalando…"), então usa o par container da
+        // paleta em vez do cinza 38% do M3, ilegível como estado.
+        // Desabilitado por reunião/sem digest segue o padrão apagado.
+        colors =
+          if (state.downloading || state.installAwaitingResult) {
+            ButtonDefaults.buttonColors(
+              disabledContainerColor = MaterialTheme.colorScheme.primaryContainer,
+              disabledContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+          } else {
+            ButtonDefaults.buttonColors()
+          },
         modifier =
           Modifier.fillMaxWidth().heightIn(min = 52.dp).minimumInteractiveComponentSize().testTag("update_install_button"),
         shape = MaterialTheme.shapes.small,
@@ -321,7 +420,11 @@ fun UpdateSheet(
         Text(
           text =
             stringResource(
-              if (state.downloading) R.string.update_downloading else R.string.update_install
+              when {
+                state.installing || state.installAwaitingResult -> R.string.update_installing
+                state.downloading -> R.string.update_downloading
+                else -> R.string.update_install
+              }
             ),
           fontWeight = FontWeight.Bold,
         )
@@ -398,12 +501,16 @@ fun UpdateSection(
       }
     }
 
+    // Baixando/instalando: trocar de canal ou verificar no meio apagaria
+    // a oferta e o estado da tela (setChannel limpa offer/status).
+    val busy = state.downloading || state.installing || state.installAwaitingResult
     // Canal: segmentado animado 1:1 com mobile-kit.css (Estável/Teste/Alpha).
     com.example.ui.shell.PanelSegmentedControl(
       labels = UpdateChannel.entries.map { stringResource(channelLabelRes(it)) },
       selectedIndex = UpdateChannel.entries.indexOf(state.channel).coerceAtLeast(0),
       onSelect = { index -> onSelectChannel(UpdateChannel.entries[index]) },
       itemTestTags = UpdateChannel.entries.map { "update_channel_${it.id}" },
+      enabled = !busy,
     )
     Text(
       text = stringResource(R.string.update_auto_note),
@@ -441,13 +548,21 @@ fun UpdateSection(
         color = ext.muted,
       )
     }
-    state.statusMessageRes?.let { statusRes ->
-      Text(
-        text = stringResource(statusRes),
-        style = MaterialTheme.typography.bodyMedium,
-        color = ext.muted,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-      )
+    // Instalando, o InstallingStatus abaixo já diz o mesmo (com a
+    // confirmação do Android): dois textos live iguais empilhados, não.
+    // Ao parar pelo teto anti-travado, esta linha volta como resto.
+    if (!state.installing) {
+      state.statusMessageRes?.let { statusRes ->
+        Text(
+          text = stringResource(statusRes),
+          style = MaterialTheme.typography.bodyMedium,
+          color = ext.muted,
+          modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+      }
+    }
+    if (state.installing) {
+      InstallingStatus(testTag = "update_installing_section")
     }
     state.errorMessageRes?.let { errorRes ->
       Text(
@@ -478,7 +593,7 @@ fun UpdateSection(
     }
     OutlinedButton(
       onClick = onCheckNow,
-      enabled = !state.checking,
+      enabled = !state.checking && !busy,
       modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).minimumInteractiveComponentSize().testTag("update_check_now"),
       shape = MaterialTheme.shapes.small,
     ) {

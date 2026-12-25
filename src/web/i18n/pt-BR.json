@@ -973,6 +973,7 @@
     "updateInstallConfirm": "O painel baixa, confere o SHA-256, instala e reinicia sozinho.",
     "updateToastDetail": "Canal {channel} · nada baixa sem o seu clique.",
     "updateInstalling": "Baixando e instalando… o painel reinicia sozinho.",
+    "updateInstallingDetail": "Não feche o painel; quando terminar, ele recarrega sozinho na nova versão.",
     "updateInstalledReloading": "Atualizado. Recarregando…",
     "updateApplyFailed": "A atualização falhou; nada foi alterado. Tente de novo daqui a pouco.",
     "updateCheckFailed": "Não foi possível verificar a atualização agora. Tente de novo daqui a pouco.",

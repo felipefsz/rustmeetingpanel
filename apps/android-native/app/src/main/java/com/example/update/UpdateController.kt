@@ -37,6 +37,22 @@ data class UpdateUiState(
   val errorMessageArg: String? = null,
   val downloading: Boolean = false,
   val downloadPercent: Int? = null,
+  /**
+   * Pós-download: sessão entregue ao PackageInstaller, aguardando a
+   * confirmação do Android e/ou a instalação em si. A UI mostra
+   * "instalando" animado até o resultado real da sessão
+   * (UpdateInstallReceiver), o app reiniciar na nova versão ou o teto
+   * anti-travado — nunca some em silêncio logo após baixar.
+   */
+  val installing: Boolean = false,
+  /**
+   * Sessão commitada sem resultado final ainda. Sobrevive ao teto da
+   * animação ([installing] apaga em 3 min): enquanto true, novo
+   * download/instalação é barrado — a tela de confirmação do Android
+   * pode estar aberta há mais de 3 min e uma 2ª sessão duplicaria a
+   * instalação. Só o resultado real (ou pending velho de 1 h) libera.
+   */
+  val installAwaitingResult: Boolean = false,
   val dismissedIdentity: String = "",
   @StringRes val lastInstallResultRes: Int? = null,
   val lastInstallResultArg: String? = null,
@@ -71,6 +87,8 @@ class UpdateController(
   private var checkJob: Job? = null
   private var periodicJob: Job? = null
   private var installJob: Job? = null
+  // onInstalling roda em IO; resultado/toque na main: visibilidade.
+  @Volatile private var installingWatchJob: Job? = null
   private var prefsLoadJob: Job? = null
 
   /**
@@ -111,18 +129,83 @@ class UpdateController(
           )
         }
       }
-    UpdateInstallReceiver.consumeLastResult(context)?.let { (status, message) ->
-      if (status == android.content.pm.PackageInstaller.STATUS_SUCCESS) {
-        _state.update { it.copy(lastInstallResultRes = R.string.update_installed_ok) }
-      } else {
-        _state.update {
-          it.copy(
-            lastInstallResultRes = R.string.update_install_incomplete,
-            lastInstallResultArg = if (message.isNotBlank()) ": $message" else ".",
-          )
-        }
+    val lastResult = UpdateInstallReceiver.consumeLastResult(context)
+    if (lastResult != null) {
+      applyInstallResult(lastResult.first, lastResult.second)
+    } else if (UpdateInstallReceiver.hasFreshInstallPending(context)) {
+      // Processo morreu com a confirmação pendente: restaura o estado
+      // (animação + guarda contra sessão duplicada) até o resultado.
+      _state.update {
+        it.copy(
+          installing = true,
+          installAwaitingResult = true,
+          statusMessageRes = R.string.update_confirm_install,
+        )
+      }
+      watchInstalling()
+    }
+    // Resultado final da sessão com o processo vivo (cancelou na tela do
+    // Android, falhou, ou instalou sem reiniciar): encerra o "instalando"
+    // na hora. O receiver já persistiu; consome p/ não repetir na abertura.
+    val listener: (Int, String) -> Unit = { status, message ->
+      UpdateInstallReceiver.consumeLastResult(context)
+      applyInstallResult(status, message)
+    }
+    UpdateInstallReceiver.resultListener = listener
+    // Sem isto o listener estático vazava este controller (e o scope
+    // morto) e ainda CONSUMIA o resultado persistido depois do fim da
+    // Activity: a próxima abertura nunca via sucesso/falha. Morreu o
+    // scope, desregistra (só se ainda for o nosso) e o resultado fica
+    // guardado p/ o próximo controller ler na abertura.
+    scope.coroutineContext[Job]?.invokeOnCompletion {
+      if (UpdateInstallReceiver.resultListener === listener) {
+        UpdateInstallReceiver.resultListener = null
       }
     }
+  }
+
+  private fun applyInstallResult(status: Int, message: String) {
+    installingWatchJob?.cancel()
+    installingWatchJob = null
+    _state.update {
+      if (status == android.content.pm.PackageInstaller.STATUS_SUCCESS) {
+        it.copy(
+          installing = false,
+          installAwaitingResult = false,
+          // Oferta instalada é obsoleta: sem limpar, sucesso sem
+          // reinício do processo oferecia instalar a mesma de novo.
+          offer = null,
+          statusMessageRes = null,
+          lastInstallResultRes = R.string.update_installed_ok,
+          lastInstallResultArg = null,
+        )
+      } else {
+        it.copy(
+          installing = false,
+          installAwaitingResult = false,
+          statusMessageRes = null,
+          lastInstallResultRes = R.string.update_install_incomplete,
+          lastInstallResultArg = if (message.isNotBlank()) ": $message" else ".",
+        )
+      }
+    }
+  }
+
+  /**
+   * Teto anti-travado do estado "instalando": o fim normal é o resultado
+   * real da sessão ou o app reiniciar na nova versão; se nenhum dos dois
+   * chegar (OEM que não entrega o resultado, tela de confirmação
+   * abandonada), a animação para e resta o texto de confirmação. A
+   * guarda [UpdateUiState.installAwaitingResult] NÃO cai com o teto:
+   * confirmação aberta por >3 min não pode liberar sessão duplicada.
+   */
+  private fun watchInstalling() {
+    installingWatchJob?.cancel()
+    installingWatchJob =
+      scope.launch {
+        delay(INSTALLING_WATCH_MS)
+        _state.update { it.copy(installing = false) }
+      }
   }
 
   fun setChannel(channel: UpdateChannel) {
@@ -250,7 +333,7 @@ class UpdateController(
     revalidateMeetingActive: suspend () -> Boolean? = { meetingActive },
   ) {
     val offer = _state.value.offer ?: return
-    if (installJob?.isActive == true) return
+    if (installJob?.isActive == true || _state.value.installAwaitingResult) return
     if (!canInstallNow(meetingActive)) {
       _state.update {
         it.copy(
@@ -277,8 +360,17 @@ class UpdateController(
       return
     }
     val generation = channelGeneration
+    installingWatchJob?.cancel()
     // null = conectando (indeterminado) até o 1º chunk; nunca 0% parado.
-    _state.update { it.copy(downloading = true, downloadPercent = null, errorMessageRes = null) }
+    _state.update {
+      it.copy(
+        downloading = true,
+        downloadPercent = null,
+        installing = false,
+        installAwaitingResult = false,
+        errorMessageRes = null,
+      )
+    }
     installJob =
       scope.launch {
         try {
@@ -291,6 +383,19 @@ class UpdateController(
                   _state.value.offer?.identity == offer.identity &&
                   canInstallNow(revalidateMeetingActive())
               },
+              onInstalling = {
+                // Baixou e conferiu: troca "baixando" por "instalando"
+                // animado já na entrega da sessão, sem vão silencioso.
+                _state.update {
+                  it.copy(
+                    downloading = false,
+                    downloadPercent = null,
+                    installing = true,
+                    installAwaitingResult = true,
+                  )
+                }
+                watchInstalling()
+              },
             ) { downloaded, total ->
               _state.update {
                 it.copy(downloadPercent = downloadPercentOrNull(downloaded, total))
@@ -298,17 +403,43 @@ class UpdateController(
             }
           when (outcome) {
             InstallOutcome.SentToSystem ->
+              // Segue "instalando": a tela de confirmação do Android e a
+              // instalação vêm agora; o fim é o resultado da sessão
+              // (applyInstallResult), o reinício do app ou o teto.
+              // Resultado pode ter pousado antes desta continuação
+              // (main ocupada): se a guarda já caiu, não ressuscita o
+              // "instalando" sem watch por cima do resultado final.
               _state.update {
-                it.copy(statusMessageRes = R.string.update_confirm_install)
+                if (!it.installAwaitingResult) {
+                  it
+                } else {
+                  it.copy(installing = true, statusMessageRes = R.string.update_confirm_install)
+                }
               }
-            is InstallOutcome.Refused ->
-              _state.update { it.copy(errorMessageRes = outcome.messageRes, errorMessageArg = outcome.messageArg) }
+            is InstallOutcome.Refused -> {
+              installingWatchJob?.cancel()
+              _state.update {
+                it.copy(
+                  installing = false,
+                  installAwaitingResult = false,
+                  errorMessageRes = outcome.messageRes,
+                  errorMessageArg = outcome.messageArg,
+                )
+              }
+            }
           }
         } catch (e: CancellationException) {
+          installingWatchJob?.cancel()
+          _state.update { it.copy(installing = false, installAwaitingResult = false) }
           throw e
         } catch (_: Exception) {
+          installingWatchJob?.cancel()
           _state.update {
-            it.copy(errorMessageRes = R.string.update_download_install_failed)
+            it.copy(
+              installing = false,
+              installAwaitingResult = false,
+              errorMessageRes = R.string.update_download_install_failed,
+            )
           }
         } finally {
           _state.update { it.copy(downloading = false, downloadPercent = null) }
@@ -319,5 +450,8 @@ class UpdateController(
 
   companion object {
     private const val PERIODIC_TICK_MS = 60L * 60 * 1000
+
+    /** Teto do "instalando" sem resultado da sessão (ver watchInstalling). */
+    private const val INSTALLING_WATCH_MS = 3L * 60 * 1000
   }
 }

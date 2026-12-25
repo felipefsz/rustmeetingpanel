@@ -151,6 +151,10 @@ class ApkInstaller(private val context: Context) {
   suspend fun downloadVerifyAndInstall(
     offer: UpdateOffer,
     beforeCommit: suspend () -> Boolean = { true },
+    // Download + verificação prontos e gate revalidado: daqui em diante é
+    // instalação (sessão do PackageInstaller + confirmação do Android),
+    // a UI troca "baixando" por "instalando" animado até o resultado.
+    onInstalling: () -> Unit = {},
     onProgress: (downloaded: Long, total: Long) -> Unit,
   ): InstallOutcome =
     withContext(Dispatchers.IO) {
@@ -191,6 +195,7 @@ class ApkInstaller(private val context: Context) {
         if (!beforeCommit()) {
           return@withContext InstallOutcome.Refused(R.string.update_paused_meeting_started)
         }
+        onInstalling()
         installViaPackageInstaller(apk)
         InstallOutcome.SentToSystem
       } catch (e: CancellationException) {
@@ -446,6 +451,11 @@ class ApkInstaller(private val context: Context) {
         )
         session.commit(pending.intentSender)
         committed = true
+        // Processo pode morrer com a confirmação pendente (memória) ou
+        // na própria instalação: o pending persistido faz a próxima
+        // abertura restaurar "instalando" e barrar uma 2ª sessão
+        // duplicada enquanto esta não tiver resultado.
+        UpdateInstallReceiver.markInstallPending(context)
       }
     } finally {
       // Sem commit (erro/cancelamento no meio), abandona a sessão pra não
@@ -458,6 +468,12 @@ class ApkInstaller(private val context: Context) {
     const val ACTION_INSTALL_STATUS = "com.example.update.INSTALL_STATUS"
   }
 }
+
+/** Pending de instalação ainda plausível (relógio p/ trás = fresco). */
+internal fun isInstallPendingFresh(pendingAtMs: Long, nowMs: Long): Boolean =
+  pendingAtMs > 0L && nowMs - pendingAtMs < INSTALL_PENDING_MAX_MS
+
+internal const val INSTALL_PENDING_MAX_MS = 60L * 60 * 1000
 
 /**
  * Resultado da sessão de instalação. STATUS_PENDING_USER_ACTION traz a tela
@@ -477,27 +493,74 @@ class UpdateInstallReceiver : BroadcastReceiver() {
       }
       else -> {
         val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+        // commit(), não apply(): no sucesso o sistema pode matar o
+        // processo logo em seguida e o apply() assíncrono perderia o
+        // resultado (e o pending ficaria órfão).
         context
           .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
           .edit()
           .putInt(KEY_STATUS, status)
           .putString(KEY_MESSAGE, message)
-          .apply()
+          .remove(KEY_PENDING_AT)
+          .commit()
+        // Processo vivo (cancelamento/falha, ou sucesso sem reinício):
+        // avisa na hora p/ a UI encerrar o estado "instalando". Se o
+        // processo morreu na atualização, o resultado guardado acima é
+        // lido na próxima abertura (consumeLastResult).
+        resultListener?.invoke(status, message)
       }
     }
   }
 
   companion object {
+    /**
+     * Ouvinte em processo do resultado final da sessão (sucesso, falha ou
+     * cancelamento pelo usuário na tela do Android). É a detecção real do
+     * fim da instalação enquanto o app está vivo; sem processo, vale o
+     * resultado persistido lido na abertura.
+     */
+    @Volatile var resultListener: ((status: Int, message: String) -> Unit)? = null
+
     private const val PREFS = "update_install_result"
     private const val KEY_STATUS = "status"
     private const val KEY_MESSAGE = "message"
+    private const val KEY_PENDING_AT = "pendingAtMs"
+
+    /** Sessão commitada aguardando confirmação/resultado (ver commit). */
+    fun markInstallPending(context: Context) {
+      // Nunca derruba o commit já feito: falhar aqui só perde a
+      // restauração pós-morte, não pode virar "instalação recusada"
+      // com a sessão viva no sistema.
+      runCatching {
+        context
+          .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+          .edit()
+          .putLong(KEY_PENDING_AT, System.currentTimeMillis())
+          .commit()
+      }
+    }
+
+    /**
+     * Pending ainda plausível? Sem resultado em 1 h, a sessão foi
+     * abandonada pelo sistema/OEM sem entregar o resultado: limpa p/
+     * não barrar atualização para sempre.
+     */
+    fun hasFreshInstallPending(context: Context): Boolean {
+      val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+      val pendingAt = prefs.getLong(KEY_PENDING_AT, 0L)
+      if (pendingAt <= 0L) return false
+      if (isInstallPendingFresh(pendingAt, System.currentTimeMillis())) return true
+      prefs.edit().remove(KEY_PENDING_AT).commit()
+      return false
+    }
 
     /** Lê e limpa o último resultado (null = nada pendente). */
     fun consumeLastResult(context: Context): Pair<Int, String>? {
       val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
       if (!prefs.contains(KEY_STATUS)) return null
       val result = prefs.getInt(KEY_STATUS, -1) to prefs.getString(KEY_MESSAGE, "").orEmpty()
-      prefs.edit().clear().apply()
+      // Só o resultado: clear() apagaria um pending de sessão nova.
+      prefs.edit().remove(KEY_STATUS).remove(KEY_MESSAGE).commit()
       return result
     }
   }

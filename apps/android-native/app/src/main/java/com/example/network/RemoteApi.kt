@@ -195,10 +195,29 @@ class RemoteApi(
         throw errorFrom(response.status, json)
       }
       val session = RemoteSession.parse(json)
+      val bodyToken = json.optString("sessionToken")
+      val cookieToken =
+        setCookies.firstNotNullOfOrNull { sessionCookieValue(it) }.orEmpty()
+      val sessionToken = bodyToken.ifEmpty { cookieToken }
+      // Corpo e Set-Cookie divergindo, ou token fora do charset do
+      // servidor (hex): falha fechado SEM tocar no store — escolher um
+      // dos dois ou interpolar cru no cookie (`; Domain=...`) trocaria
+      // a credencial em silêncio; a sessão atual fica preservada.
+      if (
+        (bodyToken.isNotEmpty() && cookieToken.isNotEmpty() && bodyToken != cookieToken) ||
+          (sessionToken.isNotEmpty() &&
+            !sessionToken.all { it.isLetterOrDigit() || it in "-._~" })
+      ) {
+        throw RemoteApiException(
+          0,
+          "cookie",
+          "pairing cookie mismatch",
+          messageRes = R.string.err_pairing_cookie,
+        )
+      }
       val cookies =
         setCookies.ifEmpty {
           // Servidor antigo sem Set-Cookie: monta do sessionToken do corpo.
-          val sessionToken = json.optString("sessionToken")
           if (sessionToken.isEmpty()) {
             emptyList()
           } else {
@@ -211,14 +230,31 @@ class RemoteApi(
           }
         }
       cookies.forEach { cookieWriter(host, it) }
-      // Confirma que o cookie gravou; se não, tenta o sessionToken do corpo
-      // antes de declarar pareado (senão 401 em loop com token já gasto).
-      if (cookieStore.getCookieHeader(host).isNullOrBlank()) {
-        val sessionToken = json.optString("sessionToken")
+      // Confirma que o cookie NOVO gravou — não basta "algum cookie":
+      // aparelho já pareado só-ver que re-pareia como operador e cuja
+      // escrita se perde mantinha o cookie view velho; a sessão do
+      // claim (operate) montava UI de operador com credencial view, a
+      // revalidação virava view e operar caía em "Somente leitura
+      // neste aparelho.". Exige o token novo como ÚNICO
+      // meetingpanel_session no store (duplicado: o servidor lê o
+      // primeiro); divergiu, limpa o velho e regrava do sessionToken.
+      fun storedSessionTokens(): List<String> =
+        cookieStore.getCookieHeader(host)
+          ?.split(';')
+          ?.mapNotNull { sessionCookieValue(it) }
+          ?: emptyList()
+      if (sessionToken.isEmpty() || storedSessionTokens() != listOf(sessionToken)) {
         if (sessionToken.isNotEmpty()) {
-          cookieWriter(host, "meetingpanel_session=$sessionToken; Path=/; HttpOnly; SameSite=Lax")
+          cookieStore.clearSessionCookies(host)
+          val ttl =
+            session.expiresAtEpochSec?.let { it - System.currentTimeMillis() / 1000 }
+          cookieWriter(
+            host,
+            "meetingpanel_session=$sessionToken; Path=/; HttpOnly; SameSite=Lax" +
+              (ttl?.takeIf { it > 0 }?.let { "; Max-Age=$it" } ?: ""),
+          )
         }
-        if (cookieStore.getCookieHeader(host).isNullOrBlank()) {
+        if (sessionToken.isEmpty() || storedSessionTokens() != listOf(sessionToken)) {
           throw RemoteApiException(
             0,
             "cookie",
@@ -510,6 +546,16 @@ class RemoteApi(
         RemoteResponse(response.code, parseJson(text)) to response.headers("Set-Cookie")
       }
     }
+
+  /** Valor de `meetingpanel_session=` num par `nome=valor` (header ou
+   *  Set-Cookie); null p/ outro cookie ou valor vazio. */
+  private fun sessionCookieValue(part: String): String? =
+    part.trim()
+      .takeIf { it.startsWith("meetingpanel_session=") }
+      ?.substringAfter('=')
+      ?.substringBefore(';')
+      ?.trim()
+      ?.takeIf { it.isNotEmpty() }
 
   private fun parseJson(text: String?): JSONObject? {
     val trimmed = text?.trim().orEmpty()

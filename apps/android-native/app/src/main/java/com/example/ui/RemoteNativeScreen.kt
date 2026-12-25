@@ -455,7 +455,11 @@ fun RemoteNativeScreen(
     // a ação sem tentar, enquanto o slider do vídeo "funcionava" no
     // otimista local (bloco 31). Tenta o POST sempre; quem decide é
     // a resposta — sucesso ainda levanta o flag (noteReachable).
-    if (!canOperate) {
+    // Gate lê a sessão FRESCA, não o snapshot `canOperate` da
+    // composição que criou este closure: callback guardado (efeito
+    // agendado, folha aberta) com snapshot velho barrava operador
+    // com UI de operador — ou liberava view. UI e gate, mesma fonte.
+    if (session?.canOperate != true) {
       showNotice(context.str(R.string.notice_view_only_device))
       return
     }
@@ -619,8 +623,9 @@ fun RemoteNativeScreen(
     body: JSONObject,
     timeoutMs: Long,
   ): Result<RemoteResponse> {
-    // Idem post(): DOWN velho não recusa sem tentar (bloco 31).
-    if (!canOperate) {
+    // Idem post(): DOWN velho não recusa sem tentar (bloco 31) e o
+    // gate lê a sessão fresca, não o snapshot da composição.
+    if (session?.canOperate != true) {
       return Result.failure(
         RemoteApiException(403, "viewOnly", context.str(R.string.notice_view_only_device))
       )

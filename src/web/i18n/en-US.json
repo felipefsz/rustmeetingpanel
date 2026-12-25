@@ -973,6 +973,7 @@
     "updateInstallConfirm": "The panel downloads, verifies the SHA-256, installs and restarts on its own.",
     "updateToastDetail": "{channel} channel · nothing downloads without your click.",
     "updateInstalling": "Downloading and installing… the panel restarts on its own.",
+    "updateInstallingDetail": "Don't close the panel; when it finishes, it reloads on its own in the new version.",
     "updateInstalledReloading": "Updated. Reloading…",
     "updateApplyFailed": "The update failed; nothing was changed. Try again in a bit.",
     "updateCheckFailed": "Could not check for updates right now. Try again in a bit.",

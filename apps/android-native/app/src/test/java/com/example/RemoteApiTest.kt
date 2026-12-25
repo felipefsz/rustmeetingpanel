@@ -78,7 +78,11 @@ class RemoteApiTest {
     return RemoteApi(
       cookieStore = cookieStore,
       client = client,
-      cookieWriter = { host, cookie -> writtenCookies += host to cookie },
+      // Writer realista: grava no store como o CookieManager faria.
+      cookieWriter = { host, cookie ->
+        writtenCookies += host to cookie
+        cookieStore.header = cookie.substringBefore(';')
+      },
     ).apply { jitter = false }
   }
 
@@ -173,6 +177,136 @@ class RemoteApiTest {
     assertEquals("pairingInvalid", error.errorCode)
     assertEquals("Código inválido.", error.message)
     assertTrue(error.isUnauthorized)
+    assertTrue(written.isEmpty())
+  }
+
+  /**
+   * Regressão: aparelho já pareado só-ver re-pareia como operador, mas a
+   * gravação do cookie novo se perde e o cookie velho (view) continua no
+   * store. O claim NÃO pode declarar sucesso: a sessão devolvida
+   * (operate) montava UI de operador com credencial view — revalidação
+   * virava view e operar caía no toast "Somente leitura neste aparelho.".
+   */
+  @Test
+  fun claimPairWithStaleViewCookieAndLostWriteFails() = runBlocking {
+    val store = FakeCookieStore("meetingpanel_session=old-view-token")
+    // cookieWriter que não grava nada: escrita perdida no CookieManager.
+    val client =
+      OkHttpClient.Builder()
+        .addInterceptor(
+          Interceptor { chain ->
+            response(
+              chain.request(),
+              200,
+              """{"ok":true,"deviceId":"dev2","sessionToken":"new-operate-token",
+                  "role":"operate","sessionExpiresAt":1893456000}""",
+              headers =
+                mapOf(
+                  "Set-Cookie" to
+                    "meetingpanel_session=new-operate-token; Path=/; HttpOnly; SameSite=Lax; Max-Age=43200",
+                ),
+            )
+          }
+        )
+        .build()
+    val api = RemoteApi(cookieStore = store, client = client, cookieWriter = { _, _ -> })
+
+    val result = api.claimPair("192.168.0.10", "qr-token", "Pixel")
+
+    val error = result.exceptionOrNull() as RemoteApiException
+    assertEquals("cookie", error.errorCode)
+  }
+
+  /** Idem, mas a regravaçao após limpar o cookie velho pousa: sucesso
+   *  só com o token novo (único) no store. */
+  @Test
+  fun claimPairClearsStaleCookieAndRewritesNewToken() = runBlocking {
+    val store = FakeCookieStore("meetingpanel_session=old-view-token")
+    var writes = 0
+    val client =
+      OkHttpClient.Builder()
+        .addInterceptor(
+          Interceptor { chain ->
+            response(
+              chain.request(),
+              200,
+              """{"ok":true,"deviceId":"dev2","sessionToken":"new-operate-token",
+                  "role":"operate","sessionExpiresAt":1893456000}""",
+              headers =
+                mapOf(
+                  "Set-Cookie" to
+                    "meetingpanel_session=new-operate-token; Path=/; HttpOnly; SameSite=Lax; Max-Age=43200",
+                ),
+            )
+          }
+        )
+        .build()
+    val api =
+      RemoteApi(
+        cookieStore = store,
+        client = client,
+        cookieWriter = { _, cookie ->
+          writes++
+          // 1ª escrita perdida (cookie velho segue); a regravaçao pousa.
+          if (writes > 1) store.header = cookie.substringBefore(';')
+        },
+      )
+
+    val session = api.claimPair("192.168.0.10", "qr-token", "Pixel").getOrThrow()
+
+    assertTrue(session.canOperate)
+    assertEquals("meetingpanel_session=new-operate-token", store.header)
+  }
+
+  /** Corpo x Set-Cookie divergindo: falha sem tocar na sessão atual. */
+  @Test
+  fun claimPairTokenMismatchPreservesStoredCookie() = runBlocking {
+    val store = FakeCookieStore("meetingpanel_session=old-view-token")
+    val written = mutableListOf<Pair<String, String>>()
+    val api =
+      apiWith(store, written) { request ->
+        response(
+          request,
+          200,
+          """{"ok":true,"deviceId":"dev2","sessionToken":"body-token",
+              "role":"operate","sessionExpiresAt":1893456000}""",
+          headers =
+            mapOf(
+              "Set-Cookie" to
+                "meetingpanel_session=cookie-token; Path=/; HttpOnly; SameSite=Lax",
+            ),
+        )
+      }
+
+    val result = api.claimPair("192.168.0.10", "qr-token", "Pixel")
+
+    val error = result.exceptionOrNull() as RemoteApiException
+    assertEquals("cookie", error.errorCode)
+    assertEquals("meetingpanel_session=old-view-token", store.header)
+    assertTrue(written.isEmpty())
+  }
+
+  /** Token com `;` não pode virar atributo de cookie ao interpolar. */
+  @Test
+  fun claimPairRejectsTokenWithCookieAttributeInjection() = runBlocking {
+    val store = FakeCookieStore("meetingpanel_session=old-view-token")
+    val written = mutableListOf<Pair<String, String>>()
+    val api =
+      apiWith(store, written) { request ->
+        response(
+          request,
+          200,
+          """{"ok":true,"deviceId":"dev2",
+              "sessionToken":"x; Domain=evil.example",
+              "role":"operate","sessionExpiresAt":1893456000}""",
+        )
+      }
+
+    val result = api.claimPair("192.168.0.10", "qr-token", "Pixel")
+
+    val error = result.exceptionOrNull() as RemoteApiException
+    assertEquals("cookie", error.errorCode)
+    assertEquals("meetingpanel_session=old-view-token", store.header)
     assertTrue(written.isEmpty())
   }
 
