@@ -4527,9 +4527,9 @@ fn status_label(lang: &str, status: &Status) -> String {
         Status::Restarting => tr(lang, "Reiniciando o servidor…", "Restarting the server…").into(),
         Status::HandedOff { version } => {
             if lang == "en" {
-                format!("Server v{version} running outside the supervisor (update?); close and reopen Meeting Panel to return to native mode. Actions are paused so the other server is not operated by mistake.")
+                format!("Update v{version} taking over; Meeting Panel reopens on its own in the new version…")
             } else {
-                format!("Servidor v{version} no ar fora do supervisor (atualização?); feche e abra o Meeting Panel para voltar ao modo nativo. As ações ficam pausadas para não operar o outro servidor por engano.")
+                format!("Atualização v{version} assumindo; o Meeting Panel reabre sozinho na nova versão…")
             }
         }
         Status::Stopped => tr(lang, "Servidor parado", "Server stopped").into(),
@@ -4543,7 +4543,7 @@ fn seal_label(lang: &str, state: u8, port: u16) -> String {
         STATE_RESTARTING => tr(lang, "Reiniciando…", "Restarting…").into(),
         STATE_STOPPED => tr(lang, "Parado", "Stopped").into(),
         STATE_ERROR => tr(lang, "Erro", "Error").into(),
-        STATE_HANDOFF => tr(lang, "Fora do supervisor", "Outside supervisor").into(),
+        STATE_HANDOFF => tr(lang, "Atualizando…", "Updating…").into(),
         _ => tr(lang, "Iniciando…", "Starting…").into(),
     }
 }
@@ -4699,8 +4699,8 @@ impl Worker {
             STATE_RUNNING => {}
             STATE_HANDOFF => {
                 return Err(tr(lang,
-                    "O servidor está fora do supervisor (atualização?); feche e abra o Meeting Panel. Nada foi enviado ao outro servidor.",
-                    "The server is outside the supervisor (update?); close and reopen Meeting Panel. Nothing was sent to the other server.")
+                    "A atualização está assumindo e o Meeting Panel reabre sozinho; aguarde. Nada foi enviado ao outro servidor.",
+                    "The update is taking over and Meeting Panel reopens on its own; please wait. Nothing was sent to the other server.")
                     .into())
             }
             _ => {
@@ -5312,16 +5312,16 @@ impl Worker {
                 });
                 match result {
                     Ok(data) => {
-                        // O exe novo relança fora do supervisor: geração
-                        // nova descarta polls velhos e o vigia declara
-                        // handoff (não operar o servidor atualizado).
+                        // Handoff automático: o supervisor relança o
+                        // exe novo no modo nativo e esta janela encerra
+                        // sozinha; geração nova descarta polls velhos.
                         let generation = self.shared.bump();
                         self.shared.clear_all_sticky();
                         let version = text_of(&data, "version");
                         let text = if lang == "en" {
-                            format!("Updated to {version}. The new server starts on its own; close and reopen Meeting Panel to return to native mode.")
+                            format!("Updated to {version}. Meeting Panel restarts on its own in the new version…")
                         } else {
-                            format!("Atualizado para {version}. O servidor novo sobe sozinho; feche e abra o Meeting Panel para voltar ao modo nativo.")
+                            format!("Atualizado para {version}. O Meeting Panel reinicia sozinho na nova versão…")
                         };
                         self.message(generation, move |app| {
                             clear_qr(app);
@@ -5988,7 +5988,16 @@ pub fn run(config: Config) -> i32 {
                     return;
                 };
                 let status = guard.poll();
+                let exit_for_update = guard.should_exit_for_update();
                 drop(guard);
+                if exit_for_update {
+                    // Exe novo já relançado no modo nativo: esta
+                    // janela (build antiga, segurando o `.old.exe`)
+                    // encerra sozinha; o stop final é no-op no
+                    // handoff p/ não matar a adoção.
+                    let _ = slint::quit_event_loop();
+                    return;
+                }
                 let state = state_of(&status);
                 let previous = shared.state.swap(state, Ordering::SeqCst);
                 if previous == state {
@@ -6158,7 +6167,11 @@ pub fn run(config: Config) -> i32 {
                         shared.release(INFLIGHT_SUPERVISOR);
                     }
                 }
-                STATE_HANDOFF => {}
+                STATE_HANDOFF => {
+                    if shared.claim(INFLIGHT_SUPERVISOR) && sender.send(Command::Restart).is_err() {
+                        shared.release(INFLIGHT_SUPERVISOR);
+                    }
+                }
                 _ => {
                     let _ = sender.send(Command::PollStatus { generation });
                 }
@@ -6430,12 +6443,8 @@ pub fn run(config: Config) -> i32 {
                     return;
                 }
             }
-            if shared.state.load(Ordering::SeqCst) == STATE_HANDOFF {
-                if let Some(app) = weak.upgrade() {
-                    let _ = app.show();
-                }
-                return;
-            }
+            // Em handoff, Reiniciar tenta o relançamento do exe
+            // novo já (supervisor::restart), sem fechar na mão.
             if shared.claim(INFLIGHT_SUPERVISOR) && sender.send(Command::Restart).is_err() {
                 shared.release(INFLIGHT_SUPERVISOR);
             }

@@ -308,6 +308,43 @@ class RemoteApiTest {
     assertTrue(events[1].getJSONObject("video").getBoolean("playing"))
   }
 
+  // Bloco 30: o SSE ia sem Cookie -> 401 sempre no servidor real,
+  // nunca LIVE; estado só pelo polling e ação recusada em DOWN.
+  @Test
+  fun eventsSendsSessionCookieOnSseRequest() = runBlocking {
+    var sseCookie: String? = "unset"
+    val api =
+      apiWith(FakeCookieStore("meetingpanel_session=abc")) { request ->
+        when (request.url.encodedPath) {
+          "/api/events" -> {
+            sseCookie = request.header("Cookie")
+            if (sseCookie == null) {
+              response(request, 401, """{"errorCode":"unauthorized"}""")
+            } else {
+              Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body(openSseBody("event: state\ndata: {\"revision\":1}\n\n"))
+                .build()
+            }
+          }
+          else -> response(request, 200, """{"revision":1}""")
+        }
+      }
+    api.initialBackoffMs = 10
+    api.pollIntervalMs = 10
+
+    val events = CopyOnWriteArrayList<JSONObject>()
+    val job = launch { api.events("10.0.0.5").collect { events += it } }
+    withTimeout(10_000) { while (events.isEmpty()) delay(10) }
+    assertEquals(1L, events[0].getLong("revision"))
+    assertEquals("meetingpanel_session=abc", sseCookie)
+    assertEquals(RemoteConnection.LIVE, api.connection.value)
+    job.cancel()
+  }
+
   @Test
   fun eventsFallsBackToPollingWhenSseFails() = runBlocking {
     val revision = AtomicInteger(1)

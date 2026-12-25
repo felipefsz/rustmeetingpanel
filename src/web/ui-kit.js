@@ -408,6 +408,10 @@
             // set before init via UIKit.setCalendarMarks or after.
             this.marks = Array.isArray(root._uiMarks) ? root._uiMarks : [];
             this.markNote = "";
+            // Month/year picker (title click): replaces the day grid in
+            // place, so jumping far never needs month-by-month arrows.
+            this.picking = false;
+            this.pickYear = null;
             calendars.add(this);
             this.selected = fromIso(input.value);
             const today = new Date();
@@ -423,7 +427,7 @@
             Object.defineProperty(input, "value", {
                 configurable: true,
                 get() { return native.get.call(this); },
-                set(next) { native.set.call(this, next); self.selected = fromIso(next); if (self.selected) { self.focused = self.selected; self.month = new Date(self.selected.getFullYear(), self.selected.getMonth(), 1); } self.render(); }
+                set(next) { native.set.call(this, next); self.selected = fromIso(next); self.picking = false; if (self.selected) { self.focused = self.selected; self.month = new Date(self.selected.getFullYear(), self.selected.getMonth(), 1); } self.render(); }
             });
             this.render();
         }
@@ -433,6 +437,7 @@
         }
 
         render(focusDay = false) {
+            if (this.picking) { this.renderMonthPicker(); return; }
             const first = this.month;
             const gridStart = mondayOf(first);
             const title = this.label(first, { month: "long", year: "numeric" });
@@ -486,11 +491,54 @@
             const weekLabel = uiText("calendarWeekShort", this.root.dataset.weekLabel || "Sem");
             this.root.innerHTML = `<div class="ui-calendar-head">
                 <button type="button" class="ui-calendar-nav" data-nav="-1" aria-label="${uiText("calendarPrevMonth", this.root.dataset.prevLabel || "Mês anterior")}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg></button>
-                <strong class="ui-calendar-title" aria-live="polite">${title}</strong>
+                <button type="button" class="ui-calendar-title" data-calendar-title aria-expanded="false" aria-label="${escapeHtml(`${title} — ${uiText("calendarPickMonthYear", "Escolher mês e ano")}`)}"><span aria-live="polite">${escapeHtml(title)}</span><svg class="ui-calendar-title-caret" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
                 <button type="button" class="ui-calendar-nav" data-nav="1" aria-label="${uiText("calendarNextMonth", this.root.dataset.nextLabel || "Próximo mês")}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
             </div>
             <table role="grid" class="ui-calendar-grid" aria-label="${title}"><thead><tr><th scope="col" class="ui-calendar-weeknum">${weekLabel}</th>${weekdays.map((name) => `<th scope="col">${name}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>${legend}`;
             if (focusDay) this.root.querySelector(`[data-date="${toIso(this.focused)}"]`)?.focus();
+        }
+
+        // Month/year selection: year arrows + 12 months, in place of the
+        // day grid. The visible month is the one roving-tabindex stop;
+        // arrows move by month/row, PageUp/PageDown by year (Shift: 10).
+        renderMonthPicker(focusMonth = null) {
+            const year = this.pickYear ?? this.month.getFullYear();
+            this.pickYear = year;
+            const activeMonth = focusMonth ?? (this.root.contains(document.activeElement)
+                ? document.activeElement.dataset?.month : null);
+            // Roving stop: focused month, else visible month, else
+            // January — a year jump must never leave every month at
+            // tabindex -1 (unreachable by Tab).
+            const stopMonth = activeMonth !== null && activeMonth !== undefined
+                ? Number(activeMonth)
+                : (year === this.month.getFullYear() ? this.month.getMonth() : 0);
+            const months = Array.from({ length: 12 }, (_, month) => {
+                const date = new Date(year, month, 1);
+                const isCurrent = year === this.month.getFullYear() && month === this.month.getMonth();
+                const isTodayMonth = year === this.today.getFullYear() && month === this.today.getMonth();
+                const classes = ["ui-calendar-month"];
+                if (isCurrent) classes.push("is-current");
+                else if (isTodayMonth) classes.push("is-today-month");
+                const short = this.label(date, { month: "short" }).replace(".", "");
+                return `<button type="button" class="${classes.join(" ")}" data-month="${month}" tabindex="${month === stopMonth ? 0 : -1}"${isCurrent ? ' aria-current="true"' : ""} aria-label="${escapeHtml(this.label(date, { month: "long", year: "numeric" }))}">${escapeHtml(short)}</button>`;
+            }).join("");
+            this.root.innerHTML = `<div class="ui-calendar-head">
+                <button type="button" class="ui-calendar-nav" data-nav-year="-1" aria-label="${uiText("calendarPrevYear", "Ano anterior")}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg></button>
+                <button type="button" class="ui-calendar-title" data-calendar-title aria-expanded="true" aria-label="${escapeHtml(`${year} — ${uiText("calendarBackToDays", "Voltar aos dias")}`)}"><span aria-live="polite">${year}</span><svg class="ui-calendar-title-caret" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
+                <button type="button" class="ui-calendar-nav" data-nav-year="1" aria-label="${uiText("calendarNextYear", "Próximo ano")}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
+            </div>
+            <div class="ui-calendar-months" role="group" aria-label="${escapeHtml(uiText("calendarPickMonthYear", "Escolher mês e ano"))}">${months}</div>`;
+            if (activeMonth !== null && activeMonth !== undefined) {
+                this.root.querySelector(`[data-month="${activeMonth}"]`)?.focus();
+            }
+        }
+
+        pickMonth(month) {
+            const lastDay = new Date(this.pickYear, month + 1, 0).getDate();
+            this.month = new Date(this.pickYear, month, 1);
+            this.focused = new Date(this.pickYear, month, Math.min(this.focused.getDate(), lastDay));
+            this.picking = false;
+            this.render(true);
         }
 
         marksInWeek(monday) {
@@ -503,6 +551,10 @@
                 m && MARK_KINDS.includes(m.kind) && fromIso(m.date)
                 && (!m.endDate || (fromIso(m.endDate) && m.endDate >= m.date)));
             this.root._uiMarks = this.marks;
+            // Marks only show on the day grid; re-rendering the month
+            // picker for them would just drop focus. Returning to the
+            // days renders fresh with the new marks.
+            if (this.picking) return;
             const active = this.root.contains(document.activeElement)
                 ? document.activeElement.dataset?.date : null;
             this.render(Boolean(active));
@@ -529,6 +581,26 @@
         }
 
         onClick(event) {
+            if (event.target.closest("[data-calendar-title]")) {
+                this.picking = !this.picking;
+                if (this.picking) {
+                    this.pickYear = this.month.getFullYear();
+                    this.renderMonthPicker(String(this.month.getMonth()));
+                } else {
+                    this.render();
+                    this.root.querySelector("[data-calendar-title]")?.focus();
+                }
+                return;
+            }
+            const navYear = event.target.closest("[data-nav-year]");
+            if (navYear) {
+                this.pickYear = Math.min(2100, Math.max(1900, this.pickYear + Number(navYear.dataset.navYear)));
+                this.renderMonthPicker();
+                this.root.querySelector(`[data-nav-year="${navYear.dataset.navYear}"]`)?.focus();
+                return;
+            }
+            const monthButton = event.target.closest("[data-month]");
+            if (monthButton) { this.pickMonth(Number(monthButton.dataset.month)); return; }
             const nav = event.target.closest("[data-nav]");
             if (nav) {
                 const next = new Date(this.month.getFullYear(), this.month.getMonth() + Number(nav.dataset.nav), 1);
@@ -543,6 +615,41 @@
         }
 
         onKey(event) {
+            if (event.key === "Escape" && this.picking) {
+                // Back to the days only: never let dialog/global
+                // Escape handlers also close the whole modal.
+                event.preventDefault();
+                event.stopPropagation();
+                this.picking = false;
+                this.render();
+                this.root.querySelector("[data-calendar-title]")?.focus();
+                return;
+            }
+            const monthButton = event.target.closest("[data-month]");
+            if (monthButton) {
+                const current = Number(monthButton.dataset.month);
+                const steps = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -3, ArrowDown: 3 };
+                if (event.key in steps) {
+                    event.preventDefault();
+                    const next = Math.min(11, Math.max(0, current + steps[event.key]));
+                    this.root.querySelectorAll("[data-month]").forEach((button) => {
+                        button.tabIndex = Number(button.dataset.month) === next ? 0 : -1;
+                    });
+                    this.root.querySelector(`[data-month="${next}"]`)?.focus();
+                } else if (event.key === "Home" || event.key === "End") {
+                    event.preventDefault();
+                    const next = event.key === "Home" ? 0 : 11;
+                    this.root.querySelectorAll("[data-month]").forEach((button) => {
+                        button.tabIndex = Number(button.dataset.month) === next ? 0 : -1;
+                    });
+                    this.root.querySelector(`[data-month="${next}"]`)?.focus();
+                } else if (event.key === "PageUp" || event.key === "PageDown") {
+                    event.preventDefault();
+                    this.pickYear = Math.min(2100, Math.max(1900, this.pickYear + (event.key === "PageUp" ? -1 : 1) * (event.shiftKey ? 10 : 1)));
+                    this.renderMonthPicker(String(current));
+                }
+                return;
+            }
             const day = event.target.closest("[data-date]");
             if (!day) return;
             const current = fromIso(day.dataset.date);

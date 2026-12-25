@@ -8,8 +8,11 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -75,6 +78,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -158,15 +162,17 @@ private fun BusyButton(
   busy: Boolean,
   enabled: Boolean,
   modifier: Modifier = Modifier,
+  // Bloco 29: mesma caixa do campo de texto (65 dp medidos, cresce
+  // com a fonte via heightIn — nunca height fixo). Bloco 30: o modal
+  // de carregar semana pede o padrão menor (48 dp) explicitamente.
+  minHeight: androidx.compose.ui.unit.Dp = PanelControl.fieldBoxHeight,
   onClick: () -> Unit,
 ) {
   Button(
     onClick = onClick,
     enabled = enabled && !busy,
     shape = RoundedCornerShape(PanelRadius.button),
-    // Bloco 29: mesma caixa do campo de texto (65 dp medidos, cresce
-    // com a fonte via heightIn — nunca height fixo).
-    modifier = modifier.heightIn(min = PanelControl.fieldBoxHeight),
+    modifier = modifier.heightIn(min = minHeight),
   ) {
     if (busy) {
       CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -212,6 +218,16 @@ private fun NoteCard(text: String, warn: Boolean = false) {
 }
 
 // ---- escolher semana / data / semana atípica ----
+
+/**
+ * Bloco 30: botões do modal de carregar semana no padrão menor e
+ * consistente do app (48 dp = alvo de toque mínimo, igual às demais
+ * telas), não mais na caixa de 65 dp do campo (bloco 29) — Andrey
+ * achou os botões grandes demais neste modal. Só aqui: os outros
+ * formulários seguem alinhados ao campo. heightIn = piso, cresce
+ * com a fonte.
+ */
+private val WEEK_BUTTON_HEIGHT = 48.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -310,13 +326,13 @@ fun WeekSheet(
           selected = mode == "number",
           onClick = { mode = "number" },
           label = { Text(context.str(R.string.week_number)) },
-          modifier = Modifier.weight(1f).heightIn(min = PanelControl.fieldBoxHeight).testTag("week_mode_number"),
+          modifier = Modifier.weight(1f).heightIn(min = WEEK_BUTTON_HEIGHT).testTag("week_mode_number"),
         )
         FilterChip(
           selected = mode == "date",
           onClick = { mode = "date" },
           label = { Text(context.str(R.string.week_calendar)) },
-          modifier = Modifier.weight(1f).heightIn(min = PanelControl.fieldBoxHeight).testTag("week_mode_date"),
+          modifier = Modifier.weight(1f).heightIn(min = WEEK_BUTTON_HEIGHT).testTag("week_mode_date"),
         )
       }
       if (mode == "number") {
@@ -340,7 +356,10 @@ fun WeekSheet(
             modifier = Modifier.weight(1f).testTag("week_week_field"),
           )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.height(IntrinsicSize.Min),
+        ) {
           OutlinedButton(
             onClick = {
               identity?.let {
@@ -350,16 +369,32 @@ fun WeekSheet(
             },
             enabled = identity != null,
             shape = RoundedCornerShape(PanelRadius.button),
-            modifier = Modifier.weight(1f).heightIn(min = PanelControl.fieldBoxHeight).testTag("week_prev_button"),
-          ) { Text(context.str(R.string.week_previous), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            modifier =
+              Modifier.weight(1f).fillMaxHeight().heightIn(min = WEEK_BUTTON_HEIGHT)
+                .testTag("week_prev_button"),
+          ) { Text(
+              context.str(R.string.week_previous),
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+              textAlign = TextAlign.Center,
+            ) }
           OutlinedButton(
             onClick = {
               val t = isoWeekOf(today)
               yearText = t.year.toString(); weekText = t.week.toString()
             },
             shape = RoundedCornerShape(PanelRadius.button),
-            modifier = Modifier.weight(1f).heightIn(min = PanelControl.fieldBoxHeight).testTag("week_this_button"),
-          ) { Text(context.str(R.string.week_this), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            modifier =
+              Modifier.weight(1f).fillMaxHeight().heightIn(min = WEEK_BUTTON_HEIGHT)
+                .testTag("week_this_button"),
+          ) { Text(
+              context.str(R.string.week_this),
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+              textAlign = TextAlign.Center,
+            ) }
           OutlinedButton(
             onClick = {
               identity?.let {
@@ -369,8 +404,16 @@ fun WeekSheet(
             },
             enabled = identity != null,
             shape = RoundedCornerShape(PanelRadius.button),
-            modifier = Modifier.weight(1f).heightIn(min = PanelControl.fieldBoxHeight).testTag("week_next_button"),
-          ) { Text(context.str(R.string.parts_next), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            modifier =
+              Modifier.weight(1f).fillMaxHeight().heightIn(min = WEEK_BUTTON_HEIGHT)
+                .testTag("week_next_button"),
+          ) { Text(
+              context.str(R.string.parts_next),
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+              textAlign = TextAlign.Center,
+            ) }
         }
       } else {
         // Calendário nativo igual ao painel/remote: marcas atípicas
@@ -408,6 +451,7 @@ fun WeekSheet(
           busy = busy,
           enabled = identity != null,
           modifier = Modifier.fillMaxWidth().testTag("week_load_button"),
+          minHeight = WEEK_BUTTON_HEIGHT,
         ) {
           val id = identity ?: return@BusyButton
           if (special.isNotEmpty() || live) confirm = Triple(id, special, live)
@@ -433,7 +477,7 @@ fun WeekSheet(
           },
           enabled = !busy,
           shape = RoundedCornerShape(PanelRadius.button),
-          modifier = Modifier.fillMaxWidth().heightIn(min = PanelControl.fieldBoxHeight).testTag("week_refresh_button"),
+          modifier = Modifier.fillMaxWidth().heightIn(min = WEEK_BUTTON_HEIGHT).testTag("week_refresh_button"),
         ) { Text(context.str(R.string.week_refresh_current)) }
       }
     }

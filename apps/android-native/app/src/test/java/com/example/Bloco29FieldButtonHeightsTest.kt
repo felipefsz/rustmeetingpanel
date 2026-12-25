@@ -79,18 +79,10 @@ class Bloco29FieldButtonHeightsTest {
         onDismiss = {},
       )
     }
-    assertFieldBox(
-      "semana",
-      "week_year_field",
-      "week_week_field",
-      "week_mode_number",
-      "week_mode_date",
-      "week_prev_button",
-      "week_this_button",
-      "week_next_button",
-      "week_load_button",
-      "week_refresh_button",
-    )
+    // Bloco 30: botões deste modal saíram da caixa do campo pro
+    // padrão menor de 48 dp (Bloco30WeekModalCalendarTest); aqui só
+    // os dois campos seguem na mesma caixa.
+    assertFieldBox("semana", "week_year_field", "week_week_field")
   }
 
   @Test
@@ -107,11 +99,11 @@ class Bloco29FieldButtonHeightsTest {
       )
     }
     val density = rule.activity.resources.displayMetrics.density
-    // heightIn é piso: com fonte grande nada fica abaixo da caixa
-    // do campo nem travado em 65 dp cortando o rótulo.
+    // Bloco 30: piso de 48 dp neste modal; heightIn cresce com a
+    // fonte, nada travado cortando o rótulo.
     for (tag in listOf("week_mode_number", "week_prev_button", "week_load_button")) {
       val h = bounds(tag).height / density
-      assertTrue("$tag fs=1.5 h=$h", h >= 64.5f)
+      assertTrue("$tag fs=1.5 h=$h", h >= 47.5f)
     }
   }
 

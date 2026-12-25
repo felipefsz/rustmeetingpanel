@@ -437,7 +437,7 @@
     <string name="week_none_loaded">nenhuma reunião carregada</string>
     <string name="week_number">Número da semana</string>
     <string name="week_calendar">Calendário</string>
-    <string name="week_previous">Semana anterior</string>
+    <string name="week_previous">Anterior</string>
     <string name="week_this">Esta semana</string>
     <string name="week_date">Data: %1$s</string>
     <string name="week_pick_date">Escolher data no calendário</string>
@@ -445,6 +445,10 @@
     <string name="calendar_next_month">Próximo mês</string>
     <string name="calendar_week_short">Sem</string>
     <string name="calendar_chosen_week">Semana escolhida</string>
+    <string name="calendar_pick_month_year">Escolher mês e ano</string>
+    <string name="calendar_pick_year">Escolher ano</string>
+    <string name="calendar_prev_year">Ano anterior</string>
+    <string name="calendar_next_year">Próximo ano</string>
     <string name="mark_memorial_short">Celebração</string>
     <string name="mark_assembly_short">Assembleia</string>
     <string name="mark_convention_short">Congresso</string>

@@ -406,7 +406,7 @@
     <string name="week_none_loaded">no meeting loaded</string>
     <string name="week_number">Week number</string>
     <string name="week_calendar">Calendar</string>
-    <string name="week_previous">Previous week</string>
+    <string name="week_previous">Previous</string>
     <string name="week_this">This week</string>
     <string name="week_date">Date: %1$s</string>
     <string name="week_pick_date">Pick a date on the calendar</string>
@@ -414,6 +414,10 @@
     <string name="calendar_next_month">Next month</string>
     <string name="calendar_week_short">Wk</string>
     <string name="calendar_chosen_week">Chosen week</string>
+    <string name="calendar_pick_month_year">Choose month and year</string>
+    <string name="calendar_pick_year">Choose year</string>
+    <string name="calendar_prev_year">Previous year</string>
+    <string name="calendar_next_year">Next year</string>
     <string name="mark_memorial_short">Memorial</string>
     <string name="mark_assembly_short">Assembly</string>
     <string name="mark_convention_short">Convention</string>

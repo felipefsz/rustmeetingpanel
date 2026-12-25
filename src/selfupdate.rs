@@ -7,9 +7,13 @@
 //! ZIP comes through the public nightly.link proxy, since artifact
 //! downloads need auth and no token is ever embedded), health-checks the
 //! staged binary on a throwaway port, swaps it beside the running exe
-//! (old kept as `.old.exe` for rollback) and restarts. Once the new
-//! version is bound and serving, `cleanup_after_update` removes the
-//! rollback/staged copies so they do not linger.
+//! (old kept as `.old.exe` for rollback) and restarts. Supervised
+//! installs hand off through a marker file: the old supervisor
+//! relaunches the new exe in the same front-door mode and exits on
+//! its own, so nobody closes/reopens anything by hand and the
+//! `.old.exe` image lock is released. Once the new version is bound
+//! and serving, `cleanup_after_update` removes the rollback/staged
+//! copies so they do not linger.
 //! No update ever runs without the operator pressing the button in
 //! Settings, and apply/shutdown reject cross-site requests (CSRF guard).
 
@@ -1195,6 +1199,189 @@ fn write_installed_marker(root: &Path, offer: &Offer) -> std::io::Result<()> {
     std::fs::rename(&tmp, runtime.join("installed-build.json"))
 }
 
+/// Handoff marker (`storage/runtime/update-handoff.json`): written by
+/// a supervised apply right after the exe swap, before the old child
+/// exits. The old supervisor polls it, relaunches the new exe in the
+/// same mode (native window or headless) and exits by itself — the
+/// operator never closes/reopens by hand, and exiting releases the
+/// Windows image lock on `.old.exe` so cleanup can remove it.
+/// Freshness-bounded and deleted on consume/startup, so a stale
+/// marker can never relaunch anything on a later crash.
+pub(crate) struct Handoff {
+    pub version: String,
+    pub native: bool,
+}
+
+fn handoff_path(root: &Path) -> PathBuf {
+    root.join("storage/runtime/update-handoff.json")
+}
+
+fn write_handoff_marker(root: &Path, offer: &Offer, native: bool) -> std::io::Result<()> {
+    let runtime = root.join("storage/runtime");
+    std::fs::create_dir_all(&runtime)?;
+    let body = json!({
+        "version": offer.version.trim_start_matches('v'),
+        "mode": if native { "native" } else { "supervisor" },
+        "atEpoch": now_epoch(),
+    })
+    .to_string();
+    let tmp = runtime.join("update-handoff.json.tmp");
+    std::fs::write(&tmp, body)?;
+    std::fs::rename(&tmp, handoff_path(root))
+}
+
+/// Pure marker validation: known mode and written within the last
+/// 10 minutes (a small future skew from a moved clock still counts).
+fn handoff_from_value(value: &Value, now: u64) -> Option<Handoff> {
+    let native = match value["mode"].as_str() {
+        Some("native") => true,
+        Some("supervisor") => false,
+        _ => return None,
+    };
+    let at = value["atEpoch"].as_u64()?;
+    if at > now + 60 || now.saturating_sub(at) > 600 {
+        return None;
+    }
+    Some(Handoff {
+        version: value["version"]
+            .as_str()
+            .unwrap_or("")
+            .trim_start_matches('v')
+            .to_string(),
+        native,
+    })
+}
+
+pub(crate) fn read_handoff_marker(root: &Path) -> Option<Handoff> {
+    let value: Value = std::fs::read_to_string(handoff_path(root))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())?;
+    handoff_from_value(&value, now_epoch())
+}
+
+pub(crate) fn clear_handoff_marker(root: &Path) {
+    let _ = std::fs::remove_file(handoff_path(root));
+}
+
+/// Rollback restored the old exe: the installed marker now describes
+/// a build that is not on disk, so drop it (otherwise the supervisor
+/// would keep trying to hand off to a version that is not there).
+pub(crate) fn clear_installed_marker(root: &Path) {
+    let _ = std::fs::remove_file(root.join("storage/runtime/installed-build.json"));
+}
+
+fn load_installed_marker(root: &Path) -> Value {
+    std::fs::read_to_string(root.join("storage/runtime/installed-build.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .filter(Value::is_object)
+        .unwrap_or(Value::Null)
+}
+
+/// Is the server answering health the build our last apply installed
+/// (orphan `--server` from an unsupervised apply, adopted by the
+/// supervisor)? Version must agree when the marker carries one, and
+/// sha/run must not contradict; a sha or run match alone also proves
+/// it (alpha keeps the same version across builds). A foreign
+/// Meeting Panel on the port matches none of this and is never
+/// shut down or adopted.
+fn installed_matches_health(
+    marker: &Value,
+    health_version: &str,
+    health_sha: Option<&str>,
+    health_run: Option<u64>,
+) -> bool {
+    if !marker.is_object() {
+        return false;
+    }
+    let marker_sha = marker["sha"].as_str();
+    let marker_run = marker["runId"].as_u64();
+    if sha_differs(marker_sha, health_sha) {
+        return false;
+    }
+    if let (Some(marker_run), Some(health_run)) = (marker_run, health_run) {
+        if marker_run != health_run {
+            return false;
+        }
+    }
+    if sha_matches(marker_sha, health_sha) || (marker_run.is_some() && marker_run == health_run) {
+        return true;
+    }
+    let version = marker["version"]
+        .as_str()
+        .unwrap_or("")
+        .trim_start_matches('v');
+    !version.is_empty() && version == health_version
+}
+
+pub(crate) fn installed_build_matches_health(
+    root: &Path,
+    health_version: &str,
+    health_sha: Option<&str>,
+    health_run: Option<u64>,
+) -> bool {
+    installed_matches_health(
+        &load_installed_marker(root),
+        health_version,
+        health_sha,
+        health_run,
+    )
+}
+
+/// The exe on disk is a different build than this supervisor process
+/// (apply swapped it): label for the handoff status, or `None` when
+/// the marker agrees with this build / says nothing verifiable.
+fn marker_differs_from_build(
+    marker: &Value,
+    own_version: &str,
+    own_sha: Option<&str>,
+    own_run: Option<u64>,
+) -> Option<String> {
+    if !marker.is_object() {
+        return None;
+    }
+    let version = marker["version"]
+        .as_str()
+        .unwrap_or("")
+        .trim_start_matches('v');
+    let differs = (!version.is_empty() && version != own_version)
+        || sha_differs(marker["sha"].as_str(), own_sha)
+        || matches!(
+            (marker["runId"].as_u64(), own_run),
+            (Some(marker_run), Some(own_run)) if marker_run != own_run
+        );
+    differs.then(|| {
+        if version.is_empty() {
+            own_version.to_string()
+        } else {
+            version.to_string()
+        }
+    })
+}
+
+/// Health build is not this process's build (version, sha or run).
+pub(crate) fn build_differs_from_own(
+    version: &str,
+    sha: Option<&str>,
+    run_id: Option<u64>,
+) -> bool {
+    version != env!("CARGO_PKG_VERSION")
+        || sha_differs(sha, build_sha())
+        || matches!(
+            (run_id, build_run_id()),
+            (Some(run), Some(own)) if run != own
+        )
+}
+
+pub(crate) fn exe_build_differs(root: &Path) -> Option<String> {
+    marker_differs_from_build(
+        &load_installed_marker(root),
+        env!("CARGO_PKG_VERSION"),
+        build_sha(),
+        build_run_id(),
+    )
+}
+
 /// Alpha identity is run+sha, never the SemVer: the version stays
 /// 2.7.0 across many main builds, so equal versions say nothing.
 /// Offered when the newest green run is newer than the installed
@@ -1615,7 +1802,11 @@ pub(crate) fn cleanup_after_update() {
         return;
     }
     std::thread::spawn(move || {
-        for _ in 0..15 {
+        // The old supervisor/child image is `.old.exe` itself and
+        // Windows locks it until those processes finish exiting
+        // (handoff relaunch included): keep retrying for minutes,
+        // not seconds, or the rollback copy lingers in the folder.
+        for _ in 0..150 {
             if remove_stale_update_files(&exe) {
                 return;
             }
@@ -1628,10 +1819,16 @@ pub(crate) fn cleanup_after_update() {
 /// real name. Do NOT relaunch: this process IS the old binary (renamed
 /// during the swap) and is still serving — spawning another copy only
 /// created a duplicate that died on the busy port.
+/// Supervisor-side rollback after a failed handoff relaunch:
+/// `.old.exe` back under the real name (see `rollback`).
+pub(crate) fn rollback_exe(exe: &Path) -> bool {
+    rollback(exe, &exe.with_extension("old.exe"))
+}
+
 fn rollback(exe: &Path, backup: &Path) -> bool {
     // Antivirus may hold the just-spawned exe for a moment; retry
     // briefly and report honestly instead of claiming success.
-    for attempt in 0..10 {
+    for attempt in 0..20 {
         if attempt > 0 {
             std::thread::sleep(std::time::Duration::from_millis(300));
         }
@@ -1656,6 +1853,8 @@ fn spawn_panel(exe: &Path, state: &crate::AppState) -> std::io::Result<std::proc
         .args(relaunch_args())
         .env_remove(crate::supervisor::ENV_SUPERVISED)
         .env_remove(crate::supervisor::ENV_SECRET)
+        .env_remove(crate::supervisor::ENV_HANDOFF_FROM)
+        .env_remove(crate::instance::ENV_NATIVE_WINDOW)
         .env_remove("MEETINGPANEL_NO_TRAY")
         .stdin(std::process::Stdio::null())
         .env("MEETINGPANEL_NO_BROWSER", "1")
@@ -1964,10 +2163,16 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
     })?;
     // Swap: running exe can be renamed on Windows; keep `.old.exe` for rollback.
     let _ = std::fs::remove_file(&backup);
-    std::fs::rename(&exe, &backup)
-        .map_err(|e| format!("Não consegui reservar o exe atual: {e}"))?;
+    if let Err(e) = std::fs::rename(&exe, &backup) {
+        // Marcador já gravado descreve build que não entrou: sem
+        // limpar, o supervisor relançaria o exe antigo a cada
+        // abertura (exe_build_differs) para sempre.
+        clear_installed_marker(&state.root);
+        return Err(format!("Não consegui reservar o exe atual: {e}"));
+    }
     if let Err(e) = std::fs::rename(&staged, &exe) {
         let _ = std::fs::rename(&backup, &exe);
+        clear_installed_marker(&state.root);
         return Err(format!("Não consegui instalar a atualização: {e}"));
     }
     // Flush state BEFORE spawning the new binary: it reads
@@ -1975,6 +2180,21 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
     // debounced persist still queued here would be lost (or, if
     // flushed after the spawn, could overwrite the new process).
     state.store.flush().await;
+    // Supervised (native window / headless supervisor): do NOT spawn
+    // an orphan `--server` — that left the old supervisor holding
+    // `.old.exe` locked, actions paused and the operator told to
+    // close/reopen by hand. Write the handoff marker and exit; the
+    // supervisor relaunches the new exe in the same mode and exits
+    // itself. If the marker cannot be written, fall through to the
+    // orphan spawn below (the supervisor then adopts it via the
+    // installed-build marker), so the update still completes alone.
+    let supervised =
+        std::env::var(crate::supervisor::ENV_SUPERVISED).is_ok_and(|value| value == "1");
+    if supervised
+        && write_handoff_marker(&state.root, &offer, crate::instance::native_window()).is_ok()
+    {
+        return finish_apply(state, &offer, channel, &installed);
+    }
     // Restart the new binary without reopening a browser tab; this process
     // exits right after so the port frees for the new one. If the new
     // process dies immediately, roll back to `.old.exe` and relaunch it.
@@ -1982,6 +2202,9 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
         Ok(child) => child,
         Err(e) => {
             let back = rollback(&exe, &backup);
+            if back {
+                clear_installed_marker(&state.root);
+            }
             return Err(if back {
                 format!("Não consegui reiniciar a nova versão; voltei à anterior: {e}")
             } else {
@@ -1992,12 +2215,27 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
     tokio::time::sleep(std::time::Duration::from_millis(800)).await;
     if let Ok(Some(status)) = child.try_wait() {
         let back = rollback(&exe, &backup);
+        if back {
+            clear_installed_marker(&state.root);
+        }
         return Err(if back {
             format!("A nova versão fechou ao abrir ({status}); voltei à anterior.")
         } else {
             format!("A nova versão fechou ao abrir ({status}) e não consegui restaurar a anterior automaticamente; feche o programa e renomeie meetingpanel.old.exe para meetingpanel.exe.")
         });
     }
+    finish_apply(state, &offer, channel, &installed)
+}
+
+/// Shared tail of a successful apply (supervised handoff or orphan
+/// spawn): rotate the pre-dev backup on return to stable and exit
+/// this (old) process so the port/supervisor handoff can proceed.
+fn finish_apply(
+    state: &crate::AppState,
+    offer: &Offer,
+    channel: &str,
+    installed: &Installed,
+) -> Result<String, String> {
     // The new build proved it starts (marker already written pre-swap).
     // Returning to stable completes the round trip: rotate the pre-dev
     // backup away so the next Teste/Alpha trip snapshots fresh state
@@ -2032,6 +2270,83 @@ mod tests {
         // Bloco 23: sem --server o exe novo virava supervisor, batia
         // no lock do antigo, saía 0 e o apply fazia rollback.
         assert_eq!(relaunch_args(), ["--server"]);
+    }
+
+    #[test]
+    fn handoff_marker_freshness_and_mode() {
+        let now = 1_000_000;
+        let fresh = json!({"version": "v2.8.0", "mode": "native", "atEpoch": now - 30});
+        let handoff = handoff_from_value(&fresh, now).unwrap();
+        assert_eq!(handoff.version, "2.8.0");
+        assert!(handoff.native);
+        let headless = json!({"version": "", "mode": "supervisor", "atEpoch": now});
+        assert!(!handoff_from_value(&headless, now).unwrap().native);
+        // Stale, far-future and unknown-mode markers never relaunch.
+        assert!(
+            handoff_from_value(&json!({"mode": "native", "atEpoch": now - 601}), now).is_none()
+        );
+        assert!(
+            handoff_from_value(&json!({"mode": "native", "atEpoch": now + 3600}), now).is_none()
+        );
+        assert!(handoff_from_value(&json!({"mode": "server", "atEpoch": now}), now).is_none());
+        assert!(handoff_from_value(&json!({"mode": "native"}), now).is_none());
+    }
+
+    #[test]
+    fn installed_marker_adoption_and_differs() {
+        let marker = json!({"version": "2.8.0", "sha": "abcdef123456", "runId": 42});
+        // Same build answering health: adoptable orphan.
+        assert!(installed_matches_health(
+            &marker,
+            "2.8.0",
+            Some("abcdef1"),
+            Some(42)
+        ));
+        // Alpha: same version, sha/run prove it.
+        assert!(installed_matches_health(
+            &marker,
+            "2.7.0",
+            Some("abcdef123456"),
+            None
+        ));
+        // Foreign build: version/sha/run contradict the marker.
+        assert!(!installed_matches_health(
+            &marker,
+            "2.8.0",
+            Some("9999999"),
+            Some(42)
+        ));
+        assert!(!installed_matches_health(&marker, "2.8.0", None, Some(7)));
+        assert!(!installed_matches_health(
+            &json!({"version": "2.8.0"}),
+            "2.9.0",
+            None,
+            None
+        ));
+        assert!(!installed_matches_health(&Value::Null, "2.8.0", None, None));
+        // Exe on disk vs this supervisor build.
+        assert_eq!(
+            marker_differs_from_build(&marker, "2.7.0", None, None).as_deref(),
+            Some("2.8.0")
+        );
+        assert_eq!(
+            marker_differs_from_build(&marker, "2.8.0", Some("abcdef1"), Some(42)),
+            None
+        );
+        assert_eq!(
+            marker_differs_from_build(
+                &json!({"version": "", "sha": "abcdef123456"}),
+                "2.8.0",
+                Some("9999999"),
+                None
+            )
+            .as_deref(),
+            Some("2.8.0")
+        );
+        assert_eq!(
+            marker_differs_from_build(&Value::Null, "2.8.0", None, None),
+            None
+        );
     }
 
     #[test]

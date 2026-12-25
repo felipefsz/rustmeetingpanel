@@ -11,6 +11,10 @@
             keys: {
                 calendarPrevMonth: "Mês anterior",
                 calendarNextMonth: "Próximo mês",
+                calendarPickMonthYear: "Escolher mês e ano",
+                calendarPrevYear: "Ano anterior",
+                calendarNextYear: "Próximo ano",
+                calendarBackToDays: "Voltar aos dias",
                 obsUnreachable: "O OBS não respondeu. Confira se ele está aberto, com o servidor WebSocket ligado e na mesma rede, e tente de novo.",
                 obsAuthFailed: "O OBS recusou a identificação. Confira a senha do servidor WebSocket nas configurações e tente de novo.",
                 obsPasswordSaveFailed: "Não foi possível guardar a senha do OBS neste computador. Tente de novo; se continuar, reinicie o programa.",
@@ -499,6 +503,10 @@
             keys: {
                 calendarPrevMonth: "Previous month",
                 calendarNextMonth: "Next month",
+                calendarPickMonthYear: "Choose month and year",
+                calendarPrevYear: "Previous year",
+                calendarNextYear: "Next year",
+                calendarBackToDays: "Back to days",
                 obsUnreachable: "OBS did not respond. Check that it is open, with the WebSocket server on and on the same network, then try again.",
                 obsAuthFailed: "OBS refused identification. Check the WebSocket server password in settings and try again.",
                 obsPasswordSaveFailed: "The OBS password could not be saved on this computer. Try again; if it persists, restart the program.",

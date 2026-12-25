@@ -6071,6 +6071,11 @@ dialog.modal .modal-actions .button { min-height: 44px; padding-inline: 16px;
     font-size: .875rem; font-weight: 700; line-height: 1.2; }
 dialog.modal .modal-actions :is(.button-modal-save, .button-danger, .button-modal-danger) { font-weight: 800; }
 dialog.modal .modal-actions .button-modal-danger { margin-right: auto; }
+/* Semana atípica ("Carregar semana"): confirmação curta, botões no
+   padrão menor (compacto dos demais controles), não no tamanho cheio
+   de modal acima. Só este diálogo; os outros mantêm o alvo de 44px. */
+dialog.modal#specialWeekDialog .modal-actions .button { min-height: 34px; padding-inline: 12px;
+    font-size: .76rem; }
 dialog.modal .modal-heading :is(.modal-close, .icon-button) { width: 44px; height: 44px; min-width: 44px; }
 /* Itens de lista dentro de modal: título manda, meta recua. */
 dialog.modal .media-overview-title { font-size: .9375rem; font-weight: 700; line-height: 1.3; }

@@ -6,6 +6,7 @@ import com.example.R
 import com.example.core.RemoteSession
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -136,6 +138,9 @@ class RemoteApi(
   val connection: StateFlow<RemoteConnection> = _connection.asStateFlow()
 
   private val activeEventsCall = AtomicReference<Call?>(null)
+  // Geração do coletor de events(): o awaitClose de um coletor antigo
+  // (restart por lifecycle/erro) não pode derrubar o LIVE do novo.
+  private val eventsGeneration = AtomicInteger(0)
   private val reconnectSignal = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
   /** Interrompe o backoff ou socket SSE atual e força nova tentativa imediata. */
@@ -280,6 +285,7 @@ class RemoteApi(
       awaitClose { }
       return@channelFlow
     }
+    val generation = eventsGeneration.incrementAndGet()
     val activeCall = activeEventsCall
     val lastRevision = AtomicLong(Long.MIN_VALUE)
     val pollingJob = AtomicReference<Job?>(null)
@@ -298,8 +304,12 @@ class RemoteApi(
           val state = runCatching { fetchState(host) }.getOrNull()
           var changed = false
           if (state != null) {
-            if (_connection.value != RemoteConnection.LIVE) {
-              _connection.value = RemoteConnection.POLLING
+            // Atômico e só o coletor vigente: polling antigo/atrasado
+            // não rebaixa o LIVE do SSE nem fala pelo coletor novo.
+            if (eventsGeneration.get() == generation) {
+              _connection.update {
+                if (it == RemoteConnection.LIVE) it else RemoteConnection.POLLING
+              }
             }
             val revision = state.optLong("revision", Long.MIN_VALUE)
             // Só avança: polling atrasado nunca regride state vindo do SSE.
@@ -308,10 +318,22 @@ class RemoteApi(
               trySend(state)
               changed = true
             }
-          } else if (_connection.value != RemoteConnection.LIVE) {
-            _connection.value = RemoteConnection.DOWN
+          } else {
+            // Atômico: não rebaixa um LIVE que o SSE acabou de marcar.
+            if (eventsGeneration.get() == generation) {
+              _connection.update {
+                if (it == RemoteConnection.LIVE) it else RemoteConnection.DOWN
+              }
+            }
           }
-          idleRounds = if (changed) 0 else (idleRounds + 1).coerceAtMost(3)
+          // Falha não é ociosidade: tenta de novo no ritmo base, senão
+          // um tropeço único deixava DOWN (ação recusada) por até 24 s
+          // com o PC de volta. Só state parado espaça (bateria).
+          idleRounds =
+            when {
+              changed || state == null -> 0
+              else -> (idleRounds + 1).coerceAtMost(3)
+            }
           delay(pollIntervalMs * (1L shl idleRounds))
         }
       })
@@ -319,23 +341,26 @@ class RemoteApi(
 
     val streamJob = launch(Dispatchers.IO) {
       var backoff = initialBackoffMs
-      while (isActive) {
-        _connection.value =
-          if (pollingJob.get()?.isActive == true) _connection.value
-          else RemoteConnection.CONNECTING
+      while (isActive && eventsGeneration.get() == generation) {
+        if (pollingJob.get()?.isActive != true) {
+          _connection.value = RemoteConnection.CONNECTING
+        }
         val received = AtomicReference(false)
+        var call: Call? = null
         try {
           val request = requestBuilder(host, "/api/events")
             .header("Accept", "text/event-stream")
             .get()
             .build()
           // Ping a cada 15 s: 40 s sem linha = stream congelado, reconecta.
-          val call =
+          call =
             baseClient.newBuilder()
               .readTimeout(40, TimeUnit.SECONDS)
               .build()
               .newCall(request)
-          activeCall.set(call)
+          // Só o vigente publica a chamada: um coletor antigo não
+          // rouba o alvo do forceReconnect/awaitClose do novo.
+          if (eventsGeneration.get() == generation) activeCall.set(call)
           call.execute().use { response ->
             if (!response.isSuccessful) {
               throw errorFrom(
@@ -351,7 +376,9 @@ class RemoteApi(
               received.set(true)
               backoff = initialBackoffMs
               stopPolling()
-              _connection.value = RemoteConnection.LIVE
+              if (eventsGeneration.get() == generation) {
+                _connection.value = RemoteConnection.LIVE
+              }
               when (event.name) {
                 "state" -> parseJson(event.data)?.let { state ->
                   lastRevision.set(state.optLong("revision", lastRevision.get()))
@@ -370,11 +397,13 @@ class RemoteApi(
         } catch (_: Throwable) {
           // Rede/HTTP/timeout do watchdog: cai p/ polling + reconnect.
         } finally {
-          activeCall.set(null)
+          // CAS: o finally do coletor antigo não apaga a chamada
+          // que o novo já publicou.
+          call?.let { activeCall.compareAndSet(it, null) }
         }
-        if (!isActive) break
-        if (_connection.value == RemoteConnection.LIVE) {
-          _connection.value = RemoteConnection.DOWN
+        if (!isActive || eventsGeneration.get() != generation) break
+        _connection.update {
+          if (it == RemoteConnection.LIVE) RemoteConnection.DOWN else it
         }
         startPolling()
         val reconnectedNow = withTimeoutOrNull(withJitter(backoff)) {
@@ -388,20 +417,37 @@ class RemoteApi(
     }
 
     awaitClose {
-      activeCall.get()?.cancel()
+      // Só o coletor vigente cancela a chamada e marca DOWN; um antigo
+      // fechando depois do restart não derruba o stream novo.
+      if (eventsGeneration.get() == generation) {
+        activeCall.get()?.cancel()
+        _connection.value = RemoteConnection.DOWN
+      }
       streamJob.cancel()
       stopPolling()
-      _connection.value = RemoteConnection.DOWN
     }
   }
 
   private fun withJitter(ms: Long): Long =
     if (jitter) (ms * (0.8 + Random.nextDouble() * 0.4)).toLong() else ms
 
-  private fun requestBuilder(host: String, path: String): Request.Builder {
+  private fun requestBuilder(
+    host: String,
+    path: String,
+    sendCookie: Boolean = true,
+  ): Request.Builder {
     require(TargetResolver.isPrivateIpv4(host)) { "host fora da LAN: $host" }
     require(path.startsWith("/") && !path.startsWith("//")) { "path inválido: $path" }
-    return Request.Builder().url("http://$host:${TargetResolver.SERVER_PORT}$path")
+    val builder = Request.Builder().url("http://$host:${TargetResolver.SERVER_PORT}$path")
+    // Cookie em TODA chamada autenticada, inclusive o SSE: sem ele o
+    // servidor responde 401 em /api/events, o stream nunca fica LIVE
+    // e o estado vinha só do polling — uma falha do polling marcava
+    // DOWN e a ação era recusada sem nem tentar o POST (bloco 30).
+    if (sendCookie) {
+      cookieStore.getCookieHeader(host)?.trim()?.takeIf { it.isNotEmpty() }
+        ?.let { builder.header("Cookie", it) }
+    }
+    return builder
   }
 
   /** Executa e devolve resposta + headers Set-Cookie (só o claim usa). */
@@ -413,11 +459,7 @@ class RemoteApi(
     timeoutMs: Long = 15_000,
   ): Pair<RemoteResponse, List<String>> =
     withContext(Dispatchers.IO) {
-      val builder = requestBuilder(host, path)
-      if (sendCookie) {
-        cookieStore.getCookieHeader(host)?.trim()?.takeIf { it.isNotEmpty() }
-          ?.let { builder.header("Cookie", it) }
-      }
+      val builder = requestBuilder(host, path, sendCookie)
       val request =
         if (body == null) {
           builder.get().build()

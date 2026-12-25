@@ -20,13 +20,15 @@
 //!   estado), espera com timeout e só então mata. Crash do filho no
 //!   modo headless: relança com backoff, teto de 5 em 60 s.
 //! - Self-update/autostart: o filho é o servidor de sempre, então o
-//!   update continua rodando nele; ao trocar o exe e relançar, o novo
-//!   processo nasce **sem** `--native/--supervisor` e sem herdar o
-//!   marcador/pipe do supervisor (`spawn_panel` limpa env/stdin). O
-//!   supervisor vê o filho sair mas a porta responder: é handoff
-//!   (`Status::HandedOff`) — não relança, não manda shutdown no novo
-//!   servidor e o headless encerra deixando ele no ar. Preservar o
-//!   modo nativo após update segue aberto (APP-RUST-PLAN.md).
+//!   update continua rodando nele; ao trocar o exe, o filho grava o
+//!   marcador de handoff (`selfupdate::write_handoff_marker`) e sai.
+//!   O supervisor relança o exe novo no mesmo modo (`--native` ou
+//!   `--supervisor`, com `MEETINGPANEL_RESTART` p/ esperar o lock) e
+//!   encerra sozinho — ninguém fecha/reabre na mão, o lock da imagem
+//!   `.old.exe` libera e a limpeza apaga a cópia. Servidor órfão
+//!   pós-update (apply sem supervisor) é adotado do mesmo jeito
+//!   quando o marcador instalado confere com o health; servidor
+//!   alheio (sem conferir) nunca recebe shutdown nem é adotado.
 //!   `--autostart` é repassado ao filho e o supervisor não abre
 //!   janela/navegador nesse modo (a entrada de autostart do SO, porém,
 //!   ainda lança sem `--native/--supervisor`).
@@ -54,6 +56,37 @@ pub const ENV_SUPERVISED: &str = "MEETINGPANEL_SUPERVISED";
 /// bind) não conhece o segredo. O relançamento do self-update limpa
 /// esta env junto com `ENV_SUPERVISED`.
 pub const ENV_SECRET: &str = "MEETINGPANEL_SUPERVISOR_SECRET";
+/// Identidade do supervisor que relançou este processo no handoff de
+/// update (`versão:sha:run`): se o exe relançado for afinal o mesmo
+/// build (rollback), ele não relança de novo em loop.
+pub const ENV_HANDOFF_FROM: &str = "MEETINGPANEL_HANDOFF_FROM";
+
+fn own_identity() -> String {
+    format!(
+        "{}:{}:{}",
+        env!("CARGO_PKG_VERSION"),
+        crate::selfupdate::build_sha().unwrap_or(""),
+        crate::selfupdate::build_run_id()
+            .map(|run| run.to_string())
+            .unwrap_or_default()
+    )
+}
+
+/// Este processo já é o relançamento de um handoff do mesmo build:
+/// relançar de novo só giraria em loop (exe restaurado por rollback).
+fn relaunched_from_same_build() -> bool {
+    std::env::var(ENV_HANDOFF_FROM).is_ok_and(|from| from == own_identity())
+}
+
+/// Quanto esperar o lock do supervisor antigo no relançamento
+/// pós-update (ele está saindo); abertura normal não espera.
+fn lock_retry_window(restarting: bool) -> Duration {
+    if restarting {
+        Duration::from_secs(30)
+    } else {
+        Duration::ZERO
+    }
+}
 
 /// Prova pública do segredo (o que vai no health, nunca o segredo).
 pub fn proof_of(secret: &str) -> String {
@@ -107,7 +140,7 @@ impl Status {
             Status::Running { version } => format!("Servidor no ar (v{version})"),
             Status::Restarting => "Reiniciando o servidor…".into(),
             Status::HandedOff { version } => format!(
-                "Servidor v{version} no ar fora do supervisor (atualização?); feche e abra o Meeting Panel para voltar ao modo nativo."
+                "Atualização v{version} assumindo; o Meeting Panel reabre sozinho na nova versão…"
             ),
             Status::Stopped => "Servidor parado".into(),
             Status::Error(message) => format!("Erro: {message}"),
@@ -135,6 +168,17 @@ pub struct Supervisor {
     /// filho; morre com o pai). `None` só se o CSPRNG falhar — aí a
     /// identidade cai para filho-vivo + versão, nunca para "confia".
     secret: Option<String>,
+    /// Handoff de update aguardando relançamento do exe novo
+    /// (marcador do apply ou órfão adotável): `poll` tenta relançar
+    /// com throttle e quem chama encerra este processo ao sucesso.
+    handoff_pending: bool,
+    /// Handoff veio do marcador (servidor parado, rollback possível
+    /// se o relançamento falhar de vez); adoção de órfão não faz
+    /// rollback sobre servidor no ar.
+    handoff_from_marker: bool,
+    relaunch_spawned: bool,
+    relaunch_attempts: u32,
+    last_relaunch_attempt: Option<Instant>,
     // Mantido aberto: é o lock de instância única (libera no drop/morte).
     _lock: std::fs::File,
 }
@@ -178,20 +222,46 @@ pub fn health_version(port: u16) -> Option<String> {
     health_identity(port).map(|(version, _proof)| version)
 }
 
-/// Health + prova de identidade do filho (ver `ENV_SECRET`).
-pub fn health_identity(port: u16) -> Option<(String, Option<String>)> {
+pub struct Health {
+    pub version: String,
+    pub proof: Option<String>,
+    pub sha: Option<String>,
+    pub run_id: Option<u64>,
+}
+
+/// Health completo: versão + prova do filho + identidade do build
+/// (sha/run distinguem builds Alpha de mesma versão na adoção).
+pub fn health_full(port: u16) -> Option<Health> {
     let body = http(port, "GET /api/health HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")?;
     let json = body.split("\r\n\r\n").nth(1)?;
     let value: serde_json::Value = serde_json::from_str(json).ok()?;
     if value["appId"] != "meetingpanel" {
         return None;
     }
-    let version = value["releaseVersion"].as_str()?.to_string();
-    let proof = value["supervisorProof"]
-        .as_str()
-        .filter(|proof| !proof.is_empty())
-        .map(str::to_string);
-    Some((version, proof))
+    Some(Health {
+        version: value["releaseVersion"].as_str()?.to_string(),
+        proof: value["supervisorProof"]
+            .as_str()
+            .filter(|proof| !proof.is_empty())
+            .map(str::to_string),
+        sha: value["buildSha"]
+            .as_str()
+            .filter(|sha| !sha.is_empty())
+            .map(str::to_string),
+        run_id: value["buildRunId"].as_u64(),
+    })
+}
+
+/// Health + prova de identidade do filho (ver `ENV_SECRET`).
+pub fn health_identity(port: u16) -> Option<(String, Option<String>)> {
+    health_full(port).map(|health| (health.version, health.proof))
+}
+
+/// Servidor na porta é alheio (nunca shutdown/adoção): versão
+/// diferente, ou mesma versão mas build comprovadamente outra
+/// (Alpha sha/run) que o marcador instalado não reconhece.
+fn is_foreign(version: &str, differs: bool, installed_matches: bool) -> bool {
+    version != env!("CARGO_PKG_VERSION") || (differs && !installed_matches)
 }
 
 impl Supervisor {
@@ -207,21 +277,43 @@ impl Supervisor {
             .truncate(false)
             .open(&lock_path)
             .map_err(|e| StartError::Failed(format!("Não consegui abrir o lock: {e}")))?;
-        match lock.try_lock() {
-            Ok(()) => {}
-            Err(std::fs::TryLockError::WouldBlock) => return Err(StartError::AlreadyRunning),
-            Err(std::fs::TryLockError::Error(e)) => {
-                return Err(StartError::Failed(format!(
-                    "Lock de instância única falhou: {e}"
-                )))
+        // Relançamento pós-update: o supervisor antigo ainda está
+        // saindo e segura o lock por instantes — esperar (bounded)
+        // em vez de declarar AlreadyRunning e morrer (era o
+        // "feche e abra na mão"). Abertura normal não espera.
+        let deadline =
+            Instant::now() + lock_retry_window(std::env::var_os("MEETINGPANEL_RESTART").is_some());
+        loop {
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(std::fs::TryLockError::WouldBlock) => return Err(StartError::AlreadyRunning),
+                Err(std::fs::TryLockError::Error(e)) => {
+                    return Err(StartError::Failed(format!(
+                        "Lock de instância única falhou: {e}"
+                    )))
+                }
             }
         }
+        // Lock nosso: nenhum supervisor antigo vai consumir um
+        // marcador de handoff esquecido. O `.old.exe` NÃO é limpo
+        // aqui: só depois que o filho novo bindar e servir
+        // (cleanup_after_update no serve) — apagar antes destruía o
+        // rollback se o filho falhasse ao subir.
+        crate::selfupdate::clear_handoff_marker(&config.root);
         Ok(Self {
             config,
             child: None,
             status: Status::Stopped,
             restarts: 0,
             secret: new_secret(),
+            handoff_pending: false,
+            handoff_from_marker: false,
+            relaunch_spawned: false,
+            relaunch_attempts: 0,
+            last_relaunch_attempt: None,
             _lock: lock,
         })
     }
@@ -256,8 +348,12 @@ impl Supervisor {
             return Identity::ChildDead;
         }
         match health_identity(self.config.port) {
+            // Prova certa = filho nosso, mesmo se o build dele já é
+            // o novo (exe trocado sob o supervisor antigo): a versão
+            // só decide quando não há segredo para provar.
             Some((version, proof))
-                if version == env!("CARGO_PKG_VERSION") && self.proof_ok(&proof) =>
+                if self.proof_ok(&proof)
+                    && (self.secret.is_some() || version == env!("CARGO_PKG_VERSION")) =>
             {
                 // Reconfere o filho depois do health: ele pode ter
                 // morrido (e outro assumido) durante a chamada.
@@ -272,42 +368,180 @@ impl Supervisor {
         }
     }
 
+    /// O processo que chama deve encerrar: o exe novo já foi
+    /// relançado no handoff e assume lock/porta/janela sozinho.
+    pub fn should_exit_for_update(&self) -> bool {
+        self.relaunch_spawned
+    }
+
+    pub fn handoff_pending(&self) -> bool {
+        self.handoff_pending && !self.relaunch_spawned
+    }
+
+    fn begin_handoff(&mut self, version: String, from_marker: bool) {
+        self.status = Status::HandedOff { version };
+        self.handoff_pending = true;
+        self.handoff_from_marker = from_marker;
+        // Handoff novo (ex.: Reiniciar após falha definitiva) ganha
+        // as tentativas inteiras de novo, não herda o contador gasto.
+        self.relaunch_attempts = 0;
+        self.last_relaunch_attempt = None;
+    }
+
+    /// Relança o exe (já novo no disco) no mesmo modo deste
+    /// supervisor e marca este processo para encerrar. O novo espera
+    /// o lock (`MEETINGPANEL_RESTART`), adota/encerra gracioso um
+    /// órfão da mesma versão e sobe o filho vigiado.
+    fn spawn_replacement(&mut self) -> std::io::Result<()> {
+        let mut command = Command::new(&self.config.exe);
+        command
+            .arg(if self.config.native {
+                FLAG_NATIVE
+            } else {
+                FLAG_SUPERVISOR
+            })
+            .env("MEETINGPANEL_RESTART", "1")
+            .env(ENV_HANDOFF_FROM, own_identity())
+            .env("MEETINGPANEL_PORT", self.config.port.to_string())
+            .env("MEETINGPANEL_ROOT", &self.config.root)
+            .env("MEETINGPANEL_NO_BROWSER", "1")
+            .env_remove(ENV_SUPERVISED)
+            .env_remove(ENV_SECRET)
+            .env_remove(crate::instance::ENV_NATIVE_WINDOW)
+            // NO_TRAY rebaixaria --native para server-only no main.
+            .env_remove("MEETINGPANEL_NO_TRAY")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if self.config.autostart {
+            command.arg(crate::autostart::FLAG);
+        }
+        command.spawn()?;
+        self.relaunch_spawned = true;
+        crate::selfupdate::clear_handoff_marker(&self.config.root);
+        Ok(())
+    }
+
+    /// Tentativa de relançamento com throttle (poll chama de novo):
+    /// App Control/antivírus pode segurar o exe novo por segundos.
+    /// Falha definitiva com servidor parado (marcador) faz rollback
+    /// automático p/ `.old.exe`; adoção de órfão no ar nunca faz
+    /// rollback sobre ele — fica o erro com retry pelo Reiniciar.
+    fn try_relaunch(&mut self) {
+        if !self.handoff_pending || self.relaunch_spawned {
+            return;
+        }
+        if let Some(last) = self.last_relaunch_attempt {
+            if last.elapsed() < Duration::from_secs(2) {
+                return;
+            }
+        }
+        self.last_relaunch_attempt = Some(Instant::now());
+        self.relaunch_attempts += 1;
+        match self.spawn_replacement() {
+            Ok(()) => {}
+            Err(error) if self.relaunch_attempts < 8 => {
+                eprintln!(
+                    "meetingpanel: relançar a nova versão falhou ({error}); tentando de novo…"
+                );
+            }
+            Err(error) => {
+                self.handoff_pending = false;
+                let rolled_back =
+                    self.handoff_from_marker && crate::selfupdate::rollback_exe(&self.config.exe);
+                if rolled_back {
+                    crate::selfupdate::clear_installed_marker(&self.config.root);
+                    crate::selfupdate::clear_handoff_marker(&self.config.root);
+                    self.status = Status::Error(format!(
+                        "Não consegui abrir a nova versão ({error}); voltei à anterior automaticamente. Use Iniciar servidor."
+                    ));
+                } else {
+                    self.status = Status::Error(format!(
+                        "Não consegui abrir a nova versão automaticamente ({error}). Use Reiniciar para tentar de novo."
+                    ));
+                }
+            }
+        }
+    }
+
+    fn shutdown_orphan(&mut self) -> bool {
+        let _ = http(
+            self.config.port,
+            "POST /api/shutdown HTTP/1.0
+Host: 127.0.0.1
+X-MeetingPanel-Action: supervisor
+Content-Length: 0
+
+",
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while health_version(self.config.port).is_some() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        health_version(self.config.port).is_none()
+    }
+
     pub fn start(&mut self) -> Result<(), String> {
-        if self.child_pid().is_some() {
+        if self.child_pid().is_some() || self.relaunch_spawned {
             return Ok(());
         }
         self.child = None; // filho morto já foi colhido pelo try_wait
-                           // Sem bind de prova: ele não é autoritativo (TIME_WAIT, LAN em
-                           // 0.0.0.0, corrida) e recusava restart válido. Quem decide é o
-                           // bind do filho, com retry próprio e saída 2/marcador se a
-                           // porta for de outro programa (wait_healthy traduz).
-                           // Porta ocupada: distingue "já é o Meeting Panel" de outro programa.
-        if let Some(version) = health_version(self.config.port) {
-            // Pós-update (bloco 23): servidor novo roda --server fora
-            // do supervisor; reabrir o nativo assume: shutdown gracioso
-            // dele (mesma versão) e sobe como filho vigiado. Versão
-            // diferente = handoff, nunca derruba servidor alheio.
-            if version != env!("CARGO_PKG_VERSION") {
+                           // Porta ocupada: distingue órfão nosso pós-update, servidor
+                           // da mesma versão p/ assumir e servidor alheio.
+        if let Some(health) = health_full(self.config.port) {
+            let differs = crate::selfupdate::build_differs_from_own(
+                &health.version,
+                health.sha.as_deref(),
+                health.run_id,
+            );
+            let installed_matches = crate::selfupdate::installed_build_matches_health(
+                &self.config.root,
+                &health.version,
+                health.sha.as_deref(),
+                health.run_id,
+            );
+            if differs && installed_matches && !relaunched_from_same_build() {
+                // Órfão da build que o apply instalou (versão nova ou
+                // Alpha de mesma versão): relança o exe novo no modo
+                // deste supervisor e sai; o novo encerra o órfão
+                // gracioso (mesma build que ele) e sobe vigiado.
+                // Nada de "feche e abra na mão".
+                self.begin_handoff(health.version.clone(), false);
+                self.try_relaunch();
+                return Ok(());
+            }
+            if is_foreign(&health.version, differs, installed_matches) {
+                // Alheio de verdade (marcador não confere) — inclusive
+                // Alpha de mesma versão com sha/run diferentes: nunca
+                // derruba nem adota.
                 self.status = Status::HandedOff {
-                    version: version.clone(),
+                    version: health.version.clone(),
                 };
                 return Err(format!(
-                    "Servidor v{version} fora do supervisor; feche e abra o Meeting Panel."
+                    "Outro Meeting Panel (v{}) já responde nesta porta; não vou encerrar nem operar ele. Feche o outro programa para usar este.",
+                    health.version
                 ));
             }
-            let _ = http(
-                self.config.port,
-                "POST /api/shutdown HTTP/1.0\r\nHost: 127.0.0.1\r\nX-MeetingPanel-Action: supervisor\r\nContent-Length: 0\r\n\r\n",
-            );
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while health_version(self.config.port).is_some() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            if health_version(self.config.port).is_some() {
+            // Mesma versão fora do supervisor: assume com shutdown
+            // gracioso e sobe como filho vigiado — salvo se o exe no
+            // disco já é build nova (apply trocou e o órfão é o
+            // antigo): aí encerra o órfão e relança o exe novo.
+            if !self.shutdown_orphan() {
                 let message =
                     "Servidor anterior não encerrou para o modo nativo assumir.".to_string();
                 self.status = Status::Error(message.clone());
                 return Err(message);
+            }
+        }
+        if !relaunched_from_same_build() {
+            if let Some(version) = crate::selfupdate::exe_build_differs(&self.config.root) {
+                // Exe no disco é outra build que este supervisor
+                // (update aplicado com a janela aberta/fechada):
+                // relança no mesmo modo e sai, em vez de subir filho
+                // novo sob janela velha segurando o `.old.exe`.
+                self.begin_handoff(version, false);
+                self.try_relaunch();
+                return Ok(());
             }
         }
         self.status = Status::Starting;
@@ -324,6 +558,11 @@ impl Supervisor {
             )
             .env("MEETINGPANEL_NO_TRAY", "1")
             .env("MEETINGPANEL_NO_BROWSER", "1")
+            // Filho não herda marcadores do relançamento: RESTART
+            // eterno faria a limpeza apagar `.old.exe` guardado de
+            // propósito e HANDOFF_FROM bloquearia o próximo update.
+            .env_remove("MEETINGPANEL_RESTART")
+            .env_remove(ENV_HANDOFF_FROM)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -351,7 +590,23 @@ impl Supervisor {
             if let Some(child) = self.child.as_mut() {
                 if let Ok(Some(exit)) = child.try_wait() {
                     self.child = None;
-                    if let Some(version) = health_version(self.config.port) {
+                    if let Some(health) = health_full(self.config.port) {
+                        let version = health.version.clone();
+                        if crate::selfupdate::build_differs_from_own(
+                            &health.version,
+                            health.sha.as_deref(),
+                            health.run_id,
+                        ) && crate::selfupdate::installed_build_matches_health(
+                            &self.config.root,
+                            &health.version,
+                            health.sha.as_deref(),
+                            health.run_id,
+                        ) && !relaunched_from_same_build()
+                        {
+                            self.begin_handoff(version, false);
+                            self.try_relaunch();
+                            return Ok(());
+                        }
                         self.status = Status::HandedOff {
                             version: version.clone(),
                         };
@@ -372,7 +627,9 @@ impl Supervisor {
                 }
             }
             if let Some((version, proof)) = health_identity(self.config.port) {
-                if version == env!("CARGO_PKG_VERSION") && self.proof_ok(&proof) {
+                if self.proof_ok(&proof)
+                    && (self.secret.is_some() || version == env!("CARGO_PKG_VERSION"))
+                {
                     // Confirma que o filho segue vivo: health pode ter
                     // vindo de quem ganhou a corrida pelo bind.
                     if self.child_pid().is_some() {
@@ -424,12 +681,48 @@ impl Supervisor {
 
     /// Parada graciosa: /api/shutdown faz flush do estado; timeout → kill.
     pub fn stop(&mut self) {
+        // Relançamento já saiu: o exe novo é dono do servidor —
+        // parar aqui mataria a adoção em andamento (era o "fechar
+        // pelo app não fechou"/matava o update).
+        if self.relaunch_spawned {
+            return;
+        }
+        if matches!(self.status, Status::HandedOff { .. }) && self.child_pid().is_none() {
+            if self.handoff_pending {
+                // Sair/encerrar durante o handoff: cancela o
+                // relançamento e, se há órfão nosso no ar (adoção),
+                // encerra ele gracioso — fechar pelo app fecha tudo.
+                // Marcador = servidor já parado, nada a encerrar.
+                let orphan_running = !self.handoff_from_marker
+                    && health_full(self.config.port).is_some_and(|health| {
+                        crate::selfupdate::installed_build_matches_health(
+                            &self.config.root,
+                            &health.version,
+                            health.sha.as_deref(),
+                            health.run_id,
+                        )
+                    });
+                self.handoff_pending = false;
+                crate::selfupdate::clear_handoff_marker(&self.config.root);
+                if orphan_running {
+                    self.shutdown_orphan();
+                }
+                self.status = Status::Stopped;
+            }
+            // Handoff alheio: nunca manda shutdown nele.
+            return;
+        }
         // Só manda shutdown se é o filho nosso (vivo + prova certa):
         // porta respondendo sem a prova é servidor alheio/atualizado.
         if self.identity() == Identity::Ours {
             let _ = http(
                 self.config.port,
-                "POST /api/shutdown HTTP/1.0\r\nHost: 127.0.0.1\r\nX-MeetingPanel-Action: supervisor\r\nContent-Length: 0\r\n\r\n",
+                "POST /api/shutdown HTTP/1.0
+Host: 127.0.0.1
+X-MeetingPanel-Action: supervisor
+Content-Length: 0
+
+",
             );
             let deadline = Instant::now() + Duration::from_secs(5);
             while self.child_pid().is_some() && Instant::now() < deadline {
@@ -449,9 +742,33 @@ impl Supervisor {
     }
 
     pub fn restart(&mut self) -> Result<(), String> {
-        if let Status::HandedOff { version } = &self.status {
+        if let Status::HandedOff { version } = self.status.clone() {
+            if self.handoff_pending || self.relaunch_spawned {
+                // Reiniciar no handoff = tentar o relançamento já
+                // (zera throttle/tentativas), não recusar.
+                self.relaunch_attempts = 0;
+                self.last_relaunch_attempt = None;
+                self.try_relaunch();
+                return Ok(());
+            }
+            // Órfão adotável que ainda não entrou em handoff
+            // pendente (ex.: erro anterior): start() relança. Sem
+            // prova de adoção, reiniciar não derruba o alheio.
+            if self.child_pid().is_none()
+                && (crate::selfupdate::exe_build_differs(&self.config.root).is_some()
+                    || health_full(self.config.port).is_some_and(|health| {
+                        crate::selfupdate::installed_build_matches_health(
+                            &self.config.root,
+                            &health.version,
+                            health.sha.as_deref(),
+                            health.run_id,
+                        )
+                    }))
+            {
+                return self.start();
+            }
             return Err(format!(
-                "Servidor v{version} está fora do supervisor; feche e abra o Meeting Panel para reiniciar pelo modo nativo."
+                "Outro Meeting Panel (v{version}) responde nesta porta; não vou reiniciar nem encerrar ele."
             ));
         }
         self.status = Status::Restarting;
@@ -460,20 +777,64 @@ impl Supervisor {
         self.start()
     }
 
-    /// Filho morreu sozinho? Devolve o status atualizado (sem relançar;
-    /// quem decide relançar é o loop headless / a janela).
+    /// Vigia o filho e o handoff de update: filho saiu com marcador
+    /// (ou órfão adotável respondendo) relança o exe novo sozinho;
+    /// quem chama encerra este processo quando
+    /// `should_exit_for_update()`. Crash sem marcador/órfão = Error
+    /// (relançar filho é decisão do loop headless/botão).
     pub fn poll(&mut self) -> Status {
+        if self.handoff_pending {
+            self.try_relaunch();
+            return self.status.clone();
+        }
         if matches!(self.status, Status::Running { .. }) && self.child_pid().is_none() {
             self.child = None;
-            // Porta ainda responde = self-update relançou fora do
-            // supervisor (ou outro MP assumiu): handoff, não crash.
-            // Relançar por cima e depois encerrar o supervisor mataria
-            // o servidor novo (pipe/shutdown) — era o bug do update.
-            self.status = match health_version(self.config.port) {
-                Some(version) => Status::HandedOff { version },
-                None => Status::Error(
-                    "O servidor parou inesperadamente; veja storage/meetingpanel.log.".into(),
-                ),
+            if let Some(handoff) = crate::selfupdate::read_handoff_marker(&self.config.root) {
+                // Apply supervisionado trocou o exe e saiu: relança
+                // o novo no mesmo modo e este processo encerra.
+                let version = if handoff.version.is_empty() {
+                    env!("CARGO_PKG_VERSION").to_string()
+                } else {
+                    handoff.version
+                };
+                self.config.native = handoff.native;
+                self.begin_handoff(version, true);
+                self.try_relaunch();
+                return self.status.clone();
+            }
+            self.status = match health_full(self.config.port) {
+                Some(health) => {
+                    if crate::selfupdate::build_differs_from_own(
+                        &health.version,
+                        health.sha.as_deref(),
+                        health.run_id,
+                    ) && crate::selfupdate::installed_build_matches_health(
+                        &self.config.root,
+                        &health.version,
+                        health.sha.as_deref(),
+                        health.run_id,
+                    ) && !relaunched_from_same_build()
+                    {
+                        self.begin_handoff(health.version, false);
+                        self.try_relaunch();
+                        return self.status.clone();
+                    }
+                    Status::HandedOff {
+                        version: health.version,
+                    }
+                }
+                None => match crate::selfupdate::exe_build_differs(&self.config.root) {
+                    // Filho morreu logo após a troca do exe sem
+                    // marcador legível: ainda assim relança o novo.
+                    Some(version) if !relaunched_from_same_build() => {
+                        self.begin_handoff(version, true);
+                        self.try_relaunch();
+                        return self.status.clone();
+                    }
+                    _ => Status::Error(
+                        "O servidor parou inesperadamente; veja storage/meetingpanel.log.".into(),
+                    ),
+                },
             };
         }
         self.status.clone()
@@ -482,7 +843,11 @@ impl Supervisor {
 
 impl Drop for Supervisor {
     fn drop(&mut self) {
-        self.kill_child();
+        // Rede de segurança anti-órfão (panic/retorno sem stop). No
+        // handoff relançado o filho já é do exe novo: não tocar.
+        if !self.relaunch_spawned {
+            self.kill_child();
+        }
     }
 }
 
@@ -587,8 +952,13 @@ pub fn run_headless(config: Config) -> i32 {
             },
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => match supervisor.poll() {
                 Status::HandedOff { .. } => {
-                    // Self-update assumiu: sair sem tocar no servidor
-                    // novo (ele não herda pipe/env do supervisor).
+                    if supervisor.handoff_pending() && !supervisor.should_exit_for_update() {
+                        // Relançamento em tentativa (throttle no
+                        // poll): espera, não sai deixando órfão.
+                        continue;
+                    }
+                    // Exe novo relançado (ou servidor alheio no ar):
+                    // sair sem tocar em quem assumiu a porta.
                     println!(
                         "meetingpanel supervisor: {}",
                         supervisor.status().label_pt()
@@ -696,24 +1066,45 @@ mod tests {
     /// Servidor falso que responde health como Meeting Panel e conta
     /// shutdowns: é o "servidor atualizado/alheio" dos testes abaixo.
     fn fake_panel() -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        fake_panel_as(env!("CARGO_PKG_VERSION"), None, false)
+    }
+
+    fn fake_panel_as(
+        version: &str,
+        proof: Option<String>,
+        dies_on_shutdown: bool,
+    ) -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let version = version.to_string();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let shutdowns = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counter = shutdowns.clone();
+        let alive = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { break };
+                if !alive.load(std::sync::atomic::Ordering::SeqCst) {
+                    continue; // morto: fecha sem responder health
+                }
                 let counter = counter.clone();
+                let alive = alive.clone();
+                let version = version.clone();
+                let proof = proof.clone();
                 std::thread::spawn(move || {
                     let mut buf = [0u8; 1024];
                     let n = stream.read(&mut buf).unwrap_or(0);
                     let request = String::from_utf8_lossy(&buf[..n]);
                     if request.contains("/api/shutdown") {
                         counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        if dies_on_shutdown {
+                            alive.store(false, std::sync::atomic::Ordering::SeqCst);
+                        }
                     }
+                    let proof = proof
+                        .map(|proof| format!(",\"supervisorProof\":\"{proof}\""))
+                        .unwrap_or_default();
                     let body = format!(
-                        "{{\"appId\":\"meetingpanel\",\"releaseVersion\":\"{}\"}}",
-                        env!("CARGO_PKG_VERSION")
+                        "{{\"appId\":\"meetingpanel\",\"releaseVersion\":\"{version}\"{proof}}}"
                     );
                     let _ = stream.write_all(
                         format!("HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{body}")
@@ -749,6 +1140,28 @@ mod tests {
             native: false,
         })
         .unwrap()
+    }
+
+    fn replacement_exe() -> PathBuf {
+        // Spawn do relançamento nos testes: processo que abre e sai.
+        #[cfg(windows)]
+        return PathBuf::from("cmd");
+        #[cfg(not(windows))]
+        return PathBuf::from("true");
+    }
+
+    fn write_marker(root: &std::path::Path, name: &str, body: &str) {
+        let runtime = root.join("storage/runtime");
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::write(runtime.join(name), body).unwrap();
+    }
+
+    fn free_port() -> u16 {
+        std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
     }
 
     #[test]
@@ -835,6 +1248,112 @@ mod tests {
         assert!(matches!(supervisor.identity(), Identity::Foreign(_)));
         supervisor.stop();
         assert_eq!(shutdowns.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn handoff_marker_relaunches_new_exe_and_exits() {
+        // Apply supervisionado: filho saiu, marcador fresco, porta
+        // livre. Poll relança o exe novo e marca p/ encerrar — sem
+        // fechar/abrir na mão e sem shutdown em ninguém.
+        let mut supervisor = test_supervisor(free_port(), "marker-handoff");
+        supervisor.config.exe = replacement_exe();
+        supervisor.status = Status::Running {
+            version: env!("CARGO_PKG_VERSION").into(),
+        };
+        supervisor.child = Some(dead_child());
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        write_marker(
+            &supervisor.config.root.clone(),
+            "update-handoff.json",
+            &format!("{{\"version\":\"9.9.9\",\"mode\":\"native\",\"atEpoch\":{now}}}"),
+        );
+        assert!(matches!(
+            supervisor.poll(),
+            Status::HandedOff { version } if version == "9.9.9"
+        ));
+        assert!(supervisor.should_exit_for_update());
+        assert!(supervisor.config.native);
+        // Stop final do fechamento não mata a adoção em andamento.
+        supervisor.stop();
+        assert!(matches!(supervisor.status(), Status::HandedOff { .. }));
+    }
+
+    #[test]
+    fn orphan_from_update_is_adopted_not_left_outside() {
+        // Órfão --server da versão instalada pelo apply: poll
+        // relança o supervisor novo (que encerra o órfão gracioso)
+        // em vez de ficar "fora do supervisor" para sempre.
+        let (port, shutdowns) = fake_panel_as("9.9.9", None, false);
+        let mut supervisor = test_supervisor(port, "adopt-orphan");
+        supervisor.config.exe = replacement_exe();
+        write_marker(
+            &supervisor.config.root.clone(),
+            "installed-build.json",
+            "{\"version\":\"9.9.9\",\"installedSource\":\"stable\"}",
+        );
+        supervisor.status = Status::Running {
+            version: env!("CARGO_PKG_VERSION").into(),
+        };
+        supervisor.child = Some(dead_child());
+        assert!(matches!(supervisor.poll(), Status::HandedOff { .. }));
+        assert!(supervisor.should_exit_for_update());
+        // O supervisor antigo não manda shutdown no órfão: quem
+        // encerra gracioso é o novo, da mesma build que ele.
+        assert_eq!(shutdowns.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn stop_during_adoption_shuts_orphan_down_gracefully() {
+        // Fechar/encerrar pelo app durante o handoff fecha tudo:
+        // cancela relançamento e encerra o órfão nosso.
+        let (port, shutdowns) = fake_panel_as("9.9.9", None, true);
+        let mut supervisor = test_supervisor(port, "stop-adoption");
+        write_marker(
+            &supervisor.config.root.clone(),
+            "installed-build.json",
+            "{\"version\":\"9.9.9\",\"installedSource\":\"stable\"}",
+        );
+        supervisor.begin_handoff("9.9.9".into(), false);
+        supervisor.stop();
+        assert!(matches!(supervisor.status(), Status::Stopped));
+        assert!(!supervisor.handoff_pending());
+        assert_eq!(shutdowns.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn start_with_newer_exe_on_disk_relaunches_instead_of_old_window() {
+        // Janela antiga aberta depois do update (servidor parado):
+        // Iniciar relança o exe novo no mesmo modo e sai.
+        let mut supervisor = test_supervisor(free_port(), "start-newer-exe");
+        supervisor.config.exe = replacement_exe();
+        write_marker(
+            &supervisor.config.root.clone(),
+            "installed-build.json",
+            "{\"version\":\"9.9.9\",\"installedSource\":\"stable\"}",
+        );
+        assert!(supervisor.start().is_ok());
+        assert!(supervisor.should_exit_for_update());
+    }
+
+    #[test]
+    fn foreign_alpha_same_version_is_never_shut_down() {
+        let own = env!("CARGO_PKG_VERSION");
+        // Mesma versão, sha/run de outra build, marcador não reconhece.
+        assert!(is_foreign(own, true, false));
+        // Órfão nosso pós-update: marcador reconhece, adota.
+        assert!(!is_foreign(own, true, true));
+        // Mesma build fora do supervisor: assume gracioso.
+        assert!(!is_foreign(own, false, false));
+        assert!(is_foreign("9.9.9", true, false));
+    }
+
+    #[test]
+    fn lock_retry_only_for_update_relaunch() {
+        assert_eq!(lock_retry_window(false), Duration::ZERO);
+        assert!(lock_retry_window(true) >= Duration::from_secs(10));
     }
 
     #[test]

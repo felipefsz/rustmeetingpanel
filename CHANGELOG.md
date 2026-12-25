@@ -4,6 +4,18 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 30: conexão do app, update do servidor e calendário.
+  O SSE do app ia sem cookie de sessão (401 sempre; estado só
+  pelo polling e ação recusada como "sem conexão") — agora toda
+  chamada autenticada leva o cookie e falha de polling não abre
+  janela longa recusando ação. Update supervisionado não deixa
+  mais servidor órfão nem .old travado: marcador de handoff, o
+  processo antigo relança o novo no mesmo modo e encerra sozinho
+  (sem fechar manual/gerenciador de tarefas; servidor alheio
+  nunca é adotado). Botões do modal de carregar semana no padrão
+  compacto (app 48 dp, painel 34 px) e calendário com seleção de
+  mês/ano tocando no título, no app e no painel.
+
 - Bloco 29: aba Mais redesenhada no app (hero da sessão com
   PC/reunião/papel/perfil, configurações em linha destacada,
   reunião agrupada, grade 2×2 Lower/QR/Checklist/Ajuda,
