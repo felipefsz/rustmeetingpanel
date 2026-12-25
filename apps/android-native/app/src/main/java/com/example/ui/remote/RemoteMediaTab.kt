@@ -129,6 +129,7 @@ import com.example.ui.theme.PanelRadius
 import com.example.ui.theme.bestOnColor
 import com.example.ui.theme.ensureContrast
 import com.example.ui.userMessage
+import com.example.ui.sheetCap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -1540,7 +1541,7 @@ internal fun MediaTab(
       sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
       Column(
-        Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+        Modifier.fillMaxWidth().sheetCap().imePadding().verticalScroll(rememberScrollState())
           .padding(horizontal = 16.dp).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {

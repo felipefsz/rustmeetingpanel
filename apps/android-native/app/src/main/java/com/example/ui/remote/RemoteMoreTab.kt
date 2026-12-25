@@ -93,6 +93,7 @@ import com.example.ui.shell.glassBorder
 import com.example.ui.str
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.PanelRadius
+import com.example.ui.sheetCap
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -693,7 +694,7 @@ private fun PreflightTile(host: String, modifier: Modifier = Modifier) {
       sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
       Column(
-        Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+        Modifier.fillMaxWidth().sheetCap().imePadding().verticalScroll(rememberScrollState())
           .padding(horizontal = 16.dp).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {

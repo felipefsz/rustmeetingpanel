@@ -411,6 +411,7 @@ internal fun HomeSettingsSheet(
       modifier =
         Modifier
           .fillMaxWidth()
+          .sheetCap()
           .imePadding()
           .verticalScroll(rememberScrollState())
           .padding(horizontal = 20.dp)

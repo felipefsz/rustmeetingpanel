@@ -400,8 +400,8 @@ class RemoteApiTest {
   }
 
   // Bloco 31: DOWN velho com PC respondendo recusava ação sem tentar.
-  // Qualquer chamada autenticada com sucesso prova vida e levanta o
-  // flag p/ POLLING; falha não levanta nada.
+  // Só state (ressync/polling) levanta o flag p/ POLLING; POST com
+  // sucesso não mascara SSE morto com state congelado.
   @Test
   fun successfulCallsLiftStaleDownToPolling() = runBlocking {
     val api =
@@ -422,7 +422,7 @@ class RemoteApiTest {
   }
 
   @Test
-  fun successfulPostLiftsStaleDownToPolling() = runBlocking {
+  fun successfulPostDoesNotMaskDeadSse() = runBlocking {
     val api =
       apiWith(FakeCookieStore("meetingpanel_session=abc")) { request ->
         response(request, 200, """{"ok":true,"revision":8}""")
@@ -435,6 +435,26 @@ class RemoteApiTest {
         JSONObject().put("action", "yearText"),
       )
     assertTrue(result.isSuccess)
-    assertEquals(RemoteConnection.POLLING, api.connection.value)
+    // Ação foi enviada (não recusada pelo flag), mas o selo continua
+    // DOWN até state de verdade chegar (SSE/polling/ressync).
+    assertEquals(RemoteConnection.DOWN, api.connection.value)
+  }
+
+  @Test
+  fun connectFailureIsUnreachableReadTimeoutIsNot() = runBlocking {
+    val refused =
+      apiWith(FakeCookieStore("meetingpanel_session=abc")) {
+        throw java.net.ConnectException("refused")
+      }
+    val e1 = refused.post("10.0.0.5", "/api/action", JSONObject()).exceptionOrNull()
+    assertTrue(e1 is RemoteApiException && e1.isUnreachable)
+
+    val slow =
+      apiWith(FakeCookieStore("meetingpanel_session=abc")) {
+        throw java.net.SocketTimeoutException("timeout")
+      }
+    val e2 = slow.post("10.0.0.5", "/api/action", JSONObject()).exceptionOrNull()
+    assertTrue(e2 is RemoteApiException && !e2.isUnreachable)
+    assertEquals("timeout", (e2 as RemoteApiException).errorCode)
   }
 }

@@ -92,6 +92,7 @@
     <string name="err_clipboard_empty">A área de transferência está vazia ou sem texto.</string>
     <string name="status_probing">Procurando o PC na rede…</string>
     <string name="err_pc_unreachable">PC não respondeu. Confira: mesmo Wi-Fi, rede local ligada no app do PC e programa aberto. Toque em Conectar para tentar de novo.</string>
+    <string name="err_pc_timeout">O PC demorou para responder — a ação pode ter sido enviada. Confira a tela antes de repetir.</string>
     <string name="err_no_wifi">Sem rede no celular. Conecte no Wi-Fi da reunião e tente de novo.</string>
     <string name="err_qr_invalid">QR lido não pertence ao Meeting Panel na rede local.</string>
     <string name="err_qr_camera">Não consegui ler o QR. Permita a câmera ou cole o link do QR.</string>

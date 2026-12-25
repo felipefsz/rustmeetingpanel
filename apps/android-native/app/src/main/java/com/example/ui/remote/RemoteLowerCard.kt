@@ -95,6 +95,7 @@ import com.example.ui.theme.PanelRadius
 import com.example.ui.theme.bestOnColor
 import com.example.ui.theme.ensureContrast
 import com.example.ui.theme.panelSwitchColors
+import com.example.ui.sheetCap
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -310,10 +311,8 @@ internal fun LowerThirdSheet(
     Column(
       Modifier
         .fillMaxWidth()
-        // Altura presa: conteúdo mais alto que a tela + scroll interno
-        // fazia arrastar p/ cima encher a tela quicando sem parar
-        // (briga sheet x scroll aninhado). Rola só por dentro.
-        .fillMaxHeight(0.92f)
+        // Teto 92% sem forçar altura (SheetCap): rola só por dentro.
+        .sheetCap()
         .imePadding()
         .verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp)
@@ -744,10 +743,8 @@ internal fun LowerThirdEditSheet(
     Column(
       Modifier
         .fillMaxWidth()
-        // Altura presa: conteúdo mais alto que a tela + scroll interno
-        // fazia arrastar p/ cima encher a tela quicando sem parar
-        // (briga sheet x scroll aninhado). Rola só por dentro.
-        .fillMaxHeight(0.92f)
+        // Teto 92% sem forçar altura (SheetCap): rola só por dentro.
+        .sheetCap()
         .imePadding()
         .verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp)

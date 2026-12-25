@@ -63,6 +63,7 @@ import com.example.ui.str
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.PanelRadius
 import com.example.ui.update.UpdateSection
+import com.example.ui.sheetCap
 import com.example.update.UpdateUiState
 
 /**
@@ -118,6 +119,7 @@ internal fun RemoteSettingsInfoSheet(
     Column(
       Modifier
         .fillMaxWidth()
+        .sheetCap()
         .imePadding()
         .verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp)

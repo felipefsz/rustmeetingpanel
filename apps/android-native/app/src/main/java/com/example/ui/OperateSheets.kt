@@ -305,7 +305,7 @@ fun WeekSheet(
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
     Column(
-      Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+      Modifier.fillMaxWidth().sheetCap().imePadding().verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp).padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -570,7 +570,7 @@ fun OpeningSongSheet(
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
     Column(
-      Modifier.fillMaxWidth().imePadding()
+      Modifier.fillMaxWidth().sheetCap().imePadding()
         .padding(horizontal = 16.dp).padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -791,7 +791,7 @@ fun MediaEditorSheet(
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
     Column(
-      Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+      Modifier.fillMaxWidth().sheetCap().imePadding().verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp).padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -1159,7 +1159,7 @@ fun MediaOverviewSheet(
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
     Column(
-      Modifier.fillMaxWidth().imePadding()
+      Modifier.fillMaxWidth().sheetCap().imePadding()
         .padding(horizontal = 16.dp).padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {

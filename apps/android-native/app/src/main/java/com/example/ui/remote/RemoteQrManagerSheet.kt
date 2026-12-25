@@ -78,6 +78,7 @@ import com.example.ui.theme.PanelControl
 import com.example.ui.theme.PanelRadius
 import com.example.ui.theme.bestOnColor
 import com.example.ui.theme.ensureContrast
+import com.example.ui.sheetCap
 
 /**
  * Gerenciador de Códigos QR standalone (1:1 com `/painel`):
@@ -120,6 +121,7 @@ internal fun QrManagerSheet(
     Column(
       Modifier
         .fillMaxWidth()
+        .sheetCap()
         .imePadding()
         .verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp)
@@ -405,6 +407,7 @@ internal fun QrManagerSheet(
       Column(
         Modifier
           .fillMaxWidth()
+          .sheetCap()
           .imePadding()
           .verticalScroll(rememberScrollState())
           .padding(horizontal = 16.dp)

@@ -94,6 +94,7 @@ import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.PanelRadius
 import com.example.ui.theme.bestOnColor
 import com.example.ui.theme.ensureContrast
+import com.example.ui.sheetCap
 import org.json.JSONObject
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
@@ -566,6 +567,7 @@ internal fun PartsTab(
       Column(
         Modifier
           .fillMaxWidth()
+          .sheetCap()
           .imePadding()
           .verticalScroll(rememberScrollState())
           .padding(horizontal = 16.dp)

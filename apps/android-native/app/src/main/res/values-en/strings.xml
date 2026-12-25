@@ -77,6 +77,7 @@
     <string name="err_clipboard_empty">The clipboard is empty or has no text.</string>
     <string name="status_probing">Looking for the PC on the network…</string>
     <string name="err_pc_unreachable">The PC did not answer. Check: same Wi-Fi, local network on in the PC app and the program open. Tap Connect to try again.</string>
+    <string name="err_pc_timeout">The PC took too long to answer — the action may have been sent. Check the screen before repeating it.</string>
     <string name="err_no_wifi">No network on the phone. Connect to the meeting Wi-Fi and try again.</string>
     <string name="err_qr_invalid">The scanned QR does not belong to Meeting Panel on the local network.</string>
     <string name="err_qr_camera">Could not read the QR. Allow the camera or paste the QR link.</string>

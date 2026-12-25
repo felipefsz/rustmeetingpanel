@@ -105,6 +105,7 @@ fun TutorialContent(context: android.content.Context = LocalContext.current) {
       Column(
         modifier =
           Modifier.fillMaxWidth()
+            .sheetCap()
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)

@@ -3,6 +3,7 @@ package com.example.network
 import android.webkit.CookieManager
 import androidx.annotation.StringRes
 import com.example.R
+import com.example.core.PostQueuePolicy
 import com.example.core.RemoteSession
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -48,6 +49,10 @@ class RemoteApiException(
 ) : IOException(message, cause) {
   val isUnauthorized: Boolean
     get() = status == 401 || status == 403
+
+  /** Nem conectou (PC fora): só isto descarta a fila de toques. */
+  val isUnreachable: Boolean
+    get() = status == 0 && errorCode == "unreachable"
 }
 
 data class RemoteResponse(
@@ -144,11 +149,11 @@ class RemoteApi(
   private val reconnectSignal = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
   /**
-   * Prova de vida fora do SSE/polling: qualquer chamada autenticada que
-   * respondeu (state da ressync de 30 s, sessão, POST da ação) levanta
-   * um DOWN/CONNECTING velho p/ POLLING. Sem isto o flag podia ficar
-   * DOWN com o PC respondendo (coletor morto, janela de backoff) e a
-   * ação era recusada como "sem conexão" sem nem tentar (bloco 31).
+   * Prova de vida do STATE fora do SSE: só o fetchState (ressync de
+   * 30 s/polling) levanta DOWN/CONNECTING velho p/ POLLING. POST/
+   * sessão/fetchJson com sucesso NÃO levantam: mascarava SSE morto
+   * com selo "PC responde" e state congelado (crítico bloco 31) —
+   * a ação já tenta sempre, não precisa do flag p/ ser enviada.
    * Nunca rebaixa LIVE.
    */
   private fun noteReachable() {
@@ -232,7 +237,6 @@ class RemoteApi(
       val (response, _) = execute(host, "/api/session", body = null)
       val json = response.body ?: JSONObject()
       if (response.status !in 200..299) throw errorFrom(response.status, json)
-      noteReachable()
       RemoteSession.parse(json)
     }.recoverCatching { throw it.asRemoteApiException() }
 
@@ -263,7 +267,6 @@ class RemoteApi(
       val (response, _) = execute(host, path, body = null)
       val json = response.body ?: JSONObject()
       if (response.status !in 200..299) throw errorFrom(response.status, json)
-      noteReachable()
       json
     }.recoverCatching { throw it.asRemoteApiException() }
 
@@ -277,13 +280,14 @@ class RemoteApi(
     path: String,
     body: JSONObject,
     timeoutMs: Long = 15_000,
+    connectTimeoutMs: Long = minOf(5_000L, timeoutMs),
   ): Result<RemoteResponse> =
     runCatching {
-      val (response, _) = execute(host, path, body, timeoutMs = timeoutMs)
+      val (response, _) =
+        execute(host, path, body, timeoutMs = timeoutMs, connectTimeoutMs = connectTimeoutMs)
       if (response.status !in 200..299) {
         throw errorFrom(response.status, response.body ?: JSONObject())
       }
-      noteReachable()
       response
     }.recoverCatching { throw it.asRemoteApiException() }
 
@@ -391,18 +395,22 @@ class RemoteApi(
             while (isActive) {
               val line = source.readUtf8Line() ?: break // EOF: reconecta
               val event = parser.feed(line) ?: continue
-              received.set(true)
-              backoff = initialBackoffMs
               stopPolling()
               if (eventsGeneration.get() == generation) {
                 _connection.value = RemoteConnection.LIVE
               }
+              // Backoff só reseta com evento PARSEADO: ping/lixo + EOF
+              // em loop não pode reconectar a cada 1 s p/ sempre.
               when (event.name) {
                 "state" -> parseJson(event.data)?.let { state ->
+                  received.set(true)
+                  backoff = initialBackoffMs
                   lastRevision.set(state.optLong("revision", lastRevision.get()))
                   trySend(state)
                 }
                 "video" -> parseJson(event.data)?.let { payload ->
+                  received.set(true)
+                  backoff = initialBackoffMs
                   payload.put("_event", "video")
                   trySend(payload)
                 }
@@ -475,6 +483,7 @@ class RemoteApi(
     body: JSONObject?,
     sendCookie: Boolean = true,
     timeoutMs: Long = 15_000,
+    connectTimeoutMs: Long = minOf(5_000L, timeoutMs),
   ): Pair<RemoteResponse, List<String>> =
     withContext(Dispatchers.IO) {
       val builder = requestBuilder(host, path, sendCookie)
@@ -487,12 +496,14 @@ class RemoteApi(
             .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
         }
-      // Ações lentas no PC (salvar mídia baixa imagem, cântico resolve na
-      // fonte oficial) pedem timeout maior, como o remote web (30–90 s).
+      // Timeout é o TOTAL (connect+leitura): antes connect 5 s +
+      // call timeout+5 s fazia o "3 s" do DOWN virar 8 s. Ações lentas
+      // pedem timeout maior (30–90 s), com connect curto separado.
       val client =
         baseClient.newBuilder()
+          .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
           .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
-          .callTimeout(timeoutMs + 5_000, TimeUnit.MILLISECONDS)
+          .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
           .build()
       client.newCall(request).execute().use { response ->
         val text = runCatching { response.body?.string() }.getOrNull()
@@ -540,13 +551,32 @@ class RemoteApi(
           messageRes = R.string.err_invalid_address,
         )
       else ->
-        RemoteApiException(
-          0,
-          "network",
-          "PC unreachable",
-          this,
-          messageRes = R.string.err_pc_unreachable,
-        )
+        when (PostQueuePolicy.classifyNetworkFailure(this)) {
+          PostQueuePolicy.NetworkFailure.UNREACHABLE ->
+            RemoteApiException(
+              0,
+              "unreachable",
+              "PC unreachable",
+              this,
+              messageRes = R.string.err_pc_unreachable,
+            )
+          PostQueuePolicy.NetworkFailure.TIMEOUT ->
+            RemoteApiException(
+              0,
+              "timeout",
+              "PC timed out",
+              this,
+              messageRes = R.string.err_pc_timeout,
+            )
+          PostQueuePolicy.NetworkFailure.OTHER ->
+            RemoteApiException(
+              0,
+              "network",
+              "PC unreachable",
+              this,
+              messageRes = R.string.err_pc_unreachable,
+            )
+        }
     }
 
   private companion object {

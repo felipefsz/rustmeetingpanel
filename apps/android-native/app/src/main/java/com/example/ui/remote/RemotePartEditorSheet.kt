@@ -72,6 +72,7 @@ import com.example.ui.theme.PanelControl
 import com.example.ui.theme.PanelRadius
 import com.example.ui.theme.TealAccentDark
 import com.example.ui.userMessage
+import com.example.ui.sheetCap
 import kotlinx.coroutines.launch
 
 /**
@@ -139,6 +140,7 @@ internal fun PartEditorSheet(
     Column(
       Modifier
         .fillMaxWidth()
+        .sheetCap()
         .imePadding()
         .verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp)

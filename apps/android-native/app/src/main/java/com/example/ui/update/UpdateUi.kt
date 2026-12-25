@@ -65,6 +65,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.ui.shell.consumeTouches
 import com.example.ui.theme.LocalMeetingPanelColors
+import com.example.ui.sheetCap
 import com.example.update.UpdateUiState
 
 private fun channelLabelRes(channel: UpdateChannel): Int =
@@ -202,6 +203,7 @@ fun UpdateSheet(
       modifier =
         Modifier
           .fillMaxWidth()
+          .sheetCap()
           .imePadding()
           .verticalScroll(rememberScrollState())
           .padding(horizontal = 20.dp)

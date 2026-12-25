@@ -26,6 +26,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -112,6 +113,7 @@ import com.example.core.RemoteSpeaker
 import com.example.core.RemoteState
 import com.example.core.PendingAckTracker
 import com.example.core.PostCoalescing
+import com.example.core.PostQueuePolicy
 import com.example.core.UpdateChannel
 import com.example.core.applyOpeningSongChoice
 import com.example.core.canShowUpdateBanner
@@ -274,18 +276,25 @@ fun RemoteNativeScreen(
   var notice by remember { mutableStateOf<String?>(null) }
   var lastNotice by remember { mutableStateOf("") }
   var noticeRevision by remember { mutableIntStateOf(0) }
+  // Erro de ação não expira sozinho (atrás de folha ninguém via):
+  // fica até toque no aviso ou aviso novo.
+  var noticeSticky by remember { mutableStateOf(false) }
   var pendingPosts by remember { mutableIntStateOf(0) }
   var undoPrev by remember { mutableStateOf<OverlaySnapshot?>(null) }
+  // Dono do undo: falha/descarte de toque velho não apaga undo novo.
+  var undoSeq by remember { mutableLongStateOf(0L) }
   var undoRevision by remember { mutableIntStateOf(0) }
   // Nome da ação reversível p/ a bolha No ar dizer o que desfaz.
   var undoLabel by remember { mutableStateOf("") }
-  fun showNotice(msg: String?) {
+  fun showNotice(msg: String?, sticky: Boolean = false) {
     if (msg != null) {
       lastNotice = msg
       notice = msg
+      noticeSticky = sticky
       noticeRevision++
     } else {
       notice = null
+      noticeSticky = false
     }
   }
   var calendarJson by remember(host) { mutableStateOf<JSONObject?>(null) }
@@ -432,6 +441,11 @@ fun RemoteNativeScreen(
   // Época da fila: falha de rede descarta toques ainda enfileirados
   // (ação velha não executa atrasada quando o PC volta).
   var postQueueEpoch by remember { mutableLongStateOf(0L) }
+  // Base da cadeia otimista pendente: rollback do último toque
+  // falho/descartado volta p/ cá (antes da cadeia inteira), não p/
+  // o estado intermediário com os otimistas anteriores dentro.
+  var optimisticBaseState by remember { mutableStateOf<RemoteState?>(null) }
+  var optimisticBaseSeq by remember { mutableLongStateOf(0L) }
   var lastPostSignature by remember { mutableStateOf<String?>(null) }
   var lastPostAtMs by remember { mutableLongStateOf(0L) }
 
@@ -457,12 +471,19 @@ fun RemoteNativeScreen(
     lastPostAtMs = nowMs
     val prev = state?.let { overlaySnapshot(it) }
     val prevState = state
+    val postSeq = ++lastPostSeq
+    if (pendingPosts == 0 && prevState != null) {
+      optimisticBaseState = prevState
+      optimisticBaseSeq = 0L
+    }
     // Otimista imediato: UI responde no toque, ack confirma depois.
     if (prevState != null) {
       state = applyLocalPreviewAction(prevState, path, body)
     }
+    val optimisticState = state
     if (okMsg != null && path in setOf("/api/action", "/api/speaker")) {
       undoPrev = prev
+      undoSeq = postSeq
       undoLabel = okMsg
       undoRevision++
     }
@@ -482,11 +503,27 @@ fun RemoteNativeScreen(
         body
       }
     pendingPosts++
-    val postSeq = ++lastPostSeq
     val queueEpoch = postQueueEpoch
-    // DOWN conhecido: tenta, mas com prazo curto — PC fora de verdade
-    // não pode fingir "no ar" por 15-20 s até o timeout (crítico UX).
-    val postTimeoutMs = if (effectiveConnection == RemoteConnection.DOWN) 3_000L else 15_000L
+    fun rollbackIfLatest() {
+      val base = optimisticBaseState
+      if (
+        base != null &&
+          PostQueuePolicy.shouldRollback(
+            postSeq,
+            lastPostSeq,
+            state?.revision,
+            base.revision,
+          )
+      ) {
+        state = base
+      }
+    }
+    fun clearUndoIfOwn() {
+      if (PostQueuePolicy.shouldClearUndo(undoSeq, postSeq)) {
+        undoPrev = null
+        undoSeq = 0L
+      }
+    }
     scope.launch {
       var awaitingSse = false
       try {
@@ -497,15 +534,37 @@ fun RemoteNativeScreen(
             key != null &&
               synchronized(postGenerations) { postGenerations[key] } != generation
           ) {
+            // Substituído: o toque novo manda no otimista/undo; só
+            // limpa o undo se ainda era deste toque (fantasma).
+            clearUndoIfOwn()
             return@withLock
           }
-          if (queueEpoch != postQueueEpoch) return@withLock
+          if (queueEpoch != postQueueEpoch) {
+            // Descartado pela falha de rede anterior: desfaz o
+            // otimista (se é o último da cadeia), limpa undo próprio
+            // e avisa — antes sumia calado com a tela "no ar".
+            rollbackIfLatest()
+            clearUndoIfOwn()
+            showNotice(context.str(R.string.notice_no_connection_action), sticky = true)
+            return@withLock
+          }
           if (previewState != null) {
             if (okMsg != null) showNotice(okMsg)
             return@withLock
           }
-          api.post(host, path, wireBody, postTimeoutMs)
+          // Timeout decidido na EXECUÇÃO, com o flag fresco: toque
+          // enfileirado com DOWN velho não herda o prazo curto se o
+          // PC voltou enquanto esperava (e vice-versa).
+          val timeouts =
+            PostQueuePolicy.postTimeouts(api.connection.value == RemoteConnection.DOWN)
+          api.post(host, path, wireBody, timeouts.totalMs, timeouts.connectMs)
             .onSuccess { response ->
+              // Base avança: falha do próximo toque volta p/ cá,
+              // não desfaz este que o PC já confirmou.
+              if (optimisticState != null && postSeq > optimisticBaseSeq) {
+                optimisticBaseState = optimisticState
+                optimisticBaseSeq = postSeq
+              }
               if (okMsg != null) showNotice(okMsg)
               val ackRevision = response.body?.optLong("revision", 0L) ?: 0L
               awaitingSse =
@@ -524,22 +583,26 @@ fun RemoteNativeScreen(
               }
             }
             .onFailure {
-              // Rollback só se ninguém mexeu depois do otimista.
-              if (
-                prevState != null && postSeq == lastPostSeq &&
-                  state?.revision == prevState.revision
-              ) {
-                state = prevState
-              }
-              // Rede morta: aviso curto e claro (reusa a string do
-              // antigo gate), não o checklist longo que some em 3,5 s.
-              if (it is RemoteApiException && it.status == 0) {
-                postQueueEpoch++
-                showNotice(context.str(R.string.notice_no_connection_action))
+              rollbackIfLatest()
+              clearUndoIfOwn()
+              if (it is RemoteApiException && it.isUnreachable) {
+                // Nem conectou: descarta toques ainda na fila (ação
+                // velha não executa quando o PC voltar). Só a 1ª
+                // falha da época bumpa — falha velha em voo não
+                // descarta toque novo feito depois do aviso.
+                if (postQueueEpoch == queueEpoch) postQueueEpoch++
+                showNotice(
+                  context.str(R.string.notice_no_connection_action),
+                  sticky = true,
+                )
               } else {
-                showNotice(it.userMessage(context, R.string.err_connection_failed))
+                // Timeout/HTTP: pode ter executado no PC — não
+                // descarta a fila nem declara "sem conexão".
+                showNotice(
+                  it.userMessage(context, R.string.err_connection_failed),
+                  sticky = true,
+                )
               }
-              undoPrev = null
               if (it is RemoteApiException && it.isUnauthorized) revalidateSession()
             }
         }
@@ -566,11 +629,27 @@ fun RemoteNativeScreen(
       state = state?.let { cur -> applyLocalPreviewAction(cur, path, body) }
       return Result.success(RemoteResponse(200, JSONObject()))
     }
-    val effectiveTimeoutMs =
-      if (effectiveConnection == RemoteConnection.DOWN) minOf(timeoutMs, 8_000L)
-      else timeoutMs
+    val queueEpoch = postQueueEpoch
     return mutexFor(path).withLock {
-      api.post(host, path, body, effectiveTimeoutMs)
+      if (queueEpoch != postQueueEpoch) {
+        // Enfileirado antes da queda: não executa atrasado quando o
+        // PC voltar; o chamador mostra o erro na folha.
+        return@withLock Result.failure(
+          RemoteApiException(
+            0,
+            "unreachable",
+            context.str(R.string.notice_no_connection_action),
+          )
+        )
+      }
+      // DOWN encurta só o connect (3 s p/ provar PC fora); rota
+      // lenta com PC vivo mantém o timeout pedido pelo chamador.
+      val timeouts =
+        PostQueuePolicy.operateTimeouts(
+          api.connection.value == RemoteConnection.DOWN,
+          timeoutMs,
+        )
+      api.post(host, path, body, timeouts.totalMs, timeouts.connectMs)
         .onSuccess { response ->
           // Paridade com o painel (renderState(payload.state)): aplica já
           // o state da resposta em vez de depender só do SSE — era assim
@@ -581,6 +660,9 @@ fun RemoteNativeScreen(
           }
         }
         .onFailure {
+          if (it is RemoteApiException && it.isUnreachable) {
+            if (postQueueEpoch == queueEpoch) postQueueEpoch++
+          }
           if (it is RemoteApiException && it.isUnauthorized) revalidateSession()
         }
     }
@@ -590,6 +672,7 @@ fun RemoteNativeScreen(
     val prev = undoPrev ?: return
     val cur = state?.let { overlaySnapshot(it) } ?: return
     undoPrev = null
+    undoSeq = 0L
     showNotice(null)
     val steps = undoSteps(prev, cur)
     steps.forEach { post(it.path, it.body, null) }
@@ -613,7 +696,7 @@ fun RemoteNativeScreen(
   val operatePostRef = rememberUpdatedState(::operatePost)
   val stableOperatePost: OperatePoster =
     remember { { path, body, timeout -> operatePostRef.value(path, body, timeout) } }
-  val noticeRef = rememberUpdatedState(::showNotice)
+  val noticeRef = rememberUpdatedState<(String) -> Unit> { msg -> showNotice(msg) }
   val stableNotice: (String) -> Unit = remember { { msg -> noticeRef.value(msg) } }
   val undoRef = rememberUpdatedState(::performUndo)
   val stableUndo: () -> Unit = remember { { undoRef.value() } }
@@ -753,7 +836,6 @@ fun RemoteNativeScreen(
       while (true) {
         try {
           api.events(host).conflate().collect { json ->
-        restartDelayMs = 1_000L
         // Offset do servidor observado na RECEPÇÃO, antes de
         // fingerprint/parse (era depois do render: 1–2 s de atraso).
         val receiptWallMs = System.currentTimeMillis()
@@ -826,9 +908,13 @@ fun RemoteNativeScreen(
             }
           }
           }
+          // Só reseta após processar: exceção determinística no
+          // parse não vira loop de 1 s (reset era antes do parse).
+          restartDelayMs = 1_000L
           return@collect
         }
         ingestStateJson(json, receiptWallMs)
+        restartDelayMs = 1_000L
           }
         } catch (e: kotlinx.coroutines.CancellationException) {
           throw e
@@ -863,15 +949,25 @@ fun RemoteNativeScreen(
 
   // Aviso transitório fecha em 3.5 s (reinicia ao tocar de novo); Desfazer fica por 15 s na barra No ar.
   LaunchedEffect(noticeRevision) {
-    if (noticeRevision > 0 && notice != null) {
-      delay(3_500)
+    if (noticeRevision > 0 && notice != null && !noticeSticky) {
+      // Atrás de folha modal o aviso é invisível: o relógio de
+      // expiração só anda com a tela livre p/ ver.
+      var shownMs = 0L
+      while (shownMs < 3_500L) {
+        delay(250)
+        if (SheetVisibility.openCount == 0) shownMs += 250
+      }
       notice = null
     }
   }
   LaunchedEffect(undoRevision) {
     if (undoRevision > 0 && undoPrev != null) {
+      val seqAtStart = undoSeq
       delay(15_000)
-      undoPrev = null
+      if (undoSeq == seqAtStart) {
+        undoPrev = null
+        undoSeq = 0L
+      }
     }
   }
 
@@ -1213,7 +1309,10 @@ fun RemoteNativeScreen(
                   when (effectiveConnection) {
                     RemoteConnection.DOWN -> context.str(R.string.seal_no_connection)
                     RemoteConnection.CONNECTING -> context.str(R.string.seal_connecting)
-                    else -> ""
+                    // POLLING visível na barra: state sem SSE não é
+                    // "ao vivo" nem invisível (crítico design).
+                    RemoteConnection.POLLING -> context.str(R.string.seal_polling)
+                    RemoteConnection.LIVE -> ""
                   },
                   if (session != null && !canOperate) context.str(R.string.seal_view_only) else "",
                   if (previewState != null) context.str(R.string.seal_preview_mode) else "",
@@ -1493,6 +1592,7 @@ fun RemoteNativeScreen(
                     border = BorderStroke(1.dp, toastFg.copy(alpha = 0.14f)),
                     modifier = Modifier
                       .widthIn(max = 520.dp)
+                      .clickable { showNotice(null) }
                       .semantics { liveRegion = LiveRegionMode.Polite },
                     shadowElevation = 4.dp,
                   ) {

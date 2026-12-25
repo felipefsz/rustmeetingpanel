@@ -9,11 +9,18 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
   exceção num evento, janela de backoff) e a ação era recusada
   sem nem tentar o POST — o slider do vídeo parecia funcionar
   pelo otimista local. Agora ação tenta sempre (quem decide é a
-  resposta do PC), qualquer chamada autenticada com sucesso
-  levanta o flag, e o coletor de eventos reinicia sozinho após
-  exceção. Folha de lower thirds com altura presa (arrastar
-  p/ cima enchia a tela quicando). Testes locais com porta fixa (pool de 20 aprovadas,
-  sem porta aleatória) p/ não pedir aprovação toda hora.
+  resposta do PC), só state de verdade levanta o flag p/
+  "PC responde" (visível na barra; POST ok não mascara SSE morto)
+  e o coletor de eventos reinicia sozinho após exceção, com
+  backoff que só reseta após parse. Fila de toques: queda de rede
+  descarta o enfileirado com rollback do otimista, aviso que não
+  expira atrás de folha e undo só do dono; timeout decidido na
+  execução e total de verdade (DOWN = 3 s; rota lenta só encurta
+  o connect, sem "sem conexão" falso). Todas as folhas modais com
+  teto de 92% da tela sem forçar altura (arrastar p/ cima enchia
+  a tela quicando; lista cortava em paisagem). Testes locais com
+  porta fixa (pool de 20 aprovadas, sem porta aleatória) p/ não
+  pedir aprovação toda hora.
 
 - Bloco 30: conexão do app, update do servidor e calendário.
   O SSE do app ia sem cookie de sessão (401 sempre; estado só
