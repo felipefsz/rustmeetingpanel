@@ -109,6 +109,12 @@ class LiveClock {
     serverOffset.observe(serverNowMs, receiptWallMs)
   }
 
+  /** Relógio do servidor estimado agora (offset do serverNow), ou
+   *  o do aparelho sem amostra — p/ o aviso de expiração da sessão,
+   *  cuja expiração é timestamp do PC (bloco 36). */
+  fun serverNowMs(wallMs: Long = System.currentTimeMillis()): Long =
+    serverOffset.serverNowMs(wallMs) ?: wallMs
+
   fun reconcile(
     s: RemoteState?,
     nowMs: Long = SystemClock.elapsedRealtime(),

@@ -2964,11 +2964,13 @@ function connectEvents() {
   });
 }
 // Session expiry: server sends unix SECONDS (pairing.rs); tolerate ms.
-// Operate lasts 12 h and used to expire silently mid-meeting: warn once,
-// 15 min ahead, via the polite toast (role=status). No sliding renewal:
-// the cookie Max-Age is fixed at pairing and SSE activity would keep an
-// operate session alive forever over plain HTTP — re-pairing is the
-// renewal, and the warning says so in time. View (30 d) never warns.
+// Operate lasts 12 h idle with sliding renewal on authenticated use
+// (bloco 36), capped at 30 days from pairing; this page left open
+// counts as use. Warn once per expiry, 15 min ahead, via the polite
+// toast (role=status); loadSession re-runs every 30 min so a renewed
+// expiry reschedules the warning (and refreshes the cookie Max-Age
+// the server reissues) instead of warning about a stale deadline.
+// View (30 d) never warns.
 function sessionExpiryMs(value) {
   const n = Number(value) || 0;
   return n > 1e12 ? n : n * 1000;
@@ -4345,6 +4347,11 @@ $("pendingAutomationCancel").addEventListener("click", (e) => {
         label: "Automação cancelada." }) });
 });
 loadSession();
+// Renovação deslizante (bloco 36): revalida a sessão a cada 30 min
+// com a página aberta — o servidor desliza a expiração do operar
+// pelo uso, reemite o cookie e o aviso de 15 min é reagendado p/ a
+// expiração nova (scheduleSessionWarning ignora expiração repetida).
+setInterval(loadSession, 30 * 60 * 1000);
 connectEvents();
 fetch("/api/state").then((r) => r.json()).then(apply).then(() => setConn("ok")).catch(() => { $("meetingLabel").textContent = "Sem conexão com o PC"; setConn("down"); startPolling(); });
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});

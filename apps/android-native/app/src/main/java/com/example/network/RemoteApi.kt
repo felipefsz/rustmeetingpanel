@@ -143,6 +143,9 @@ class RemoteApi(
   val connection: StateFlow<RemoteConnection> = _connection.asStateFlow()
 
   private val activeEventsCall = AtomicReference<Call?>(null)
+  // Última expiração gravada no cookie por host: fetchSession roda a
+  // cada 60 s e só regrava (flush) quando a expiração AUMENTA.
+  private val cookieExpiryByHost = java.util.concurrent.ConcurrentHashMap<String, Long>()
   // Geração do coletor de events(): o awaitClose de um coletor antigo
   // (restart por lifecycle/erro) não pode derrubar o LIVE do novo.
   private val eventsGeneration = AtomicInteger(0)
@@ -263,18 +266,74 @@ class RemoteApi(
           )
         }
       }
+      session.expiresAtEpochSec?.let { cookieExpiryByHost[host] = it }
       session
     }.recoverCatching { throw it.asRemoteApiException() }
   }
 
-  /** `GET /api/session` — papel/expiração do aparelho (ou local). */
+  /**
+   * `GET /api/session` — papel/expiração do aparelho (ou local).
+   * O servidor reemite o cookie com a expiração (renovação deslizante
+   * do operar, bloco 36): sem regravar, o Max-Age do pareamento apaga
+   * no aparelho uma sessão que o PC já renovou e a atualização do
+   * app/servidor parece "perder o pareamento".
+   *
+   * O `Set-Cookie` NUNCA é aceito verbatim (crítico eng. bloco 36):
+   * um PC comprometido/falso na LAN poderia trocar a credencial,
+   * apagar o cookie (Max-Age=0) ou alargar escopo (Domain/Path).
+   * Só vale se for ÚNICO e o token for idêntico ao já guardado; o
+   * cookie é remontado localmente (Path=/ HttpOnly SameSite=Lax) com
+   * Max-Age derivado do `sessionExpiresAt` do corpo, teto de 30 d.
+   * Divergente, duplicado, Max-Age≤0 ou expiração vencida: ignora.
+   * E só regrava (flush) quando a expiração aumenta.
+   */
   suspend fun fetchSession(host: String): Result<RemoteSession> =
     runCatching {
-      val (response, _) = execute(host, "/api/session", body = null)
+      val (response, setCookies) = execute(host, "/api/session", body = null)
       val json = response.body ?: JSONObject()
       if (response.status !in 200..299) throw errorFrom(response.status, json)
-      RemoteSession.parse(json)
+      val session = RemoteSession.parse(json)
+      storeRenewedSessionCookie(host, setCookies, session.expiresAtEpochSec)
+      session
     }.recoverCatching { throw it.asRemoteApiException() }
+
+  private fun storeRenewedSessionCookie(
+    host: String,
+    setCookies: List<String>,
+    expiresAtEpochSec: Long?,
+  ) {
+    val expiresAt = expiresAtEpochSec ?: return
+    val stored =
+      cookieStore.getCookieHeader(host)
+        ?.split(';')
+        ?.mapNotNull { sessionCookieValue(it) }
+        ?: emptyList()
+    if (stored.size != 1) return // sem guardado ou duplicado: não mexe
+    val token = stored.single()
+    if (!token.all { it.isLetterOrDigit() || it in "-._~" }) return
+    val offered = setCookies.filter { sessionCookieValue(it) != null }
+    if (offered.size != 1) return // duplicado/ausente: ignora
+    val cookie = offered.single()
+    if (sessionCookieValue(cookie) != token) return // divergente: ignora
+    // Max-Age presente precisa ser único e positivo; o valor em si é
+    // descartado (quem manda é o sessionExpiresAt, com teto local).
+    val maxAges =
+      cookie.split(';').drop(1).map { it.trim() }
+        .filter { it.startsWith("Max-Age=", ignoreCase = true) }
+        .map { it.substringAfter('=').trim().toLongOrNull() }
+    if (maxAges.size > 1 || maxAges.any { it == null || it <= 0L }) return
+    val maxAge =
+      (expiresAt - System.currentTimeMillis() / 1000)
+        .coerceAtMost(30L * 24 * 60 * 60)
+    if (maxAge <= 0L) return
+    val known = cookieExpiryByHost[host]
+    if (known != null && expiresAt <= known) return // flush só se aumentou
+    cookieWriter(
+      host,
+      "meetingpanel_session=$token; Path=/; HttpOnly; SameSite=Lax; Max-Age=$maxAge",
+    )
+    cookieExpiryByHost[host] = expiresAt
+  }
 
   /**
    * `GET /api/state` — state completo (operate) ou projeção view (só-ver).

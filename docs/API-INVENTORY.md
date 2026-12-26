@@ -24,13 +24,13 @@ not-found.html`, `manifest.webmanifest`, `sw.js`.
 | GET | `/api/events` | `events::events` | SSE: snapshot `state` imediato, `video` p/ telemetria, `ping` a cada 15 s; polling `/api/state` é fallback |
 | GET | `/api/app/status` | `appstatus::status` | só localhost; versão/uptime/semana/download/OBS/log (50 linhas) p/ `/app`; `updateProgress {phase,percent,writtenBytes,totalBytes}` (percent null = indeterminado) p/ barra da janela nativa |
 | POST | `/api/pair/token` | `pairing::pair_token` | só localhost; `{role?}` view/operate, token único 5 min, devolve URL `/pair?token=…`; 409 se LAN desligada |
-| POST | `/api/pair/claim` | `pairing::pair_claim` | público no LAN; `{token,deviceName}`, papel vem do token; cookie `meetingpanel_session` HttpOnly SameSite=Lax (view 30 d, operate 12 h) |
+| POST | `/api/pair/claim` | `pairing::pair_claim` | público no LAN; `{token,deviceName}`, papel vem do token; cookie `meetingpanel_session` HttpOnly SameSite=Lax (view 30 d, operate 12 h sem uso, renovação deslizante até teto absoluto de 30 d do pareamento) |
 | GET | `/api/pair/devices` | `pairing::pair_devices` | só localhost; lista sem hashes |
 | DELETE | `/api/pair/devices/{id}` | `pairing::pair_revoke` | só localhost; revoga sessão |
 | POST | `/api/obs/password` | `obs::set_password` | só localhost + CSRF; vazio apaga; senha fora do state (`storage/runtime/obs-password.txt`) |
 | GET | `/api/update/check` | `selfupdate::check` | só localhost; GitHub Releases, somente leitura |
 | POST | `/api/update/apply` | `selfupdate::apply` | só localhost + CSRF; SHA-256 do asset + health-check do binário novo, troca com `.old.exe` e reinicia |
-| GET | `/api/session` | `pairing::session_info` | papel/nome/expiração do aparelho chamador; sem sessão pareada responde local/operate (allowlist view) |
+| GET | `/api/session` | `pairing::session_info` | papel/nome/expiração do aparelho chamador + reemite o cookie com a expiração renovada; sem sessão pareada responde local/operate (allowlist view) |
 | GET | `/api/congregations` | `calendar::congregations` | só localhost; proxy hub.jw.org: `?q=<nome>` busca, `?guid=<uuid>` confere congregação salva, `?details=<uuid>&name=<nome>` circuito da congregação (donate API pública) + opções de assembleia/congresso ao redor |
 | POST | `/api/profiles` | `profiles::profiles_post` | só localhost + CSRF; `{action: create\|update\|delete\|switch\|export\|import, id?, profile?, profileFile?, confirmLive?, confirmOverwrite?}`; troca/substituição com reunião ao vivo = 409 sem confirmação; import colidindo = 409 sem `confirmOverwrite` |
 | GET/POST | `/api/history` | `history::history_get/history_post` | só localhost (+ CSRF no POST); histórico de reuniões por perfil; POST `{action: delete\|clear, id?, profileId?}` |

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
@@ -68,7 +67,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.shell.glassBorder
-import com.example.ui.shell.systemNavBottomPadding
+import com.example.ui.shell.statusBarTopInset
+import com.example.ui.shell.contentNavBottomPadding
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.PanelRadius
 import kotlinx.coroutines.launch
@@ -104,8 +104,9 @@ fun OnboardingScreen(
             )
           )
         )
-        .statusBarsPadding()
-        .padding(bottom = systemNavBottomPadding(minGap = 0.dp)),
+        // Sem statusBarsPadding na coluna (bloco 36): fundo/véu
+        // glass atrás da barra transparente; só o header desce.
+        .padding(bottom = contentNavBottomPadding(minGap = 0.dp)),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     // Barra superior com marca de 3 barras e Pular / Fechar
@@ -114,7 +115,12 @@ fun OnboardingScreen(
         Modifier
           .widthIn(max = 520.dp)
           .fillMaxWidth()
-          .padding(horizontal = 18.dp, vertical = 10.dp),
+          .padding(
+            start = 18.dp,
+            end = 18.dp,
+            top = statusBarTopInset() + 10.dp,
+            bottom = 10.dp,
+          ),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {

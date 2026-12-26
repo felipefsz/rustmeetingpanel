@@ -12,7 +12,8 @@ Existe rede local **opt-in** (`settings.lanEnabled`, desligada por
 padrão; ligar/desligar vale ao reiniciar). Com ela ligada, aparelhos remotos
 precisam estar pareados por QR code (token de uso único, 5 min; só o hash
 SHA-256 é guardado) e têm papel **só ver** (sessão de 30 dias, somente
-leitura) ou **operar** (sessão de 12 h, comandos de operação e edição do
+leitura) ou **operar** (sessão de 12 h sem uso, renovada pelo uso
+autenticado — app conectado (SSE/polling/revalidação) conta como uso — até o teto absoluto de 30 dias do pareamento; comandos de operação e edição do
 conteúdo da reunião pelo celular: lower thirds, biblioteca de mídias sem
 upload, cântico inicial do fim de semana e semana carregada). Pareamento,
 configurações, uploads de arquivo, atualização automática, desligar o

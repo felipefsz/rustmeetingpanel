@@ -51,6 +51,24 @@ data class MeetingReportTexts(
   val statusWarning: String = "Atenção",
   val statusError: String = "Corrigir",
   val statusUnknown: String = "Não verificável",
+  // Folha impressa do PC (`buildPrintSheet` + CSS @media print):
+  // meta, colunas da tabela e estados, mesmos textos do painel.
+  val generatedAt: (String) -> String = { "Gerado em $it" },
+  val columnPart: String = "Parte",
+  val columnPlanned: String = "Planejado (min:s)",
+  val columnActual: String = "Real (min:s)",
+  val columnDelta: String = "Diferença (min:s)",
+  val columnStatus: String = "Estado",
+  // Cabeçalhos curtos só da PRÉVIA na tela (crítico design bloco
+  // 36): "Planejado (min:s)" quebrava em 3 linhas na largura do
+  // celular; PDF/impressão mantêm os cabeçalhos completos do PC.
+  val columnPlannedShort: String = "Plan.",
+  val columnActualShort: String = "Real",
+  val columnDeltaShort: String = "Dif.",
+  val statusDone: String = "Concluída",
+  val statusPending: String = "Pendente",
+  val checkColumn: String = "Verificação",
+  val detailColumn: String = "Detalhe",
 )
 
 /**
@@ -160,29 +178,55 @@ fun buildChecklistText(
   checkedAtLabel: String = "",
   texts: MeetingReportTexts = MeetingReportTexts(),
 ): String {
-  if (report == null) return ""
-  val entries = mutableListOf<JSONObject>()
-  for (key in listOf("checks", "items")) {
-    val arr = report.optJSONArray(key) ?: continue
-    for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { entries += it }
-  }
-  if (entries.isEmpty()) return ""
+  val rows = checklistRows(report, texts)
+  if (rows.isEmpty()) return ""
   val lines = mutableListOf(texts.checklistTitle)
   if (checkedAtLabel.isNotBlank()) lines += texts.checkedAt(checkedAtLabel)
-  for (entry in entries) {
-    val label =
-      entry.optString("label").ifBlank { entry.optString("title") }
-        .ifBlank { texts.checkFallback }
-    val status = when (entry.optString("status")) {
-      "ok" -> texts.statusOk
-      "warning" -> texts.statusWarning
-      "error" -> texts.statusError
-      else -> texts.statusUnknown
-    }
-    val detail = entry.optString("detail")
-    lines += "- $label: $status" + if (detail.isNotBlank()) " — $detail" else ""
+  for (row in rows) {
+    lines += "- ${row.label}: ${row.statusLabel}" +
+      if (row.detail.isNotBlank()) " — ${row.detail}" else ""
   }
   return lines.joinToString("\n")
+}
+
+/** Linha da tabela do checklist (folha impressa do PC). [statusKind]:
+ *  `ok` | `warning` | `error` | `unknown` — cor é só pista extra. */
+data class MeetingReportCheckRow(
+  val label: String,
+  val detail: String,
+  val statusLabel: String,
+  val statusKind: String,
+)
+
+fun checklistRows(
+  report: JSONObject?,
+  texts: MeetingReportTexts = MeetingReportTexts(),
+): List<MeetingReportCheckRow> {
+  if (report == null) return emptyList()
+  val rows = mutableListOf<MeetingReportCheckRow>()
+  for (key in listOf("checks", "items")) {
+    val arr = report.optJSONArray(key) ?: continue
+    for (i in 0 until arr.length()) {
+      val entry = arr.optJSONObject(i) ?: continue
+      val kind = when (entry.optString("status")) {
+        "ok", "warning", "error" -> entry.optString("status")
+        else -> "unknown"
+      }
+      rows += MeetingReportCheckRow(
+        label = entry.optString("label").ifBlank { entry.optString("title") }
+          .ifBlank { texts.checkFallback },
+        detail = entry.optString("detail"),
+        statusLabel = when (kind) {
+          "ok" -> texts.statusOk
+          "warning" -> texts.statusWarning
+          "error" -> texts.statusError
+          else -> texts.statusUnknown
+        },
+        statusKind = kind,
+      )
+    }
+  }
+  return rows
 }
 
 /** Relatório completo p/ compartilhar/salvar/imprimir: reunião +
@@ -195,4 +239,124 @@ fun buildFullReportText(reportText: String, checklistText: String): String =
 fun meetingReportFileName(english: Boolean, year: Int, month: Int, day: Int): String {
   val stamp = "%04d-%02d-%02d".format(year, month, day)
   return if (english) "meetingpanel-report-$stamp.txt" else "meetingpanel-relatorio-$stamp.txt"
+}
+
+/** Mesmo nome do PC, formato principal do app: PDF com o layout da
+ *  folha impressa (o .txt virou só o texto de copiar). */
+fun meetingReportPdfFileName(english: Boolean, year: Int, month: Int, day: Int): String =
+  meetingReportFileName(english, year, month, day).removeSuffix(".txt") + ".pdf"
+
+/** Linha da tabela de partes da folha impressa do PC
+ *  (`buildPrintSheet`): planejado/real/diferença em `min:s` (ou `—`),
+ *  diferença com sinal e [deltaOver] p/ a cor (vermelho acima, verde
+ *  abaixo; sinal já diz, cor é pista extra), estado concluída/em
+ *  andamento/pendente. */
+data class MeetingReportRow(
+  val title: String,
+  val planned: String,
+  val actual: String,
+  val delta: String,
+  /** true = acima (vermelho), false = abaixo (verde), null = sem cor. */
+  val deltaOver: Boolean?,
+  val statusLabel: String,
+)
+
+/**
+ * Documento do relatório com o MESMO layout da folha impressa do PC:
+ * título (+ data), meta (congregação · gerado em), resumo, tabela
+ * Parte/Planejado/Real/Diferença/Estado e, se houver, checklist
+ * pré-reunião (Verificação/Detalhe/Estado). Prévia, PDF,
+ * compartilhamento e impressão desenham ESTE documento — nunca o
+ * texto puro. Resumo vem das linhas do [buildMeetingReportText]
+ * (igual ao PC, que lê o resumo do mesmo builder): números não
+ * divergem entre copiar e imprimir.
+ */
+data class MeetingReportDocument(
+  val title: String,
+  val meta: String,
+  val summary: List<String>,
+  val rows: List<MeetingReportRow>,
+  val checklistTitle: String,
+  val checklistMeta: String,
+  val checklistRows: List<MeetingReportCheckRow>,
+)
+
+/**
+ * Monta o [MeetingReportDocument]; null = sem reunião carregada.
+ * Tabela segue a folha do PC, com um desvio deliberado: temporizador
+ * e placeholders ficam fora (como no resumo/texto), em vez de
+ * aparecerem como linha "Pendente" — no PC a tabela lê o schedule
+ * cru e o resumo exclui, então os dois discordam lá.
+ * [generatedAtLabel]/[checkedAtLabel] já formatados pela UI (locale
+ * do aparelho); [congregation] é o nome da congregação ativa.
+ */
+fun buildMeetingReportDocument(
+  s: RemoteState,
+  congregation: String = "",
+  generatedAtLabel: String = "",
+  checklist: JSONObject? = null,
+  checkedAtLabel: String = "",
+  texts: MeetingReportTexts = MeetingReportTexts(),
+): MeetingReportDocument? {
+  val reportText = buildMeetingReportText(s, texts)
+  if (reportText.isBlank()) return null
+  val tl = s.timeline
+  val completed = tl.completedItemIds.toSet()
+  val actualByItem = tl.actualSecondsByItemId
+  fun secs(v: Int) = v.coerceAtLeast(0)
+  fun fmt(v: Int) = "%d:%02d".format(secs(v) / 60, secs(v) % 60)
+  val lines = reportText.lines()
+  val summary = lines.drop(1).takeWhile { !it.startsWith("- ") }
+  val rows = tl.schedule
+    .filter { it.kind != "placeholder" && it.countsInPacing }
+    .map { item ->
+      val done = item.id in completed
+      val running = !done && item.id == tl.activeItemId &&
+        secs(tl.segmentElapsedSeconds) > 0
+      val hasActual = done && item.id in actualByItem
+      val planned = secs(item.durationSeconds)
+      val deltaSeconds =
+        if (hasActual && item.durationKnown) secs(actualByItem[item.id] ?: 0) - planned
+        else null
+      MeetingReportRow(
+        title = when (item.id) {
+          "closing-comments" -> texts.closingTitle
+          "opening-comments" -> texts.openingTitle
+          else -> item.title.ifBlank { item.id }
+        },
+        planned = if (!item.durationKnown) "—" else fmt(planned),
+        actual = when {
+          hasActual -> fmt(actualByItem[item.id] ?: 0)
+          running -> fmt(tl.segmentElapsedSeconds)
+          else -> "—"
+        },
+        delta = deltaSeconds?.let { delta ->
+          (if (delta > 0) "+" else if (delta < 0) "-" else "") +
+            fmt(kotlin.math.abs(delta))
+        } ?: "—",
+        deltaOver = deltaSeconds?.let { if (it == 0) null else it > 0 },
+        statusLabel = when {
+          done -> texts.statusDone
+          running -> texts.running
+          else -> texts.statusPending
+        },
+      )
+    }
+  val checkRows = checklistRows(checklist, texts)
+  return MeetingReportDocument(
+    title = lines.first(),
+    meta = listOf(
+      congregation,
+      if (generatedAtLabel.isNotBlank()) texts.generatedAt(generatedAtLabel) else "",
+    ).filter { it.isNotBlank() }.joinToString(" · "),
+    summary = summary,
+    rows = rows,
+    checklistTitle = if (checkRows.isEmpty()) "" else texts.checklistTitle,
+    checklistMeta = if (checkRows.isNotEmpty() && checkedAtLabel.isNotBlank()) {
+      texts.checkedAt(checkedAtLabel)
+    } else {
+      ""
+    },
+    checklistRows = checkRows,
+  )
 }

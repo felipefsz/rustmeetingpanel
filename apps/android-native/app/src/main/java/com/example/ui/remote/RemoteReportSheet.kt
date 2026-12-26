@@ -1,33 +1,27 @@
 package com.example.ui.remote
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
-import android.graphics.Paint
-import android.graphics.Typeface
-import android.print.pdf.PrintedPdfDocument
-import android.os.Bundle
-import android.os.CancellationSignal
-import android.os.ParcelFileDescriptor
-import android.print.PageRange
-import android.print.PrintAttributes
-import android.print.PrintDocumentAdapter
-import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -63,9 +57,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -73,34 +67,39 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import com.example.R
+import com.example.core.MeetingReportDocument
 import com.example.core.MeetingReportTexts
 import com.example.core.RemoteState
 import com.example.core.buildChecklistText
 import com.example.core.buildFullReportText
+import com.example.core.buildMeetingReportDocument
 import com.example.core.buildMeetingReportText
-import com.example.core.meetingReportFileName
+import com.example.core.meetingReportPdfFileName
 import com.example.network.RemoteApi
 import com.example.ui.appLocale
 import com.example.ui.sheetCap
 import com.example.ui.str
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.PanelRadius
-import java.io.FileOutputStream
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Calendar
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 
 /**
  * Activity real p/ compartilhar/imprimir. NÃO usar o LocalContext
@@ -148,15 +147,72 @@ internal fun meetingReportTexts(context: Context): MeetingReportTexts =
     statusWarning = context.str(R.string.more_status_attention),
     statusError = context.str(R.string.more_status_fix),
     statusUnknown = context.str(R.string.more_status_unverifiable),
+    generatedAt = { context.str(R.string.report_generated_at, it) },
+    columnPart = context.str(R.string.report_column_part),
+    columnPlanned = context.str(R.string.report_column_planned),
+    columnActual = context.str(R.string.report_column_actual),
+    columnDelta = context.str(R.string.report_column_delta),
+    columnStatus = context.str(R.string.report_column_status),
+    columnPlannedShort = context.str(R.string.report_column_planned_short),
+    columnActualShort = context.str(R.string.report_column_actual_short),
+    columnDeltaShort = context.str(R.string.report_column_delta_short),
+    statusDone = context.str(R.string.report_status_done),
+    statusPending = context.str(R.string.report_status_pending),
+    checkColumn = context.str(R.string.report_check_column),
+    detailColumn = context.str(R.string.report_detail_column),
   )
+
+/**
+ * PDF de compartilhar no cache (crítico eng. bloco 36): nome ÚNICO
+ * por compartilhamento (dois relatórios no mesmo dia não se
+ * sobrescrevem enquanto o app destino ainda lê o anterior),
+ * escrita ATÔMICA (temporário + rename no mesmo diretório: quem
+ * recebe nunca abre PDF pela metade) e poda de `cache/reports`
+ * (mais de 7 dias ou além dos 8 mais novos saem; o recém-escrito
+ * nunca é podado).
+ */
+internal fun writeReportPdfToCache(
+  dir: File,
+  fileName: String,
+  bytes: ByteArray,
+  nowMs: Long = System.currentTimeMillis(),
+): File {
+  dir.mkdirs()
+  val unique =
+    fileName.removeSuffix(".pdf") + "-" + nowMs.toString(36) + "-" +
+      java.util.UUID.randomUUID().toString().take(8) + ".pdf"
+  val target = File(dir, unique)
+  val temp = File(dir, ".$unique.tmp")
+  try {
+    java.io.FileOutputStream(temp).use { out ->
+      out.write(bytes)
+      out.flush()
+      out.fd.sync()
+    }
+    if (!temp.renameTo(target)) error("rename do PDF falhou")
+  } catch (error: Throwable) {
+    temp.delete()
+    throw error
+  }
+  val maxAgeMs = 7L * 24 * 60 * 60 * 1000
+  dir.listFiles()
+    ?.filter { it.isFile && it != target }
+    ?.sortedByDescending { it.lastModified() }
+    ?.forEachIndexed { index, file ->
+      if (index >= 8 || nowMs - file.lastModified() > maxAgeMs) file.delete()
+    }
+  return target
+}
 
 /**
  * Relatório da reunião (paridade PC): ao abrir, gera a prévia do estado
  * atual + checklist pré-reunião fresco (`/api/preflight`, como o
  * imprimir/exportar do PC; se falhar, sai só o relatório). A prévia é
- * um retrato fixo da abertura — SSE não muda o texto embaixo do dedo.
- * Ações: compartilhar (folha do Android), copiar, salvar .txt (SAF,
- * mesmo nome do PC) e imprimir (PrintManager, com prévia do sistema).
+ * um retrato fixo da abertura — SSE não muda o relatório embaixo do
+ * dedo — e é a FOLHA do PC (título, meta, resumo, tabela de partes,
+ * checklist), não texto puro. Ações: compartilhar PDF, copiar texto
+ * (secundário), salvar PDF (SAF, mesmo nome do PC) e imprimir a
+ * mesma folha (PrintManager, com prévia do sistema).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -174,9 +230,37 @@ internal fun MeetingReportSheet(
   val scope = rememberCoroutineScope()
   val texts = remember(context) { meetingReportTexts(context) }
   // Retrato da abertura: não recompõe com o SSE ao vivo.
-  val reportText = remember { buildMeetingReportText(s, texts) }
-  var checklistText by remember { mutableStateOf("") }
+  val snapshot = remember { s }
+  val reportText = remember { buildMeetingReportText(snapshot, texts) }
+  var checklistJson by remember { mutableStateOf<JSONObject?>(null) }
+  var checkedAtLabel by remember { mutableStateOf("") }
   var generating by remember { mutableStateOf(true) }
+  // Meta da folha igual ao PC: congregação ativa · gerado em (abertura).
+  val congregation = remember {
+    snapshot.activeProfile?.congregationName?.ifBlank { snapshot.activeProfile?.name }
+      .orEmpty()
+  }
+  val generatedAtLabel = remember {
+    runCatching {
+      DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM)
+        .withLocale(appLocale(context))
+        .withZone(ZoneId.systemDefault())
+        .format(Instant.now())
+    }.getOrDefault("")
+  }
+  val document = remember(checklistJson, checkedAtLabel) {
+    buildMeetingReportDocument(
+      snapshot,
+      congregation = congregation,
+      generatedAtLabel = generatedAtLabel,
+      checklist = checklistJson,
+      checkedAtLabel = checkedAtLabel,
+      texts = texts,
+    )
+  }
+  val checklistText = remember(checklistJson, checkedAtLabel) {
+    buildChecklistText(checklistJson, checkedAtLabel, texts)
+  }
   // Retorno DENTRO da folha: o toast global fica atrás do modal e
   // ninguém via sucesso/falha de copiar/salvar/compartilhar/imprimir.
   var feedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
@@ -192,7 +276,7 @@ internal fun MeetingReportSheet(
     // Teto curto: relatório não fica refém de um PC lento.
     withTimeoutOrNull(4_000) { RemoteApi().fetchJson(host, "/api/preflight") }
       ?.onSuccess { report ->
-        val checkedAtLabel =
+        checkedAtLabel =
           runCatching {
             val instant = Instant.parse(report.optString("checkedAt"))
             DateTimeFormatter.ofLocalizedTime(FormatStyle.MEDIUM)
@@ -200,21 +284,25 @@ internal fun MeetingReportSheet(
               .withZone(ZoneId.systemDefault())
               .format(instant)
           }.getOrDefault("")
-        checklistText = buildChecklistText(report, checkedAtLabel, texts)
+        checklistJson = report
       }
     generating = false
   }
 
+  // Documento capturado no clique: o PDF salvo é o que estava na
+  // prévia, mesmo se o checklist chegar enquanto o SAF está aberto.
+  var saveDocument by remember { mutableStateOf<MeetingReportDocument?>(null) }
   val saveLauncher =
-    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
       if (uri == null) return@rememberLauncherForActivityResult
-      val text = fullText
+      val doc = saveDocument ?: document
       scope.launch {
         val saved =
           withContext(Dispatchers.IO) {
             runCatching {
-              context.contentResolver.openOutputStream(uri)?.use { out ->
-                out.write("$text\n".toByteArray(Charsets.UTF_8))
+              val checkedDoc = checkNotNull(doc)
+              context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                out.write(meetingReportPdfBytes(checkedDoc, texts))
               } ?: error("sem saída")
             }.isSuccess
           }
@@ -263,23 +351,28 @@ internal fun MeetingReportSheet(
           modifier = Modifier.testTag("more_report_empty"),
         )
       } else {
-        Surface(
-          shape = RoundedCornerShape(PanelRadius.card),
-          color = MaterialTheme.colorScheme.surfaceVariant,
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          SelectionContainer {
-            Text(
-              fullText,
-              fontFamily = FontFamily.Monospace,
-              fontSize = 13.sp,
-              lineHeight = 18.sp,
-              modifier =
-                Modifier.heightIn(max = minOf(340.dp, (LocalConfiguration.current.screenHeightDp * 0.38f).dp).coerceAtLeast(160.dp))
-                  .verticalScroll(rememberScrollState())
-                  .padding(14.dp)
-                  .testTag("more_report_preview"),
-            )
+        // Prévia = a folha do PC (papel branco, tinta escura em
+        // qualquer tema). Sem rolagem própria (crítico design
+        // bloco 36: rolagem dupla folha×prévia prendia o dedo,
+        // pior em paisagem) — quem rola é a folha modal inteira.
+        // Papel com borda/sombra suaves p/ destacar do fundo claro.
+        document?.let { doc ->
+          Surface(
+            shape = RoundedCornerShape(PanelRadius.card),
+            color = Color.White,
+            border = BorderStroke(1.dp, ext.hairline),
+            shadowElevation = 3.dp,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            SelectionContainer {
+              ReportPreview(
+                document = doc,
+                texts = texts,
+                modifier =
+                  Modifier.padding(16.dp)
+                    .testTag("more_report_preview"),
+              )
+            }
           }
         }
         // Ações: 2×2 no normal; estreito/fonte grande empilha (rótulo
@@ -296,21 +389,54 @@ internal fun MeetingReportSheet(
             modifier = mod,
           ) {
             feedback = null
-            runCatching {
-              val send =
-                Intent(Intent.ACTION_SEND).apply {
-                  type = "text/plain"
-                  putExtra(Intent.EXTRA_SUBJECT, context.str(R.string.report_title))
-                  putExtra(Intent.EXTRA_TITLE, context.str(R.string.report_title))
-                  putExtra(Intent.EXTRA_TEXT, fullText)
+            val doc = document
+            if (doc == null) {
+              showFeedback(context.str(R.string.report_share_failed), isError = true)
+            } else {
+              scope.launch {
+                runCatching {
+                  val now = Calendar.getInstance()
+                  val fileName = meetingReportPdfFileName(
+                    appLocale(context).language == "en",
+                    now.get(Calendar.YEAR),
+                    now.get(Calendar.MONTH) + 1,
+                    now.get(Calendar.DAY_OF_MONTH),
+                  )
+                  // PDF no cache + FileProvider: quem recebe abre a
+                  // folha bonita, não um .txt (copiar texto é o botão
+                  // secundário ao lado).
+                  val uri = withContext(Dispatchers.IO) {
+                    val dir = File(context.cacheDir, "reports").apply { mkdirs() }
+                    val file =
+                      writeReportPdfToCache(dir, fileName, meetingReportPdfBytes(doc, texts))
+                    FileProvider.getUriForFile(
+                      context,
+                      "${context.packageName}.reportfileprovider",
+                      file,
+                    )
+                  }
+                  val send =
+                    Intent(Intent.ACTION_SEND).apply {
+                      type = "application/pdf"
+                      putExtra(Intent.EXTRA_SUBJECT, doc.title)
+                      putExtra(Intent.EXTRA_TITLE, doc.title)
+                      putExtra(Intent.EXTRA_STREAM, uri)
+                      clipData = ClipData.newRawUri(doc.title, uri)
+                      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                  val chooser =
+                    Intent.createChooser(send, context.str(R.string.report_share))
+                  chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                  // Activity de verdade (ver findReportActivity); sem ela
+                  // (preview/teste), NEW_TASK é o que o Android exige.
+                  if (activity == null) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                  (activity ?: context).startActivity(chooser)
+                }.onFailure { error ->
+                  if (error is CancellationException) throw error
+                  showFeedback(context.str(R.string.report_share_failed), isError = true)
                 }
-              val chooser =
-                Intent.createChooser(send, context.str(R.string.report_share))
-              // Activity de verdade (ver findReportActivity); sem ela
-              // (preview/teste), NEW_TASK é o que o Android exige.
-              if (activity == null) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-              (activity ?: context).startActivity(chooser)
-              }.onFailure { showFeedback(context.str(R.string.report_share_failed), isError = true) }
+              }
+            }
               }
             },
             { mod ->
@@ -338,11 +464,12 @@ internal fun MeetingReportSheet(
             modifier = mod,
           ) {
             feedback = null
+            saveDocument = document
             val now = Calendar.getInstance()
             val english = appLocale(context).language == "en"
             runCatching {
               saveLauncher.launch(
-                meetingReportFileName(
+                meetingReportPdfFileName(
                   english,
                   now.get(Calendar.YEAR),
                   now.get(Calendar.MONTH) + 1,
@@ -370,12 +497,14 @@ internal fun MeetingReportSheet(
               val printManager =
                 printContext.getSystemService(Context.PRINT_SERVICE) as? PrintManager
                   ?: error("sem PrintManager")
+              val doc = document ?: error("sem relatório")
               printManager.print(
                 context.str(R.string.report_title),
                 ReportPrintAdapter(
                   printContext,
                   context.str(R.string.report_title),
-                  fullText,
+                  doc,
+                  texts,
                 ),
                 null,
               )
@@ -473,132 +602,154 @@ private fun ReportActionButton(
 }
 
 /**
- * Impressão do relatório: texto monoespaçado paginado (quebra linhas
- * longas), tinta preta em branco em qualquer tema — igual à folha de
- * impressão do PC. A prévia é a do sistema de impressão do Android.
+ * Prévia da folha do PC na tela: papel branco e tinta escura em
+ * qualquer tema (igual ao `@media print`), título, meta, resumo,
+ * tabela Parte/Planejado/Real/Diferença/Estado com números à
+ * direita e diferença colorida, e checklist Verificação/Detalhe/
+ * Estado. É o mesmo documento do PDF/impressão
+ * ([MeetingReportDocument]), só desenhado em Compose.
  */
-internal class ReportPrintAdapter(
-  private val context: Context,
-  private val jobName: String,
-  private val text: String,
-) : PrintDocumentAdapter() {
-  private var document: PrintedPdfDocument? = null
-  private var pages: List<List<String>> = emptyList()
-  private var attributes: PrintAttributes? = null
-  private var writtenOnce = false
-
-  override fun onLayout(
-    oldAttributes: PrintAttributes?,
-    newAttributes: PrintAttributes,
-    cancellationSignal: CancellationSignal?,
-    callback: LayoutResultCallback,
-    extras: Bundle?,
-  ) {
-    if (cancellationSignal?.isCanceled == true) {
-      callback.onLayoutCancelled()
-      return
+@Composable
+private fun ReportPreview(
+  document: MeetingReportDocument,
+  texts: MeetingReportTexts,
+  modifier: Modifier = Modifier,
+) {
+  val ink = Color(ReportSheetStyle.INK)
+  val meta = Color(ReportSheetStyle.META)
+  Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Text(
+      document.title,
+      color = ink,
+      fontSize = 19.sp,
+      lineHeight = 24.sp,
+      fontWeight = FontWeight.Bold,
+    )
+    if (document.meta.isNotBlank()) {
+      Text(document.meta, color = meta, fontSize = 13.sp, lineHeight = 18.sp)
     }
-    // Layout pode repetir (troca de papel/orientação na prévia):
-    // fecha o documento anterior em vez de vazar um por layout.
-    document?.close()
-    document = PrintedPdfDocument(context, newAttributes)
-    attributes = newAttributes
-    writtenOnce = false
-    pages = paginate(newAttributes)
-    val info =
-      PrintDocumentInfo.Builder(jobName)
-        .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
-        .setPageCount(pages.size.coerceAtLeast(1))
-        .build()
-    callback.onLayoutFinished(info, oldAttributes != newAttributes)
-  }
-
-  override fun onWrite(
-    pageRanges: Array<out PageRange>,
-    destination: ParcelFileDescriptor,
-    cancellationSignal: CancellationSignal?,
-    callback: WriteResultCallback,
-  ) {
-    // onWrite pode repetir sem novo layout (outro intervalo): PDF
-    // novo por escrita, senão as páginas duplicam no documento.
-    if (writtenOnce) {
-      document?.close()
-      document = attributes?.let { PrintedPdfDocument(context, it) }
+    Spacer(Modifier.height(6.dp))
+    for (line in document.summary) {
+      Text(line, color = ink, fontSize = 14.sp, lineHeight = 19.sp)
     }
-    val doc = document
-    if (doc == null) {
-      callback.onWriteFailed(null)
-      return
-    }
-    writtenOnce = true
-    val paint =
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.MONOSPACE
-        textSize = FONT_SIZE_PT
-        color = android.graphics.Color.BLACK
+    Spacer(Modifier.height(8.dp))
+    // Cabeçalhos numéricos curtos (Plan./Real/Dif.) sem quebra:
+    // os completos do PC ficam no PDF/impressão (bloco 36).
+    ReportTableHeader(
+      listOf(
+        texts.columnPart to 2.2f,
+        texts.columnPlannedShort to 0.85f,
+        texts.columnActualShort to 0.75f,
+        texts.columnDeltaShort to 0.8f,
+        texts.columnStatus to 1.15f,
+      ),
+      numericFrom = 1,
+      numericTo = 3,
+    )
+    for (row in document.rows) {
+      Row(
+        Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Text(row.title, color = ink, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.weight(2.2f))
+        Text(row.planned, color = ink, fontSize = 13.sp, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.weight(0.85f))
+        Text(row.actual, color = ink, fontSize = 13.sp, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.weight(0.75f))
+        Text(
+          row.delta,
+          color = when (row.deltaOver) {
+            true -> Color(ReportSheetStyle.OVER)
+            false -> Color(ReportSheetStyle.UNDER)
+            null -> ink
+          },
+          fontSize = 13.sp,
+          fontWeight = if (row.deltaOver != null) FontWeight.Bold else FontWeight.Normal,
+          textAlign = TextAlign.End,
+          maxLines = 1,
+          modifier = Modifier.weight(0.8f),
+        )
+        Text(row.statusLabel, color = ink, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.weight(1.15f))
       }
-    val written = mutableListOf<PageRange>()
-    try {
-      pages.forEachIndexed { index, lines ->
-        if (cancellationSignal?.isCanceled == true) {
-          callback.onWriteCancelled()
-          return
+      Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(ReportSheetStyle.RULE)))
+    }
+    if (document.checklistRows.isNotEmpty()) {
+      Spacer(Modifier.height(14.dp))
+      Text(
+        document.checklistTitle,
+        color = ink,
+        fontSize = 16.sp,
+        lineHeight = 21.sp,
+        fontWeight = FontWeight.Bold,
+      )
+      if (document.checklistMeta.isNotBlank()) {
+        Text(document.checklistMeta, color = meta, fontSize = 13.sp, lineHeight = 18.sp)
+      }
+      Spacer(Modifier.height(6.dp))
+      ReportTableHeader(
+        listOf(
+          texts.checkColumn to 1.5f,
+          texts.detailColumn to 2.4f,
+          texts.columnStatus to 1.1f,
+        ),
+        numericFrom = -1,
+        numericTo = -1,
+      )
+      for (row in document.checklistRows) {
+        Row(
+          Modifier.fillMaxWidth().padding(vertical = 5.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text(row.label, color = ink, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.weight(1.5f))
+          Text(row.detail, color = ink, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.weight(2.4f))
+          Text(
+            row.statusLabel,
+            color = when (row.statusKind) {
+              "error" -> Color(ReportSheetStyle.OVER)
+              "warning" -> Color(ReportSheetStyle.WARNING)
+              else -> ink
+            },
+            fontSize = 13.sp,
+            lineHeight = 17.sp,
+            fontWeight = if (row.statusKind == "error" || row.statusKind == "warning") {
+              FontWeight.Bold
+            } else {
+              FontWeight.Normal
+            },
+            modifier = Modifier.weight(1.1f),
+          )
         }
-        if (!pageRanges.any { index in it.start..it.end }) return@forEachIndexed
-        val page = doc.startPage(index)
-        var y = MARGIN_PT + FONT_SIZE_PT
-        for (line in lines) {
-          page.canvas.drawText(line, MARGIN_PT, y, paint)
-          y += LINE_HEIGHT_PT
-        }
-        doc.finishPage(page)
-        written += PageRange(index, index)
-      }
-      FileOutputStream(destination.fileDescriptor).use { doc.writeTo(it) }
-      callback.onWriteFinished(written.toTypedArray())
-    } catch (error: Exception) {
-      callback.onWriteFailed(error.message)
-    }
-    // Não fecha aqui: o sistema pode chamar onWrite de novo p/ outro
-    // intervalo de páginas; quem fecha é onFinish.
-  }
-
-  override fun onFinish() {
-    document?.close()
-    document = null
-  }
-
-  private fun paginate(attributes: PrintAttributes): List<List<String>> {
-    val media = attributes.mediaSize ?: PrintAttributes.MediaSize.ISO_A4
-    val pageWidthPt = media.widthMils / 1000f * 72f
-    val pageHeightPt = media.heightMils / 1000f * 72f
-    val paint =
-      Paint().apply {
-        typeface = Typeface.MONOSPACE
-        textSize = FONT_SIZE_PT
-      }
-    val maxWidth = (pageWidthPt - 2 * MARGIN_PT).coerceAtLeast(72f)
-    val wrapped = mutableListOf<String>()
-    for (raw in text.split("\n")) {
-      var rest = raw
-      if (rest.isEmpty()) {
-        wrapped += ""
-        continue
-      }
-      while (rest.isNotEmpty()) {
-        val count = paint.breakText(rest, true, maxWidth, null).coerceAtLeast(1)
-        wrapped += rest.substring(0, count)
-        rest = rest.substring(count)
+        Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(ReportSheetStyle.RULE)))
       }
     }
-    val linesPerPage =
-      ((pageHeightPt - 2 * MARGIN_PT) / LINE_HEIGHT_PT).toInt().coerceAtLeast(1)
-    return wrapped.chunked(linesPerPage).ifEmpty { listOf(emptyList()) }
   }
+}
 
-  private companion object {
-    const val MARGIN_PT = 36f
-    const val FONT_SIZE_PT = 10.5f
-    const val LINE_HEIGHT_PT = 14.5f
+/** Cabeçalho da tabela da folha: negrito, régua forte embaixo. */
+@Composable
+private fun ReportTableHeader(
+  columns: List<Pair<String, Float>>,
+  numericFrom: Int,
+  numericTo: Int,
+) {
+  Column {
+    Row(
+      Modifier.fillMaxWidth().padding(vertical = 5.dp),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      columns.forEachIndexed { index, (label, weight) ->
+        Text(
+          label,
+          color = Color(ReportSheetStyle.INK),
+          fontSize = 12.sp,
+          lineHeight = 16.sp,
+          fontWeight = FontWeight.Bold,
+          textAlign = if (index in numericFrom..numericTo) TextAlign.End else TextAlign.Start,
+          // Numérico nunca quebra (cabeçalho curto da prévia).
+          maxLines = if (index in numericFrom..numericTo) 1 else Int.MAX_VALUE,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(weight),
+        )
+      }
+    }
+    Box(Modifier.fillMaxWidth().height(1.5.dp).background(Color(ReportSheetStyle.INK)))
   }
 }

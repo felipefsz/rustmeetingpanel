@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
@@ -51,6 +52,7 @@ import com.example.ui.QrScannerScreen
 import com.example.ui.RemoteNativeScreen
 import com.example.ui.remote.MediaPreviewCache
 import com.example.ui.remote.buildPreviewRemoteState
+import com.example.ui.shell.StatusBarGlassScrim
 import com.example.ui.shell.systemNavBottomPadding
 import com.example.ui.theme.MeetingPanelTheme
 import com.example.ui.theme.PaperDark
@@ -263,6 +265,12 @@ class MainActivity : FragmentActivity() {
           // dentro vence); os daqui são o piso — onboarding-ajuda/remote
           // voltam para Conectar (QR já tem o dele), e na raiz Voltar
           // minimiza sem matar.
+          // Véu glass da status bar sobre TODAS as rotas (bloco 36):
+          // conteúdo rola atrás da barra transparente e o gradiente
+          // curto mantém os ícones legíveis, sem fundo sólido fixo
+          // por tela. QR fica fora (câmera escura, ícones claros);
+          // preview/vídeo em tela cheia são janela própria (Dialog).
+          Box(modifier = Modifier.fillMaxSize()) {
           when (val route = uiState.route) {
             is ShellRoute.LegalGate -> {
               // Sem aceite não avança; Voltar minimiza sem matar.
@@ -445,6 +453,13 @@ class MainActivity : FragmentActivity() {
                 )
               }
             }
+          }
+
+          if (uiState.route !is ShellRoute.QrScanner) {
+            StatusBarGlassScrim(
+              Modifier.align(Alignment.TopCenter).zIndex(10f)
+            )
+          }
           }
 
           if (showUpdateSheet && updateState.offer != null) {

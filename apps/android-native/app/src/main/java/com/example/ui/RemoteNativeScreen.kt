@@ -17,8 +17,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -31,6 +33,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,10 +42,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -100,6 +105,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.core.ConnectionBanner
 import com.example.core.ContrastSolver
 import com.example.core.INSET_SETTLE_MS
 import com.example.core.InsetPublish
@@ -962,6 +968,34 @@ fun RemoteNativeScreen(
   }
 
   var wasDown by remember(host) { mutableStateOf(false) }
+  // DOWN sustentado sem state (pós-update, PC reiniciando): o banner
+  // de conexão aparece mesmo sem reunião carregada (bloco 36) — antes
+  // só o texto discreto ao lado do IP. Delay evita piscar na entrada.
+  var downSustained by remember(host) { mutableStateOf(false) }
+  LaunchedEffect(effectiveConnection) {
+    if (previewState != null) return@LaunchedEffect
+    if (effectiveConnection == RemoteConnection.DOWN) {
+      delay(ConnectionBanner.DOWN_BANNER_DELAY_MS)
+      downSustained = true
+    } else {
+      downSustained = false
+    }
+  }
+  // Ticker do aviso de expiração (crítico eng. bloco 36): sem ele o
+  // banner só aparecia/atualizava quando algo recompunha a tela, e
+  // o "agora" era o relógio do aparelho contra expiração do PC.
+  // Atualiza a cada 30 s com o relógio do servidor estimado
+  // (offset do serverNow no LiveClock).
+  var expiryNowMs by remember(host) { mutableLongStateOf(System.currentTimeMillis()) }
+  LaunchedEffect(session?.expiresAtEpochSec, canOperate) {
+    if (previewState != null || !canOperate || session?.expiresAtEpochSec == null) {
+      return@LaunchedEffect
+    }
+    while (true) {
+      expiryNowMs = liveClock.serverNowMs()
+      delay(30_000)
+    }
+  }
   LaunchedEffect(connection) {
     if (previewState != null) return@LaunchedEffect
     when (connection) {
@@ -1323,15 +1357,27 @@ fun RemoteNativeScreen(
           // atras do topo em todas as abas). Inset medido p/ as listas.
           val topInsetState = remember { SettledInsetState() }
           val topMeasuredPx = topInsetState.publishedPx
+          // A coluna do topo inclui o inset da status bar (conteúdo
+          // rola atrás dela, bloco 36): a estimativa do 1º frame soma
+          // a barra p/ a lista não nascer sob a pílula do topo.
+          val statusTopInset =
+            with(density) { WindowInsets.statusBars.getTop(density).toDp() }
           val topInset =
             if (topMeasuredPx > 0) with(density) { topMeasuredPx.toDp() } + 4.dp
-            else 76.dp + fontExtra
+            else statusTopInset + 76.dp + fontExtra
+          // Sem statusBarsPadding aqui (bloco 36): as listas rolam
+          // ATRÁS da status bar transparente (véu glass no
+          // MainActivity); só a coluna flutuante do topo desce o
+          // inset, e o respiro das listas (topInset) já o inclui.
           Box(
-            Modifier.weight(1f).fillMaxSize().statusBarsPadding().imePadding()
+            Modifier.weight(1f).fillMaxSize().imePadding()
           ) {
           Column(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().zIndex(2f)
+              // onSizeChanged ANTES do padding: mede a coluna já com
+              // o inset da status bar (topInset das listas).
               .onSizeChanged { topInsetState.report(it.height, scope, insetJumpPx) }
+              .statusBarsPadding()
               .testTag("floating_top_column")
           ) {
             FloatingTopBar(
@@ -1370,38 +1416,147 @@ fun RemoteNativeScreen(
               },
             )
 
+            // Banners do topo (bloco 36 + críticos design): nunca
+            // empilhados (expiração suprimida com DOWN), mesma
+            // animação expand+fade sincronizada nos dois (a coluna
+            // do topo cresce suave e o inset medido acompanha, sem
+            // salto), ações em FlowRow (fonte grande empilha em vez
+            // de espremer) com cor explícita de contraste sobre o
+            // fundo do banner — o primary padrão no dark sobre
+            // wineSoft ficava abaixo de AA.
+            val bannerEnter =
+              expandVertically(tween(STANDARD, easing = Ease)) +
+                fadeIn(tween(QUICK, easing = Ease))
+            val bannerExit =
+              shrinkVertically(tween(STANDARD, easing = Ease)) +
+                fadeOut(tween(QUICK, easing = Ease))
+            val downBannerAction =
+              ensureContrast(ext.wine, ext.wineSoft, 4.5f)
             AnimatedVisibility(
-              effectiveConnection == RemoteConnection.DOWN && currentState != null,
-              enter = fadeIn(tween(QUICK, easing = Ease)),
-              exit = fadeOut(tween(QUICK, easing = Ease)),
+              ConnectionBanner.showDownBanner(
+                connection = effectiveConnection,
+                hasState = currentState != null,
+                downSustained = downSustained,
+                pairing = pairing,
+                hasError = error != null,
+              ),
+              enter = bannerEnter,
+              exit = bannerExit,
             ) {
               Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = ext.wineSoft,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 shadowElevation = 6.dp,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("offline_banner"),
               ) {
-                Row(
-                  Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                   Text(
                     context.str(R.string.banner_no_connection),
-                    Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
                   )
-                  TextButton(
-                    onClick = { api.forceReconnect() },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("offline_retry_button"),
+                  FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalArrangement = Arrangement.Center,
                   ) {
-                    Text(context.str(R.string.retry_now))
+                    // Reconectar em destaque (ação principal);
+                    // QR/trocar PC secundárias com contraste explícito.
+                    Button(
+                      onClick = {
+                        api.forceReconnect()
+                        scope.launch { revalidateSession() }
+                      },
+                      shape = RoundedCornerShape(PanelRadius.button),
+                      modifier = Modifier.heightIn(min = 48.dp).testTag("offline_retry_button"),
+                    ) {
+                      Text(context.str(R.string.reconnect_now))
+                    }
+                    TextButton(
+                      onClick = onScanNewQr,
+                      colors =
+                        ButtonDefaults.textButtonColors(contentColor = downBannerAction),
+                      modifier = Modifier.heightIn(min = 48.dp).testTag("offline_repair_button"),
+                    ) {
+                      Text(context.str(R.string.scan_new_qr))
+                    }
+                    TextButton(
+                      onClick = onChangePc,
+                      colors =
+                        ButtonDefaults.textButtonColors(contentColor = downBannerAction),
+                      modifier = Modifier.heightIn(min = 48.dp).testTag("offline_change_pc"),
+                    ) {
+                      Text(context.str(R.string.change_pc))
+                    }
                   }
-                  TextButton(
-                    onClick = onChangePc,
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("offline_change_pc"),
+                }
+              }
+            }
+
+            // Operar expirando (≤15 min, sem uso p/ renovar): tom
+            // de ATENÇÃO (âmbar/ouro, não o vinho do erro de
+            // conexão), aviso persistente com Re-parear, igual ao
+            // /remote web. Suprimido com DOWN (não empilha) e com
+            // relógio do servidor + ticker de 30 s.
+            val expiryWarnMinutes =
+              if (previewState == null && !pairing && error == null) {
+                ConnectionBanner.sessionExpiryWarnMinutes(
+                  canOperate = canOperate,
+                  expiresAtEpochSec = session?.expiresAtEpochSec,
+                  nowEpochMs = expiryNowMs,
+                  connectionDown = effectiveConnection == RemoteConnection.DOWN,
+                )
+              } else {
+                null
+              }
+            val expiryBannerBg = MaterialTheme.colorScheme.secondaryContainer
+            val expiryBannerAction =
+              ensureContrast(ext.amber, expiryBannerBg, 4.5f)
+            AnimatedVisibility(
+              expiryWarnMinutes != null,
+              enter = bannerEnter,
+              exit = bannerExit,
+            ) {
+              Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = expiryBannerBg,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shadowElevation = 6.dp,
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("session_expiry_banner"),
+              ) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                  Text(
+                    context.str(
+                      R.string.banner_session_expiring,
+                      (expiryWarnMinutes ?: 1L).toInt(),
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                  FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalArrangement = Arrangement.Center,
                   ) {
-                    Text(context.str(R.string.change_pc))
+                    TextButton(
+                      onClick = onScanNewQr,
+                      colors =
+                        ButtonDefaults.textButtonColors(contentColor = expiryBannerAction),
+                      modifier = Modifier.heightIn(min = 48.dp).testTag("expiry_repair_button"),
+                    ) {
+                      Text(context.str(R.string.scan_new_qr))
+                    }
                   }
                 }
               }
@@ -1509,8 +1664,27 @@ fun RemoteNativeScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                   ) {
-                    Text(error!!, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                      error!!,
+                      style = MaterialTheme.typography.titleMedium,
+                      fontWeight = FontWeight.SemiBold,
+                    )
                     Spacer(Modifier.height(16.dp))
+                    // Reconectar sem re-parear: se era só o PC
+                    // reiniciando/atualizando, a sessão guardada volta
+                    // sozinha; se expirou, o erro permanece e o QR é o
+                    // caminho (bloco 36).
+                    Button(
+                      onClick = {
+                        api.forceReconnect()
+                        scope.launch { revalidateSession() }
+                      },
+                      shape = RoundedCornerShape(PanelRadius.button),
+                      modifier = Modifier.heightIn(min = 48.dp).testTag("error_reconnect_button"),
+                    ) {
+                      Text(context.str(R.string.reconnect_now))
+                    }
+                    Spacer(Modifier.height(8.dp))
                     Button(
                       onClick = onScanNewQr,
                       shape = RoundedCornerShape(PanelRadius.button),

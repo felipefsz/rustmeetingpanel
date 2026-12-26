@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -39,7 +38,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.ui.shell.systemNavBottomPadding
+import com.example.ui.shell.statusBarTopInset
+import com.example.ui.shell.contentNavBottomPadding
 import com.example.core.Legal
 import com.example.ui.theme.LocalMeetingPanelColors
 
@@ -142,12 +142,13 @@ fun LegalGateScreen(firstRun: Boolean, onAccept: () -> Unit) {
             )
           )
         )
-        .statusBarsPadding()
+        // Sem statusBarsPadding (bloco 36): véu glass atrás da
+        // barra transparente; o respiro do topo inclui o inset.
         .padding(
           start = 20.dp,
           end = 20.dp,
-          top = 16.dp,
-          bottom = systemNavBottomPadding(minGap = 16.dp),
+          top = statusBarTopInset() + 16.dp,
+          bottom = contentNavBottomPadding(minGap = 16.dp),
         )
         .testTag("legal_gate_screen"),
     horizontalAlignment = Alignment.CenterHorizontally,

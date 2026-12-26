@@ -722,14 +722,24 @@ private fun SavedPcRow(
               maxLines = 2,
               overflow = TextOverflow.Ellipsis,
             )
-          } else if (sessionValid == false && reachable == true) {
-            Text(
-              text = stringResource(R.string.conn_test_session_needed),
-              style = MaterialTheme.typography.labelSmall,
-              color = ext.amber,
-              maxLines = 2,
-              overflow = TextOverflow.Ellipsis,
-            )
+          } else if (sessionValid == false) {
+            // Claro, não discreto (bloco 36): sessão expirada/revogada
+            // precisa ser vista antes do toque, em qualquer estado de
+            // alcance — era labelSmall âmbar e só com o PC alcançável.
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = ext.wineSoft,
+            ) {
+              Text(
+                text = stringResource(R.string.conn_test_session_needed),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Bold,
+                color = ext.wine,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+              )
+            }
           }
         }
       }

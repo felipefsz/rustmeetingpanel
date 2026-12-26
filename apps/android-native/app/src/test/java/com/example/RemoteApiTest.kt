@@ -54,6 +54,7 @@ class RemoteApiTest {
     body: String,
     contentType: String = "application/json",
     headers: Map<String, String> = emptyMap(),
+    extraHeaders: List<Pair<String, String>> = emptyList(),
   ): Response {
     val builder =
       Response.Builder()
@@ -63,6 +64,7 @@ class RemoteApiTest {
         .message("HTTP $code")
         .body(body.toResponseBody(contentType.toMediaType()))
     headers.forEach { (name, value) -> builder.header(name, value) }
+    extraHeaders.forEach { (name, value) -> builder.addHeader(name, value) }
     return builder.build()
   }
 
@@ -334,6 +336,117 @@ class RemoteApiTest {
     assertEquals(RemoteRole.VIEW, session.role)
     assertFalse(session.canOperate)
     assertEquals(listOf("meetingpanel_session=abc", "meetingpanel_session=abc"), seenCookies)
+  }
+
+  @Test
+  fun fetchSessionStoresRenewedCookieFromServer() = runBlocking {
+    // Bloco 36: renovação deslizante — a expiração nova precisa
+    // pousar no store, senão o cookie do pareamento expira no
+    // aparelho com a sessão viva no PC. Mas o Set-Cookie nunca é
+    // verbatim: cookie remontado local, Max-Age do sessionExpiresAt
+    // com teto de 30 d (aqui o corpo pede anos: vale o teto, não os
+    // 43200 do header nem Domain/Path alargados).
+    val store = FakeCookieStore("meetingpanel_session=abc")
+    val written = mutableListOf<Pair<String, String>>()
+    val api =
+      apiWith(store, written) { request ->
+        response(
+          request,
+          200,
+          """{"ok":true,"local":false,"role":"operate","name":"Celular",
+              "sessionExpiresAt":1893456000}""",
+          headers =
+            mapOf(
+              "Set-Cookie" to
+                "meetingpanel_session=abc; Path=/api; Domain=evil; Max-Age=43200",
+            ),
+        )
+      }
+
+    val session = api.fetchSession("10.0.0.5").getOrThrow()
+
+    assertTrue(session.canOperate)
+    assertEquals(
+      listOf(
+        "10.0.0.5" to
+          "meetingpanel_session=abc; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000",
+      ),
+      written,
+    )
+    assertEquals("meetingpanel_session=abc", store.header)
+  }
+
+  @Test
+  fun fetchSessionIgnoresDivergentZeroAndDuplicateCookies() = runBlocking {
+    // Crítico eng. bloco 36: PC falso/comprometido não troca nem
+    // apaga a credencial via /api/session.
+    val cases =
+      listOf(
+        // Token divergente do guardado.
+        listOf("meetingpanel_session=evil; Path=/; Max-Age=43200"),
+        // Max-Age=0 apagaria o pareamento.
+        listOf("meetingpanel_session=abc; Path=/; Max-Age=0"),
+        // Duplicado (mesmo token duas vezes).
+        listOf(
+          "meetingpanel_session=abc; Path=/; Max-Age=43200",
+          "meetingpanel_session=abc; Path=/; Max-Age=43200",
+        ),
+      )
+    for (setCookies in cases) {
+      val store = FakeCookieStore("meetingpanel_session=abc")
+      val written = mutableListOf<Pair<String, String>>()
+      val api =
+        apiWith(store, written) { request ->
+          response(
+            request,
+            200,
+            """{"ok":true,"local":false,"role":"operate","sessionExpiresAt":1893456000}""",
+            extraHeaders = setCookies.map { "Set-Cookie" to it },
+          )
+        }
+      api.fetchSession("10.0.0.5").getOrThrow()
+      assertEquals(setCookies.toString(), emptyList<Pair<String, String>>(), written)
+      assertEquals("meetingpanel_session=abc", store.header)
+    }
+    // Guardado duplicado no store: também não mexe.
+    val store = FakeCookieStore("meetingpanel_session=abc; meetingpanel_session=abc")
+    val written = mutableListOf<Pair<String, String>>()
+    val api =
+      apiWith(store, written) { request ->
+        response(
+          request,
+          200,
+          """{"ok":true,"local":false,"role":"operate","sessionExpiresAt":1893456000}""",
+          headers = mapOf("Set-Cookie" to "meetingpanel_session=abc; Max-Age=43200"),
+        )
+      }
+    api.fetchSession("10.0.0.5").getOrThrow()
+    assertTrue(written.isEmpty())
+  }
+
+  @Test
+  fun fetchSessionFlushesCookieOnlyWhenExpiryIncreases() = runBlocking {
+    // fetchSession roda a cada 60 s: flush só quando a expiração
+    // aumenta; mesma expiração repetida não regrava.
+    val store = FakeCookieStore("meetingpanel_session=abc")
+    val written = mutableListOf<Pair<String, String>>()
+    var expiresAt = System.currentTimeMillis() / 1000 + 3600
+    val api =
+      apiWith(store, written) { request ->
+        response(
+          request,
+          200,
+          """{"ok":true,"local":false,"role":"operate","sessionExpiresAt":$expiresAt}""",
+          headers = mapOf("Set-Cookie" to "meetingpanel_session=abc; Max-Age=3600"),
+        )
+      }
+    api.fetchSession("10.0.0.5").getOrThrow()
+    api.fetchSession("10.0.0.5").getOrThrow()
+    assertEquals(1, written.size)
+    expiresAt += 3600
+    api.fetchSession("10.0.0.5").getOrThrow()
+    assertEquals(2, written.size)
+    assertTrue(written[1].second.contains("Max-Age="))
   }
 
   @Test

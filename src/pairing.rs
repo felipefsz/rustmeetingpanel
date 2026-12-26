@@ -38,9 +38,20 @@ use std::{
 const TOKEN_TTL: Duration = Duration::from_secs(300);
 const MAX_PENDING: usize = 8;
 /// "view" sessions may last 30 days; "operate" is powerful and the LAN
-/// transport is plain HTTP, so it expires after 12 hours.
+/// transport is plain HTTP, so it expires after 12 hours *idle*
+/// (bloco 36): authenticated use renews the idle window, but never
+/// past an absolute cap of 30 days from pairing — after that, or
+/// after 12 h without use, only a fresh QR pairs again. "Use" is any
+/// authenticated request through `authenticate` — an app left
+/// connected (SSE/polling/session revalidation) counts as use and
+/// keeps sliding the idle window; only a phone that stops talking
+/// to the PC for 12 h, or hits the 30-day cap, needs a fresh QR.
+/// Sessions live
+/// in `storage/runtime/devices.json`, so a server/app update or
+/// restart alone never drops a pairing inside those windows.
 const VIEW_SESSION_TTL_SECS: u64 = 30 * 24 * 60 * 60;
 const OPERATE_SESSION_TTL_SECS: u64 = 12 * 60 * 60;
+const OPERATE_ABSOLUTE_TTL_SECS: u64 = 30 * 24 * 60 * 60;
 
 fn session_ttl_secs(role: &str) -> u64 {
     if role == "operate" {
@@ -50,17 +61,45 @@ fn session_ttl_secs(role: &str) -> u64 {
     }
 }
 
-/// Effective expiry, capping legacy "operate" sessions issued with the
-/// old 30-day TTL (no createdUnix: issued = expiry - 30 days).
+/// When the pairing was issued. Legacy "operate" sessions (old 30-day
+/// TTL, no createdUnix) were issued 30 days before their stored expiry.
+fn session_issued(device: &Value) -> u64 {
+    let stored = device["sessionExpiresAt"].as_u64().unwrap_or(0);
+    device["createdUnix"]
+        .as_u64()
+        .unwrap_or_else(|| stored.saturating_sub(VIEW_SESSION_TTL_SECS))
+}
+
+/// Effective expiry. A renewed "operate" session (createdUnix stamped)
+/// may run past issued+12 h up to the absolute cap; a legacy one that
+/// was never renewed keeps the old issued+12 h cap.
 fn session_expiry(device: &Value) -> u64 {
     let stored = device["sessionExpiresAt"].as_u64().unwrap_or(0);
     if device["role"].as_str() != Some("operate") {
         return stored;
     }
-    let issued = device["createdUnix"]
-        .as_u64()
-        .unwrap_or_else(|| stored.saturating_sub(VIEW_SESSION_TTL_SECS));
-    stored.min(issued + OPERATE_SESSION_TTL_SECS)
+    let issued = session_issued(device);
+    if device["createdUnix"].as_u64().is_some() {
+        stored.min(issued.saturating_add(OPERATE_ABSOLUTE_TTL_SECS))
+    } else {
+        stored.min(issued.saturating_add(OPERATE_SESSION_TTL_SECS))
+    }
+}
+
+/// Sliding renewal for "operate": once half the idle window is spent,
+/// authenticated use pushes expiry to now+12 h, bounded by the
+/// absolute cap. None = no renewal due (view, fresh, expired, capped).
+fn renewed_expiry(device: &Value, now: u64) -> Option<u64> {
+    if device["role"].as_str() != Some("operate") {
+        return None;
+    }
+    let expiry = session_expiry(device);
+    if expiry <= now || expiry - now > OPERATE_SESSION_TTL_SECS / 2 {
+        return None;
+    }
+    let cap = session_issued(device).saturating_add(OPERATE_ABSOLUTE_TTL_SECS);
+    let target = now.saturating_add(OPERATE_SESSION_TTL_SECS).min(cap);
+    (target > expiry).then_some(target)
 }
 const CLAIM_LIMIT: usize = 5;
 /// SEC-06b: devices.json is pruned (expired out) and capped; a hall
@@ -608,28 +647,60 @@ pub fn authenticate(app: &AppState, session_token: &str) -> Option<Value> {
         return None;
     }
     let hash = token_hash(session_token);
+    let now = now_secs();
     let devices = cached_devices(app);
-    let device = devices
+    let mut device = devices
         .iter()
         .find(|device| {
-            device["sessionHash"].as_str() == Some(hash.as_str())
-                && session_expiry(device) > now_secs()
+            device["sessionHash"].as_str() == Some(hash.as_str()) && session_expiry(device) > now
         })?
         .clone();
     // Refresh lastSeenAt at most every 5 min: authenticate runs per
     // request and devices.json must not be rewritten on every poll,
     // but the preflight network self-test needs a fresh "phone seen".
-    if device["lastSeenUnix"].as_u64().unwrap_or(0) + 300 < now_secs() {
+    // The same write carries the sliding "operate" renewal (bloco 36).
+    let renewal = renewed_expiry(&device, now);
+    if renewal.is_some()
+        || device["lastSeenUnix"]
+            .as_u64()
+            .unwrap_or(0)
+            .saturating_add(300)
+            < now
+    {
         let _guard = devices_lock().lock().unwrap_or_else(|e| e.into_inner());
         let mut devices = load_devices(app);
-        prune_devices(&mut devices, now_secs());
-        for entry in devices.iter_mut() {
-            if entry["id"] == device["id"] {
-                entry["lastSeenAt"] = json!(now_iso());
-                entry["lastSeenUnix"] = json!(now_secs());
+        prune_devices(&mut devices, now);
+        // Re-check under the lock: a device revoked/expired since the
+        // cached read must not authenticate (or renew) one last time.
+        let entry = devices.iter_mut().find(|entry| {
+            entry["id"] == device["id"]
+                && entry["sessionHash"].as_str() == Some(hash.as_str())
+                && session_expiry(entry) > now
+        })?;
+        let previous_expiry = session_expiry(entry);
+        entry["lastSeenAt"] = json!(now_iso());
+        entry["lastSeenUnix"] = json!(now);
+        if let Some(target) = renewed_expiry(entry, now) {
+            // Stamp createdUnix on legacy entries so the renewed
+            // expiry reads against the absolute cap, not the old cap.
+            if entry["createdUnix"].as_u64().is_none() {
+                entry["createdUnix"] = json!(session_issued(entry));
             }
+            entry["sessionExpiresAt"] = json!(target);
         }
-        let _ = save_devices(app, &devices);
+        let updated = entry.clone();
+        // The renewed expiry is only promised (session_info body +
+        // cookie Max-Age) after devices.json actually saved: on a
+        // failed save the caller still sees the previous expiry, so
+        // a restart never silently reverts a renewal the phone was
+        // told about (crítico eng. bloco 36).
+        device = if save_devices(app, &devices) {
+            updated
+        } else {
+            let mut reverted = updated;
+            reverted["sessionExpiresAt"] = json!(previous_expiry);
+            reverted
+        };
     }
     Some(json!({
         "id": device["id"], "name": device["name"], "role": device["role"],
@@ -665,12 +736,29 @@ pub async fn session_info(
         .and_then(|v| v.to_str().ok());
     let token = crate::auth::session_token(cookie, authorization).unwrap_or_default();
     match authenticate(&app, &token) {
-        Some(device) => Json(json!({
-            "ok": true, "local": false,
-            "role": device["role"], "name": device["name"],
-            "sessionExpiresAt": device["sessionExpiresAt"],
-        }))
-        .into_response(),
+        Some(device) => {
+            // Reissue the cookie with the (possibly renewed) expiry:
+            // the claim-time Max-Age would otherwise delete a session
+            // the server just slid forward (bloco 36). The native app
+            // polls this every 60 s and stores the Set-Cookie; the
+            // browser remote refreshes it on loadSession.
+            let max_age = device["sessionExpiresAt"]
+                .as_u64()
+                .unwrap_or(0)
+                .saturating_sub(now_secs());
+            let cookie = format!(
+                "meetingpanel_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}"
+            );
+            (
+                [(header::SET_COOKIE, cookie)],
+                Json(json!({
+                    "ok": true, "local": false,
+                    "role": device["role"], "name": device["name"],
+                    "sessionExpiresAt": device["sessionExpiresAt"],
+                })),
+            )
+                .into_response()
+        }
         None => Json(
             json!({"ok": true, "local": true, "role": "operate", "sessionExpiresAt": Value::Null}),
         )
@@ -822,6 +910,55 @@ mod tests {
         assert_eq!(session_expiry(&legacy), issued + OPERATE_SESSION_TTL_SECS);
         let view = json!({"role": "view", "sessionExpiresAt": issued + VIEW_SESSION_TTL_SECS});
         assert_eq!(session_expiry(&view), issued + VIEW_SESSION_TTL_SECS);
+        // A renewed operate session runs past issued+12 h, but never
+        // past the 30-day absolute cap from pairing.
+        let renewed = json!({"role": "operate", "createdUnix": issued,
+                             "sessionExpiresAt": issued + 20 * 24 * 60 * 60});
+        assert_eq!(session_expiry(&renewed), issued + 20 * 24 * 60 * 60);
+        let over_cap = json!({"role": "operate", "createdUnix": issued,
+                              "sessionExpiresAt": issued + 90 * 24 * 60 * 60});
+        assert_eq!(
+            session_expiry(&over_cap),
+            issued + OPERATE_ABSOLUTE_TTL_SECS
+        );
+    }
+
+    #[test]
+    fn operate_renewal_slides_idle_window_with_absolute_cap() {
+        let issued = 1_000_000;
+        let device = json!({"role": "operate", "createdUnix": issued,
+                            "sessionExpiresAt": issued + OPERATE_SESSION_TTL_SECS});
+        // Fresh session: no renewal (and no devices.json write) yet.
+        assert_eq!(renewed_expiry(&device, issued + 60), None);
+        // Half the idle window spent + authenticated use: slides.
+        let mid = issued + OPERATE_SESSION_TTL_SECS / 2;
+        assert_eq!(
+            renewed_expiry(&device, mid),
+            Some(mid + OPERATE_SESSION_TTL_SECS)
+        );
+        // Idle past expiry: dead, renewal never resurrects it.
+        assert_eq!(
+            renewed_expiry(&device, issued + OPERATE_SESSION_TTL_SECS + 1),
+            None
+        );
+        // Near the absolute cap the slide stops at the cap, then ends.
+        let cap = issued + OPERATE_ABSOLUTE_TTL_SECS;
+        let late = json!({"role": "operate", "createdUnix": issued,
+                          "sessionExpiresAt": cap - 60});
+        assert_eq!(renewed_expiry(&late, cap - 120), Some(cap));
+        let capped = json!({"role": "operate", "createdUnix": issued,
+                            "sessionExpiresAt": cap});
+        assert_eq!(renewed_expiry(&capped, cap - 60), None);
+        // View never slides.
+        let view = json!({"role": "view", "createdUnix": issued,
+                          "sessionExpiresAt": issued + 60});
+        assert_eq!(renewed_expiry(&view, issued), None);
+        // Corrupt far-future timestamps saturate instead of wrapping
+        // (overflow panic in debug / tiny expiry in release).
+        let corrupt = json!({"role": "operate", "createdUnix": u64::MAX - 10,
+                             "sessionExpiresAt": u64::MAX});
+        assert_eq!(session_expiry(&corrupt), u64::MAX);
+        assert_eq!(renewed_expiry(&corrupt, u64::MAX - 60), None);
     }
 
     #[test]

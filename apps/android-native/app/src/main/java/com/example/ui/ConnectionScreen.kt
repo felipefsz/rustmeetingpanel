@@ -116,7 +116,8 @@ import com.example.system.BiometricGate
 import com.example.system.SalaoTileService
 import com.example.ui.remote.CollapsibleCategory
 import com.example.ui.shell.glassBorder
-import com.example.ui.shell.systemNavBottomPadding
+import com.example.ui.shell.statusBarTopInset
+import com.example.ui.shell.contentNavBottomPadding
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.PanelMotion
 import com.example.ui.theme.PanelRadius
@@ -212,13 +213,12 @@ fun ConnectionScreen(
             )
           )
         )
-        // Bottom fora do safeDrawing: conteúdo rola atrás da nav
-        // transparente e o fim do scroll ganha o respiro do gesto/
-        // botões (systemNavBottomPadding) sem dobrar o inset.
+        // Topo E bottom fora do safeDrawing (bloco 36): o conteúdo
+        // rola atrás da status bar e da nav transparentes (véu
+        // glass no MainActivity); os respiros de início/fim do
+        // scroll carregam os insets sem dobrar.
         .windowInsetsPadding(
-          WindowInsets.safeDrawing.only(
-            WindowInsetsSides.Top + WindowInsetsSides.Horizontal
-          )
+          WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
         )
         .imePadding(),
     contentAlignment = Alignment.TopCenter,
@@ -232,8 +232,8 @@ fun ConnectionScreen(
           .padding(
             start = 20.dp,
             end = 20.dp,
-            top = 18.dp,
-            bottom = systemNavBottomPadding(minGap = 18.dp),
+            top = statusBarTopInset() + 18.dp,
+            bottom = contentNavBottomPadding(minGap = 18.dp),
           ),
       verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {

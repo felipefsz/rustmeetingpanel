@@ -4,6 +4,19 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 36: relatório do APK com o mesmo layout bonito do PC —
+  prévia em folha-papel com resumo e tabelas, compartilhar/salvar
+  em PDF A4 e imprimir a folha (copiar continua texto, secundário).
+  Pílula inferior mais perto da borda como o Instagram (gesto logo
+  acima da barrinha, botões logo acima dos botões do sistema, sem
+  sobrepor) e barra de status transparente com véu glass tipo
+  YouTube, conteúdo rolando atrás sem fundo fixo por tela. Sessão
+  de operar com renovação deslizante (uso conectado empurra as 12 h,
+  teto absoluto de 30 dias do pareamento; ocioso continua pedindo
+  QR novo) e aviso claro no app quando a conexão cai ou a sessão
+  vai expirar, com Reconectar/Ler novo QR/Trocar PC — atualizar os
+  dois não derruba mais o pareamento em silêncio.
+
 - Bloco 35: vídeo que terminava tocava de novo uma vez — "ended"
   agora é terminal na sessão no overlay, no preview do painel e no
   miniplayer do APK (só seek explícito do operador ou sessão nova

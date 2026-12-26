@@ -68,6 +68,18 @@
             </intent-filter>
         </activity>
 
+        <!-- Compartilhar o PDF do relatório da reunião (folha do PC);
+             só cache/reports/, ver res/xml/report_file_paths.xml. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.reportfileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/report_file_paths" />
+        </provider>
+
         <receiver
             android:name=".update.UpdateInstallReceiver"
             android:exported="false">

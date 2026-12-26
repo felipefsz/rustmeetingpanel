@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -122,20 +122,96 @@ internal fun glassBorder(onDark: Boolean = false): BorderStroke {
 }
 
 /**
- * Respiro inferior da pílula/barra flutuante ACIMA da navegação do
- * sistema (padrão Instagram): a nav do sistema fica transparente e
- * o conteúdo rola atrás, mas a pílula do app nunca sobrepõe botões
- * (3 botões) nem a área do gesto Home. Vale o maior inset entre
- * navigationBars e mandatorySystemGestures + uma folga mínima —
- * só navigationBarsPadding() deixava a pílula colada/sobre o gesto
- * quando o inset de gesto vinha pequeno ou zerado.
+ * Respiro inferior da PÍLULA/barra flutuante acima da navegação do
+ * sistema (padrão Instagram, bloco 36 — prints do Andrey: a pílula
+ * do bloco 35 subiu demais nos dois modos).
+ *
+ * O erro do bloco 35 era somar `mandatorySystemGestures`: essa é a
+ * área onde o gesto do sistema vence o toque, bem MAIOR que a
+ * barrinha de gesto visível. Vale só o inset VISÍVEL
+ * (`navigationBars`). Críticos bloco 36: a fórmula anterior tinha
+ * teto de 26dp no gesto — com inset de 31dp a pílula ficava ABAIXO
+ * do topo da nav (sobreposta) e saltava p/ 38dp aos 32dp. Agora:
+ * - nunca menos que `navBottom + folga` (piso gesto nav+2, botões
+ *   nav+4..6 mesmo com minGap=0);
+ * - folga interpola entre gesto (2..4dp) e 3 botões (4..6dp) na
+ *   faixa 24..32dp: contínua, sem salto 31→32;
+ * - inset zerado mantém piso de 12dp (acima da barrinha).
+ * Rodapé de CONTEÚDO (scroll) usa [contentNavBottomPadding]: lá a
+ * folga pedida vale inteira, sem o teto de pílula.
  */
+internal fun systemNavBottomPaddingDp(navBottom: Dp, minGap: Dp): Dp {
+  val gestureGap = minGap.coerceIn(2.dp, 4.dp)
+  val buttonsGap = minGap.coerceIn(4.dp, 6.dp)
+  val gap =
+    when {
+      navBottom <= 24.dp -> gestureGap
+      navBottom >= 32.dp -> buttonsGap
+      else -> {
+        val fraction = (navBottom - 24.dp) / 8.dp
+        gestureGap + (buttonsGap - gestureGap) * fraction
+      }
+    }
+  return (navBottom + gap).coerceAtLeast(12.dp)
+}
+
+/** Rodapé de conteúdo rolável: inset visível + folga pedida inteira
+ *  (sem teto de pílula) — separado de [systemNavBottomPaddingDp]. */
+internal fun contentNavBottomPaddingDp(navBottom: Dp, minGap: Dp): Dp =
+  navBottom + minGap.coerceAtLeast(0.dp)
+
 @Composable
 internal fun systemNavBottomPadding(minGap: Dp = 10.dp): Dp {
   val density = LocalDensity.current
-  val navBottom = WindowInsets.navigationBars.getBottom(density)
-  val gestureBottom = WindowInsets.mandatorySystemGestures.getBottom(density)
-  return with(density) { maxOf(navBottom, gestureBottom).toDp() } + minGap
+  val navBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+  return systemNavBottomPaddingDp(navBottom, minGap)
+}
+
+@Composable
+internal fun contentNavBottomPadding(minGap: Dp = 16.dp): Dp {
+  val density = LocalDensity.current
+  val navBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+  return contentNavBottomPaddingDp(navBottom, minGap)
+}
+
+/** Altura da status bar (0 em tela cheia/sem barra). */
+@Composable
+internal fun statusBarTopInset(): Dp {
+  val density = LocalDensity.current
+  return with(density) { WindowInsets.statusBars.getTop(density).toDp() }
+}
+
+/**
+ * Véu glass da status bar (padrão YouTube, bloco 36): a barra do
+ * sistema é transparente e o conteúdo ROLA ATRÁS dela; este
+ * gradiente curto (papel do tema) só garante os ícones legíveis
+ * sobre qualquer conteúdo — sem o fundo sólido fixo que cada tela
+ * punha atrás da barra. Crítico design bloco 36: alpha forte NA
+ * faixa da barra (0,82→0,68) e fade curto só ABAIXO dela (8dp,
+ * termina onde a pílula do topo começa) — o véu anterior (0,55→
+ * 0,30 + 18dp) lavava a pílula e ainda deixava ícone fraco sobre
+ * conteúdo claro/escuro. Sem pointerInput: toque atravessa.
+ * QR/preview em tela cheia são janela própria e não recebem isto.
+ */
+@Composable
+internal fun StatusBarGlassScrim(modifier: Modifier = Modifier) {
+  val top = statusBarTopInset()
+  if (top <= 0.dp) return
+  val paper = MaterialTheme.colorScheme.background
+  val fade = 8.dp
+  Box(
+    modifier
+      .fillMaxWidth()
+      .height(top + fade)
+      .background(
+        Brush.verticalGradient(
+          0f to paper.copy(alpha = 0.82f),
+          top.value / (top + fade).value to paper.copy(alpha = 0.68f),
+          1f to paper.copy(alpha = 0f),
+        )
+      )
+      .testTag("status_bar_glass_scrim")
+  )
 }
 
 /**

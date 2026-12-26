@@ -96,11 +96,12 @@ foram verificados no código/testes; o restante é o que falta de verdade.
       `detailParams` em todos os checks/itens (EN completo, teste Rust
       confere as chaves nos dois catálogos); `copyDiagnostics` usa o
       mesmo `copyTextWithFallback` do relatório.
-- [ ] Renovação deslizante da sessão operar: NÃO implementada de
-      propósito (aviso 15 min antes feito no remote). O cookie nasce
-      com `Max-Age` fixo no pareamento e atividade via SSE manteria a
-      sessão viva pra sempre no HTTP da LAN; renovar exige reemitir o
-      cookie + teto absoluto desde o pareamento — decisão própria.
+- [x] Renovação deslizante da sessão operar (bloco 36): uso
+      autenticado renova a janela ociosa de 12 h até o teto absoluto
+      de 30 dias do pareamento; `/api/session` reemite o cookie com o
+      `Max-Age` renovado e o app grava. Banner de conexão sempre
+      visível no app (mesmo sem state, pós-update) + aviso 15 min
+      antes de expirar + Reconectar na tela de erro de sessão.
 
 ## Auditoria v2.5.0 — bloco 1 (pareamento/LAN/janela)
 
