@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -69,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.shell.glassBorder
+import com.example.ui.shell.systemNavBottomPadding
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.PanelRadius
 import kotlinx.coroutines.launch
@@ -105,7 +105,7 @@ fun OnboardingScreen(
           )
         )
         .statusBarsPadding()
-        .navigationBarsPadding(),
+        .padding(bottom = systemNavBottomPadding(minGap = 0.dp)),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     // Barra superior com marca de 3 barras e Pular / Fechar

@@ -41,6 +41,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -67,6 +68,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -120,6 +123,8 @@ internal fun HomeTab(
   onOpenLowerSheet: () -> Unit = {},
   onOpenQrManager: () -> Unit = {},
   pendingPosts: Int = 0,
+  // /api/refresh em voo: ícone vira spinner e o botão trava.
+  refreshBusy: Boolean = false,
   isTablet: Boolean = false,
   bottomPadding: androidx.compose.ui.unit.Dp = 16.dp,
   topPadding: androidx.compose.ui.unit.Dp = 8.dp,
@@ -173,17 +178,39 @@ internal fun HomeTab(
           }
           androidx.compose.material3.IconButton(
             onClick = {
+              // Busy: botão segue focável/legível (spinner + CD),
+              // mas o toque não dispara um 2º /api/refresh.
+              if (refreshBusy) return@IconButton
               haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
               post("/api/refresh", refreshCurrentBody(s), context.str(R.string.home_program_updated))
             },
             enabled = canOperate,
-            modifier = Modifier.testTag("home_refresh_button"),
+            modifier = Modifier
+              .semantics {
+                contentDescription = context.str(
+                  if (refreshBusy) R.string.refresh_in_progress
+                  else R.string.home_refresh_cd
+                )
+                if (refreshBusy) {
+                  stateDescription = context.str(R.string.refresh_in_progress)
+                }
+              }
+              .testTag("home_refresh_button"),
           ) {
-            Icon(
-              Icons.Rounded.Refresh,
-              contentDescription = stringResource(R.string.home_refresh_cd),
-              tint = if (canOperate) ext.tealAccent else ext.muted,
-            )
+            if (refreshBusy) {
+              CircularProgressIndicator(
+                Modifier.size(22.dp).clearAndSetSemantics {},
+                color = ext.tealAccent,
+                strokeWidth = 2.dp,
+              )
+            } else {
+              Icon(
+                Icons.Rounded.Refresh,
+                // CD mora no botão (único nó focável/legível).
+                contentDescription = null,
+                tint = if (canOperate) ext.tealAccent else ext.muted,
+              )
+            }
           }
         }
       }

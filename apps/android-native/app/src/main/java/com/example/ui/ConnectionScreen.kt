@@ -31,7 +31,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -115,6 +116,7 @@ import com.example.system.BiometricGate
 import com.example.system.SalaoTileService
 import com.example.ui.remote.CollapsibleCategory
 import com.example.ui.shell.glassBorder
+import com.example.ui.shell.systemNavBottomPadding
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.PanelMotion
 import com.example.ui.theme.PanelRadius
@@ -210,7 +212,14 @@ fun ConnectionScreen(
             )
           )
         )
-        .windowInsetsPadding(WindowInsets.safeDrawing)
+        // Bottom fora do safeDrawing: conteúdo rola atrás da nav
+        // transparente e o fim do scroll ganha o respiro do gesto/
+        // botões (systemNavBottomPadding) sem dobrar o inset.
+        .windowInsetsPadding(
+          WindowInsets.safeDrawing.only(
+            WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+          )
+        )
         .imePadding(),
     contentAlignment = Alignment.TopCenter,
   ) {
@@ -220,7 +229,12 @@ fun ConnectionScreen(
           .widthIn(max = if (isTwoPane) 1000.dp else 500.dp)
           .fillMaxWidth()
           .verticalScroll(scrollState)
-          .padding(horizontal = 20.dp, vertical = 18.dp),
+          .padding(
+            start = 20.dp,
+            end = 20.dp,
+            top = 18.dp,
+            bottom = systemNavBottomPadding(minGap = 18.dp),
+          ),
       verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
       BrandHeaderBar(

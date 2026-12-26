@@ -1,6 +1,8 @@
 package com.example.ui.remote
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -13,6 +15,7 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -35,10 +38,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -97,6 +102,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 
+/**
+ * Activity real p/ compartilhar/imprimir. NÃO usar o LocalContext
+ * direto: com idioma forçado, ProvideAppLanguage troca o
+ * LocalContext por createConfigurationContext() — contexto que NÃO
+ * é Activity — e startActivity/PrintManager lançam
+ * "Calling startActivity() from outside of an Activity context
+ * requires FLAG_ACTIVITY_NEW_TASK". O erro caía no runCatching e o
+ * aviso ficava atrás da folha modal: compartilhar/imprimir
+ * pareciam mortos. O dono do ActivityResultRegistry é a Activity
+ * (ProvideAppLanguage o repassa; rememberLauncher já depende dele).
+ */
+internal fun Context.findReportActivity(): Activity? =
+  when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findReportActivity()
+    else -> null
+  }
+
 /** Textos do relatório nos strings.xml (PT/EN), mesmos do PC. */
 internal fun meetingReportTexts(context: Context): MeetingReportTexts =
   MeetingReportTexts(
@@ -140,10 +163,12 @@ internal fun meetingReportTexts(context: Context): MeetingReportTexts =
 internal fun MeetingReportSheet(
   s: RemoteState,
   host: String,
-  onNotice: (String) -> Unit,
   onDismiss: () -> Unit,
 ) {
   val context = LocalContext.current
+  val activity =
+    (LocalActivityResultRegistryOwner.current as? Activity)
+      ?: context.findReportActivity()
   val ext = LocalMeetingPanelColors.current
   val clipboard = LocalClipboardManager.current
   val scope = rememberCoroutineScope()
@@ -152,6 +177,12 @@ internal fun MeetingReportSheet(
   val reportText = remember { buildMeetingReportText(s, texts) }
   var checklistText by remember { mutableStateOf("") }
   var generating by remember { mutableStateOf(true) }
+  // Retorno DENTRO da folha: o toast global fica atrás do modal e
+  // ninguém via sucesso/falha de copiar/salvar/compartilhar/imprimir.
+  var feedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+  fun showFeedback(message: String, isError: Boolean = false) {
+    feedback = message to isError
+  }
   val fullText = buildFullReportText(reportText, checklistText)
   val hasReport = reportText.isNotBlank()
   val actionsEnabled = hasReport && !generating
@@ -187,8 +218,9 @@ internal fun MeetingReportSheet(
               } ?: error("sem saída")
             }.isSuccess
           }
-        onNotice(
-          context.str(if (saved) R.string.report_saved else R.string.report_save_failed)
+        showFeedback(
+          context.str(if (saved) R.string.report_saved else R.string.report_save_failed),
+          isError = !saved,
         )
       }
     }
@@ -263,17 +295,22 @@ internal fun MeetingReportSheet(
             primary = true,
             modifier = mod,
           ) {
+            feedback = null
             runCatching {
               val send =
                 Intent(Intent.ACTION_SEND).apply {
                   type = "text/plain"
                   putExtra(Intent.EXTRA_SUBJECT, context.str(R.string.report_title))
+                  putExtra(Intent.EXTRA_TITLE, context.str(R.string.report_title))
                   putExtra(Intent.EXTRA_TEXT, fullText)
                 }
-              context.startActivity(
+              val chooser =
                 Intent.createChooser(send, context.str(R.string.report_share))
-              )
-              }.onFailure { onNotice(context.str(R.string.report_share_failed)) }
+              // Activity de verdade (ver findReportActivity); sem ela
+              // (preview/teste), NEW_TASK é o que o Android exige.
+              if (activity == null) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+              (activity ?: context).startActivity(chooser)
+              }.onFailure { showFeedback(context.str(R.string.report_share_failed), isError = true) }
               }
             },
             { mod ->
@@ -285,9 +322,10 @@ internal fun MeetingReportSheet(
             primary = false,
             modifier = mod,
           ) {
+            feedback = null
             runCatching { clipboard.setText(AnnotatedString(fullText)) }
-              .onSuccess { onNotice(context.str(R.string.report_copied)) }
-                .onFailure { onNotice(context.str(R.string.report_copy_failed)) }
+              .onSuccess { showFeedback(context.str(R.string.report_copied)) }
+                .onFailure { showFeedback(context.str(R.string.report_copy_failed), isError = true) }
               }
             },
             { mod ->
@@ -299,6 +337,7 @@ internal fun MeetingReportSheet(
             primary = false,
             modifier = mod,
           ) {
+            feedback = null
             val now = Calendar.getInstance()
             val english = appLocale(context).language == "en"
             runCatching {
@@ -310,7 +349,7 @@ internal fun MeetingReportSheet(
                   now.get(Calendar.DAY_OF_MONTH),
                 )
               )
-              }.onFailure { onNotice(context.str(R.string.report_save_failed)) }
+              }.onFailure { showFeedback(context.str(R.string.report_save_failed), isError = true) }
               }
             },
             { mod ->
@@ -322,16 +361,25 @@ internal fun MeetingReportSheet(
             primary = false,
             modifier = mod,
           ) {
+            feedback = null
             runCatching {
+              // PrintManager abre a prévia do sistema via
+              // startActivity: precisa da Activity, não do contexto
+              // localizado (ver findReportActivity).
+              val printContext: Context = activity ?: context
               val printManager =
-                context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+                printContext.getSystemService(Context.PRINT_SERVICE) as? PrintManager
                   ?: error("sem PrintManager")
               printManager.print(
                 context.str(R.string.report_title),
-                ReportPrintAdapter(context, context.str(R.string.report_title), fullText),
+                ReportPrintAdapter(
+                  printContext,
+                  context.str(R.string.report_title),
+                  fullText,
+                ),
                 null,
               )
-              }.onFailure { onNotice(context.str(R.string.report_print_failed)) }
+              }.onFailure { showFeedback(context.str(R.string.report_print_failed), isError = true) }
               }
             },
           )
@@ -358,6 +406,31 @@ internal fun MeetingReportSheet(
               }
             }
           }
+        }
+      }
+      // Feedback no rodapé (depois das ações, onde o olho pousa),
+      // com ícone — sucesso/erro nunca só por cor.
+      feedback?.let { (msg, isError) ->
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .testTag("more_report_feedback"),
+        ) {
+          Icon(
+            if (isError) Icons.Rounded.WarningAmber else Icons.Rounded.CheckCircle,
+            contentDescription = null,
+            tint = if (isError) MaterialTheme.colorScheme.error else ext.tealAccent,
+            modifier = Modifier.size(20.dp),
+          )
+          Text(
+            msg,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (isError) MaterialTheme.colorScheme.error else ext.tealAccent,
+            modifier = Modifier.weight(1f),
+          )
         }
       }
       Spacer(Modifier.height(2.dp))

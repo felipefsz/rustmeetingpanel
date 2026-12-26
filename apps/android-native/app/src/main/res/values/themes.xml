@@ -2,8 +2,14 @@
 <resources>
     <style name="Theme.MeetingPanel" parent="android:Theme.DeviceDefault.NoActionBar">
         <item name="android:windowBackground">@color/launch_background</item>
+        <!-- Edge-to-edge premium (Instagram/YouTube): barras do sistema
+             transparentes, conteúdo atrás. Ícones: claro=escuros aqui;
+             escuro em values-night; o tema DO APP corrige em runtime
+             (MainActivity). Atributos API 27+/29+ em values-v29. -->
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 
     <style name="Theme.MeetingPanel.Starting" parent="Theme.SplashScreen">

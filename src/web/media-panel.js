@@ -1533,7 +1533,11 @@ function panelTelemetryTick() {
     // report fazia o relógio virtual do servidor deslocar o dono
     // (status loading sem telemetria = dono incapaz) e a âncora
     // andava sem o elemento. 5 s, só enquanto carrega.
-    if (!transition && ((status !== "playing" && status !== "loading")
+    // "ended" also heartbeats (5 s): the first report can be
+    // rejected (owner election flap) and the single event never
+    // refires — without the retry the session stayed "playing"
+    // and a render/revive play() on the ended element replayed it.
+    if (!transition && ((status !== "playing" && status !== "loading" && status !== "ended")
         || Date.now() - panelTelemetryAt < 5000)) return;
     // A failed transition is retried by this same tick (the key is
     // only stamped after a confirmed send), with short backoff so a

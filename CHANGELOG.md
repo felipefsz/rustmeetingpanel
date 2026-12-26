@@ -4,6 +4,33 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 35: vídeo que terminava tocava de novo uma vez — "ended"
+  agora é terminal na sessão no overlay, no preview do painel e no
+  miniplayer do APK (só seek explícito do operador ou sessão nova
+  sai do fim; o report "ended" perdido é reenviado com throttle até
+  o servidor fechar a sessão, e ended/stop de sessão já substituída
+  não fecha a nova). Atualização com progresso real: o servidor
+  expõe `updateProgress` (fase + bytes/total, percentual só com
+  total conhecido) e a janela nativa (Slint) e a barra "instalando"
+  do painel mostram a porcentagem de verdade, indeterminado honesto
+  nas fases sem bytes. Android edge-to-edge premium: barras do
+  sistema transparentes sem scrim de contraste, ícones seguindo o
+  tema do app (1º frame já no tema persistido; API 24–26 com scrim
+  escuro translúcido na navegação; leitor QR com ícones claros sem
+  a restauração sobrescrever o tema), conteúdo rolando atrás das
+  barras e pílulas/rodapés acima da navegação do sistema (gesto ou
+  botões). Atualizar/trocar semana no APK: indicador global
+  "Atualizando semana e baixando mídias…" em qualquer aba, a folha
+  da semana fecha durante a carga sem cancelar (a pílula assume),
+  refresh da Home trava a folha e nunca há um segundo
+  `/api/refresh` em voo. Relatório do APK: compartilhar/imprimir
+  voltaram a funcionar com idioma forçado (Activity real, mesma
+  correção nos botões de atualização) e o retorno de
+  copiar/salvar/compartilhar/imprimir aparece dentro da folha, no
+  rodapé com ícone. Nome do livro no estudo de A Sentinela no
+  mesmo cinza canônico do estudo bíblico (meta não é mais amostrado
+  da capa).
+
 - Bloco 34: onboarding de primeira vez (painel e APK) com escolha da
   congregação, termos de uso/privacidade próprios (PT/EN, projeto não
   oficial) aceitos na primeira inicialização e de novo quando a versão

@@ -27,7 +27,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// One list request serves BOTH stable and dev (stable = newest
 /// non-prerelease in the list): half the API calls of the old
@@ -1568,6 +1568,63 @@ impl Drop for ApplyLock {
     }
 }
 
+/// Real apply progress for the native window (and any status reader):
+/// phase + bytes actually written vs the asset size the GitHub API
+/// published. `percent` is null while the total is unknown — the UI
+/// shows an honest indeterminate bar then, never a fake percentage.
+/// Phases: idle | checking | downloading | verifying | installing |
+/// done | failed. A retry restarts `written` from 0 (the partial file
+/// is deleted), so the bar honestly goes back instead of freezing.
+#[derive(Clone, Copy)]
+struct UpdateProgress {
+    phase: &'static str,
+    written: u64,
+    total: u64,
+}
+
+static UPDATE_PROGRESS: Mutex<UpdateProgress> = Mutex::new(UpdateProgress {
+    phase: "idle",
+    written: 0,
+    total: 0,
+});
+
+fn set_update_progress(phase: &'static str, written: u64, total: u64) {
+    if let Ok(mut progress) = UPDATE_PROGRESS.lock() {
+        *progress = UpdateProgress {
+            phase,
+            written,
+            total,
+        };
+    }
+}
+
+fn update_progress_percent(progress: &UpdateProgress) -> Option<u64> {
+    match progress.phase {
+        "done" => Some(100),
+        "downloading" if progress.total > 0 => {
+            Some((progress.written.saturating_mul(100) / progress.total).min(100))
+        }
+        _ => None,
+    }
+}
+
+pub fn update_progress_json() -> Value {
+    let progress = UPDATE_PROGRESS
+        .lock()
+        .map(|guard| *guard)
+        .unwrap_or(UpdateProgress {
+            phase: "idle",
+            written: 0,
+            total: 0,
+        });
+    json!({
+        "phase": progress.phase,
+        "percent": update_progress_percent(&progress),
+        "writtenBytes": progress.written,
+        "totalBytes": progress.total,
+    })
+}
+
 pub async fn apply(
     State(state): State<Arc<crate::AppState>>,
     headers: HeaderMap,
@@ -1582,11 +1639,16 @@ pub async fn apply(
         );
     }
     let _lock = ApplyLock;
+    set_update_progress("checking", 0, 0);
     match apply_inner(&state).await {
         Ok(version) => {
+            set_update_progress("done", 0, 0);
             Json(json!({ "ok": true, "version": version, "restarting": true })).into_response()
         }
-        Err(message) => error(StatusCode::BAD_GATEWAY, message),
+        Err(message) => {
+            set_update_progress("failed", 0, 0);
+            error(StatusCode::BAD_GATEWAY, message)
+        }
     }
 }
 
@@ -1938,6 +2000,7 @@ fn exe_head_is_mz(path: &Path) -> bool {
 async fn download_update_attempt(
     url: &reqwest::Url,
     download_path: &Path,
+    expected_size: u64,
 ) -> Result<(u64, String), DownloadFailure> {
     let first_byte = std::time::Duration::from_secs(UPDATE_DOWNLOAD_FIRST_BYTE_TIMEOUT_SECS);
     let mut response = match tokio::time::timeout(first_byte, download_client().get(url.clone()).send()).await {
@@ -1972,6 +2035,15 @@ async fn download_update_attempt(
             format!("sem permissão para gravar ao lado do exe: {e}"),
         )
     })?;
+    // Real progress: published asset size wins; Content-Length is the
+    // fallback when the API size is missing (0 = unknown, UI stays
+    // indeterminate). Each attempt restarts from 0 bytes.
+    let total = if expected_size > 0 {
+        expected_size
+    } else {
+        response.content_length().unwrap_or(0)
+    };
+    set_update_progress("downloading", 0, total);
     let mut written: u64 = 0;
     let mut hasher = Sha256::new();
     let mut first_chunk = true;
@@ -2010,6 +2082,7 @@ async fn download_update_attempt(
                 format!("falha ao gravar: {e}"),
             )
         })?;
+        set_update_progress("downloading", written, total);
     }
     drop(file);
     if written == 0 {
@@ -2033,6 +2106,7 @@ async fn download_update_attempt(
 async fn download_update_file(
     url: reqwest::Url,
     download_path: &Path,
+    expected_size: u64,
 ) -> Result<(u64, String), String> {
     let host = url
         .host_str()
@@ -2041,7 +2115,7 @@ async fn download_update_file(
     let mut attempt = 0;
     loop {
         attempt += 1;
-        match download_update_attempt(&url, download_path).await {
+        match download_update_attempt(&url, download_path, expected_size).await {
             Ok(done) => return Ok(done),
             Err(failure) => {
                 let _ = std::fs::remove_file(download_path);
@@ -2121,7 +2195,9 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
     // redirects, SHA-256 computed while streaming; transient hops
     // (nightly.link failing before any HTTP answer) retry with
     // backoff inside `download_update_file`.
-    let (written, digest) = download_update_file(url, &download_path).await?;
+    set_update_progress("downloading", 0, offer.asset_size);
+    let (written, digest) = download_update_file(url, &download_path, offer.asset_size).await?;
+    set_update_progress("verifying", written, offer.asset_size);
     if let Err(message) = verify_digest(&digest, offer.asset_digest.as_deref()) {
         let _ = std::fs::remove_file(&download_path);
         return Err(message);
@@ -2149,6 +2225,9 @@ async fn apply_inner(state: &crate::AppState) -> Result<String, String> {
         let _ = std::fs::remove_file(&staged);
         return Err("Arquivo baixado não parece um executável válido.".into());
     }
+    // Health check + swap: no byte progress exists here, the UI bar
+    // goes indeterminate with this phase's text.
+    set_update_progress("installing", written, offer.asset_size);
     if let Err(message) = health_check_staged(&staged, &offer).await {
         let _ = std::fs::remove_file(&staged);
         return Err(message);
@@ -2264,6 +2343,40 @@ fn finish_apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn update_progress_percent_is_real_or_null() {
+        let downloading = |written, total| UpdateProgress {
+            phase: "downloading",
+            written,
+            total,
+        };
+        assert_eq!(update_progress_percent(&downloading(0, 200)), Some(0));
+        assert_eq!(update_progress_percent(&downloading(50, 200)), Some(25));
+        assert_eq!(update_progress_percent(&downloading(250, 200)), Some(100));
+        // Total desconhecido e fases sem bytes: null (indeterminado),
+        // nunca porcentagem inventada.
+        assert_eq!(update_progress_percent(&downloading(50, 0)), None);
+        for phase in ["idle", "checking", "verifying", "installing", "failed"] {
+            assert_eq!(
+                update_progress_percent(&UpdateProgress {
+                    phase,
+                    written: 50,
+                    total: 200,
+                }),
+                None,
+                "{phase}"
+            );
+        }
+        assert_eq!(
+            update_progress_percent(&UpdateProgress {
+                phase: "done",
+                written: 0,
+                total: 0,
+            }),
+            Some(100)
+        );
+    }
 
     #[test]
     fn relaunch_is_server_only() {

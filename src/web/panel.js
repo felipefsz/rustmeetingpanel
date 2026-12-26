@@ -9574,6 +9574,8 @@ function schedulePanelVideoRetry() {
         const video = getPanelVideo();
         if (!video) return;
         if (video.readyState >= 3 && !video.paused) return;
+        // Ended is terminal: play() would seek to 0 and replay.
+        if (video.ended) return;
         panelVideoRetryCount += 1;
         try {
             // load() só na primeira tentativa e sem dados: repetir
@@ -9589,7 +9591,7 @@ function schedulePanelVideoRetry() {
                 }
             }
         } catch (_) {}
-        video.play()?.catch?.(() => {});
+        if (!video.ended) video.play()?.catch?.(() => {});
         renderVideoHud();
         schedulePanelVideoRetry();
     }, panelVideoRetryCount === 0 ? 1600 : 3200 * panelVideoRetryCount);
@@ -9632,7 +9634,7 @@ function ensurePanelPlayerEngine(settings = {}) {
     video.volume = 0;
     if (panelPlyr) { panelPlyr.muted = true; panelPlyr.volume = 0; }
     if (position > 0) { try { video.currentTime = position; } catch (_) {} }
-    if (wasPlaying && videoState.playing) video.play().catch(() => {});
+    if (wasPlaying && !video.ended && videoState.playing) video.play().catch(() => {});
 }
 
 
@@ -9768,10 +9770,15 @@ function syncPanelPreview() {
             && videoState.status !== "playing" && !ownsAudio);
         const seekThreshold = !videoState.playing || heldForOwner ? 0.15
             : ownerChanged && ownsAudio ? 0.25 : 0.6;
-        const shouldSeek = seekChanged || sessionChanged || sourceChanged
+        // Ended same session: anchor drift seek/play would clear
+        // ended and replay (tail or whole video). Only an explicit
+        // seek / new session / new source may leave the end.
+        const elementEnded = panelVideo.ended && !seekChanged
+            && !sessionChanged && !sourceChanged;
+        const shouldSeek = !elementEnded && (seekChanged || sessionChanged || sourceChanged
             || (!ownsAudio && Math.abs(drift) > seekThreshold)
             || (ownsAudio && ownerChanged && Math.abs(drift) > seekThreshold)
-            || (!videoState.playing && Math.abs(drift) > seekThreshold);
+            || (!videoState.playing && Math.abs(drift) > seekThreshold));
         if (sessionChanged || sourceChanged) {
             panelAppliedSeekRevision = videoState.seekRevision || 0;
         }
@@ -9795,7 +9802,7 @@ function syncPanelPreview() {
                 ? 1 : previewSyncRate(drift, Boolean(videoState.playing));
         }
         panelVideo.dataset.seekRevision = String(panelAppliedSeekRevision);
-        if (videoState.playing && !heldForOwner) {
+        if (videoState.playing && !heldForOwner && !panelVideo.ended) {
             const promise = panelVideo.play();
             if (promise?.catch) promise.catch(() => schedulePanelVideoRetry());
             if (panelVideo.readyState < 3) schedulePanelVideoRetry();
@@ -10187,7 +10194,7 @@ if (panelVideoElement) {
     // Owner preview stuck paused by autoplay policy: any operator
     // gesture revives it (followers held for the owner stay held).
     document.addEventListener("pointerdown", () => {
-        if (videoState.playing && panelVideoElement.paused
+        if (videoState.playing && panelVideoElement.paused && !panelVideoElement.ended
             && !panelVideoHeldForOwner()
             && panelVideoElement.dataset.sessionId === videoState.sessionId) {
             panelVideoElement.play()?.catch?.(() => {});
@@ -10649,13 +10656,54 @@ function updateAvailableText(result) {
         { version: result.latestVersion });
 }
 // Installing state after the click: the server downloads, verifies and
-// installs in this single request (no progress endpoint), so the bar is
-// honestly indeterminate — spinner + travelling bar, never a fake %.
+// installs in this single request. Real progress comes from polling
+// /api/app/status (updateProgress, localhost-only): percent when the
+// server knows the total, honest indeterminate otherwise (LAN panel
+// gets 403 there and simply keeps the travelling bar).
 // Shown both inline in Settings and as a keyed toast (the settings
 // dialog may be closed when applying from the update toast), reusing
 // the media-download toast pattern; reduced motion is handled by
 // ui-kit.css (static bar, slower spinner).
 let updateApplying = false;
+let updateProgressTimer = 0;
+function stopUpdateProgressPoll() {
+    window.clearInterval(updateProgressTimer);
+    updateProgressTimer = 0;
+}
+function startUpdateProgressPoll() {
+    stopUpdateProgressPoll();
+    let inFlight = false;
+    const tick = async () => {
+        if (inFlight || !updateApplying) return;
+        inFlight = true;
+        try {
+            const response = await fetch("/api/app/status", { cache: "no-store" });
+            if (!response.ok) { stopUpdateProgressPoll(); return; }
+            const progress = (await response.json())?.updateProgress;
+            if (!updateApplying || !progress) return;
+            // percent null = sem total/fase sem bytes: 0 = indeterminado
+            // no ui-kit (barra viajante), nunca % inventado.
+            const percent = Number.isFinite(progress.percent)
+                ? Math.max(0, Math.min(100, progress.percent)) : 0;
+            // Só o visual (aria-hidden): sem re-notify a cada tick,
+            // leitor de tela ouve início/fim, não a porcentagem.
+            for (const bar of [
+                document.getElementById("updateInstallProgress"),
+                document.querySelector("#updateInstallingToast .toast-progress"),
+            ]) {
+                if (!bar || bar.hidden) continue;
+                bar.setAttribute("aria-valuenow", String(Math.round(percent)));
+                if (bar.firstElementChild) bar.firstElementChild.style.width = `${percent}%`;
+            }
+        } catch (_) {
+            // Servidor reiniciando no fim do apply: mantém o estado.
+        } finally {
+            inFlight = false;
+        }
+    };
+    updateProgressTimer = window.setInterval(tick, 500);
+    void tick();
+}
 function renderUpdateInstalling(phase) {
     // phase: "installing" | "reloading" | "failed" | "idle"
     const bar = document.getElementById("updateInstallProgress");
@@ -10707,12 +10755,15 @@ async function applyUpdate() {
     apply.disabled = true;
     status.textContent = uiText("updateInstalling", "Baixando e instalando… o painel reinicia sozinho.");
     renderUpdateInstalling("installing");
+    startUpdateProgressPoll();
     try {
         await request("/api/update/apply", { method: "POST" });
+        stopUpdateProgressPoll();
         status.textContent = uiText("updateInstalledReloading", "Atualizado. Recarregando…");
         renderUpdateInstalling("reloading");
         setTimeout(() => location.reload(), 2500);
     } catch (error) {
+        stopUpdateProgressPoll();
         const message = updateErrorText(error, "updateApplyFailed",
             "A atualização falhou; nada foi alterado. Tente de novo daqui a pouco.");
         status.textContent = message;

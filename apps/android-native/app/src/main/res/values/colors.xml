@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Tokens do painel (panel.css): não inventar tom aqui. -->
 <resources>
-    <color name="launch_background">#171A1B</color>
+    <!-- Claro: papel do tema claro (PaperLight); escuro em values-night. -->
+    <color name="launch_background">#F6F5F2</color>
     <color name="paper">#F6F5F2</color>
     <color name="teal_primary">#2A6B77</color>
     <color name="wine_accent">#942924</color>

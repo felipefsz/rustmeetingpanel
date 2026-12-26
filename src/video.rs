@@ -182,6 +182,16 @@ fn telemetry_is_owner(
     }
 }
 
+/// A stop/ended naming a session that is no longer current must
+/// not close the session that replaced it. The snapshot guard at
+/// request start is not enough: an ended retry (or the throttled
+/// ended re-report) can land after the operator already started
+/// the next media, so this is re-checked inside the store lock.
+/// No session named (legacy/app stop) still applies.
+fn stop_session_stale(video: &Value, session: &str) -> bool {
+    !session.is_empty() && session != text(&video["sessionId"])
+}
+
 /// Plain-language playback failure (PT source + stable i18n code).
 fn playback_error(media_type: &str) -> (&'static str, &'static str) {
     if media_type == "image" {
@@ -720,6 +730,9 @@ pub async fn video(
                     state["overlay"]["activeSpeakerIndices"] = json!([]);
                 }
                 "stop" | "ended" => {
+                    if stop_session_stale(&state["overlay"]["video"], &session) {
+                        return false;
+                    }
                     // Close song segment before video state is wiped.
                     let video_before = state["overlay"]["video"].clone();
                     timeline::close_song_media(
@@ -905,6 +918,17 @@ mod tests {
         assert!(!telemetry_stale(&video, "sync", "s1", 3));
         assert_eq!(playback_error("image").1, "imageDisplayFailed");
         assert_eq!(playback_error("video").1, "mediaPlaybackFailed");
+    }
+
+    #[test]
+    fn stop_or_ended_for_replaced_session_is_stale() {
+        // Ended retry/re-report of the previous song landing after
+        // the next media started must not stop the new session.
+        let video = json!({"sessionId": "new-session"});
+        assert!(stop_session_stale(&video, "old-session"));
+        assert!(!stop_session_stale(&video, "new-session"));
+        // Legacy/app stop naming no session still applies.
+        assert!(!stop_session_stale(&video, ""));
     }
 
     #[test]

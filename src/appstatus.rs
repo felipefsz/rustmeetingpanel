@@ -113,6 +113,9 @@ pub async fn status(State(state): State<Arc<crate::AppState>>) -> Json<Value> {
         // Só o enum do canal (validado, sem segredo): a janela nativa
         // mostra/troca o canal sem ler o snapshot inteiro.
         "updateChannel": crate::selfupdate::channel_of(&snapshot),
+        // Progresso real do apply (fase + bytes/total; percent null =
+        // indeterminado honesto) para a barra da janela nativa.
+        "updateProgress": crate::selfupdate::update_progress_json(),
         "mdnsEnabled": snapshot["settings"]["mdnsEnabled"].as_bool().unwrap_or(false),
         "autostart": crate::autostart::status_json(
             snapshot["settings"]["autostartEnabled"].as_bool().unwrap_or(false)),

@@ -1,9 +1,11 @@
 package com.example.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.util.Size as AndroidSize
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
@@ -78,6 +80,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.core.QrDecode
@@ -106,8 +109,27 @@ import java.util.concurrent.atomic.AtomicBoolean
 fun QrScannerScreen(
   onQrScanned: (String) -> Unit,
   onClose: () -> Unit,
+  // Avisa o dono das barras (MainActivity): flag consultada em
+  // applyPremiumSystemBars/onResume/troca de tema.
+  onOpenChanged: (Boolean) -> Unit = {},
 ) {
   BackHandler(onBack = onClose)
+  // Câmera é fundo escuro: ícones das barras transparentes claros
+  // enquanto o leitor está aberto (mesmo no tema claro do app) —
+  // padrão Instagram/YouTube. A restauração NÃO usa o valor guardado
+  // ao abrir (tema pode ter mudado com o leitor aberto e o valor
+  // velho sobrescrevia o novo): quem restaura é o pai, reaplicando
+  // o tema atual via onOpenChanged(false).
+  val qrActivity = LocalActivityResultRegistryOwner.current as? Activity
+  DisposableEffect(qrActivity) {
+    val window = qrActivity?.window
+    val controller =
+      window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+    controller?.isAppearanceLightStatusBars = false
+    controller?.isAppearanceLightNavigationBars = false
+    onOpenChanged(true)
+    onDispose { onOpenChanged(false) }
+  }
 
   val context = LocalContext.current
   val haptics = LocalHapticFeedback.current

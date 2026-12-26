@@ -22,7 +22,7 @@ not-found.html`, `manifest.webmanifest`, `sw.js`.
 | Método | Rota | Handler | Acesso / contrato |
 |---|---|---|---|
 | GET | `/api/events` | `events::events` | SSE: snapshot `state` imediato, `video` p/ telemetria, `ping` a cada 15 s; polling `/api/state` é fallback |
-| GET | `/api/app/status` | `appstatus::status` | só localhost; versão/uptime/semana/download/OBS/log (50 linhas) p/ `/app` |
+| GET | `/api/app/status` | `appstatus::status` | só localhost; versão/uptime/semana/download/OBS/log (50 linhas) p/ `/app`; `updateProgress {phase,percent,writtenBytes,totalBytes}` (percent null = indeterminado) p/ barra da janela nativa |
 | POST | `/api/pair/token` | `pairing::pair_token` | só localhost; `{role?}` view/operate, token único 5 min, devolve URL `/pair?token=…`; 409 se LAN desligada |
 | POST | `/api/pair/claim` | `pairing::pair_claim` | público no LAN; `{token,deviceName}`, papel vem do token; cookie `meetingpanel_session` HttpOnly SameSite=Lax (view 30 d, operate 12 h) |
 | GET | `/api/pair/devices` | `pairing::pair_devices` | só localhost; lista sem hashes |

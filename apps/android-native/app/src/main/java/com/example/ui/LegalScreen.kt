@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,7 +8,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
@@ -32,12 +32,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.shell.systemNavBottomPadding
 import com.example.core.Legal
 import com.example.ui.theme.LocalMeetingPanelColors
 
@@ -129,9 +131,24 @@ fun LegalGateScreen(firstRun: Boolean, onAccept: () -> Unit) {
     modifier =
       Modifier
         .fillMaxSize()
+        // Fundo do tema atrás das barras transparentes (antes esta
+        // tela não tinha fundo: aparecia o fundo de lançamento).
+        .background(
+          Brush.verticalGradient(
+            listOf(
+              ext.treasures.copy(alpha = if (ext.isDark) 0.08f else 0.04f),
+              MaterialTheme.colorScheme.background,
+              MaterialTheme.colorScheme.background,
+            )
+          )
+        )
         .statusBarsPadding()
-        .navigationBarsPadding()
-        .padding(horizontal = 20.dp, vertical = 16.dp)
+        .padding(
+          start = 20.dp,
+          end = 20.dp,
+          top = 16.dp,
+          bottom = systemNavBottomPadding(minGap = 16.dp),
+        )
         .testTag("legal_gate_screen"),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {

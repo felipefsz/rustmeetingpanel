@@ -1646,6 +1646,22 @@ let lastVideoTelemetryAt = 0;
 let videoPlayRetryTimer = null;
 let videoPlayRetries = 0;
 let videoGestureBound = false;
+let lastEndedReportAt = 0;
+// "ended" is terminal for this session: play() on an ended element
+// seeks back to 0 and replays the whole video (the revive/render
+// paths below treated ended+paused as "stuck paused"). If the
+// single ended report was lost or rejected (owner election flap,
+// stale commandRevision), re-report it throttled until the server
+// closes the session — never restart locally. An explicit operator
+// seek still applies first in applyVideoCommand and clears ended.
+function reportEndedAgain() {
+    const video = currentState?.overlay?.video;
+    if (!video?.playing || !overlayVideoElement?.ended
+        || video.sessionId !== activeVideoSession) return;
+    if (Date.now() - lastEndedReportAt < 2000) return;
+    lastEndedReportAt = Date.now();
+    void sendVideoTelemetry("ended");
+}
 
 function bindOverlayVideoEvents() {
     const element = overlayVideoElement;
@@ -1653,7 +1669,11 @@ function bindOverlayVideoEvents() {
         && element.dataset.session === activeVideoSession
         && currentState?.overlay?.video?.sessionId === activeVideoSession
         && currentState?.overlay?.video?.mediaType !== "image";
-    element.addEventListener("ended", () => { if (isCurrent()) void sendVideoTelemetry("ended"); });
+    element.addEventListener("ended", () => {
+        if (!isCurrent()) return;
+        lastEndedReportAt = Date.now();
+        void sendVideoTelemetry("ended");
+    });
     // NET-01 transitions report at once; the heartbeat below only
     // covers steady playing, and a paused video sends nothing.
     for (const eventName of ["pause", "seeked", "waiting", "stalled"]) {
@@ -1730,7 +1750,8 @@ function mountOverlayPlayer(engine, sessionId) {
         // attempts so showing the scene resumes without a click.
         // Followers held for the owner never revive themselves.
         const video = currentState?.overlay?.video;
-        if (overlayVideoElement?.paused && video?.playing
+        if (overlayVideoElement?.ended) reportEndedAgain();
+        if (overlayVideoElement?.paused && !overlayVideoElement.ended && video?.playing
             && video.sessionId === activeVideoSession
             && !overlayHeldForOwner(video) && videoPlayRetries >= 12) {
             videoPlayRetries = 0;
@@ -1753,6 +1774,7 @@ function overlayHeldForOwner(video) {
 }
 function requestVideoPlayback(video) {
     if (!video?.playing || !overlayVideoElement || video.sessionId !== activeVideoSession) return;
+    if (overlayVideoElement.ended) { reportEndedAgain(); return; }
     if (overlayHeldForOwner(video)) return;
     const element = overlayVideoElement;
     const isCurrent = () => element === overlayVideoElement && video.sessionId === activeVideoSession
@@ -1760,12 +1782,13 @@ function requestVideoPlayback(video) {
     window.clearTimeout(videoPlayRetryTimer);
     const attempt = () => {
         if (!isCurrent() || !element.paused || element.dataset.playPending === "true") return;
+        if (element.ended) { reportEndedAgain(); return; }
         element.dataset.playPending = "true";
         const playback = element.play();
         if (playback?.then) playback.then(() => {
             if (!isCurrent()) return;
             element.dataset.autoplay = "allowed";
-            if (element.paused && ++videoPlayRetries < 12) {
+            if (element.paused && !element.ended && ++videoPlayRetries < 12) {
                 videoPlayRetryTimer = window.setTimeout(attempt, 350);
             }
         }).catch(error => {
@@ -1948,7 +1971,8 @@ function applyVideoCommand(video, force = false) {
         // becomes a muted follower and must land on the anchor the
         // server is advancing, like an incoming owner — otherwise
         // it plays its old local position behind the app.
-        if (seekChanged || force || joining || (ownerChanged && (ownsAudio || ownerId === "server"))) {
+        if ((seekChanged || force || joining || (ownerChanged && (ownsAudio || ownerId === "server")))
+            && !(overlayVideoElement.ended && !seekChanged)) {
             if (overlayVideoElement.readyState >= 1) {
                 // Explicit seek: seekPosition was true at
                 // telemetryAt (server stamped the seek instant).
@@ -1982,7 +2006,7 @@ function applyVideoCommand(video, force = false) {
             // currentTime, which the seek command also updated.
         }
     }
-    overlayVideoElement.autoplay = Boolean(video.playing);
+    overlayVideoElement.autoplay = Boolean(video.playing && !overlayVideoElement.ended);
     if (overlayHeldForOwner(video)) {
         window.clearTimeout(videoPlayRetryTimer);
         if (!overlayVideoElement.paused) overlayVideoElement.pause();
@@ -1990,7 +2014,7 @@ function applyVideoCommand(video, force = false) {
         // confirmation resume needs no seek (smooth, no restart).
         const target = Math.min(Number(video.currentTime) || 0,
             overlayVideoElement.duration || Infinity);
-        if (overlayVideoElement.readyState >= 1 && !overlayVideoElement.seeking
+        if (!overlayVideoElement.ended && overlayVideoElement.readyState >= 1 && !overlayVideoElement.seeking
             && Math.abs((overlayVideoElement.currentTime || 0) - target) > 0.25) {
             overlayVideoElement.currentTime = target;
         }
@@ -2123,6 +2147,7 @@ function renderVideoState(video, visible) {
         appliedAudioOwner = "";
         initialSeekApplied = false;
         videoPlayRetries = 0;
+        lastEndedReportAt = 0;
         // The overlay must reveal the decoded video, not its poster thumbnail.
         // Posters remain available to the panel preview and media overview.
         overlayVideoElement.removeAttribute("poster");
@@ -2224,6 +2249,7 @@ function stopVideo() {
     appliedAudioOwner = "";
     appliedSeekRevision = -1;
     initialSeekApplied = false;
+    lastEndedReportAt = 0;
     clearOverlayVideoElement();
 }
 

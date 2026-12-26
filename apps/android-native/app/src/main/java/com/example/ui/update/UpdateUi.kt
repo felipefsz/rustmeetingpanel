@@ -1,5 +1,6 @@
 package com.example.ui.update
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -66,6 +66,7 @@ import com.example.core.UpdateChannel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.ui.remote.findReportActivity
 import com.example.ui.shell.consumeTouches
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.sheetCap
@@ -143,10 +144,24 @@ private fun InstallingStatus(
   }
 }
 
+/**
+ * Activity real p/ startActivity: com idioma forçado o LocalContext
+ * é createConfigurationContext() (não-Activity) e startActivity sem
+ * FLAG_ACTIVITY_NEW_TASK falha calado no runCatching — mesma
+ * correção do relatório (findReportActivity).
+ */
+@Composable
+private fun rememberHostActivity(): Activity? {
+  val context = LocalContext.current
+  return (androidx.activity.compose.LocalActivityResultRegistryOwner.current
+    as? Activity) ?: context.findReportActivity()
+}
+
 /** Abre "instalar apps desconhecidos" deste app nas configurações do Android. */
 @Composable
 private fun InstallPermissionButton(modifier: Modifier = Modifier) {
   val context = LocalContext.current
+  val activity = rememberHostActivity()
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(
       text = stringResource(R.string.update_install_permission_hint),
@@ -157,12 +172,12 @@ private fun InstallPermissionButton(modifier: Modifier = Modifier) {
       onClick = {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
           runCatching {
-            context.startActivity(
-              Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}"),
-              )
+            val intent = Intent(
+              Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+              Uri.parse("package:${context.packageName}"),
             )
+            if (activity == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            (activity ?: context).startActivity(intent)
           }
         }
       },
@@ -198,7 +213,7 @@ fun UpdateBanner(
       modifier.fillMaxWidth().consumeTouches()
         .semantics { liveRegion = LiveRegionMode.Polite }
         .testTag("update_banner"),
-    shape = MaterialTheme.shapes.medium,
+    shape = RoundedCornerShape(20.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, ext.hairline),
     shadowElevation = 6.dp,
@@ -321,7 +336,6 @@ fun UpdateSheet(
           text = stringResource(R.string.update_alpha_test_signed),
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.error,
-          modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
       }
       if (offer.releaseNotes.isNotBlank()) {
@@ -375,11 +389,12 @@ fun UpdateSheet(
             color = ext.tealAccent,
             trackColor = ext.hairline,
           )
+          // % sem liveRegion (anunciaria cada tick); o estado
+          // instalando/erro é o único anúncio da folha.
           Text(
             text = stringResource(R.string.update_downloading_percent, percent),
             style = MaterialTheme.typography.bodyMedium,
             color = ext.muted,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
           )
         } else {
           // Até o 1º chunk: conectando/esperando redirect, indeterminado.
@@ -388,7 +403,6 @@ fun UpdateSheet(
             text = stringResource(R.string.update_connecting),
             style = MaterialTheme.typography.bodyMedium,
             color = ext.muted,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
           )
         }
       }
@@ -437,15 +451,16 @@ fun UpdateSheet(
         Text(stringResource(R.string.update_banner_later))
       }
       val context = LocalContext.current
+      val activity = rememberHostActivity()
       TextButton(
         onClick = {
           runCatching {
-            context.startActivity(
-              Intent(
-                Intent.ACTION_VIEW,
-                Uri.parse("https://github.com/felipefsz/rustmeetingpanel/releases"),
-              )
+            val intent = Intent(
+              Intent.ACTION_VIEW,
+              Uri.parse("https://github.com/felipefsz/rustmeetingpanel/releases"),
             )
+            if (activity == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            (activity ?: context).startActivity(intent)
           }
         },
         modifier = Modifier
@@ -551,7 +566,8 @@ fun UpdateSection(
     // Instalando, o InstallingStatus abaixo já diz o mesmo (com a
     // confirmação do Android): dois textos live iguais empilhados, não.
     // Ao parar pelo teto anti-travado, esta linha volta como resto.
-    if (!state.installing) {
+    if (!state.installing && state.errorMessageRes == null) {
+      // Único liveRegion da seção: com erro, quem anuncia é o erro.
       state.statusMessageRes?.let { statusRes ->
         Text(
           text = stringResource(statusRes),

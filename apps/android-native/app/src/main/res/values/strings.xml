@@ -498,6 +498,7 @@
     <string name="week_view_only">Somente leitura neste aparelho — escolher semana pede o papel de operação.</string>
     <string name="week_load">Carregar semana</string>
     <string name="week_refresh_current">Atualizar semana atual</string>
+    <string name="refresh_in_progress">Atualizando semana e baixando mídias…</string>
     <string name="week_use_date">Usar esta data</string>
     <string name="week_live_title">Reunião em andamento</string>
     <string name="week_no_local_meeting">Sem reunião local nesta semana</string>

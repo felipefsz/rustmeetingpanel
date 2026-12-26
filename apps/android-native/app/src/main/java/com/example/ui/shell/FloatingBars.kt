@@ -13,10 +13,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -49,6 +52,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -115,6 +119,23 @@ internal fun glassBorder(onDark: Boolean = false): BorderStroke {
       brush = Brush.verticalGradient(listOf(top, base.copy(alpha = 0.9f))),
     )
   }
+}
+
+/**
+ * Respiro inferior da pílula/barra flutuante ACIMA da navegação do
+ * sistema (padrão Instagram): a nav do sistema fica transparente e
+ * o conteúdo rola atrás, mas a pílula do app nunca sobrepõe botões
+ * (3 botões) nem a área do gesto Home. Vale o maior inset entre
+ * navigationBars e mandatorySystemGestures + uma folga mínima —
+ * só navigationBarsPadding() deixava a pílula colada/sobre o gesto
+ * quando o inset de gesto vinha pequeno ou zerado.
+ */
+@Composable
+internal fun systemNavBottomPadding(minGap: Dp = 10.dp): Dp {
+  val density = LocalDensity.current
+  val navBottom = WindowInsets.navigationBars.getBottom(density)
+  val gestureBottom = WindowInsets.mandatorySystemGestures.getBottom(density)
+  return with(density) { maxOf(navBottom, gestureBottom).toDp() } + minGap
 }
 
 /**

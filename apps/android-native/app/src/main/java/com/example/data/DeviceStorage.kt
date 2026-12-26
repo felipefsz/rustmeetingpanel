@@ -253,8 +253,27 @@ class DeviceStorage(private val context: Context) : DevicePrefsRepository {
 
   override suspend fun setThemeChoice(choice: String) {
     if (choice !in setOf("system", "light", "dark")) return
+    mirrorThemeChoice(choice)
     context.meetingPanelDataStore.edit { prefs -> prefs[Keys.THEME_CHOICE] = choice }
   }
+
+  /**
+   * Espelho síncrono do tema p/ o 1º frame (barras do sistema no
+   * onCreate, antes do DataStore emitir): SharedPreferences lê na
+   * hora, sem bloquear a main thread esperando o Flow. O DataStore
+   * segue sendo a fonte; isto é só cache de leitura inicial.
+   */
+  fun mirrorThemeChoice(choice: String) {
+    if (choice !in setOf("system", "light", "dark")) return
+    context.getSharedPreferences(UI_MIRROR_PREFS, Context.MODE_PRIVATE)
+      .edit().putString("theme_choice", choice).apply()
+  }
+
+  /** Tema persistido lido já no onCreate; "" = nunca escolhido. */
+  fun themeChoiceSync(): String =
+    context.getSharedPreferences(UI_MIRROR_PREFS, Context.MODE_PRIVATE)
+      .getString("theme_choice", "")
+      ?.takeIf { it in setOf("system", "light", "dark") } ?: ""
 
   override val languageChoice: Flow<String> =
     context.meetingPanelDataStore.data.map { prefs ->
@@ -267,6 +286,7 @@ class DeviceStorage(private val context: Context) : DevicePrefsRepository {
   }
 
   companion object {
+    private const val UI_MIRROR_PREFS = "meetingpanel_ui_mirror"
     const val MAX_SAVED_PCS = 5
     const val MAX_ALIAS_LENGTH = 40
     const val MAX_MEETING_LENGTH = 80

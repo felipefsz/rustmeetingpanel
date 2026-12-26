@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -102,6 +101,7 @@ import com.example.network.TargetResolver
 import com.example.ui.shell.glassAlpha
 import com.example.ui.shell.glassBorder
 import com.example.ui.shell.glassSurfaceColor
+import com.example.ui.shell.systemNavBottomPadding
 import com.example.ui.str
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.PanelRadius
@@ -433,7 +433,10 @@ internal fun rememberSyncedMutedPlayer(
       val observer =
         androidx.lifecycle.LifecycleEventObserver { _, event ->
           if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) player.pause()
-          if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+          if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME &&
+            player.playbackState != androidx.media3.common.Player.STATE_ENDED
+          ) {
+            // ENDED terminal: playWhenReady aqui reiniciaria do 0.
             player.playWhenReady = playingNow
           }
         }
@@ -441,7 +444,9 @@ internal fun rememberSyncedMutedPlayer(
       onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(player, playingNow) {
-      player.playWhenReady = playingNow
+      if (player.playbackState != androidx.media3.common.Player.STATE_ENDED) {
+        player.playWhenReady = playingNow
+      }
       if (!playingNow) player.setPlaybackSpeed(1.0f)
     }
     // Sincronia fina, checagem 250 ms (bloco 20): deriva pequena
@@ -458,6 +463,11 @@ internal fun rememberSyncedMutedPlayer(
       var lastSeekAtMs = 0L
       var wasConfirmed = false
       var appliedSeekRevision = seekRevisionNow
+      // STATE_ENDED é terminal nesta sessão (igual overlay/painel):
+      // drift/âncora/pausa NÃO seekam p/ fora do fim (replay da
+      // cauda/inteiro); só seek explícito (seekRevision nova) sai.
+      var endedTerminal = false
+      var endedSession = ""
       while (true) {
         delay(250)
         // Sem servidor: pausa, não persegue âncora velha e arma o
@@ -484,7 +494,13 @@ internal fun rememberSyncedMutedPlayer(
           appliedSeekRevision = seekRevisionNow
           overThresholdChecks = 0
           lastSeekAtMs = android.os.SystemClock.elapsedRealtime()
-          if (kotlin.math.abs(player.currentPosition - targetMs) > 250L) {
+          // Seek explícito é a ÚNICA saída do fim: seeka mesmo
+          // dentro de 250 ms (senão o ENDED fica preso no fim).
+          if (endedTerminal ||
+            player.playbackState == androidx.media3.common.Player.STATE_ENDED ||
+            kotlin.math.abs(player.currentPosition - targetMs) > 250L
+          ) {
+            endedTerminal = false
             player.setPlaybackSpeed(1.0f)
             player.seekTo(targetMs)
           }
@@ -492,6 +508,27 @@ internal fun rememberSyncedMutedPlayer(
             player.playbackState == androidx.media3.common.Player.STATE_BUFFERING ||
             player.playbackState == androidx.media3.common.Player.STATE_IDLE
           ) continue
+        }
+        if (player.playbackState == androidx.media3.common.Player.STATE_ENDED &&
+          !endedTerminal
+        ) {
+          endedTerminal = true
+          endedSession = sessionNow
+        }
+        // Sessão nova (operador deu play de novo na mesma URL:
+        // seekRevision nasce 0 igual à anterior) também sai do fim;
+        // o seekPending da troca de sessão pousa na âncora.
+        if (endedTerminal && sessionNow != endedSession) {
+          endedTerminal = false
+        }
+        if (endedTerminal) {
+          // Terminal: segura no fim até seekRevision explícita ou
+          // o servidor fechar a sessão (player novo). Sem perseguir
+          // âncora, sem playWhenReady ressuscitando o replay.
+          overThresholdChecks = 0
+          wasConfirmed = false
+          player.setPlaybackSpeed(1.0f)
+          continue
         }
         // Buffering: a posição local congela por rede, não por
         // deriva — corrigir aqui virava seek em loop.
@@ -895,8 +932,12 @@ internal fun MiniPlayerBar(
         ) {
           Column(
             Modifier.widthIn(max = 720.dp).fillMaxWidth()
-              .navigationBarsPadding()
-              .padding(horizontal = 12.dp, vertical = 8.dp)
+              .padding(
+                start = 12.dp,
+                end = 12.dp,
+                top = 8.dp,
+                bottom = systemNavBottomPadding(minGap = 8.dp),
+              )
               .clip(RoundedCornerShape(28.dp))
               .background(fsBarColor)
               .padding(horizontal = 16.dp, vertical = 10.dp),

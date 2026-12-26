@@ -1,6 +1,10 @@
 package com.example
 
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color as AndroidColor
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -11,7 +15,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,7 +51,10 @@ import com.example.ui.QrScannerScreen
 import com.example.ui.RemoteNativeScreen
 import com.example.ui.remote.MediaPreviewCache
 import com.example.ui.remote.buildPreviewRemoteState
+import com.example.ui.shell.systemNavBottomPadding
 import com.example.ui.theme.MeetingPanelTheme
+import com.example.ui.theme.PaperDark
+import com.example.ui.theme.PaperLight
 import com.example.ui.update.UpdateBanner
 import com.example.ui.update.UpdateSheet
 import com.example.update.UpdateController
@@ -65,6 +72,57 @@ class MainActivity : FragmentActivity() {
   }
 
   private var pendingDeepLinkUri by mutableStateOf<String?>(null)
+
+  // Último tema aplicado às barras do sistema (reaplica no onResume:
+  // voltar de outro app/configuração pode restaurar scrim/ícones).
+  private var appliedDarkTheme: Boolean? = null
+  private var appliedQrOpen: Boolean? = null
+  // Leitor QR aberto (fundo câmera escuro): as barras ficam com
+  // ícones claros mesmo no tema claro, e NENHUMA reaplicação
+  // (tema/onResume/restauração do QR) sobrescreve isso.
+  private var qrScannerOpen: Boolean = false
+  private var mirroredThemeChoice: String? = null
+
+  /**
+   * Barras do sistema transparentes premium (Instagram/YouTube):
+   * conteúdo edge-to-edge atrás, SEM o scrim de contraste que o
+   * Android punha atrás da nav/status com cor transparente, e
+   * ícones escuros no tema claro / claros no escuro — seguindo o
+   * tema DO APP, não o do sistema. Fundo da janela acompanha o
+   * papel do tema: atrás das barras nunca aparece o fundo de
+   * lançamento de outro modo.
+   */
+  private fun applyPremiumSystemBars(darkTheme: Boolean) {
+    appliedDarkTheme = darkTheme
+    appliedQrOpen = qrScannerOpen
+    val style =
+      when {
+        // QR: ícones claros sobre a câmera, qualquer tema.
+        qrScannerOpen || darkTheme -> SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        // API 24-26: sem windowLightNavigationBar (27+), os ícones
+        // da nav são sempre claros — nav transparente no tema claro
+        // os sumia. Scrim escuro translúcido atrás da nav resolve.
+        Build.VERSION.SDK_INT < 27 ->
+          SystemBarStyle.light(
+            AndroidColor.TRANSPARENT,
+            AndroidColor.argb(102, 0, 0, 0),
+          )
+        else -> SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+      }
+    enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+    if (Build.VERSION.SDK_INT >= 29) {
+      window.isStatusBarContrastEnforced = false
+      window.isNavigationBarContrastEnforced = false
+    }
+    if (Build.VERSION.SDK_INT >= 28) {
+      window.navigationBarDividerColor = AndroidColor.TRANSPARENT
+    }
+    window.setBackgroundDrawable(
+      ColorDrawable(
+        if (darkTheme || qrScannerOpen) PaperDark.toArgb() else PaperLight.toArgb()
+      )
+    )
+  }
 
   private val updateController: UpdateController by lazy {
     UpdateController(
@@ -84,7 +142,21 @@ class MainActivity : FragmentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     val splashScreen = installSplashScreen()
     super.onCreate(savedInstanceState)
-    enableEdgeToEdge()
+    // 1º frame já no tema PERSISTIDO do app (espelho síncrono;
+    // sistema só quando a escolha é "system"/nunca feita) — antes
+    // era o modo do sistema e as barras piscavam no modo errado
+    // até o DataStore emitir.
+    val persistedTheme = DeviceStorage(applicationContext).themeChoiceSync()
+    mirroredThemeChoice = persistedTheme.ifBlank { null }
+    applyPremiumSystemBars(
+      when (persistedTheme) {
+        "dark" -> true
+        "light" -> false
+        else ->
+          (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+      }
+    )
     preferHighRefreshRate()
     // Check discreto e espaçado (abertura + periódico com o app aberto +
     // retorno em onResume); nada baixa sem toque (ver UpdateController).
@@ -117,17 +189,20 @@ class MainActivity : FragmentActivity() {
       // Só quando o tema muda: SideEffect roda a cada recomposição do
       // root (tick de estado/SSE) e enableEdgeToEdge mexe no
       // WindowInsetsController toda vez — trabalho de janela por tick.
-      val appliedDarkTheme = remember { mutableStateOf<Boolean?>(null) }
+      val qrOpen = uiState.route is ShellRoute.QrScanner
       SideEffect {
-        if (appliedDarkTheme.value != darkTheme) {
-          appliedDarkTheme.value = darkTheme
-          val style =
-            if (darkTheme) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-            else SystemBarStyle.light(
-              android.graphics.Color.TRANSPARENT,
-              android.graphics.Color.TRANSPARENT,
-            )
-          enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        qrScannerOpen = qrOpen
+        // Backfill do espelho síncrono (instalações antigas) e
+        // qualquer troca de tema: próximo onCreate já nasce certo.
+        val choice = uiState.themeChoice
+        if (choice in setOf("system", "light", "dark") &&
+          mirroredThemeChoice != choice
+        ) {
+          mirroredThemeChoice = choice
+          DeviceStorage(applicationContext).mirrorThemeChoice(choice)
+        }
+        if (appliedDarkTheme != darkTheme || appliedQrOpen != qrOpen) {
+          applyPremiumSystemBars(darkTheme)
         }
       }
       ProvideAppLanguage(uiState.languageChoice ?: "system") {
@@ -288,9 +363,8 @@ class MainActivity : FragmentActivity() {
                     onDismiss = updateController::dismissOffer,
                     modifier =
                       Modifier.align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
                         .padding(horizontal = 14.dp)
-                        .padding(bottom = 12.dp)
+                        .padding(bottom = systemNavBottomPadding(minGap = 12.dp))
                         .widthIn(max = 560.dp),
                   )
                 }
@@ -302,6 +376,12 @@ class MainActivity : FragmentActivity() {
               QrScannerScreen(
                 onQrScanned = viewModel::onQrScanned,
                 onClose = viewModel::closeQrScanner,
+                onOpenChanged = { open ->
+                  qrScannerOpen = open
+                  // Restauração passa pelo tema ATUAL (nunca pelo
+                  // valor velho guardado ao abrir o leitor).
+                  appliedDarkTheme?.let { applyPremiumSystemBars(it) }
+                },
               )
             }
 
@@ -420,6 +500,7 @@ class MainActivity : FragmentActivity() {
 
   override fun onResume() {
     super.onResume()
+    appliedDarkTheme?.let { applyPremiumSystemBars(it) }
     // O sistema pode derrubar o hint de refresh ao voltar de
     // segundo plano/economia: reaplica a cada retorno.
     preferHighRefreshRate()

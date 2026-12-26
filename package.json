@@ -81,6 +81,7 @@
     "test:media-preview-cache": "node ./tests/media-preview-cache.cjs",
     "test:command-ack": "node ./tests/command-ack.cjs",
     "test:video-command": "node ./tests/video-command-telemetry.cjs",
+    "test:video-ended-replay": "node ./tests/video-ended-replay.cjs",
     "test:legal": "node ./tests/legal-onboarding.cjs"
   },
   "devDependencies": {

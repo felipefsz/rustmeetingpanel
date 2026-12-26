@@ -106,18 +106,23 @@ fn sample_region(
 /// Theme for `meeting.publication`: sampled from the cover file under
 /// `root` when readable, PS1 defaults otherwise. A non-empty editorial
 /// color (Watchtower study) overrides line/accent like Set-ActiveMeeting.
+/// `meta` is NOT sampled: it is the canonical overlay-meta gray
+/// (DESIGN.md #686868) in both meetings. Sampling the workbook's
+/// period-text region on a Watchtower cover lands on photo/masthead
+/// colors, which made the study book name ("A Sentinela", weekend)
+/// darker/colored than the congregation Bible study book (midweek
+/// part 8); the fixed gray keeps overlay, panel and app previews equal.
 pub fn publication_theme(root: &Path, cover_path: &str, editorial_color: &str) -> Value {
     let mut title = "#4f2b0f".to_string();
     let mut line = "#577375".to_string();
     let mut accent = "#577375".to_string();
-    let mut meta = "#686868".to_string();
+    let meta = "#686868".to_string();
     let relative = cover_path.trim_start_matches('/');
     if !relative.is_empty() {
         if let Ok(image) = image::open(root.join(relative)) {
             let rgb = image.to_rgb8();
             title = sample_region(&rgb, (0.05, 0.055, 0.80, 0.235), &title, false);
             line = sample_region(&rgb, (0.05, 0.235, 0.36, 0.258), &line, true);
-            meta = sample_region(&rgb, (0.05, 0.265, 0.46, 0.315), &meta, false);
             accent = sample_region(&rgb, (0.55, 0.91, 0.96, 0.985), &title.clone(), false);
         }
     }
@@ -173,11 +178,23 @@ mod tests {
                 image.put_pixel(x, y, image::Rgb([16, 96, 160])); // line region
             }
         }
+        // Old meta region painted dark/saturated (Watchtower photo):
+        // meta must stay the canonical gray, never the sampled color.
+        for y in 140..170 {
+            for x in 20..180 {
+                image.put_pixel(x, y, image::Rgb([40, 40, 120]));
+            }
+        }
         image.save(dir.join("cache/cover.png")).unwrap();
         let theme = publication_theme(&dir, "/cache/cover.png", "");
         // Quantized to bucket +4, uppercase hex like ConvertTo-HexColor.
         assert_eq!(theme["title"], "#A42424");
         assert_eq!(theme["line"], "#1464A4");
+        assert_eq!(theme["meta"], "#686868");
+        // Same gray with an editorial color (weekend Watchtower study):
+        // book name matches the midweek part-8 study book.
+        let theme = publication_theme(&dir, "/cache/cover.png", "#3d617f");
+        assert_eq!(theme["meta"], "#686868");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -37,7 +37,7 @@ use crate::native_client;
 use crate::supervisor::{Config, Identity, StartError, Status, Supervisor};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -861,6 +861,9 @@ mod ui {
             in-out property <string> theme-choice: "system";
             in-out property <string> lang: "pt";
             in-out property <string> font-choice: "normal";
+            // Reduzir movimento (SO/env, lido na abertura): barras
+            // indeterminadas param e a largura não anima.
+            in-out property <bool> reduce-motion: false;
             property <bool> dark: root.theme-choice == "dark"
                 || (root.theme-choice != "light" && Palette.color-scheme == ColorScheme.dark);
             property <float> fs: root.font-choice == "small" ? 0.92
@@ -961,6 +964,12 @@ mod ui {
 
             // Servidor.
             in-out property <string> update-msg: "";
+            // Progresso do apply: frac 0..1 real (bytes/total do
+            // servidor); -1 = indeterminado honesto (sem total ou
+            // fase sem bytes: verificar/instalar/consultar).
+            in-out property <bool> update-progress-visible: false;
+            in-out property <float> update-progress-frac: -1;
+            in-out property <string> update-progress-text: "";
             in-out property <bool> update-available: false;
             in-out property <string> update-channel: "stable";
             in-out property <string> autostart-msg: "";
@@ -1370,18 +1379,18 @@ mod ui {
                             property <float> phase: 0;
                             Timer {
                                 interval: 16ms;
-                                running: root.busy;
+                                running: root.busy && !root.reduce-motion;
                                 triggered => {
                                     parent.phase = parent.phase >= 1.4
                                         ? 0 : parent.phase + 0.02;
                                 }
                             }
                             Rectangle {
-                                x: parent.width * (parent.phase - 0.4);
+                                x: parent.width * ((root.reduce-motion ? 0.7 : parent.phase) - 0.4);
                                 width: parent.width * 0.4;
                                 height: 3px;
                                 border-radius: 2px;
-                                background: #2a6b77;
+                                background: root.dark ? #8fc1c4 : #2a6b77;
                             }
                         }
                     }
@@ -2075,6 +2084,48 @@ mod ui {
                                     text: root.update-msg;
                                     dark: root.dark;
                                     fs: root.fs;
+                                }
+                                if root.update-progress-visible: VerticalLayout {
+                                    spacing: 4px;
+                                    Rectangle {
+                                        height: 6px; border-radius: 3px;
+                                        clip: true;
+                                        background: root.dark ? #263e40 : #e7f0f1;
+                                        accessible-role: progress-indicator;
+                                        accessible-label: root.update-progress-text != "" ? root.update-progress-text : root.update-msg;
+                                        accessible-value: root.update-progress-frac >= 0 ? root.update-progress-frac : "";
+                                        accessible-value-minimum: 0.0;
+                                        accessible-value-maximum: 1.0;
+                                        if root.update-progress-frac >= 0: Rectangle {
+                                            x: 0px;
+                                            width: parent.width * min(1, max(0, root.update-progress-frac));
+                                            height: 6px; border-radius: 3px;
+                                            background: root.dark ? #8fc1c4 : #2a6b77;
+                                            animate width { duration: root.reduce-motion ? 0ms : 240ms; easing: ease-out; }
+                                        }
+                                        if root.update-progress-frac < 0: Rectangle {
+                                            // Indeterminado de verdade, mesmo
+                                            // padrão da barra de status.
+                                            property <float> phase: 0;
+                                            Timer {
+                                                interval: 16ms;
+                                                running: root.update-progress-visible && root.update-progress-frac < 0 && !root.reduce-motion;
+                                                triggered => {
+                                                    parent.phase = parent.phase >= 1.4
+                                                        ? 0 : parent.phase + 0.02;
+                                                }
+                                            }
+                                            x: parent.width * ((root.reduce-motion ? 0.7 : self.phase) - 0.4);
+                                            width: parent.width * 0.4;
+                                            height: 6px; border-radius: 3px;
+                                            background: root.dark ? #8fc1c4 : #2a6b77;
+                                        }
+                                    }
+                                    if root.update-progress-text != "": Msg {
+                                        text: root.update-progress-text;
+                                        dark: root.dark;
+                                        fs: root.fs;
+                                    }
                                 }
                                 KitButton {
                                     // Confirmação em 2 toques: reiniciar no meio
@@ -3436,7 +3487,80 @@ struct StatusVm {
     obs_scene_part: String,
     obs_scene_hidden: String,
     update_channel: String,
+    update_progress_visible: bool,
+    update_progress_frac: f32,
+    update_progress_text: String,
     log_lines: Vec<String>,
+}
+
+/// Barra de progresso da atualização a partir de `updateProgress` do
+/// /api/app/status: (visível, fração 0..1 ou -1 indeterminado, texto).
+/// Percentual só quando o servidor tem total real; fases sem bytes
+/// (consultar/verificar/instalar) são indeterminadas com texto da fase.
+fn update_progress_vm(progress: &Value, lang: &str) -> (bool, f32, String) {
+    let written = progress["writtenBytes"].as_u64().unwrap_or(0);
+    let total = progress["totalBytes"].as_u64().unwrap_or(0);
+    match text_of(progress, "phase").as_str() {
+        "checking" => (
+            true,
+            -1.0,
+            tr(lang, "Consultando o GitHub…", "Checking GitHub…").into(),
+        ),
+        "downloading" => match progress["percent"].as_u64() {
+            Some(percent) => (
+                true,
+                (percent.min(100) as f32) / 100.0,
+                if lang == "en" {
+                    format!(
+                        "Downloading the update… {percent}% ({} of {})",
+                        fmt_bytes(written),
+                        fmt_bytes(total)
+                    )
+                } else {
+                    format!(
+                        "Baixando a atualização… {percent}% ({} de {})",
+                        fmt_bytes(written),
+                        fmt_bytes(total)
+                    )
+                },
+            ),
+            None => (
+                true,
+                -1.0,
+                if written > 0 {
+                    if lang == "en" {
+                        format!("Downloading the update… {}", fmt_bytes(written))
+                    } else {
+                        format!("Baixando a atualização… {}", fmt_bytes(written))
+                    }
+                } else {
+                    tr(lang, "Baixando a atualização…", "Downloading the update…").into()
+                },
+            ),
+        },
+        "verifying" => (
+            true,
+            -1.0,
+            tr(
+                lang,
+                "Conferindo o download (SHA-256)…",
+                "Verifying the download (SHA-256)…",
+            )
+            .into(),
+        ),
+        "installing" => (
+            true,
+            -1.0,
+            tr(
+                lang,
+                "Instalando… o servidor reinicia sozinho.",
+                "Installing… the server restarts on its own.",
+            )
+            .into(),
+        ),
+        // idle/done/failed/ausente: a mensagem do card já conta o fim.
+        _ => (false, -1.0, String::new()),
+    }
 }
 
 /// Canal válido do status: dev/alpha ficam, qualquer outro valor
@@ -3824,6 +3948,10 @@ fn parse_status(d: &Value, lang: &str, port: u16) -> StatusVm {
     vm.obs_scene_part = text_of(oc, "scenePart");
     vm.obs_scene_hidden = text_of(oc, "sceneHidden");
     vm.update_channel = valid_channel(&text_of(d, "updateChannel")).to_string();
+    let (visible, frac, text) = update_progress_vm(&d["updateProgress"], lang);
+    vm.update_progress_visible = visible;
+    vm.update_progress_frac = frac;
+    vm.update_progress_text = text;
     vm.log_lines = d["logLines"]
         .as_array()
         .map(|lines| {
@@ -4691,6 +4819,72 @@ impl Worker {
         });
     }
 
+    /// Barra de progresso da atualização (frac -1 = indeterminado).
+    fn set_update_progress(&self, generation: u64, visible: bool, frac: f32, text: String) {
+        self.message(generation, move |app| {
+            app.set_update_progress_visible(visible);
+            app.set_update_progress_frac(frac);
+            app.set_update_progress_text(SharedString::from(text));
+        });
+    }
+
+    /// Durante o apply o worker fica bloqueado no POST (até 600 s) e
+    /// os polls enfileirados não rodam: uma thread curta lê
+    /// `updateProgress` do /api/app/status a cada 500 ms e alimenta a
+    /// barra com o progresso real. A identidade já foi provada pelo
+    /// guard_running antes do POST; aqui é só leitura em 127.0.0.1.
+    /// Para quando `stop` liga (apply retornou) ou a geração muda.
+    fn spawn_update_progress_poller(&self, generation: u64, lang: &str) -> Arc<AtomicBool> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_thread = stop.clone();
+        let shared = self.shared.clone();
+        let weak = self.weak.clone();
+        let port = self.port;
+        let lang = lang.to_string();
+        std::thread::spawn(move || {
+            while !stop_thread.load(Ordering::SeqCst)
+                && shared.generation.load(Ordering::SeqCst) == generation
+            {
+                if let Ok(response) = native_client::request(
+                    port,
+                    "GET",
+                    "/api/app/status",
+                    None,
+                    Duration::from_secs(5),
+                ) {
+                    if response.ok() {
+                        let (visible, frac, text) =
+                            update_progress_vm(&response.json["updateProgress"], &lang);
+                        if visible {
+                            let shared = shared.clone();
+                            let stop = stop_thread.clone();
+                            let _ = weak.upgrade_in_event_loop(move |app| {
+                                // Apply já voltou (stop): progresso
+                                // velho não ressuscita a barra.
+                                if stop.load(Ordering::SeqCst)
+                                    || shared.generation.load(Ordering::SeqCst) != generation
+                                {
+                                    return;
+                                }
+                                app.set_update_progress_visible(true);
+                                app.set_update_progress_frac(frac);
+                                app.set_update_progress_text(SharedString::from(text));
+                            });
+                        }
+                    }
+                }
+                // Dorme em fatias para parar logo após o apply voltar.
+                for _ in 0..5 {
+                    if stop_thread.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+        });
+        stop
+    }
+
     /// Identidade antes de operar: filho nosso vivo + prova do
     /// segredo no health (supervisor::identity). Servidor alheio,
     /// atualizado ou fora do ar nunca recebe ação/senha/token.
@@ -4878,6 +5072,18 @@ impl Worker {
             ));
             app.set_autostart_btn(SharedString::from(vm.autostart_btn));
             app.set_autostart_hint(SharedString::from(vm.autostart_hint));
+            // Progresso real do servidor manda; sem fase ativa, só
+            // esconde fora de uma ação de update local (consultar/
+            // trocar canal mostram indeterminado próprio).
+            if vm.update_progress_visible {
+                app.set_update_progress_visible(true);
+                app.set_update_progress_frac(vm.update_progress_frac);
+                app.set_update_progress_text(SharedString::from(vm.update_progress_text));
+            } else if app.get_action_busy() != "update" {
+                app.set_update_progress_visible(false);
+                app.set_update_progress_frac(-1.0);
+                app.set_update_progress_text(SharedString::from(""));
+            }
             if app.get_action_busy() != "update"
                 && app.get_update_channel().as_str() != vm.update_channel
             {
@@ -5188,6 +5394,8 @@ impl Worker {
             Action::CheckUpdate => {
                 self.set_action_busy("update");
                 let checking = tr(&lang, "Consultando o GitHub…", "Checking GitHub…").to_string();
+                // Carregamento sem total conhecido: indeterminado.
+                self.set_update_progress(generation, true, -1.0, checking.clone());
                 self.message(generation, move |app| {
                     app.set_update_msg(SharedString::from(checking))
                 });
@@ -5215,6 +5423,7 @@ impl Worker {
                         });
                     }
                 }
+                self.set_update_progress(generation, false, -1.0, String::new());
                 self.set_action_busy("");
             }
             Action::SetChannel(channel) => {
@@ -5224,6 +5433,12 @@ impl Worker {
                     return;
                 }
                 self.set_action_busy("update");
+                self.set_update_progress(
+                    generation,
+                    true,
+                    -1.0,
+                    tr(&lang, "Consultando o GitHub…", "Checking GitHub…").into(),
+                );
                 let result = self.guard_running(&lang).and_then(|()| {
                     self.api(
                         "POST",
@@ -5287,6 +5502,7 @@ impl Worker {
                         });
                     }
                 }
+                self.set_update_progress(generation, false, -1.0, String::new());
                 self.set_action_busy("");
                 self.poll_status(self.shared.generation.load(Ordering::SeqCst));
             }
@@ -5301,14 +5517,28 @@ impl Worker {
                 self.message(generation, move |app| {
                     app.set_update_msg(SharedString::from(applying))
                 });
+                // Barra já visível (indeterminada) e poller de
+                // progresso real enquanto o POST bloqueia o worker.
+                self.set_update_progress(
+                    generation,
+                    true,
+                    -1.0,
+                    tr(&lang, "Preparando a atualização…", "Preparing the update…").into(),
+                );
+                // Poller SÓ depois do guard_running provar a
+                // identidade: servidor alheio/fora do ar não recebe
+                // nem leitura de /api/app/status.
                 let result = self.guard_running(&lang).and_then(|()| {
-                    self.api(
+                    let progress_stop = self.spawn_update_progress_poller(generation, &lang);
+                    let result = self.api(
                         "POST",
                         "/api/update/apply",
                         None,
                         Duration::from_secs(600),
                         &lang,
-                    )
+                    );
+                    progress_stop.store(true, Ordering::SeqCst);
+                    result
                 });
                 match result {
                     Ok(data) => {
@@ -5327,9 +5557,15 @@ impl Worker {
                             clear_qr(app);
                             app.set_update_msg(SharedString::from(text));
                             app.set_update_available(false);
+                            // Download+instalação concluídos: barra
+                            // cheia até a janela relançar na nova versão.
+                            app.set_update_progress_visible(true);
+                            app.set_update_progress_frac(1.0);
+                            app.set_update_progress_text(SharedString::from(""));
                         });
                     }
                     Err(message) => {
+                        self.set_update_progress(generation, false, -1.0, String::new());
                         self.message(generation, move |app| {
                             app.set_update_msg(SharedString::from(message))
                         });
@@ -5821,6 +6057,28 @@ fn tray_icon(error: bool) -> slint::Image {
     slint::Image::from_rgba8(buffer)
 }
 
+/// Reduzir movimento: env explícita ou, no Linux/GNOME, o
+/// `enable-animations=false` do sistema (lido uma vez na abertura).
+/// Windows não tem leitura segura sem FFI/dependência nova: só env.
+fn reduce_motion() -> bool {
+    if matches!(
+        std::env::var("MEETINGPANEL_REDUCE_MOTION").as_deref(),
+        Ok("1" | "true" | "yes")
+    ) {
+        return true;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(output) = std::process::Command::new("gsettings")
+            .args(["get", "org.gnome.desktop.interface", "enable-animations"])
+            .output()
+        {
+            return String::from_utf8_lossy(&output.stdout).trim() == "false";
+        }
+    }
+    false
+}
+
 pub fn run(config: Config) -> i32 {
     let port = config.port;
     let autostart = config.autostart;
@@ -5874,6 +6132,7 @@ pub fn run(config: Config) -> i32 {
         app.set_font_choice(SharedString::from(prefs.font.as_str()));
     }
     app.set_lang(SharedString::from(initial_lang.as_str()));
+    app.set_reduce_motion(reduce_motion());
     if let Ok(tab) = std::env::var("MEETINGPANEL_NATIVE_TAB") {
         app.set_tab(match tab.trim() {
             "meeting" => 1,
@@ -6885,6 +7144,36 @@ mod tests {
         assert_eq!(texts("en").win_maximize, "Maximize");
         assert!(texts("en").win_close_tray.contains("tray"));
         assert!(!texts("pt").tray_close_body.is_empty());
+    }
+
+    #[test]
+    fn update_progress_vm_real_percent_or_indeterminate() {
+        let (visible, frac, text) = update_progress_vm(
+            &json!({"phase": "downloading", "percent": 42,
+                    "writtenBytes": 12 * 1048576u64, "totalBytes": 29 * 1048576u64}),
+            "pt",
+        );
+        assert!(visible);
+        assert!((frac - 0.42).abs() < 0.001);
+        assert_eq!(text, "Baixando a atualização… 42% (12 MB de 29 MB)");
+        // Sem total: indeterminado (-1), texto com bytes reais.
+        let (visible, frac, text) = update_progress_vm(
+            &json!({"phase": "downloading", "percent": null,
+                    "writtenBytes": 5 * 1048576u64, "totalBytes": 0}),
+            "en",
+        );
+        assert!(visible && frac == -1.0);
+        assert_eq!(text, "Downloading the update… 5 MB");
+        for phase in ["checking", "verifying", "installing"] {
+            let (visible, frac, text) = update_progress_vm(&json!({"phase": phase}), "pt");
+            assert!(visible && frac == -1.0 && !text.is_empty(), "{phase}");
+        }
+        for phase in ["idle", "done", "failed", ""] {
+            let (visible, _, _) = update_progress_vm(&json!({"phase": phase}), "pt");
+            assert!(!visible, "{phase}");
+        }
+        // Servidor antigo sem o campo: nada de barra.
+        assert!(!update_progress_vm(&Value::Null, "pt").0);
     }
 
     #[test]

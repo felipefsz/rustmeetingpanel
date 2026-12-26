@@ -467,6 +467,7 @@
     <string name="week_view_only">View only on this device — choosing a week needs the operate role.</string>
     <string name="week_load">Load week</string>
     <string name="week_refresh_current">Refresh current week</string>
+    <string name="refresh_in_progress">Updating week and downloading media…</string>
     <string name="week_use_date">Use this date</string>
     <string name="week_live_title">Meeting in progress</string>
     <string name="week_no_local_meeting">No local meeting this week</string>

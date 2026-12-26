@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- PaperDark: splash/fundo de lançamento no modo escuro do sistema. -->
+    <color name="launch_background">#171A1B</color>
+</resources>

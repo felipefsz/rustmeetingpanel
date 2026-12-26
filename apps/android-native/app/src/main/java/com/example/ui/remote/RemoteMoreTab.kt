@@ -330,7 +330,6 @@ internal fun MoreTab(
         MeetingReportSheet(
           s = s,
           host = host,
-          onNotice = onNotice,
           onDismiss = { showReport = false },
         )
       }

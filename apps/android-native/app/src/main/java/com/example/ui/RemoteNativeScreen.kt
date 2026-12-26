@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -58,6 +59,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -158,6 +160,7 @@ import com.example.ui.shell.FloatingRail
 import com.example.ui.shell.FloatingTabBar
 import com.example.ui.shell.FloatingTabItem
 import com.example.ui.shell.FloatingTopBar
+import com.example.ui.shell.systemNavBottomPadding
 import com.example.ui.theme.HairlineDark
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.OnOverlayLight
@@ -280,6 +283,11 @@ fun RemoteNativeScreen(
   // fica até toque no aviso ou aviso novo.
   var noticeSticky by remember { mutableStateOf(false) }
   var pendingPosts by remember { mutableIntStateOf(0) }
+  // /api/refresh em voo (trocar/atualizar semana baixa as mídias no
+  // PC e leva até 90 s): indicador global visível em qualquer aba,
+  // mesmo se a folha da semana fechar — antes só o botão da folha
+  // girava e o resto do app parecia parado/morto.
+  var refreshInFlight by remember { mutableIntStateOf(0) }
   var undoPrev by remember { mutableStateOf<OverlaySnapshot?>(null) }
   // Dono do undo: falha/descarte de toque velho não apaga undo novo.
   var undoSeq by remember { mutableLongStateOf(0L) }
@@ -463,6 +471,12 @@ fun RemoteNativeScreen(
       showNotice(context.str(R.string.notice_view_only_device))
       return
     }
+    // Um /api/refresh por vez (Home × folha da semana): o 2º toque
+    // não enfileira outra baixa de mídias no PC.
+    if (path == "/api/refresh" && refreshInFlight > 0) {
+      showNotice(context.str(R.string.refresh_in_progress))
+      return
+    }
     val nowMs = SystemClock.elapsedRealtime()
     val signature = PostCoalescing.signature(path, body)
     if (
@@ -507,6 +521,8 @@ fun RemoteNativeScreen(
         body
       }
     pendingPosts++
+    val isRefresh = path == "/api/refresh"
+    if (isRefresh) refreshInFlight++
     val queueEpoch = postQueueEpoch
     fun rollbackIfLatest() {
       val base = optimisticBaseState
@@ -611,6 +627,7 @@ fun RemoteNativeScreen(
             }
         }
       } finally {
+        if (isRefresh) refreshInFlight = (refreshInFlight - 1).coerceAtLeast(0)
         if (!awaitingSse) {
           pendingPosts = (pendingPosts - 1).coerceAtLeast(0)
         }
@@ -634,7 +651,15 @@ fun RemoteNativeScreen(
       state = state?.let { cur -> applyLocalPreviewAction(cur, path, body) }
       return Result.success(RemoteResponse(200, JSONObject()))
     }
+    if (path == "/api/refresh" && refreshInFlight > 0) {
+      return Result.failure(
+        RemoteApiException(409, "refreshBusy", context.str(R.string.refresh_in_progress))
+      )
+    }
     val queueEpoch = postQueueEpoch
+    val isRefresh = path == "/api/refresh"
+    if (isRefresh) refreshInFlight++
+    try {
     return mutexFor(path).withLock {
       if (queueEpoch != postQueueEpoch) {
         // Enfileirado antes da queda: não executa atrasado quando o
@@ -670,6 +695,9 @@ fun RemoteNativeScreen(
           }
           if (it is RemoteApiException && it.isUnauthorized) revalidateSession()
         }
+    }
+    } finally {
+      if (isRefresh) refreshInFlight = (refreshInFlight - 1).coerceAtLeast(0)
     }
   }
 
@@ -1379,6 +1407,60 @@ fun RemoteNativeScreen(
               }
             }
 
+            // Semana/mídias atualizando: pílula glass com spinner +
+            // barra indeterminada (o servidor não manda %; inventar
+            // número seria mentira). Entra/sai suave, sem bounce;
+            // reduzir movimento = só fade.
+            AnimatedVisibility(
+              refreshInFlight > 0,
+              enter = fadeIn(tween(STANDARD, easing = Ease)) +
+                if (reduceMotion) fadeIn(tween(QUICK, easing = Ease))
+                else slideInVertically(tween(STANDARD, easing = Ease)) { -it / 2 },
+              exit = fadeOut(tween(QUICK, easing = Ease)) +
+                if (reduceMotion) fadeOut(tween(QUICK, easing = Ease))
+                else slideOutVertically(tween(QUICK, easing = Ease)) { -it / 2 },
+            ) {
+              Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, ext.hairline),
+                shadowElevation = 6.dp,
+                modifier = Modifier.fillMaxWidth()
+                  .padding(horizontal = 12.dp, vertical = 4.dp)
+                  .semantics { liveRegion = LiveRegionMode.Polite }
+                  .testTag("refresh_in_progress_banner"),
+              ) {
+                Column {
+                  Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    CircularProgressIndicator(
+                      Modifier.size(18.dp),
+                      color = ext.tealAccent,
+                      strokeWidth = 2.dp,
+                    )
+                    Text(
+                      context.str(R.string.refresh_in_progress),
+                      style = MaterialTheme.typography.bodyMedium,
+                      fontWeight = FontWeight.SemiBold,
+                      maxLines = 2,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                  LinearProgressIndicator(
+                    Modifier.fillMaxWidth()
+                      .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                      .height(3.dp),
+                    color = ext.tealAccent,
+                    trackColor = ext.tealAccent.copy(alpha = 0.18f),
+                  )
+                }
+              }
+            }
+
             // Aviso de atualização do app: só fora da reunião (gate
             // fail-closed sem estado do PC); toque abre baixar/instalar.
             val meetingActiveForUpdate =
@@ -1488,6 +1570,7 @@ fun RemoteNativeScreen(
                           onOpenLowerSheet = openLower,
                           onOpenQrManager = openQrManager,
                           pendingPosts = pendingPosts,
+                          refreshBusy = refreshInFlight > 0,
                           isTablet = isTablet,
                           bottomPadding = barsInset,
                           topPadding = topInset,
@@ -1703,16 +1786,13 @@ fun RemoteNativeScreen(
                     top = 6.dp,
                     bottom = when {
                       noAirLifted -> noAirLiftedBottomPadding(partsActionBarHeight)
-                      useRail -> 12.dp
+                      // Rail (sem pílula de abas embaixo): acima da
+                      // nav transparente do sistema, inclusive em
+                      // tablet com detalhe — antes esse caso ficava
+                      // sem inset e sobrepunha botões/gesto.
+                      useRail -> systemNavBottomPadding(minGap = 12.dp)
                       else -> 2.dp
                     },
-                  )
-                  .then(
-                    if (useRail && detailPaneWidth == null) {
-                      Modifier.navigationBarsPadding()
-                    } else {
-                      Modifier
-                    }
                   )
                   .layout { measurable, constraints ->
                     val maxPx = noAirMaxWidthState.value.roundToPx()
@@ -1820,8 +1900,14 @@ fun RemoteNativeScreen(
                 onSelect = selectTabIndex,
                 reduceTransparency = reduceTransparency,
                 modifier = Modifier
-                  .padding(horizontal = 12.dp, vertical = 8.dp)
-                  .navigationBarsPadding()
+                  .padding(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = 8.dp,
+                    // Pílula acima da navegação transparente do
+                    // sistema (gesto/botões), sem sobrepor.
+                    bottom = systemNavBottomPadding(minGap = 10.dp),
+                  )
                   .widthIn(max = 560.dp)
                   .align(Alignment.CenterHorizontally),
               )
@@ -1839,6 +1925,8 @@ fun RemoteNativeScreen(
             previewState != null,
             stableOperatePost,
             stableNotice,
+            parentScope = scope,
+            refreshBusy = refreshInFlight > 0,
           ) { showWeekSheet = false }
         }
 
