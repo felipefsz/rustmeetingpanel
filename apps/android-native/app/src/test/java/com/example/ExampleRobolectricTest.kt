@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
+import com.example.core.Legal
 import com.example.data.DevicePrefsRepository
 import com.example.data.SavedPc
 import com.example.network.LanProber
@@ -47,12 +48,14 @@ class ExampleRobolectricTest {
     private val onboardingFlow = MutableStateFlow(initialOnboardingSeen)
     private val biometricFlow = MutableStateFlow(false)
     private val liveNotificationFlow = MutableStateFlow(false)
+    private val acceptedTermsFlow = MutableStateFlow(Legal.TERMS_VERSION)
 
     override val savedPcs: Flow<List<SavedPc>> = pcsFlow
     override val keepScreenOn: Flow<Boolean> = keepScreenFlow
     override val onboardingSeen: Flow<Boolean> = onboardingFlow
     override val biometricLockEnabled: Flow<Boolean> = biometricFlow
     override val liveNotificationEnabled: Flow<Boolean> = liveNotificationFlow
+    override val acceptedTermsVersion: Flow<String> = acceptedTermsFlow
 
     override suspend fun savePc(host: String, nowEpochMs: Long) {
       val prev = pcsFlow.value.firstOrNull { it.host == host }
@@ -93,6 +96,10 @@ class ExampleRobolectricTest {
 
     override suspend fun setLiveNotificationEnabled(enabled: Boolean) {
       liveNotificationFlow.value = enabled
+    }
+
+    override suspend fun setAcceptedTermsVersion(version: String) {
+      acceptedTermsFlow.value = version
     }
   }
 

@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.core.Legal
 import com.example.data.DevicePrefsRepository
 import com.example.data.SavedPc
 import com.example.network.CalendarInfo
@@ -36,18 +37,23 @@ class MainViewModelTest {
   private class FakePrefsRepository(
     initialPcs: List<SavedPc> = emptyList(),
     initialOnboardingSeen: Boolean = true,
+    // Padrão: usuário que já aceitou os termos atuais (bloco 34); o
+    // teste de primeira abertura passa "" p/ exercitar o gate.
+    initialAcceptedTermsVersion: String = Legal.TERMS_VERSION,
   ) : DevicePrefsRepository {
     private val pcsFlow = MutableStateFlow(initialPcs)
     private val keepScreenFlow = MutableStateFlow(false)
     private val onboardingFlow = MutableStateFlow(initialOnboardingSeen)
     private val biometricFlow = MutableStateFlow(false)
     private val liveNotificationFlow = MutableStateFlow(false)
+    private val acceptedTermsFlow = MutableStateFlow(initialAcceptedTermsVersion)
 
     override val savedPcs: Flow<List<SavedPc>> = pcsFlow
     override val keepScreenOn: Flow<Boolean> = keepScreenFlow
     override val onboardingSeen: Flow<Boolean> = onboardingFlow
     override val biometricLockEnabled: Flow<Boolean> = biometricFlow
     override val liveNotificationEnabled: Flow<Boolean> = liveNotificationFlow
+    override val acceptedTermsVersion: Flow<String> = acceptedTermsFlow
 
     override suspend fun savePc(host: String, nowEpochMs: Long) {
       val prev = pcsFlow.value.firstOrNull { it.host == host }
@@ -91,6 +97,10 @@ class MainViewModelTest {
 
     override suspend fun setLiveNotificationEnabled(enabled: Boolean) {
       liveNotificationFlow.value = enabled
+    }
+
+    override suspend fun setAcceptedTermsVersion(version: String) {
+      acceptedTermsFlow.value = version
     }
   }
 
@@ -174,11 +184,17 @@ class MainViewModelTest {
 
   @Test
   fun firstLaunchShowsOnboardingAndCompletingTransitionsToConnect() = runTest {
-    val prefs = FakePrefsRepository(initialOnboardingSeen = false)
+    val prefs =
+      FakePrefsRepository(initialOnboardingSeen = false, initialAcceptedTermsVersion = "")
     val vm = MainViewModel(prefs, FakeLanProber(), FakeSessionCookieStore())
     advanceUntilIdle()
 
+    // Bloco 34: termos primeiro; aceitando, cai no onboarding.
     assertTrue(vm.uiState.value.onboardingReady)
+    assertEquals(ShellRoute.LegalGate(firstRun = true), vm.uiState.value.route)
+
+    vm.acceptLegalTerms()
+    advanceUntilIdle()
     assertEquals(ShellRoute.Onboarding(reopenedFromHelp = false), vm.uiState.value.route)
 
     vm.completeOnboarding()

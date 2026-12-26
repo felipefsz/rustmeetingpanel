@@ -221,6 +221,7 @@ fun LegalSheet(onDismiss: () -> Unit) {
       modifier =
         Modifier
           .fillMaxWidth()
+          .sheetCap()
           .padding(horizontal = 20.dp)
           .padding(bottom = 24.dp)
           .testTag("legal_sheet"),
