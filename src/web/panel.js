@@ -1885,7 +1885,7 @@ function renderProgramQrControl(part = getSelectedPart()) {
     elements.programStudyToggle.checked = hasStudy && studyDetails.has(part?.id);
     elements.programStudyLabel.textContent = elements.programStudyToggle.checked ? uiText("optionalDataOnAir", "Dados opcionais serão exibidos") : uiText("showStudyDetails", "Mostrar dados opcionais do estudo");
     elements.programQrControl.hidden = !enabled;
-    elements.programQrToggle.checked = Boolean(resource && display.qr !== false && selected.has(part?.id));
+    elements.programQrToggle.checked = Boolean(resource && selected.has(part?.id));
     elements.programQrLabel.textContent = elements.programQrToggle.checked ? uiText("qrOnAir", "QR será exibido nesta parte") : uiText("qrHidden", "Mostrar QR nesta parte");
 }
 
@@ -5559,7 +5559,11 @@ function runShortcut(action) {
     if (action === "timelineReset") return sendOperationAction("timelineReset");
     if (action === "openPreflight") return openPreflightDialog();
     if (action === "toggleMultiview") return toggleMultiviewPanel();
-    if (action === "mediaPlayPause") return videoAction(videoState.playing ? "pause" : "resume");
+    // Imagem no ar não tem pausa nem posição: só vídeo.
+    if (action === "mediaPlayPause") {
+        if (videoState.mediaType === "image") return;
+        return videoAction(videoState.playing ? "pause" : "resume");
+    }
     if (action === "mediaRewind10") return seekRelative(-10);
     if (action === "mediaForward15") return seekRelative(15);
     if (action === "mediaStop") return videoAction("stop");
@@ -7238,7 +7242,7 @@ function openProgramDialog(part = null, source = document.activeElement) {
     elements.programShowDuration.value = String(display.duration !== false);
     elements.programShowDetail.value = String(display.detail !== false);
     elements.programShowImage.value = String(part ? display.image !== false : false);
-    elements.programShowQr.value = String(display.qr === true);
+    elements.programShowQr.value = String(display.qr === true || (state?.settings?.partQrIds || []).includes(part?.id));
     elements.programShowStudy.value = String(part ? display.study !== false : false);
     elements.programStudyBook.value = part?.study?.book || "";
     const studyChapter = part?.study?.chapter || "";
@@ -8605,6 +8609,124 @@ for (const [fieldId, buttonId] of [["congregationSearch", "congregationSearchBtn
         else event.target.dispatchEvent(new Event("change", { bubbles: true }));
     });
 }
+// Picking a congregation auto-fills its circuit (ex.: CE-015 A,
+// FL-62-S nos EUA) from the official donate details via the server,
+// and lists the possible assembly/convention options around it.
+// Everything stays manual-editable: the circuit field/group above and
+// the date fields below win over whatever was auto-filled, and a
+// failed lookup changes nothing.
+let circuitFetchToken = 0;
+function applyCircuitDraft(section, group) {
+    if (!settingsDraft || !section) return;
+    settingsDraft.settings.circuitSection = section;
+    settingsDraft.settings.circuitGroup = group || "";
+    document.getElementById("circuitSection").value = section;
+    document.querySelectorAll("[data-circuit-group]").forEach(button =>
+        button.setAttribute("aria-pressed", String(button.dataset.circuitGroup === (group || ""))));
+    markSettingsDraft();
+}
+function renderCircuitOptions(options) {
+    const box = document.getElementById("circuitOptions");
+    if (!box) return;
+    box.replaceChildren();
+    const addGroup = (titleKey, titleFallback, list, onPick, isPicked) => {
+        if (!list?.length) return;
+        const heading = document.createElement("p");
+        heading.className = "circuit-options-heading";
+        heading.textContent = uiText(titleKey, titleFallback);
+        box.append(heading);
+        list.forEach((option, index) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "congregation-result";
+            button.style.setProperty("--settings-row-index", String(index));
+            if (isPicked(option)) button.classList.add("is-selected");
+            const check = document.createElement("span");
+            check.className = "congregation-check";
+            check.setAttribute("aria-hidden", "true");
+            check.innerHTML = '<svg viewBox="0 0 16 16"><path d="m3 8.5 3.2 3L13 4.5"/></svg>';
+            const text = document.createElement("span");
+            const range = option.endDate && option.endDate !== option.date
+                ? `${dateLabel(option.date)} → ${dateLabel(option.endDate)}`
+                : dateLabel(option.date);
+            text.textContent = [option.label, range, option.venue].filter(Boolean).join(" · ");
+            button.append(check, text);
+            button.addEventListener("click", () => {
+                onPick(option);
+                box.querySelectorAll(".congregation-result").forEach(row =>
+                    row.classList.toggle("is-selected", row === button));
+            });
+            box.append(button);
+        });
+    };
+    addGroup("assemblyOptions", "Assembleia do circuito (toque para gravar a data no perfil)",
+        options?.assemblies,
+        option => {
+            if (option.section) applyCircuitDraft(option.section, option.group || "");
+            draftDateChange("assemblyDate", option.date);
+            if (settingsDraft) syncProfileDateFields(settingsDraft.settings);
+        },
+        option => settingsDraft?.settings?.assemblyDate === option.date);
+    addGroup("conventionOptions", "Congresso — opções possíveis (toque para gravar no perfil)",
+        options?.conventions,
+        option => {
+            draftDateChange("conventionDate", option.date);
+            if (settingsDraft) syncProfileDateFields(settingsDraft.settings);
+        },
+        option => settingsDraft?.settings?.conventionDate === option.date);
+    if (options?.conventions?.length) {
+        const note = document.createElement("p");
+        note.className = "circuit-options-note";
+        note.textContent = uiText("conventionOptionsNote",
+            "O site oficial não diz qual fim de semana é o da sua congregação; confira e toque no seu. Dá para alterar ou limpar depois.");
+        box.append(note);
+    }
+}
+async function fetchCircuitOptions(item) {
+    const status = document.getElementById("circuitAutoStatus");
+    if (!item?.guid) return;
+    const token = ++circuitFetchToken;
+    if (status) status.textContent = uiText("circuitFetching", "Buscando o circuito no site oficial…");
+    try {
+        const name = item.formattedName || item.name || "";
+        const result = await request(`/api/congregations?details=${encodeURIComponent(item.guid)}&name=${encodeURIComponent(name)}`);
+        // Stale answer (another congregation picked meanwhile): drop it.
+        if (token !== circuitFetchToken) return;
+        if (settingsDraft?.settings?.congregation?.guid !== item.guid) return;
+        if (settingsDraft && result.congregation) {
+            Object.assign(settingsDraft.settings.congregation, {
+                country: result.congregation.country || "",
+                latitude: result.congregation.latitude ?? null,
+                longitude: result.congregation.longitude ?? null,
+            });
+            markSettingsDraft();
+        }
+        if (result.circuit?.section) {
+            applyCircuitDraft(result.circuit.section, result.circuit.group || "");
+            if (status) status.textContent = uiTextFormat("circuitAutoFound",
+                "Circuito {circuit} — veio do site oficial ao escolher a congregação. Pode alterar manualmente acima.",
+                { circuit: result.circuit.name || result.circuit.section });
+        } else if (status) {
+            status.textContent = uiText("circuitAutoMissing",
+                "O site oficial não informou o circuito desta congregação. Escolha uma assembleia abaixo ou informe manualmente.");
+        }
+        renderCircuitOptions(result.options);
+    } catch (error) {
+        if (token !== circuitFetchToken) return;
+        if (status) status.textContent = error?.message
+            || uiText("hubOffline", "Sem conexão com o site oficial. Confira a internet e tente de novo.");
+    }
+}
+document.getElementById("circuitFetchBtn")?.addEventListener("click", () => {
+    const current = settingsDraft?.settings?.congregation || state?.settings?.congregation;
+    const status = document.getElementById("circuitAutoStatus");
+    if (!current?.guid) {
+        if (status) status.textContent = uiText("circuitPickFirst",
+            "Escolha primeiro a congregação na busca acima.");
+        return;
+    }
+    fetchCircuitOptions(current);
+});
 document.getElementById("congregationSearchBtn").addEventListener("click", async () => {
     const query = document.getElementById("congregationSearch").value.trim();
     const box = document.getElementById("congregationResults");
@@ -8653,6 +8775,7 @@ document.getElementById("congregationSearchBtn").addEventListener("click", async
                 document.getElementById("congregationCurrent").textContent = item.formattedName || item.name;
                 box.querySelectorAll(".congregation-result").forEach((row) =>
                     row.classList.toggle("is-selected", row === button));
+                fetchCircuitOptions(item);
                 const collapseMs = document.body.dataset.motion === "off" ? 0
                     : Math.round((window.PanelMotion?.policy?.quick || 0.15) * 1000) + 180;
                 if (!collapseMs) { box.replaceChildren(); return; }
@@ -9775,6 +9898,7 @@ function requestSeek(position) {
 // from videoState.currentTime: that sample is up to a heartbeat old,
 // so +15 netted ~+10 and rapid clicks recomputed the same target.
 function seekRelative(deltaSeconds) {
+    if (videoState.mediaType === "image") return Promise.resolve(null);
     const base = pendingSeekPosition() ?? videoDisplayPosition();
     return requestSeek(base + deltaSeconds);
 }

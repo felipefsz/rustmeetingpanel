@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.core.Legal
 import com.example.data.DevicePrefsRepository
 import com.example.data.SavedPc
 import com.example.network.CalendarInfo
@@ -29,6 +30,9 @@ import kotlinx.coroutines.launch
 
 sealed interface ShellRoute {
   data class Onboarding(val reopenedFromHelp: Boolean = false) : ShellRoute
+
+  /** Gate de termos (bloco 34): antes do onboarding/conexão. */
+  data class LegalGate(val firstRun: Boolean) : ShellRoute
 
   data object Connect : ShellRoute
 
@@ -136,6 +140,9 @@ class MainViewModel(
 
   private var prefilledOnce = false
   private var hasHandledDeepLink = false
+  // Link/QR que chegou durante o gate de termos: processa após o aceite.
+  private var pendingLegalDeepLink: String? = null
+  private var pendingLegalQrShortcut = false
   private var discoverJob: Job? = null
   private var testJob: Job? = null
   private var preflightJob: Job? = null
@@ -144,12 +151,16 @@ class MainViewModel(
     viewModelScope.launch {
       val seen = prefs.onboardingSeen.first()
       val bioEnabled = prefs.biometricLockEnabled.first()
+      val termsAccepted = prefs.acceptedTermsVersion.first()
       _uiState.update { state ->
         val nextRoute =
-          if (!seen && !hasHandledDeepLink && state.route == ShellRoute.Connect) {
-            ShellRoute.Onboarding(reopenedFromHelp = false)
-          } else {
-            state.route
+          when {
+            // Termos primeiro: 1ª vez ou versão nova após atualização.
+            Legal.needsAcceptance(termsAccepted) && state.route == ShellRoute.Connect ->
+              ShellRoute.LegalGate(firstRun = !seen)
+            !seen && !hasHandledDeepLink && state.route == ShellRoute.Connect ->
+              ShellRoute.Onboarding(reopenedFromHelp = false)
+            else -> state.route
           }
         state.copy(
           onboardingSeen = seen,
@@ -249,12 +260,40 @@ class MainViewModel(
     _uiState.update { it.copy(route = ShellRoute.PreviewSession, isDiscoveringLan = false) }
   }
 
+  fun acceptLegalTerms() {
+    viewModelScope.launch { prefs.setAcceptedTermsVersion(Legal.TERMS_VERSION) }
+    val deepLink = pendingLegalDeepLink
+    pendingLegalDeepLink = null
+    if (deepLink != null) {
+      handleDeepLink(deepLink)
+      return
+    }
+    if (pendingLegalQrShortcut) {
+      pendingLegalQrShortcut = false
+      handleOpenQrShortcut()
+      return
+    }
+    _uiState.update { state ->
+      val next =
+        if (!state.onboardingSeen && !hasHandledDeepLink) {
+          ShellRoute.Onboarding(reopenedFromHelp = false)
+        } else {
+          ShellRoute.Connect
+        }
+      state.copy(route = next)
+    }
+  }
+
   fun completeOnboarding() {
     viewModelScope.launch { prefs.setOnboardingSeen(true) }
     _uiState.update { it.copy(onboardingSeen = true, route = ShellRoute.Connect) }
   }
 
   fun handleOpenQrShortcut() {
+    if (_uiState.value.route is ShellRoute.LegalGate) {
+      pendingLegalQrShortcut = true
+      return
+    }
     hasHandledDeepLink = true
     discoverJob?.cancel()
     _uiState.update {
@@ -626,6 +665,10 @@ class MainViewModel(
   fun handleDeepLink(rawUri: String?) {
     val raw = rawUri?.trim().orEmpty()
     if (raw.isEmpty()) return
+    if (_uiState.value.route is ShellRoute.LegalGate) {
+      pendingLegalDeepLink = raw
+      return
+    }
     hasHandledDeepLink = true
     // Nunca persistir o token no campo visível; valida e tenta conectar direto, pulando onboarding.
     val resolved = TargetResolver.parseTarget(raw)

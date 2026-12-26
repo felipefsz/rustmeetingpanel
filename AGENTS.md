@@ -63,7 +63,7 @@ tarefa pedir.
 Raiz: `AGENTS.md` (este mapa/regras) · `CLAUDE.md` (entrada Claude, aponta
 pra cá) · `README.md` (operar/instalar, estado) · `CHANGELOG.md` (por
 versão) · `DESIGN.md` (sistema visual/paleta) · `PRODUCT.md` (produto) ·
-`SECURITY.md` (segurança/LAN) · `PRIVACY.md` (dados locais/rede, PT/EN) ·
+`SECURITY.md` (segurança/LAN) · `PRIVACY.md` (dados locais/rede, PT/EN) · `docs/TERMS.md` (termos de uso versionados, PT/EN) ·
 `THIRD-PARTY-NOTICES.md` (licenças).
 
 Docs: `docs/ROADMAP.md` (camadas/blocos por versão) ·

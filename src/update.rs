@@ -104,6 +104,7 @@ fn filter_part_ids(settings: &Value, state: &mut Value, key: &str) {
 fn default_settings() -> Value {
     json!({
         "sourceLanguage": "pt", "panelScale": "normal", "overlayScale": "normal",
+        "legalTermsVersion": "", "onboardingDone": false,
         "sectionOrder": ["presentation","program","timer","media","resource","speakers","settings"],
         "lowerThirdLayout": "split", "lowerThirdTwoLayout": "content", "speakerPositions": ["left","center","right","right"],
         "speakerSlotCount": 2, "lowerThirdLongName": "shrink", "panelTheme": "dark",
@@ -309,7 +310,7 @@ pub async fn settings_post(
                         "weekendOpeningSongs",
                         "mdnsEnabled", "obsEnabled", "obsHost", "obsPort", "keepAwakeEnabled",
                         "obsSceneCover", "obsScenePart", "obsSceneHidden",
-                        "sourceLanguage",
+                        "sourceLanguage", "legalTermsVersion", "onboardingDone",
                     ].iter()
                         .filter(|key| has(&state["settings"], key))
                         .map(|key| (*key, state["settings"][*key].clone()))
@@ -324,6 +325,19 @@ pub async fn settings_post(
                 _ => {}
             }
             return;
+        }
+        // Terms acceptance (bloco 34): version string only, e.g.
+        // "2026-12-25"; anything else is dropped, never stored raw.
+        if let Some(v) = settings["legalTermsVersion"].as_str() {
+            let v = v.trim();
+            if !v.is_empty() && v.len() <= 16
+                && v.bytes().all(|b| b.is_ascii_digit() || b == b'-' || b == b'.')
+            {
+                state["settings"]["legalTermsVersion"] = json!(v);
+            }
+        }
+        if has(&settings, "onboardingDone") {
+            state["settings"]["onboardingDone"] = json!(b(&settings["onboardingDone"]));
         }
         enum_field(&settings, state, "panelScale", &["xsmall", "small", "normal", "large", "xlarge"]);
         enum_field(&settings, state, "overlayScale", &["xsmall", "small", "normal", "large", "xlarge"]);
@@ -352,6 +366,16 @@ pub async fn settings_post(
         }
         if has(&settings, "congregation") {
             let cong = &settings["congregation"];
+            // Same shape as profiles::sanitize_congregation: country +
+            // coordinates from the official details.
+            let country = trunc(&s(&cong["country"]), 3).to_uppercase();
+            let country = if country.len() == 3
+                && country.bytes().all(|b| b.is_ascii_alphabetic())
+            {
+                country
+            } else {
+                String::new()
+            };
             state["settings"]["congregation"] = if cong.is_null() {
                 Value::Null
             } else {
@@ -359,6 +383,13 @@ pub async fn settings_post(
                     "guid": trunc(&s(&cong["guid"]), 64),
                     "id": cong["id"].as_i64().unwrap_or(0),
                     "name": trunc(&s(&cong["name"]), 120),
+                    "country": country,
+                    "latitude": cong["latitude"].as_f64()
+                        .filter(|v| v.is_finite() && v.abs() <= 90.0 && *v != 0.0)
+                        .map(|v| json!((v * 1e6).round() / 1e6)).unwrap_or(Value::Null),
+                    "longitude": cong["longitude"].as_f64()
+                        .filter(|v| v.is_finite() && v.abs() <= 180.0 && *v != 0.0)
+                        .map(|v| json!((v * 1e6).round() / 1e6)).unwrap_or(Value::Null),
                 })
             };
         }

@@ -1,0 +1,35 @@
+/* Onboarding/termos/licenças (bloco 34) — paleta do painel, sem cor nova. */
+.legal-modal { width: min(640px, calc(100vw - 28px)); }
+.legal-content { display: flex; flex-direction: column; gap: 14px; padding: 20px; }
+.legal-heading h2 { margin: 0; }
+.legal-step { margin: 4px 0 0; color: var(--ink-soft); font-size: 0.85em; }
+.legal-intro, .legal-current { margin: 0; }
+.legal-version { margin: 0; color: var(--ink-soft); font-size: 0.85em; }
+.legal-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.legal-tab {
+  border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px;
+  background: transparent; color: inherit; cursor: pointer; font: inherit;
+}
+.legal-tab.is-active { border-color: var(--month-line); color: var(--month-line); font-weight: 600; }
+.legal-tab:focus-visible { outline: 2px solid var(--month-line); outline-offset: 2px; }
+.legal-scroll {
+  max-height: min(46vh, 420px); overflow: auto; border: 1px solid var(--line);
+  border-radius: 12px; padding: 14px 16px;
+}
+.legal-text { margin: 0; white-space: pre-line; line-height: 1.55; }
+.legal-licenses { margin: 10px 0 0; padding: 0; list-style: none; }
+.legal-licenses li {
+  display: flex; justify-content: space-between; gap: 16px;
+  padding: 7px 0; border-top: 1px solid var(--line);
+}
+.legal-licenses li:first-child { border-top: 0; }
+.legal-licenses span { color: var(--ink-soft); text-align: right; }
+.legal-check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.legal-check input { width: 20px; height: 20px; margin-top: 1px; flex: none; }
+.legal-error { margin: 0; color: var(--life); }
+.legal-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.legal-actions .button[disabled] { opacity: 0.5; cursor: not-allowed; }
+@media (max-width: 560px) {
+  .legal-actions .button { flex: 1 1 auto; }
+  .legal-scroll { max-height: 40vh; }
+}

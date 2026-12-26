@@ -15,13 +15,16 @@
         exit: 0.30,
         dialogExit: 0.18,
         // Entrada e saída da lower third/título: mesma velocidade
-        // rápida, total 0.34s nas duas (card 0.24 + cauda 0.10).
-        lowerThirdEnter: 0.34,
-        lowerThirdExit: 0.34,
+        // rápida, um pouco mais suave, total 0.38s nas duas
+        // (card 0.28 + cauda 0.10).
+        lowerThirdEnter: 0.38,
+        lowerThirdExit: 0.38,
+        lowerThirdCard: 0.28,
         coverCrossfade: 0.76,
         // Lower-third build easing: smooth settle, monotonic — no
         // spring, no overshoot/bounce (Andrey). Same curve in CSS.
-        lowerBuildEasing: "cubic-bezier(0.33, 0.6, 0.3, 1)",
+        lowerBuildEasing: "cubic-bezier(0.25, 0.55, 0.25, 1)",
+        lowerExitEasing: "cubic-bezier(0.75, 0, 0.75, 0.45)",
         mobileScale: 0.8,
         reducedScale: 0.55,
         maxStagger: 16
@@ -416,11 +419,11 @@
         // Same synchronized build as the CSS speaker lower: rounded
         // bar middle-to-ends overlapping the left-to-right clip reveal.
         // Espelho exato da saída (total POLICY.lowerThirdEnter =
-        // lowerThirdExit): barra 0.15, card 0.24 a partir de 0.10,
-        // texto e régua dentro da revelação, tudo fechando em 0.34.
+        // lowerThirdExit): barra 0.15, card 0.28 a partir de 0.10,
+        // texto e régua dentro da revelação, tudo fechando em 0.38.
         const body = animate(target, {
             clipPath: [`inset(0 calc(100% - ${accentWidth}px) 0 0)`, "inset(0 0% 0 0)", "inset(-60px -60px -60px -60px)"]
-        }, { duration: POLICY.standard, delay: 0.1, times: [0, 0.88, 1], easing: POLICY.lowerBuildEasing });
+        }, { duration: POLICY.lowerThirdCard, delay: 0.1, times: [0, 0.88, 1], easing: POLICY.lowerBuildEasing });
         const bar = animate(accent, {
             opacity: [1, 1],
             transform: ["scaleY(0)", "scaleY(1)"]
@@ -428,13 +431,13 @@
         animate(copy, {
             opacity: [0, 1],
             transform: ["translateX(-10px)", "translateX(0)"]
-        }, { duration: POLICY.quick, delay: 0.1 });
+        }, { duration: POLICY.quick, delay: 0.1, easing: POLICY.lowerBuildEasing });
         if (rule) {
             rule.style.transformOrigin = "0 50%";
             animate(rule, {
                 opacity: [1, 1],
                 transform: ["scaleX(0)", "scaleX(1)"]
-            }, { duration: POLICY.quick, delay: 0.19 });
+            }, { duration: POLICY.quick, delay: 0.23, easing: POLICY.lowerBuildEasing });
         }
         // No settle teardown: clearing the committed final frames
         // (clip-path/opacity/transform) forced a layer repaint in OBS
@@ -452,15 +455,15 @@
         const accentWidth = Math.max(1, Math.round(accent.getBoundingClientRect().width) || 12);
         animate(target, {
             clipPath: ["inset(-60px -60px -60px -60px)", "inset(0 0% 0 0)", `inset(0 calc(100% - ${accentWidth}px) 0 0)`]
-        }, { duration: POLICY.standard, easing: POLICY.exitEasing, times: [0, 0.12, 1] });
+        }, { duration: POLICY.lowerThirdCard, easing: POLICY.lowerExitEasing, times: [0, 0.12, 1] });
         animate(copy, {
             opacity: [1, 0],
             transform: ["translateX(0)", "translateX(-10px)"]
-        }, { duration: 0.2, easing: POLICY.exitEasing });
+        }, { duration: 0.24, easing: POLICY.lowerExitEasing });
         animate(accent, {
             opacity: [1, 1],
             transform: ["scaleY(1)", "scaleY(0)"]
-        }, { duration: POLICY.quick, delay: 0.19, easing: POLICY.exitEasing });
+        }, { duration: POLICY.quick, delay: 0.23, easing: POLICY.lowerExitEasing });
         return Math.round(scaledDuration(POLICY.lowerThirdExit) * 1000);
     }
 

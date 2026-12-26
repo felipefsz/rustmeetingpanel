@@ -31,6 +31,7 @@ pub struct SourceProfile {
     pub public_talk_label: String,
     pub public_talk_title: String,
     pub watchtower_study_label: String,
+    pub watchtower_study_title: String,
     pub watchtower_name: String,
     pub code: String,
     pub written_language: String,
@@ -85,6 +86,7 @@ impl SourceProfile {
             public_talk_label: "Discurso Público".into(),
             public_talk_title: "Discurso Público".into(),
             watchtower_study_label: "ESTUDO DE A SENTINELA".into(),
+            watchtower_study_title: "Estudo de A Sentinela".into(),
             watchtower_name: "A Sentinela".into(),
             code: "pt".into(),
             written_language: "T".into(),
@@ -176,8 +178,9 @@ impl SourceProfile {
             song_label: "Song".into(),
             objective_label: "OBJECTIVE".into(),
             public_talk_label: "Public Talk".into(),
-            public_talk_title: "Public talk".into(),
+            public_talk_title: "Public Talk".into(),
             watchtower_study_label: "WATCHTOWER STUDY".into(),
+            watchtower_study_title: "Watchtower Study".into(),
             watchtower_name: "The Watchtower".into(),
             code: "en".into(),
             written_language: "E".into(),
@@ -292,6 +295,7 @@ impl SourceProfile {
             (&mut profile.workbook_title, "workbookTitle"),
             (&mut profile.public_talk_label, "publicTalk"),
             (&mut profile.watchtower_study_label, "watchtowerStudy"),
+            (&mut profile.watchtower_study_title, "watchtowerStudyTitle"),
             (&mut profile.watchtower_name, "watchtowerName"),
             (&mut profile.song_label, "song"),
             (&mut profile.objective_label, "objective"),
@@ -426,6 +430,29 @@ impl SourceProfile {
         self.study_part_patterns
             .iter()
             .any(|p| matches_ci(p, title_without_number))
+    }
+
+    /// Default study part whose image + optional data show without the
+    /// operator opting in: Watchtower study (weekend) and congregation
+    /// Bible study (midweek). Identity comes from id/section/title,
+    /// never from merely carrying a `study` object — editing the public
+    /// talk creates an empty one and must not turn it into the study.
+    pub fn is_default_study_part(&self, meeting_type: &str, part: &Value) -> bool {
+        let text = |field: &str| part[field].as_str().unwrap_or("");
+        if meeting_type == "weekend" {
+            text("id").ends_with("-study")
+                || self
+                    .watchtower_study_patterns
+                    .iter()
+                    .any(|p| matches_ci(p, text("section")) || matches_ci(p, text("title")))
+        } else {
+            let title = text("title");
+            let unnumbered = title
+                .trim_start()
+                .trim_start_matches(|c: char| c.is_ascii_digit())
+                .trim_start_matches(['.', ' ', '\t']);
+            self.is_study_part(unnumbered)
+        }
     }
 
     fn song_number(&self, text: &str) -> i64 {
@@ -1417,9 +1444,10 @@ pub fn parse_weekend(
         .map(|(_, color)| *color)
         .unwrap_or("");
 
-    // Optional study data shows by default on the Watchtower study
-    // (operator can turn it off per part); talk detail shows whenever
-    // the operator filled one in.
+    // Image + optional study data show by default on the Watchtower
+    // study (operator can turn them off per part); QR is manual-only
+    // (display.qr false, seeded nowhere). Part titles are the numbered
+    // defaults; the article title stays in study.title/optional data.
     let display = json!({
         "title": true, "duration": true, "detail": true,
         "image": true, "study": true, "qr": false,
@@ -1429,13 +1457,13 @@ pub fn parse_weekend(
         {
             "id": format!("{prefix}-talk"), "number": 1,
             "section": profile.public_talk_label, "sectionKey": "neutral",
-            "title": profile.public_talk_title, "duration": "30 min",
+            "title": format!("1. {}", profile.public_talk_title), "duration": "30 min",
             "detail": "", "imagePath": "", "study": null, "display": display,
         },
         {
             "id": format!("{prefix}-study"), "number": 2,
             "section": profile.watchtower_study_label, "sectionKey": "neutral",
-            "title": title, "duration": "60 min", "detail": objective,
+            "title": format!("2. {}", profile.watchtower_study_title), "duration": "60 min", "detail": objective,
             "imagePath": "",
             "study": {
                 "book": profile.watchtower_name, "chapter": "", "subject": "",
@@ -1617,9 +1645,14 @@ mod tests {
         assert_eq!(program.len(), 2);
         assert_eq!(program[0]["id"], "weekend-2026-51-talk");
         assert_eq!(program[0]["duration"], "30 min");
-        assert_eq!(program[0]["title"], "Discurso Público");
+        assert_eq!(program[0]["title"], "1. Discurso Público");
         assert_eq!(program[0]["section"], "Discurso Público");
+        assert_eq!(program[1]["title"], "2. Estudo de A Sentinela");
+        assert_eq!(program[1]["study"]["title"], watchtower["title"]);
         assert_eq!(program[1]["display"]["study"], true);
+        assert_eq!(program[1]["display"]["image"], true);
+        assert_eq!(program[1]["display"]["qr"], false);
+        assert_eq!(program[0]["display"]["qr"], false);
         assert_eq!(title_case_label("DISCURSO PÚBLICO"), "Discurso Público");
         assert_eq!(program[1]["id"], "weekend-2026-51-study");
         assert_eq!(program[1]["duration"], "60 min");

@@ -119,6 +119,71 @@ fn hub_text(item: &Value, keys: &[&str]) -> String {
     String::new()
 }
 
+/// Circuit name as the official sites write it → (section, group).
+/// Brazil: "CE-015 A" → ("CE-015", "A"); a trailing space-separated A/B
+/// is the assembly group. USA: "FL-27", "FL-62-S" (Spanish), "FL-26-A-CR",
+/// "FL- 1" (space-padded number) — the suffix is language/section, part
+/// of the circuit itself, never the A/B group, so it stays in the
+/// section and the group is empty. Manual editing always wins over
+/// whatever this parses (the fields stay free text + A/B buttons).
+fn parse_circuit_name(name: &str) -> (String, String) {
+    let normalized = name
+        .trim()
+        .to_uppercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if let Some((section, group)) = normalized.rsplit_once(' ') {
+        if group == "A" || group == "B" {
+            return (section.replace(' ', ""), group.to_string());
+        }
+    }
+    (normalized.replace(' ', ""), String::new())
+}
+
+/// Does a hub `circuitSectionName` belong to the configured circuit?
+/// Exact after normalization ("CE-015 A" = CE-015+A, "FL- 1" = FL-1,
+/// "FL-62-S" = FL-62-S). Without a group, the A/B variants of the same
+/// section also match (ambiguity between them is resolved by
+/// confirmed_events), and a language suffix matches its base
+/// (manual "FL-62" finds "FL-62-S") — but never a longer number
+/// ("FL-1" must not match "FL-14").
+fn circuit_matches(section_name: &str, circuit: &str, group: &str) -> bool {
+    let (section, section_group) = parse_circuit_name(section_name);
+    let circuit = circuit.trim().to_uppercase().replace(' ', "");
+    if circuit.is_empty() || section.is_empty() {
+        return false;
+    }
+    if !group.is_empty() {
+        return section == circuit && section_group == group;
+    }
+    if section == circuit {
+        return true;
+    }
+    section.strip_prefix(&circuit).is_some_and(|rest| {
+        rest.starts_with('-') && !rest[1..].starts_with(|c: char| c.is_ascii_digit())
+    })
+}
+
+/// Country code hinted by a hub congregation name: USA names end in
+/// "(USA)" ("Miami Gardens - North Miami FL (USA)"), Brazilian names
+/// carry only the UF ("Central - Pacajus CE"). Other countries may
+/// carry their own "(XXX)"; absent a hint the caller tries BRA first.
+fn country_hint(name: &str) -> String {
+    let mut rest = name;
+    while let Some(open) = rest.rfind('(') {
+        let Some(close) = rest[open..].find(')') else {
+            break;
+        };
+        let inside = &rest[open + 1..open + close];
+        if inside.len() == 3 && inside.bytes().all(|b| b.is_ascii_alphabetic()) {
+            return inside.to_uppercase();
+        }
+        rest = &rest[..open];
+    }
+    String::new()
+}
+
 /// The hub search is by UF bounds with no circuit filter, so it returns
 /// every convention in the state (consecutive weekends, other circuits).
 /// Marking them all put a row of wrong "Congresso" dots on the calendar.
@@ -627,15 +692,20 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
     }
 
     // Assembly/convention for the configured circuit (hub meeting-search,
-    // bounds from the circuit UF prefix; cached with the calendar).
-    let circuit = {
+    // bounds from the circuit region prefix — BR UF or US state, decided
+    // by the congregation country; cached with the calendar).
+    let (circuit, congregation) = {
         let state = app.store.snapshot().await;
-        state["settings"]["circuitSection"]
-            .as_str()
-            .unwrap_or("")
-            .trim()
-            .to_uppercase()
+        (
+            state["settings"]["circuitSection"]
+                .as_str()
+                .unwrap_or("")
+                .trim()
+                .to_uppercase(),
+            state["settings"]["congregation"].clone(),
+        )
     };
+    let country = congregation["country"].as_str().unwrap_or("").to_string();
     info["events"] = if same_profile {
         cache
             .as_ref()
@@ -648,7 +718,7 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
     // a multibyte prefix would panic the handler on every calendar call.
     let mut events_failed = false;
     if let Some(uf) = circuit.get(..2) {
-        if let Some((ne_lat, ne_lon, sw_lat, sw_lon)) = uf_bounds(uf) {
+        if let Some((ne_lat, ne_lon, sw_lat, sw_lon)) = region_bounds(&country, uf) {
             events_failed = true;
             hub_status["assembly"] = json!("unavailable");
             hub_status["convention"] = json!("unavailable");
@@ -661,17 +731,11 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
                     for item in value["items"].as_array().into_iter().flatten() {
                         for assembly in item["assemblies"].as_array().into_iter().flatten() {
                             let section = assembly["circuitSectionName"].as_str().unwrap_or("");
-                            // Exact section when a group is set (CE-021A must
-                            // not match CE-021B); prefix only without group.
+                            // Exact section+group when a group is set
+                            // (CE-015 A ≠ CE-015 B); USA names carry the
+                            // language in the section (FL-62-S, FL- 1).
                             let group = manual["circuitGroup"].as_str().unwrap_or("");
-                            let full_circuit = circuit.len() == 6
-                                && circuit.as_bytes()[2] == b'-'
-                                && circuit[3..].chars().all(|c| c.is_ascii_digit());
-                            let matches = if group.is_empty() {
-                                full_circuit && section.starts_with(&circuit)
-                            } else {
-                                section.replace(' ', "") == format!("{circuit}{group}")
-                            };
+                            let matches = circuit_matches(section, &circuit, group);
                             if matches {
                                 events.push(hub_event("assembly", assembly, section.to_string()));
                             }
@@ -736,12 +800,14 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
         .filter(|c| c["profileKey"].as_str() == Some(profile_key.as_str()))
         .map(|c| c["meetingTimes"].clone())
         .unwrap_or(Value::Null);
-    let congregation = {
-        let state = app.store.snapshot().await;
-        state["settings"]["congregation"].clone()
-    };
     let guid = congregation["guid"].as_str().unwrap_or("").to_string();
     let uf = circuit.get(..2).unwrap_or("").to_string();
+    // Coordinates saved when the congregation was picked (donate
+    // details) turn the 16-tile state search into one small search.
+    let coords = congregation["latitude"]
+        .as_f64()
+        .zip(congregation["longitude"].as_f64())
+        .filter(|(lat, lon)| lat.abs() <= 90.0 && lon.abs() <= 180.0);
     // Manual meeting times win over the hub below, so tiling the UF
     // bounds (up to 16 searches) for a result that will be discarded is
     // pure amplification; removing the manual times changes the profile
@@ -752,17 +818,22 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
         && manual["meetingTimes"]["weekendDay"].is_i64();
     let mut times_failed = false;
     if !guid.is_empty() && !manual_times {
-        if let Some((ne_lat, ne_lon, sw_lat, sw_lon)) = uf_bounds(&uf) {
-            // Not found after tiling (hub down, or guid outside the UF
+        let bounds = coords
+            .map(|(lat, lon)| (lat + 0.7, lon + 0.7, lat - 0.7, lon - 0.7))
+            .or_else(|| region_bounds(&country, &uf));
+        if let Some((ne_lat, ne_lon, sw_lat, sw_lon)) = bounds {
+            // Not found after tiling (hub down, or guid outside the
             // bounds) is an incomplete round: negative-cache it instead
             // of re-tiling on every call.
             times_failed = true;
-            'tiles: for row in 0..4 {
-                for col in 0..4 {
-                    let tile_ne_lat = ne_lat - (ne_lat - sw_lat) * row as f64 / 4.0;
-                    let tile_sw_lat = ne_lat - (ne_lat - sw_lat) * (row + 1) as f64 / 4.0;
-                    let tile_sw_lon = sw_lon + (ne_lon - sw_lon) * col as f64 / 4.0;
-                    let tile_ne_lon = sw_lon + (ne_lon - sw_lon) * (col + 1) as f64 / 4.0;
+            let tiles = if coords.is_some() { 1 } else { 4 };
+            'tiles: for row in 0..tiles {
+                for col in 0..tiles {
+                    let n = tiles as f64;
+                    let tile_ne_lat = ne_lat - (ne_lat - sw_lat) * row as f64 / n;
+                    let tile_sw_lat = ne_lat - (ne_lat - sw_lat) * (row + 1) as f64 / n;
+                    let tile_sw_lon = sw_lon + (ne_lon - sw_lon) * col as f64 / n;
+                    let tile_ne_lon = sw_lon + (ne_lon - sw_lon) * (col + 1) as f64 / n;
                     let url = format!(
                         "https://hub.jw.org/meetings/api/meeting-search?eventTypes=congregation&northEastLatitude={tile_ne_lat}&northEastLongitude={tile_ne_lon}&southWestLatitude={tile_sw_lat}&southWestLongitude={tile_sw_lon}"
                     );
@@ -877,12 +948,265 @@ pub async fn calendar(State(app): State<Arc<AppState>>) -> Response {
     Json(json!({"ok": true, "calendar": serve_cached(&info, &today, &visit_week)})).into_response()
 }
 
+/// Possible assembly/convention options for a congregation, from one
+/// hub meeting-search payload around its meeting place. Assemblies of
+/// the congregation's own circuit (from the donate details) are
+/// certain; without a circuit name every nearby circuit is an option
+/// the user can pick (which then fills the circuit fields). The
+/// convention assignment itself is not published per congregation —
+/// several weekends at the same venue are normal (BR numbered
+/// "Fortaleza CE (T) 011", USA plain "West Palm Beach FL") — so
+/// conventions come back as options sorted by language match, then
+/// distance, then date; picking one saves it as the profile's
+/// convention date (manual, editable/clearable like any manual date).
+fn event_options(
+    items: &[Value],
+    circuit_name: &str,
+    language_guid: &str,
+    lat: f64,
+    lon: f64,
+    today: &str,
+) -> (Vec<Value>, Vec<Value>) {
+    let distance_km = |item: &Value| -> f64 {
+        let (Some(ilat), Some(ilon)) = (item["latitude"].as_f64(), item["longitude"].as_f64())
+        else {
+            return f64::MAX;
+        };
+        let dlat = (ilat - lat) * 111.0;
+        let dlon = (ilon - lon) * 111.0 * lat.to_radians().cos();
+        (dlat * dlat + dlon * dlon).sqrt()
+    };
+    let (circuit_section, circuit_group) = parse_circuit_name(circuit_name);
+    let mut assemblies: Vec<Value> = Vec::new();
+    let mut conventions: Vec<Value> = Vec::new();
+    for item in items {
+        let dist = distance_km(item);
+        for assembly in item["assemblies"].as_array().into_iter().flatten() {
+            let label = assembly["circuitSectionName"].as_str().unwrap_or("");
+            let date = hub_text(assembly, &["date", "startDate"]);
+            if label.is_empty() || date.as_str() < today {
+                continue;
+            }
+            if !circuit_section.is_empty()
+                && !circuit_matches(label, &circuit_section, &circuit_group)
+            {
+                continue;
+            }
+            let (section, group) = parse_circuit_name(label);
+            assemblies.push(json!({
+                "kind": "assembly", "label": label, "date": date, "endDate": date,
+                "venue": hub_text(assembly, &["venueName", "venue"]),
+                "theme": hub_text(assembly, &["theme", "title"]),
+                "section": section, "group": group,
+                "distanceKm": if dist == f64::MAX { Value::Null } else { json!(dist.round()) },
+            }));
+        }
+        for convention in item["conventions"].as_array().into_iter().flatten() {
+            let date = hub_text(convention, &["startDate", "date"]);
+            let end = hub_text(convention, &["endDate"]);
+            if date.is_empty() || (!end.is_empty() && end.as_str() < today) {
+                continue;
+            }
+            let language_match = !language_guid.is_empty()
+                && (convention["languageGuid"].as_str() == Some(language_guid)
+                    || convention["conventionPrograms"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|p| p["languageGuid"].as_str() == Some(language_guid)));
+            conventions.push(json!({
+                "kind": "convention",
+                "label": hub_text(convention, &["eventName", "name", "title"]),
+                "date": date, "endDate": if end.is_empty() { date.clone() } else { end },
+                "venue": hub_text(convention, &["venueName", "venue"]),
+                "theme": hub_text(convention, &["theme", "title"]),
+                "languageMatch": language_match,
+                "distanceKm": if dist == f64::MAX { Value::Null } else { json!(dist.round()) },
+            }));
+        }
+    }
+    let dist_of = |v: &Value| v["distanceKm"].as_f64().unwrap_or(f64::MAX);
+    assemblies.sort_by(|a, b| {
+        if circuit_section.is_empty() {
+            dist_of(a)
+                .partial_cmp(&dist_of(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a["date"].as_str().cmp(&b["date"].as_str()))
+        } else {
+            a["date"].as_str().cmp(&b["date"].as_str())
+        }
+    });
+    assemblies.dedup_by(|a, b| a["label"] == b["label"] && a["date"] == b["date"]);
+    if circuit_section.is_empty() {
+        // One row per possible circuit (its next assembly).
+        let mut seen: Vec<String> = Vec::new();
+        assemblies.retain(|a| {
+            let label = a["label"].as_str().unwrap_or("").to_string();
+            if seen.contains(&label) {
+                false
+            } else {
+                seen.push(label);
+                true
+            }
+        });
+    }
+    assemblies.truncate(if circuit_section.is_empty() { 12 } else { 6 });
+    conventions.sort_by(|a, b| {
+        b["languageMatch"]
+            .as_bool()
+            .cmp(&a["languageMatch"].as_bool())
+            .then_with(|| {
+                dist_of(a)
+                    .partial_cmp(&dist_of(b))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .then_with(|| a["date"].as_str().cmp(&b["date"].as_str()))
+    });
+    conventions.dedup_by(|a, b| {
+        a["label"] == b["label"] && a["date"] == b["date"] && a["venue"] == b["venue"]
+    });
+    conventions.truncate(12);
+    (assemblies, conventions)
+}
+
+/// GET /api/congregations?details=<guid>&name=<nome> — official
+/// congregation details (donate API on hub.jw.org, public, no login):
+/// the circuit the congregation belongs to ("CE-015 A", "FL-62-S"),
+/// meeting place coordinates/language, plus assembly/convention
+/// options around it. The hub meetings search alone never links a
+/// congregation to its circuit; donate does, in every country where
+/// it lists congregations. Failure leaves the manual fields alone.
+async fn congregation_details(guid: &str, name: &str) -> Response {
+    let client = reqwest::Client::builder()
+        .user_agent("MeetingPanel")
+        .build()
+        .unwrap_or_default();
+    let offline = || {
+        Json(json!({"ok": false, "error": "Sem conexão com o site oficial. Confira a internet e tente de novo.", "errorCode": "hubOffline"}))
+            .into_response()
+    };
+    let Some(text) = fetch_text(&client, "https://hub.jw.org/donate/api/countries").await else {
+        return offline();
+    };
+    let countries: Value = serde_json::from_str(&text).unwrap_or(json!([]));
+    let country_guid = |code: &str| {
+        countries
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|c| c["code"].as_str() == Some(code))
+            .and_then(|c| c["countryGuid"].as_str().map(str::to_string))
+    };
+    let hint = country_hint(name);
+    let candidates: Vec<&str> = if hint.is_empty() {
+        vec!["BRA", "USA"]
+    } else {
+        vec![hint.as_str()]
+    };
+    let mut found: Option<(String, Value)> = None;
+    for code in candidates {
+        let Some(country) = country_guid(code) else {
+            continue;
+        };
+        let url = format!("https://hub.jw.org/donate/api/congregations/{country}/details/{guid}");
+        if let Some(text) = fetch_text(&client, &url).await {
+            if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                if value["congregationGuid"].as_str() == Some(guid) {
+                    found = Some((code.to_string(), value));
+                    break;
+                }
+            }
+        }
+    }
+    let Some((country, details)) = found else {
+        return Json(json!({"ok": false, "errorCode": "circuitNotFound",
+            "error": "Não achei o circuito desta congregação no site oficial. Você pode informar manualmente."}))
+        .into_response();
+    };
+    let circuit_name = details["circuit"]["name"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    let (section, group) = parse_circuit_name(&circuit_name);
+    let lat = details["meetingPlaceLatitude"].as_f64();
+    let lon = details["meetingPlaceLongitude"].as_f64();
+    // Options around the meeting place; language from the hub
+    // congregation record so convention options sort same-language
+    // first (a Spanish congregation in Florida, LSB in Ceará…).
+    let (mut assemblies, mut conventions) = (Vec::new(), Vec::new());
+    if let (Some(lat), Some(lon)) = (lat, lon) {
+        let mut language_guid = String::new();
+        let near = format!(
+            "https://hub.jw.org/meetings/api/meeting-search?eventTypes=congregation&northEastLatitude={}&northEastLongitude={}&southWestLatitude={}&southWestLongitude={}",
+            lat + 0.7, lon + 0.7, lat - 0.7, lon - 0.7
+        );
+        if let Some(text) = fetch_text(&client, &near).await {
+            if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                for item in value["items"].as_array().into_iter().flatten() {
+                    for meeting in item["congregationMeetings"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                    {
+                        if meeting["id"].as_str() == Some(guid) {
+                            language_guid =
+                                meeting["languageGuid"].as_str().unwrap_or("").to_string();
+                        }
+                    }
+                }
+            }
+        }
+        let url = format!(
+            "https://hub.jw.org/meetings/api/meeting-search?eventTypes=assemblyWithCircuitOverseer&eventTypes=assemblyWithBranchRepresentative&eventTypes=convention&northEastLatitude={}&northEastLongitude={}&southWestLatitude={}&southWestLongitude={}",
+            lat + 3.0, lon + 3.5, lat - 3.0, lon - 3.5
+        );
+        if let Some(text) = fetch_text(&client, &url).await {
+            if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                let today = crate::clock::now().strftime("%Y-%m-%d").to_string();
+                let items = value["items"].as_array().cloned().unwrap_or_default();
+                (assemblies, conventions) =
+                    event_options(&items, &circuit_name, &language_guid, lat, lon, &today);
+            }
+        }
+    }
+    Json(json!({
+        "ok": true,
+        "congregation": {
+            "guid": guid,
+            "name": details["name"].clone(),
+            "country": country,
+            "language": details["language"].clone(),
+            "address": details["formattedAddress"].clone(),
+            "latitude": lat, "longitude": lon,
+        },
+        "circuit": {
+            "name": circuit_name, "section": section, "group": group,
+            "guid": details["circuit"]["guid"].clone(),
+        },
+        "options": { "assemblies": assemblies, "conventions": conventions },
+    }))
+    .into_response()
+}
+
 /// GET /api/congregations?q=<nome> — hub search proxy (fixed host,
 /// localhost-only via auth.rs). ID-only search has no hub API; results
 /// carry the ID so the UI can filter.
 pub async fn congregations(
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> Response {
+    // ?details=<uuid>&name=<nome> — circuit + assembly/convention
+    // options for the picked congregation (see congregation_details).
+    if let Some(guid) = params
+        .get("details")
+        .map(|g| g.trim().to_string())
+        .filter(|g| g.len() == 36 && g.chars().all(|c| c.is_ascii_hexdigit() || c == '-'))
+    {
+        let name: String = params
+            .get("name")
+            .map(|n| n.chars().take(160).collect())
+            .unwrap_or_default();
+        return congregation_details(&guid, &name).await;
+    }
     // ?guid=<uuid> verifies the saved congregation still exists on hub.
     if let Some(guid) = params
         .get("guid")
@@ -962,6 +1286,78 @@ fn urlencoding(value: &str) -> String {
             _ => format!("%{byte:02X}"),
         })
         .collect()
+}
+
+/// Search bounds for a circuit region code. BR UF and US state codes
+/// collide (AL/MA/PA/SC/PR), so the congregation's country decides;
+/// without a country, a Brazilian UF wins (the panel's home turf) and
+/// a US-only code (FL/TX/NY…) still resolves. Unknown code → None:
+/// no search, manual dates keep working.
+fn region_bounds(country: &str, code: &str) -> Option<(f64, f64, f64, f64)> {
+    match country {
+        "USA" => us_bounds(code).or_else(|| uf_bounds(code)),
+        "BRA" => uf_bounds(code),
+        _ => uf_bounds(code).or_else(|| us_bounds(code)),
+    }
+}
+
+/// Approximate US state bounding boxes (NE lat/lon, SW lat/lon).
+fn us_bounds(state: &str) -> Option<(f64, f64, f64, f64)> {
+    Some(match state {
+        "AL" => (35.0, -85.0, 30.2, -88.5),
+        "AK" => (71.4, -129.9, 51.2, -179.9),
+        "AZ" => (37.0, -109.0, 31.3, -114.8),
+        "AR" => (36.5, -89.6, 33.0, -94.6),
+        "CA" => (42.0, -114.1, 32.5, -124.4),
+        "CO" => (41.0, -102.0, 37.0, -109.1),
+        "CT" => (42.1, -71.8, 41.0, -73.7),
+        "DE" => (39.8, -75.0, 38.4, -75.8),
+        "DC" => (39.0, -76.9, 38.8, -77.1),
+        "FL" => (31.0, -80.0, 24.5, -87.6),
+        "GA" => (35.0, -80.8, 30.4, -85.6),
+        "HI" => (22.3, -154.8, 18.9, -161.0),
+        "ID" => (49.0, -111.0, 42.0, -117.2),
+        "IL" => (42.5, -87.5, 37.0, -91.5),
+        "IN" => (41.8, -84.8, 37.8, -88.1),
+        "IA" => (43.5, -90.2, 40.4, -96.6),
+        "KS" => (40.0, -94.6, 37.0, -102.1),
+        "KY" => (39.1, -82.0, 36.5, -89.4),
+        "LA" => (33.0, -89.0, 28.9, -94.0),
+        "ME" => (47.5, -66.9, 43.1, -71.1),
+        "MD" => (39.7, -75.0, 38.0, -79.5),
+        "MA" => (42.7, -69.9, 41.2, -73.5),
+        "MI" => (47.5, -82.4, 41.7, -90.4),
+        "MN" => (49.4, -89.5, 43.5, -97.2),
+        "MS" => (35.0, -88.1, 30.2, -91.7),
+        "MO" => (40.6, -89.1, 36.0, -95.8),
+        "MT" => (49.0, -104.0, 44.4, -116.1),
+        "NE" => (43.0, -95.3, 40.0, -104.1),
+        "NV" => (42.0, -114.0, 35.0, -120.0),
+        "NH" => (45.3, -70.7, 42.7, -72.6),
+        "NJ" => (41.4, -73.9, 38.9, -75.6),
+        "NM" => (37.0, -103.0, 31.3, -109.1),
+        "NY" => (45.0, -71.9, 40.5, -79.8),
+        "NC" => (36.6, -75.4, 33.8, -84.3),
+        "ND" => (49.0, -97.0, 45.9, -104.1),
+        "OH" => (42.3, -80.5, 38.4, -84.8),
+        "OK" => (37.0, -94.4, 33.6, -103.0),
+        "OR" => (46.3, -116.5, 42.0, -124.6),
+        "PA" => (42.3, -74.7, 39.7, -80.5),
+        "PR" => (18.5, -65.2, 17.9, -67.3),
+        "RI" => (42.0, -71.1, 41.3, -71.9),
+        "SC" => (35.2, -78.5, 32.0, -83.4),
+        "SD" => (45.9, -96.4, 42.5, -104.1),
+        "TN" => (36.6, -81.6, 35.0, -90.3),
+        "TX" => (36.5, -93.5, 25.8, -106.6),
+        "UT" => (42.0, -109.0, 37.0, -114.1),
+        "VT" => (45.0, -71.5, 42.7, -73.4),
+        "VA" => (39.5, -75.2, 36.5, -83.7),
+        "WA" => (49.0, -117.0, 45.5, -124.8),
+        "WV" => (40.6, -77.7, 37.2, -82.6),
+        "WI" => (47.1, -86.8, 42.5, -92.9),
+        "WY" => (45.0, -104.1, 41.0, -111.1),
+        _ => return None,
+    })
 }
 
 /// Approximate UF bounding boxes (NE lat/lon, SW lat/lon) for hub search.
@@ -1271,6 +1667,102 @@ mod tests {
         assert!(special_dates(&info, "lixo", TODAY)
             .iter()
             .all(|d| d["kind"] != "visit"));
+    }
+
+    #[test]
+    fn circuit_names_parse_br_and_usa() {
+        // Verified live on the donate details API (2026-12-25):
+        // Pacajus CE congregations → "CE-015 A"; Miami FL → "FL-27"
+        // (English) and "FL-62-S" (Spanish).
+        assert_eq!(
+            parse_circuit_name("CE-015 A"),
+            ("CE-015".into(), "A".into())
+        );
+        assert_eq!(
+            parse_circuit_name("CE-021 B"),
+            ("CE-021".into(), "B".into())
+        );
+        assert_eq!(parse_circuit_name("FL-27"), ("FL-27".into(), "".into()));
+        assert_eq!(parse_circuit_name("FL-62-S"), ("FL-62-S".into(), "".into()));
+        assert_eq!(
+            parse_circuit_name("FL-26-A-CR"),
+            ("FL-26-A-CR".into(), "".into())
+        );
+        assert_eq!(parse_circuit_name("FL- 1"), ("FL-1".into(), "".into()));
+        assert_eq!(parse_circuit_name(""), ("".into(), "".into()));
+    }
+
+    #[test]
+    fn circuit_matching_is_exact_but_usa_aware() {
+        assert!(circuit_matches("CE-015 A", "CE-015", "A"));
+        assert!(!circuit_matches("CE-015 B", "CE-015", "A"));
+        // No group: both variants match (ambiguity handled later).
+        assert!(circuit_matches("CE-015 A", "CE-015", ""));
+        assert!(circuit_matches("CE-015 B", "CE-015", ""));
+        assert!(circuit_matches("FL- 1", "FL-1", ""));
+        assert!(!circuit_matches("FL-14-S", "FL-1", ""));
+        assert!(circuit_matches("FL-62-S", "FL-62-S", ""));
+        // Manual base without the language suffix still finds it.
+        assert!(circuit_matches("FL-62-S", "FL-62", ""));
+        assert!(!circuit_matches("FL-62-S", "FL-62", "A"));
+        assert!(!circuit_matches("", "CE-015", "A"));
+        assert!(!circuit_matches("CE-015 A", "", ""));
+    }
+
+    #[test]
+    fn region_bounds_disambiguate_br_usa_codes() {
+        // AL exists in both countries; the congregation country decides.
+        let br_al = region_bounds("BRA", "AL").unwrap();
+        let us_al = region_bounds("USA", "AL").unwrap();
+        assert!(br_al.0 < 0.0 && us_al.0 > 0.0);
+        assert!(region_bounds("", "FL").is_some());
+        assert!(region_bounds("", "CE").is_some());
+        assert!(region_bounds("BRA", "FL").is_none());
+        assert!(region_bounds("", "XX").is_none());
+        assert_eq!(country_hint("Miami Gardens - North Miami FL (USA)"), "USA");
+        assert_eq!(country_hint("Central - Pacajus CE"), "");
+        assert_eq!(country_hint("Central - Pacajus CE (10132)"), "");
+    }
+
+    #[test]
+    fn event_options_offer_circuit_assembly_and_convention_choices() {
+        // Shape of a real meeting-search payload around Pacajus/Miami.
+        let items = vec![json!({
+            "latitude": -3.88, "longitude": -38.47,
+            "assemblies": [
+                {"circuitSectionName": "CE-015 A", "date": "2027-02-28", "venueName": "Fortaleza, CE"},
+                {"circuitSectionName": "CE-015 B", "date": "2027-03-01", "venueName": "Fortaleza, CE"},
+                {"circuitSectionName": "CE-016 A", "date": "2027-02-07", "venueName": "Fortaleza, CE"},
+                {"circuitSectionName": "CE-015 A", "date": "2026-01-01", "venueName": "Passada"}
+            ],
+            "conventions": [
+                {"eventName": "Fortaleza CE (LSB) 001", "startDate": "2027-09-17", "endDate": "2027-09-19",
+                 "venueName": "Salão de Assembleias", "languageGuid": "lsb-guid"},
+                {"eventName": "Fortaleza CE (T) 011", "startDate": "2027-08-20", "endDate": "2027-08-22",
+                 "venueName": "Salão de Assembleias", "languageGuid": "pt-guid"},
+                {"eventName": "Fortaleza CE (T) 012", "startDate": "2027-08-27", "endDate": "2027-08-29",
+                 "venueName": "Salão de Assembleias", "languageGuid": "pt-guid"}
+            ]
+        })];
+        let (assemblies, conventions) =
+            event_options(&items, "CE-015 A", "pt-guid", -4.17, -38.46, TODAY);
+        // Only the congregation's own circuit+group, future only.
+        assert_eq!(assemblies.len(), 1);
+        assert_eq!(assemblies[0]["date"], "2027-02-28");
+        assert_eq!(assemblies[0]["section"], "CE-015");
+        assert_eq!(assemblies[0]["group"], "A");
+        // Convention weekends are options; same language first.
+        assert_eq!(conventions.len(), 3);
+        assert_eq!(conventions[0]["label"], "Fortaleza CE (T) 011");
+        assert_eq!(conventions[2]["languageMatch"], false);
+        // Without a circuit name, nearby circuits become pickable
+        // options (one row per circuit) that fill the circuit fields.
+        let (possible, _) = event_options(&items, "", "", -4.17, -38.46, TODAY);
+        let labels: Vec<&str> = possible
+            .iter()
+            .map(|a| a["label"].as_str().unwrap())
+            .collect();
+        assert_eq!(labels, ["CE-016 A", "CE-015 A", "CE-015 B"]);
     }
 
     #[test]

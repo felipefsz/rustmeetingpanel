@@ -658,6 +658,7 @@ internal fun PartsTab(
   if (showEditor && canOperate) {
     PartEditorSheet(
       part = editingPart,
+      qrManual = editingPart?.id in s.settings.partQrIds,
       canOperate = canOperate,
       operatePost = operatePost,
       onSaved = { _ -> onNotice(context.str(R.string.part_saved)) },

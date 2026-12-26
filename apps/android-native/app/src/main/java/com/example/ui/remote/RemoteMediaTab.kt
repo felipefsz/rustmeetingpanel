@@ -183,6 +183,9 @@ internal fun MediaTab(
   val songs = displaySongs(s)
   val video = s.overlay.video
   val anyOnAir = mediaOnAir(s)
+  // Imagem no ar não tem pausa/posição/volume (só vídeo): transporte
+  // some, fica só tirar do ar.
+  val imageOnAir = anyOnAir && (s.overlay.mode == "image" || video.mediaType == "image")
   val selected =
     items.firstOrNull { it.key == selectedKey }
       ?: items.firstOrNull {
@@ -476,14 +479,16 @@ internal fun MediaTab(
           Text(video.title.ifBlank { context.str(R.string.phase_media) }, fontWeight = FontWeight.Bold, maxLines = 1)
           // Posição interpolada pela âncora única entre telemetrias,
           // sem voltar quando a telemetria chega atrasada.
-          val effDur = effectiveMediaDurationSeconds(s)
+          val effDur = if (imageOnAir) 0.0 else effectiveMediaDurationSeconds(s)
           val livePos = clock.mediaPositionSeconds(video.sessionId, video.currentTimeSeconds)
             .coerceIn(0.0, if (effDur > 0) effDur else Double.MAX_VALUE)
-          Text(
-            if (effDur > 0) "${fmt(livePos.toInt())} / ${fmt(effDur.toInt())}"
-            else fmt(livePos.toInt()),
-            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-          )
+          if (!imageOnAir) {
+            Text(
+              if (effDur > 0) "${fmt(livePos.toInt())} / ${fmt(effDur.toInt())}"
+              else fmt(livePos.toInt()),
+              style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            )
+          }
           if (effDur > 0) {
             var seekPos by remember(video.sessionId) { mutableStateOf<Float?>(null) }
             // Otimista: segura o alvo do seek até o servidor confirmar
@@ -569,6 +574,7 @@ internal fun MediaTab(
               horizontalArrangement = Arrangement.spacedBy(8.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
+              if (!imageOnAir) {
               OutlinedButton(
                 onClick = {
                   val target =
@@ -631,6 +637,7 @@ internal fun MediaTab(
                 contentPadding = PaddingValues(horizontal = 6.dp),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
               ) { Text("+15s", maxLines = 1) }
+              }
               OutlinedButton(
                 onClick = {
                   liveConfirm = LiveMediaConfirm.Hide(video.title.ifBlank { context.str(R.string.phase_media) })
@@ -1316,21 +1323,23 @@ internal fun MediaTab(
             verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             if (selOnAir) {
-              val effDur = effectiveMediaDurationSeconds(s)
+              val effDur = if (imageOnAir) 0.0 else effectiveMediaDurationSeconds(s)
               val pos = clock.mediaPositionSeconds(video.sessionId, video.currentTimeSeconds)
                 .coerceIn(0.0, if (effDur > 0) effDur else Double.MAX_VALUE)
               Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                Text(
-                  if (effDur > 0) "${fmt(pos.toInt().coerceAtLeast(0))} / ${fmt(effDur.toInt())}"
-                  else fmt(pos.toInt().coerceAtLeast(0)),
-                  color = Color(0xFFF4F1EA),
-                  fontWeight = FontWeight.Bold,
-                  style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                  modifier = Modifier.testTag("media_fullscreen_time"),
-                )
+                if (!imageOnAir) {
+                  Text(
+                    if (effDur > 0) "${fmt(pos.toInt().coerceAtLeast(0))} / ${fmt(effDur.toInt())}"
+                    else fmt(pos.toInt().coerceAtLeast(0)),
+                    color = Color(0xFFF4F1EA),
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    modifier = Modifier.testTag("media_fullscreen_time"),
+                  )
+                }
                 if (effDur > 0) {
                   var seekPos by remember(video.sessionId) { mutableStateOf<Float?>(null) }
                   var seekHold by remember(video.sessionId) {
@@ -1379,6 +1388,7 @@ internal fun MediaTab(
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
+                  if (!imageOnAir) {
                   OutlinedButton(
                     onClick = {
                       val target =
@@ -1436,6 +1446,7 @@ internal fun MediaTab(
                     },
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                   ) { Text("+15s", maxLines = 1, color = Color(0xFFF4F1EA)) }
+                  }
                   OutlinedButton(
                     onClick = {
                       fullscreenPreview = false
@@ -1451,7 +1462,7 @@ internal fun MediaTab(
                     )
                   }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!imageOnAir) Row(verticalAlignment = Alignment.CenterVertically) {
                   Icon(
                     Icons.Rounded.VolumeUp,
                     contentDescription = stringResource(R.string.media_volume_cd),

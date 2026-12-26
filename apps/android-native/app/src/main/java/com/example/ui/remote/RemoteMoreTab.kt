@@ -88,6 +88,7 @@ import com.example.core.meetingIsWeekend
 import com.example.core.meetingTypeBody
 import com.example.network.RemoteApi
 import com.example.ui.OpeningSongRow
+import com.example.ui.LegalSheet
 import com.example.ui.TutorialSheet
 import com.example.ui.shell.PanelSegmentedControl
 import com.example.ui.shell.glassBorder
@@ -132,6 +133,7 @@ internal fun MoreTab(
   val canOperate = session?.canOperate == true
   var showTutorial by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
   var showReport by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+  var showLegal by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
   LazyColumn(
     Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -332,6 +334,22 @@ internal fun MoreTab(
           onDismiss = { showReport = false },
         )
       }
+    }
+
+    // Sobre e licenças (bloco 34): termos, privacidade e licenças —
+    // leitura a qualquer momento, também só-ver.
+    item(key = "legal", contentType = "legal") {
+      MoreGroupCard(accent = ext.ministry) {
+        MoreNavRow(
+          icon = Icons.Rounded.HelpOutline,
+          tint = ext.ministry,
+          title = context.str(R.string.legal_about_title),
+          subtitle = context.str(R.string.legal_about_subtitle),
+          testTag = "more_legal_button",
+          onClick = { showLegal = true },
+        )
+      }
+      if (showLegal) LegalSheet(onDismiss = { showLegal = false })
     }
 
     // 5) Congregação ---------------------------------------------------------

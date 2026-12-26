@@ -142,6 +142,27 @@ O hub **não** fornece: circuito da congregação (manual), semana da
 visita, nem garante tema/texto da assembleia/congresso em toda
 resposta; congresso vem por bounds da UF (sem filtro de circuito na
 API), então a data manual pode corrigir um congresso de outra cidade.
+
+### Circuito automático via donate (bloco 34, 2026-12-25)
+A API pública do donate (`hub.jw.org/donate/api/`, sem login —
+`countries` + `congregations/<countryGuid>/details/<guid>`, achada
+nos chunks do donate.jw.org) informa o **circuito da congregação**:
+Pacajus CE → `CE-015 A`, Miami FL (USA) → `FL-27`/`FL-62-S`, com
+idioma, endereço e coordenadas do local de reunião. Ao escolher a
+congregação nas configurações, o painel preenche circuito+grupo
+automaticamente (`GET /api/congregations?details=…`), guarda
+país/coordenadas no perfil e lista **opções**: assembleias do
+próprio circuito (certas) e congressos possíveis ao redor (mesmo
+idioma primeiro; o site não diz qual fim de semana é o da
+congregação — tocar numa opção grava a data no perfil, como data
+manual editável/limpável). Sem circuito no donate, as assembleias
+vizinhas viram opções tocáveis que preenchem o circuito. **Manual
+sempre vence**: campo/grupo e datas continuam editáveis, e falha de
+rede não altera nada. Lógica USA: nome termina `(USA)`, circuito
+`FL-27`/`FL-62-S`/`FL- 1` (sufixo é idioma, não grupo A/B), bounds
+por estado (códigos colidem com UF: AL/MA/PA/SC — o país do perfil
+decide) e congresso sem número (`West Palm Beach FL`, vários fins
+de semana, variantes de idioma).
 Catálogo WOL: atualização automática em segundo plano na
 inicialização quando ausente/vencido (respeita `wolCatalogMode=off`
 e o prazo em dias; catálogo fresco = zero rede; falha automática só

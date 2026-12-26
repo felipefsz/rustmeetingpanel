@@ -916,5 +916,27 @@
     <string name="connect_step3">Escaneie e controle do celular</string>
     <string name="more_help_section">Ajuda</string>
     <string name="tutorial_subtitle">Conectar, operar, mídias, partes e temporizador</string>
+    <string name="legal_terms_title">Termos de uso</string>
+    <string name="legal_privacy_title">Privacidade</string>
+    <string name="legal_licenses_title">Licenças de código aberto</string>
+    <string name="legal_about_title">Sobre e licenças</string>
+    <string name="legal_about_subtitle">Termos, privacidade e licenças</string>
+    <string name="legal_version">Versão dos termos: %1$s</string>
+    <string name="legal_accept_check">Li e concordo com os termos de uso e a privacidade.</string>
+    <string name="legal_accept">Aceitar e continuar</string>
+    <string name="legal_decline">Não concordo</string>
+    <string name="legal_decline_help">Sem aceitar, o aplicativo não continua. Você pode fechar o app e apagar os dados dele nas configurações do Android.</string>
+    <string name="legal_updated_title">Os termos foram atualizados</string>
+    <string name="legal_updated_body">Uma atualização mudou os termos de uso/privacidade. Leia e aceite para continuar usando o aplicativo.</string>
+    <string name="legal_welcome_title">Bem-vindo ao Meeting Panel</string>
+    <string name="legal_welcome_body">Projeto gratuito e não oficial, feito por voluntários para apoiar as reuniões da sua congregação. Antes de começar, leia os termos e a privacidade.</string>
+    <string name="legal_close">Fechar</string>
+    <string name="legal_terms_body">1. O Meeting Panel é gratuito, de código aberto e feito por voluntários. Não é produto oficial das Testemunhas de Jeová, não é publicado nem endossado pela Watch Tower Bible and Tract Society e não substitui o JW Library nem o jw.org.\n\n2. Textos, publicações, imagens, vídeos, cânticos, capas e marcas das fontes oficiais pertencem aos seus titulares. O aplicativo só exibe esse conteúdo no seu aparelho, para uso na sua congregação. Não venda nem redistribua o conteúdo, não o publique como seu e respeite os termos dos sites oficiais.\n\n3. Use com a ciência de quem coordena o áudio/vídeo local e confira sempre o que está no ar: quem opera responde pelo que aparece na tela. A conexão com o PC é pela rede local, sem criptografia (HTTP): use só rede confiável e pareie só com o PC da sua congregação. Não colete dados de outras pessoas nem grave/transmita reuniões sem autorização.\n\n4. O código original é MIT; componentes de terceiros seguem as próprias licenças (aba Licenças). A MIT não concede direitos sobre conteúdo ou marcas de terceiros.\n\n5. O aplicativo é fornecido "como está", sem garantia. Se os termos mudarem numa atualização, eles serão mostrados de novo para aceite.</string>
+    <string name="legal_privacy_body">Local-first: sem conta, sem nuvem e sem telemetria do projeto. No celular ficam só os PCs salvos, preferências do aparelho e a versão dos termos aceita; nenhum token de pareamento é gravado nas preferências.\n\nPela rede, o aplicativo fala com o PC pareado na sua rede local (HTTP sem criptografia — use rede confiável) e, ao verificar atualização, com o GitHub. Conteúdo oficial é buscado pelo PC, não pelo celular.\n\nPara apagar: despareie o PC no aplicativo ou apague os dados do app nas configurações do Android. Documento completo: PRIVACY.md no projeto.</string>
+    <string name="legal_licenses_intro">Código original do Meeting Panel: MIT. Componentes de terceiros, cada um na sua licença:</string>
+    <string name="onboarding_4_eyebrow">PASSO 4 · CONGREGAÇÃO</string>
+    <string name="onboarding_4_title">Sua congregação fica no PC</string>
+    <string name="onboarding_4_body">A congregação (programa, circuito e datas) é escolhida no painel do computador, em Configurações › Congregação — dá para buscar pelo nome. Depois de parear, você confere e troca de congregação aqui no celular, na aba Mais. Se o salão atende mais de uma congregação, cada uma tem seu perfil no PC.</string>
+    <string name="onboarding_4_badge">Trocar de congregação: aba Mais</string>
 </resources>
 

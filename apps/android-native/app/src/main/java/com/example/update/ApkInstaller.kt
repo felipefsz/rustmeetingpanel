@@ -486,8 +486,15 @@ class UpdateInstallReceiver : BroadcastReceiver() {
     val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
     when (status) {
       PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-        @Suppress("DEPRECATION")
-        val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+        // getParcelableExtra sem classe é deprecated na API 33+;
+        // substituto tipado lá, legado só abaixo dela (minSdk 24).
+        val confirm =
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+          } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+          }
         confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (confirm != null) context.startActivity(confirm)
       }

@@ -375,7 +375,11 @@ internal fun PersistentNoAirBar(
   val summary = onAirSummary(context, state)
   val isTimerRunning = state.timer.isRunning
   val isVideoPlaying = hasMedia && state.overlay.video.playing
-  val showPauseToggle = canOperate && (hasMedia || state.overlay.mode == "timer" || state.timer.isRunning)
+  // Imagem no ar não tem pausa/posição (só vídeo): sem botão de pausar.
+  val imageOnAir = hasMedia &&
+    (state.overlay.mode == "image" || state.overlay.video.mediaType == "image")
+  val showPauseToggle = canOperate &&
+    ((hasMedia && !imageOnAir) || state.overlay.mode == "timer" || state.timer.isRunning)
   val isPlayingSomething = if (hasMedia) isVideoPlaying else isTimerRunning
 
   // Mesma transparência real das outras barras (0,96 era sólido).

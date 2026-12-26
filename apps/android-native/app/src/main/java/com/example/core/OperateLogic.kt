@@ -435,7 +435,8 @@ fun partIsQrActive(s: RemoteState, part: RemotePart?): Boolean {
   if (part == null || !s.settings.qrInPartEnabled) return false
   val written = if (s.language.lowercase().startsWith("en")) "E" else "T"
   val res = resourceForPart(part, written) ?: return false
-  return res.url.isNotBlank() && part.display.qr && part.id in s.settings.partQrIds
+  // QR só manual nas opções: id em partQrIds (padrão nenhum).
+  return res.url.isNotBlank() && part.id in s.settings.partQrIds
 }
 
 fun partDisplayToggleBody(

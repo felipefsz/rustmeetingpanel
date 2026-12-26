@@ -224,16 +224,72 @@ pub fn activate(root: &Path, state: &mut Value, mut meeting: Value, source: &str
             .to_string();
         meeting["publication"]["theme"] = crate::theme::publication_theme(root, &cover, &editorial);
     }
+    // Weekend part titles are the numbered defaults ("1. Discurso
+    // Público" / "2. Estudo de A Sentinela"). Cached weeks from before
+    // carry the bare talk name / article title; normalize only those
+    // known defaults, never an operator-customized title.
+    let profile = crate::meeting_data::SourceProfile::for_language(
+        meeting["language"].as_str().unwrap_or("pt"),
+    );
+    if meeting["type"] == "weekend" {
+        let watchtower_title = meeting["watchtower"]["title"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        if let Some(parts) = meeting["program"].as_array_mut() {
+            for part in parts.iter_mut() {
+                let title = part["title"].as_str().unwrap_or("").trim().to_string();
+                let id = part["id"].as_str().unwrap_or("").to_string();
+                if id.ends_with("-talk")
+                    && (title.is_empty()
+                        || title.eq_ignore_ascii_case(&profile.public_talk_title)
+                        || title.eq_ignore_ascii_case(&profile.public_talk_label))
+                {
+                    part["title"] = json!(format!("1. {}", profile.public_talk_title));
+                } else if id.ends_with("-study")
+                    && (title.is_empty()
+                        || title == part["study"]["title"].as_str().unwrap_or("\0")
+                        || (!watchtower_title.is_empty() && title == watchtower_title)
+                        || title.eq_ignore_ascii_case(&profile.watchtower_study_title)
+                        || title.eq_ignore_ascii_case(&profile.watchtower_study_label))
+                {
+                    part["title"] = json!(format!("2. {}", profile.watchtower_study_title));
+                }
+            }
+        }
+    }
+    let meeting_type = meeting["type"].as_str().unwrap_or("").to_string();
     let program = meeting["program"].as_array().cloned().unwrap_or_default();
-    let part_qr_ids: Vec<Value> = program
-        .iter()
-        .filter(|part| {
-            part["study"]["documentId"]
+    let ids_where = |keep: &dyn Fn(&Value) -> bool| -> Vec<Value> {
+        program
+            .iter()
+            .filter(|part| keep(part))
+            .filter_map(|part| part["id"].as_str().map(|id| json!(id)))
+            .collect()
+    };
+    // QR inside a part is manual-only: seeded solely from an explicit
+    // display.qr=true the operator saved in the part options, never
+    // auto-enabled just because the study has a document/QR resource.
+    let part_qr_ids = ids_where(&|part| part["display"]["qr"] == json!(true));
+    // Image shows by default (incl. both study parts); only an explicit
+    // display.image=false the operator saved hides it.
+    let part_image_hidden_ids = ids_where(&|part| part["display"]["image"] == json!(false));
+    // Optional study data on by default for the Watchtower study and
+    // the congregation Bible study (explicit display.study=false wins);
+    // any other part only when the operator explicitly turned it on.
+    let study_detail_ids = ids_where(&|part| {
+        let has_study_content = ["title", "book", "subject"].iter().any(|field| {
+            !part["study"][field]
                 .as_str()
-                .is_some_and(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()))
-        })
-        .filter_map(|part| part["id"].as_str().map(|id| json!(id)))
-        .collect();
+                .unwrap_or("")
+                .trim()
+                .is_empty()
+        });
+        has_study_content
+            && ((profile.is_default_study_part(&meeting_type, part)
+                && part["display"]["study"] != json!(false))
+                || part["display"]["study"] == json!(true))
+    });
     let selected = state["overlay"]["selectedPartId"]
         .as_str()
         .unwrap_or("")
@@ -268,18 +324,7 @@ pub fn activate(root: &Path, state: &mut Value, mut meeting: Value, source: &str
         "showTitle": false, "sectionKey": "neutral", "partId": "",
     });
     state["settings"]["partQrIds"] = Value::Array(part_qr_ids);
-    state["settings"]["partImageHiddenIds"] = json!([]);
-    // Watchtower optional data on by default (toggle per part still
-    // wins until the next week install); respect an explicit off.
-    let study_detail_ids: Vec<Value> = if state["meeting"]["type"] == "weekend" {
-        program
-            .iter()
-            .filter(|part| part["study"].is_object() && part["display"]["study"] != json!(false))
-            .filter_map(|part| part["id"].as_str().map(|id| json!(id)))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    state["settings"]["partImageHiddenIds"] = Value::Array(part_image_hidden_ids);
     state["settings"]["partStudyDetailsIds"] = Value::Array(study_detail_ids);
     crate::timeline::sync_schedule(
         state,
@@ -864,11 +909,89 @@ mod tests {
         assert_eq!(state["overlay"]["resource"]["url"], "");
         assert_eq!(state["overlay"]["video"]["url"], "");
         assert_eq!(state["overlay"]["selectedPartId"], "part-1");
-        assert_eq!(state["settings"]["partQrIds"], json!(["part-1"]));
+        // QR é só manual: documentId do estudo não liga sozinho.
+        assert_eq!(state["settings"]["partQrIds"], json!([]));
         assert_eq!(state["settings"]["partImageHiddenIds"], json!([]));
         // Theme recomputed from this cover, not the cached #123456.
         assert_ne!(state["meeting"]["publication"]["theme"]["line"], "#123456");
         assert_eq!(state["activity"]["onlineStatus"], "cached");
+    }
+
+    #[test]
+    fn activation_defaults_study_image_data_on_qr_manual_only() {
+        let base = || {
+            json!({
+                "meeting": {}, "overlay": {}, "settings": {},
+                "activity": {}, "operation": {},
+            })
+        };
+        // Fim de semana (cache antigo: títulos sem número, discurso
+        // editado com study vazio): títulos padrão numerados, imagem+
+        // dados do estudo ligados, QR desligado nos dois.
+        let mut state = base();
+        activate(
+            Path::new("."),
+            &mut state,
+            json!({
+                "year": 2026, "week": 51, "type": "weekend", "language": "pt",
+                "publication": {"coverPath": "", "theme": {}},
+                "watchtower": {"title": "Título do artigo"},
+                "program": [
+                    {"id": "weekend-2026-51-talk", "number": 1,
+                     "section": "Discurso Público", "sectionKey": "neutral",
+                     "title": "Discurso Público", "study": {},
+                     "display": {"image": true, "study": true, "qr": false}},
+                    {"id": "weekend-2026-51-study", "number": 2,
+                     "section": "ESTUDO DE A SENTINELA", "sectionKey": "neutral",
+                     "title": "Título do artigo", "imagePath": "/cache/w.jpg",
+                     "study": {"book": "A Sentinela", "title": "Título do artigo",
+                               "documentId": "2026602", "imagePath": "/cache/w.jpg"},
+                     "display": {"image": true, "study": true, "qr": false}},
+                ],
+                "mediaLibrary": [],
+            }),
+            "cached",
+        );
+        let program = state["meeting"]["program"].as_array().unwrap();
+        assert_eq!(program[0]["title"], "1. Discurso Público");
+        assert_eq!(program[1]["title"], "2. Estudo de A Sentinela");
+        assert_eq!(state["settings"]["partQrIds"], json!([]));
+        assert_eq!(state["settings"]["partImageHiddenIds"], json!([]));
+        assert_eq!(
+            state["settings"]["partStudyDetailsIds"],
+            json!(["weekend-2026-51-study"])
+        );
+
+        // Meio de semana: estudo bíblico de congregação com imagem+
+        // dados padrão, QR só se o operador salvou display.qr=true;
+        // desligar imagem/dados no editor (display false) é respeitado.
+        let mut state = base();
+        activate(
+            Path::new("."),
+            &mut state,
+            json!({
+                "year": 2026, "week": 51, "type": "midweek", "language": "pt",
+                "publication": {"coverPath": "", "theme": {}},
+                "program": [
+                    {"id": "part-1", "number": 1, "sectionKey": "treasures",
+                     "title": "1. Tesouros", "study": null},
+                    {"id": "part-8", "number": 8, "sectionKey": "life",
+                     "title": "8. Estudo bíblico de congregação",
+                     "imagePath": "/cache/s.jpg",
+                     "study": {"book": "Livro", "title": "Capítulo 1",
+                               "documentId": "1102016001", "imagePath": "/cache/s.jpg"}},
+                    {"id": "part-9", "number": 9, "sectionKey": "life",
+                     "title": "9. Estudo bíblico de congregação",
+                     "study": {"book": "Livro", "title": "Capítulo 2"},
+                     "display": {"image": false, "study": false, "qr": true}},
+                ],
+                "mediaLibrary": [],
+            }),
+            "cached",
+        );
+        assert_eq!(state["settings"]["partQrIds"], json!(["part-9"]));
+        assert_eq!(state["settings"]["partImageHiddenIds"], json!(["part-9"]));
+        assert_eq!(state["settings"]["partStudyDetailsIds"], json!(["part-8"]));
     }
 
     #[test]

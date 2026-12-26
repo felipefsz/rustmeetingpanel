@@ -540,7 +540,7 @@ data class RemoteState(
                 duration = d.bool("duration", default = true),
                 detail = d.bool("detail", default = true),
                 image = d.bool("image", default = true),
-                qr = d.bool("qr", default = true),
+                qr = d.bool("qr", default = false),
                 study = d.bool("study", default = true),
               ),
               study = RemotePartStudy(

@@ -254,6 +254,23 @@ class OperateLogicTest {
     assertTrue(com.example.core.partIsQrActive(s, p1))
     assertTrue(com.example.core.partIsStudyActive(s, p1))
     assertFalse(com.example.core.partIsStudyActive(s, p2))
+    // Bloco 34: sem display, QR nasce desligado (só manual nas opções);
+    // id manual liga mesmo com display.qr=false salvo.
+    assertFalse(p2.display.qr)
+    val manual = state(
+      """{"meeting":{"type":"weekend","program":[
+        {"id":"w-study","title":"2. Estudo de A Sentinela",
+         "display":{"image":true,"study":true,"qr":false},
+         "study":{"book":"A Sentinela","title":"Tema","documentId":"2026602"}}
+      ]},
+      "overlay":{},"timer":{},"operation":{},
+      "settings":{"partQrIds":[],"partStudyDetailsIds":["w-study"]}}""")
+    val wStudy = manual.meeting!!.program[0]
+    assertFalse(com.example.core.partIsQrActive(manual, wStudy))
+    assertTrue(com.example.core.partIsStudyActive(manual, wStudy))
+    val manualOn = manual.copy(
+      settings = manual.settings.copy(partQrIds = listOf("w-study")))
+    assertTrue(com.example.core.partIsQrActive(manualOn, wStudy))
 
     val toggle = com.example.core.partDisplayToggleBody(p1, image = false, study = true, qr = true)
     assertEquals("update", toggle.getString("action"))

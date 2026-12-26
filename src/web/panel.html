@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="/cover.css">
     <link rel="stylesheet" href="/vendor/plyr/plyr.css">
     <link rel="stylesheet" href="/ui-kit.css">
+    <link rel="stylesheet" href="/legal.css">
 </head>
 <body data-performance="low" data-panel-scale="normal" data-panel-theme="dark">
     <a class="skip-link" id="skipLink" href="#operationHeading" data-i18n="skipToSections">Ir para o ritmo da reunião</a>
@@ -842,6 +843,8 @@
                 </div>
                 <small data-i18n="circuitGroupHelp">A assembleia do circuito segue o grupo escolhido.</small>
                 </div>
+                <div class="settings-row"><span class="settings-row-copy"><strong data-i18n="circuitAutoTitle">Circuito automático</strong><small id="circuitAutoStatus" data-i18n="circuitAutoHelp">Ao escolher a congregação, o circuito (ex.: CE-015 A) vem do site oficial. Você pode alterar manualmente acima a qualquer momento.</small></span><button class="button button-secondary" id="circuitFetchBtn" type="button" data-i18n="circuitFetch">Buscar circuito e opções</button></div>
+                <div id="circuitOptions"></div>
                 <p class="settings-group-heading" data-i18n="settingsGroupDates">Datas especiais</p>
                 <div class="settings-date-field"><span data-i18n="circuitVisitWeek">Semana da visita do viajante</span>
                 <div class="date-picker" data-ui-popover>
@@ -1094,16 +1097,16 @@
             <img id="panelImage" class="panel-video" alt="Imagem em exibição" hidden>
         </div>
         <div class="fullscreen-controls-bar">
-            <button class="fs-ctrl mini-seek-control" id="fsRewind10" type="button" title="Retroceder 10 segundos" aria-label="Retroceder 10 segundos"><svg class="media-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7H4v4M4 11a8 8 0 1 0 3-6"/></svg><small>10</small></button>
-            <button class="fs-ctrl mini-play-pause" id="fsPlayPause" type="button" data-playback-state="playing" title="Pausar" aria-label="Pausar"><svg class="media-icon media-icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 9 6-9 6Z"/></svg><svg class="media-icon media-icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg></button>
-            <button class="fs-ctrl mini-seek-control" id="fsForward15" type="button" title="Avançar 15 segundos" aria-label="Avançar 15 segundos"><svg class="media-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 7h4v4m0 0a8 8 0 1 1-3-6"/></svg><small>15</small></button>
-            <div class="fs-progress">
+            <button class="fs-ctrl mini-seek-control" data-video-control id="fsRewind10" type="button" title="Retroceder 10 segundos" aria-label="Retroceder 10 segundos"><svg class="media-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7H4v4M4 11a8 8 0 1 0 3-6"/></svg><small>10</small></button>
+            <button class="fs-ctrl mini-play-pause" data-video-control id="fsPlayPause" type="button" data-playback-state="playing" title="Pausar" aria-label="Pausar"><svg class="media-icon media-icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 9 6-9 6Z"/></svg><svg class="media-icon media-icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg></button>
+            <button class="fs-ctrl mini-seek-control" data-video-control id="fsForward15" type="button" title="Avançar 15 segundos" aria-label="Avançar 15 segundos"><svg class="media-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 7h4v4m0 0a8 8 0 1 1-3-6"/></svg><small>15</small></button>
+            <div class="fs-progress" data-video-control>
                 <div class="fs-progress-fill" id="fsProgressBar"></div>
                 <span class="progress-visual-thumb" aria-hidden="true"></span>
                 <input type="range" class="fs-progress-input" id="fsProgressInput" min="0" max="100" value="0" aria-label="Posição do vídeo">
             </div>
-            <span class="fullscreen-time" id="fullscreenTime" aria-hidden="true">0:00/0:00</span>
-                <input type="range" id="fsVolume" name="fsVolume" min="0" max="100" value="100" class="fs-volume" title="Volume do overlay" aria-label="Volume do overlay">
+            <span class="fullscreen-time" data-video-control id="fullscreenTime" aria-hidden="true">0:00/0:00</span>
+                <input data-video-control type="range" id="fsVolume" name="fsVolume" min="0" max="100" value="100" class="fs-volume" title="Volume do overlay" aria-label="Volume do overlay">
         </div>
     </div>
 
@@ -1293,5 +1296,6 @@
     <script src="/ui-kit.js"></script>
     <script src="/panel.js"></script>
     <script src="/media-panel.js"></script>
+    <script src="/legal.js"></script>
 </body>
 </html>

@@ -41,6 +41,7 @@ import com.example.system.BiometricGate
 import com.example.system.LiveTimerService
 import com.example.ui.ConnectionScreen
 import com.example.ui.ProvideAppLanguage
+import com.example.ui.LegalGateScreen
 import com.example.ui.OnboardingScreen
 import com.example.ui.QrScannerScreen
 import com.example.ui.RemoteNativeScreen
@@ -188,6 +189,15 @@ class MainActivity : FragmentActivity() {
           // voltam para Conectar (QR já tem o dele), e na raiz Voltar
           // minimiza sem matar.
           when (val route = uiState.route) {
+            is ShellRoute.LegalGate -> {
+              // Sem aceite não avança; Voltar minimiza sem matar.
+              BackHandler { moveTaskToBack(true) }
+              LegalGateScreen(
+                firstRun = route.firstRun,
+                onAccept = viewModel::acceptLegalTerms,
+              )
+            }
+
             is ShellRoute.Onboarding -> {
               BackHandler {
                 if (route.reopenedFromHelp) {

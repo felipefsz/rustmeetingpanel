@@ -191,10 +191,14 @@ function ensureExternalFonts(enabled) {
 function setSectionIcon(section, part, meeting) {
     // Estudo de A Sentinela (fim de semana): ícone da torre
     // (watchtower U+E890), não o neutro. sectionKey segue "neutral"
-    // p/ cor/contrato; só o ícone muda. Estudo bíblico do meio de
-    // semana continua na seção "life" (ovelha).
+    // p/ cor/contrato; só o ícone muda. Discurso público volta ao
+    // ícone antigo (neutro) mesmo se editar a parte tiver criado um
+    // objeto study vazio nela — identidade é id/seção/título do
+    // estudo, nunca "tem study". Estudo bíblico do meio de semana
+    // continua na seção "life" (ovelha).
     const isWatchtowerStudy = meeting?.type === "weekend"
-        && part?.study && typeof part.study === "object";
+        && (String(part?.id || "").endsWith("-study")
+            || /sentinela|watchtower/i.test(`${part?.section || ""} ${part?.title || ""}`));
     const key = isWatchtowerStudy ? "watchtower"
         : fallbackIcons[section] ? section : "neutral";
     nodes.sectionIcon.dataset.section = key;
@@ -1023,7 +1027,7 @@ function exitSpeakerCard(card, animationLevel) {
         || document.body?.dataset.motion === "off";
     // CSS-owned exit (is-exiting keyframes in overlay.css).
     const duration = disabled ? 0
-        : document.body?.dataset.motion === "reduced" ? 150 : 340;
+        : document.body?.dataset.motion === "reduced" ? 150 : 380;
     if (!duration) {
         finishSpeakerExit(card, token);
         return;
@@ -1083,13 +1087,13 @@ function renderSpeakers(display, settings, animationLevel) {
                 card.classList.remove("is-entering");
                 void card.offsetWidth;
                 card.classList.add("is-entering");
-                // Build total is 340ms, same fast speed as the exit;
+                // Build total is 380ms, same fast speed as the exit;
                 // removing the class earlier popped the full white
                 // card in at once. The token keeps a stale timer
                 // from cutting a re-entry.
                 window.setTimeout(() => {
                     if (card.dataset.enterToken === String(enterToken)) card.classList.remove("is-entering");
-                }, 380);
+                }, 420);
             }
         }
         // No update dip right after entering: a signature change in the
@@ -1291,7 +1295,8 @@ function render(nextState) {
     if (part) {
         const section = part.sectionKey || "neutral";
         const displayOptions = part.display || {};
-        showPartQr = displayOptions.qr !== false && nextState.settings?.qrInPartEnabled !== false && (nextState.settings?.partQrIds || []).includes(part.id) && Boolean(display.resource?.url);
+        // QR só manual nas opções: id em partQrIds (padrão nenhum).
+        showPartQr = nextState.settings?.qrInPartEnabled !== false && (nextState.settings?.partQrIds || []).includes(part.id) && Boolean(display.resource?.url);
         const study = part.study && typeof part.study === "object" ? part.study : null;
         const hasStudy = Boolean(study?.title || study?.book || study?.subject);
         showStudyDetails = displayOptions.study !== false && hasStudy && (nextState.settings?.partStudyDetailsIds || []).includes(part.id);
@@ -1878,7 +1883,7 @@ function hideMediaTitleLowerThird(immediate = false) {
         && document.body.dataset.motionEngine === "css"
         && document.body.dataset.motion !== "off"
         && document.body.dataset.motion !== "reduced";
-    const duration = motionDuration || (cssFallback ? 340 : 0);
+    const duration = motionDuration || (cssFallback ? 380 : 0);
     if (!duration) finish();
     else mediaTitleExitTimer = window.setTimeout(finish, duration + 24);
 }

@@ -883,5 +883,27 @@
     <string name="connect_step3">Scan it and control from your phone</string>
     <string name="more_help_section">Help</string>
     <string name="tutorial_subtitle">Connect, run, media, parts and timer</string>
+    <string name="legal_terms_title">Terms of Use</string>
+    <string name="legal_privacy_title">Privacy</string>
+    <string name="legal_licenses_title">Open source licenses</string>
+    <string name="legal_about_title">About and licenses</string>
+    <string name="legal_about_subtitle">Terms, privacy, and licenses</string>
+    <string name="legal_version">Terms version: %1$s</string>
+    <string name="legal_accept_check">I have read and agree to the terms of use and privacy.</string>
+    <string name="legal_accept">Accept and continue</string>
+    <string name="legal_decline">I do not agree</string>
+    <string name="legal_decline_help">Without accepting, the app will not continue. You can close the app and delete its data in Android settings.</string>
+    <string name="legal_updated_title">The terms have been updated</string>
+    <string name="legal_updated_body">An update changed the terms of use/privacy. Read and accept to keep using the app.</string>
+    <string name="legal_welcome_title">Welcome to Meeting Panel</string>
+    <string name="legal_welcome_body">A free, unofficial project made by volunteers to support your congregation\'s meetings. Before you start, read the terms and privacy.</string>
+    <string name="legal_close">Close</string>
+    <string name="legal_terms_body">1. Meeting Panel is free, open source, and made by volunteers. It is not an official product of Jehovah\'s Witnesses, is not published or endorsed by the Watch Tower Bible and Tract Society, and does not replace JW Library or jw.org.\n\n2. Texts, publications, images, videos, songs, covers, and trademarks from official sources belong to their owners. The app only displays that content on your device, for use in your congregation. Do not sell or redistribute the content, do not publish it as your own, and respect the official sites\' terms.\n\n3. Use it with the knowledge of whoever coordinates local audio/video, and always check what is on air: the operator is responsible for what appears on screen. The connection to the PC is over the local network, unencrypted (HTTP): use only a trusted network and pair only with your congregation\'s PC. Do not collect other people\'s data or record/stream meetings without authorization.\n\n4. The original code is MIT; third-party components follow their own licenses (Licenses tab). MIT grants no rights over third-party content or trademarks.\n\n5. The app is provided "as is", without warranty. If the terms change in an update, they will be shown again for acceptance.</string>
+    <string name="legal_privacy_body">Local-first: no account, no cloud, no project telemetry. The phone stores only saved PCs, device preferences, and the accepted terms version; no pairing token is stored in preferences.\n\nOn the network, the app talks to the paired PC on your local network (unencrypted HTTP — use a trusted network) and, when checking for updates, to GitHub. Official content is fetched by the PC, not the phone.\n\nTo delete: unpair the PC in the app or clear the app data in Android settings. Full document: PRIVACY.md in the project.</string>
+    <string name="legal_licenses_intro">Meeting Panel original code: MIT. Third-party components, each under its own license:</string>
+    <string name="onboarding_4_eyebrow">STEP 4 · CONGREGATION</string>
+    <string name="onboarding_4_title">Your congregation lives on the PC</string>
+    <string name="onboarding_4_body">The congregation (program, circuit, and dates) is chosen in the computer panel, under Settings › Congregation — you can search by name. After pairing, you can check and switch congregations here on the phone, in the More tab. If the hall serves more than one congregation, each has its own profile on the PC.</string>
+    <string name="onboarding_4_badge">Switch congregation: More tab</string>
 </resources>
 

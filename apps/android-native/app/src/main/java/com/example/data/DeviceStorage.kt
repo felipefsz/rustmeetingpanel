@@ -73,6 +73,12 @@ interface DevicePrefsRepository {
 
   suspend fun setThemeChoice(choice: String) = Unit
 
+  /** Versão dos termos aceita (bloco 34); "" = nunca aceitou. */
+  val acceptedTermsVersion: Flow<String>
+    get() = flowOf("")
+
+  suspend fun setAcceptedTermsVersion(version: String) = Unit
+
   /** Idioma do app: "system" | "pt" | "en" (persistido no aparelho). */
   val languageChoice: Flow<String>
     get() = flowOf("system")
@@ -101,6 +107,7 @@ class DeviceStorage(private val context: Context) : DevicePrefsRepository {
     val LAST_UPDATE_CHECK = longPreferencesKey("last_update_check_v1")
     val THEME_CHOICE = stringPreferencesKey("theme_choice_v1")
     val LANGUAGE_CHOICE = stringPreferencesKey("language_choice_v1")
+    val ACCEPTED_TERMS_VERSION = stringPreferencesKey("accepted_terms_version_v1")
   }
 
   override val savedPcs: Flow<List<SavedPc>> =
@@ -179,6 +186,13 @@ class DeviceStorage(private val context: Context) : DevicePrefsRepository {
 
   override suspend fun setOnboardingSeen(seen: Boolean) {
     context.meetingPanelDataStore.edit { prefs -> prefs[Keys.ONBOARDING_SEEN] = seen }
+  }
+
+  override val acceptedTermsVersion: Flow<String> =
+    context.meetingPanelDataStore.data.map { prefs -> prefs[Keys.ACCEPTED_TERMS_VERSION].orEmpty() }
+
+  override suspend fun setAcceptedTermsVersion(version: String) {
+    context.meetingPanelDataStore.edit { prefs -> prefs[Keys.ACCEPTED_TERMS_VERSION] = version }
   }
 
   override suspend fun setBiometricLockEnabled(enabled: Boolean) {

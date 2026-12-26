@@ -6155,7 +6155,10 @@ body[data-motion="reduced"] .settings-nav-indicator { transition-duration: var(-
 
 /* Congregation search: skeleton while searching, staggered results,
    check on the selected one, current name as a badge. */
-#congregationResults { display: grid; gap: 8px; }
+#congregationResults, #circuitOptions { display: grid; gap: 8px; }
+#circuitOptions:empty { display: none; }
+#circuitOptions .circuit-options-heading { margin: 4px 0 0; font-size: .78rem; font-weight: 700; }
+#circuitOptions .circuit-options-note { margin: 0; font-size: .78rem; color: var(--muted, inherit); }
 #congregationResults:empty { display: none; }
 #congregationResults .ui-skeleton-row { margin: 0; }
 .congregation-result {

@@ -4,6 +4,24 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 34: onboarding de primeira vez (painel e APK) com escolha da
+  congregação, termos de uso/privacidade próprios (PT/EN, projeto não
+  oficial) aceitos na primeira inicialização e de novo quando a versão
+  dos termos mudar após atualização, e tela de licenças de código
+  aberto no painel (Configurações › Geral) e no APK (aba Mais);
+  circuito automático ao escolher a congregação (API pública do
+  donate: circuito+grupo, país/coordenadas no perfil, opções tocáveis
+  de assembleia do circuito e congressos ao redor, manual sempre
+  vence, lógica USA incluída); estudo de A Sentinela/estudo bíblico
+  com imagem e dados opcionais ligados por padrão e QR só manual,
+  títulos padrão numerados do fim de semana normalizados sem tocar
+  título personalizado, capa da apostila no meio de semana (nunca
+  "Capa de A Sentinela"); entrada/saída de título e lower thirds na
+  mesma velocidade rápida (380 ms, sem bounce); imagem no ar sem
+  pausa/posição/volume no painel, /remote e APK (só tirar do ar);
+  Android sem avisos de API depreciada (USE_FINGERPRINT até API 27,
+  getParcelableExtra tipado na API 33+).
+
 - Bloco 33: seek/slider/±15 sem atraso no overlay (seek tocando
   congela âncora em loading até dono confirmar; app pousa no alvo
   exato e pause confirmado exato); título de mídia e lower thirds

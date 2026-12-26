@@ -49,8 +49,9 @@ const weekendMeeting = {
   bibleReading: "“Os justos possuirão a terra e viverão nela para sempre, com paz abundante e alegria, porque Jeová ama a justiça e não abandonará os seus leais em nenhum momento da vida deles” — Salmo 37:28, 29",
   publication: { title: "A Sentinela", period: "Novembro de 2026", coverPath: "/cover-test.svg" },
   program: [
-    { id: "weekend-2026-2-talk", number: 1, title: "Discurso Público", detail: "", duration: "30 min", section: "Discurso Público", sectionKey: "neutral", imagePath: "" },
-    { id: "weekend-2026-2-study", number: 2, title: "Continue a confiar em Jeová em tempos difíceis", detail: "Objetivo do estudo", duration: "60 min", section: "Estudo de A Sentinela", sectionKey: "neutral", imagePath: "/part-test.svg", study: { book: "A Sentinela", chapter: "", subject: "", title: "Continue a confiar em Jeová em tempos difíceis", imagePath: "/part-test.svg" } }
+    // Discurso editado ganha study:{} — ícone segue o antigo (neutro).
+    { id: "weekend-2026-2-talk", number: 1, title: "1. Discurso Público", detail: "", duration: "30 min", section: "Discurso Público", sectionKey: "neutral", imagePath: "", study: {} },
+    { id: "weekend-2026-2-study", number: 2, title: "2. Estudo de A Sentinela", detail: "Objetivo do estudo", duration: "60 min", section: "Estudo de A Sentinela", sectionKey: "neutral", imagePath: "/part-test.svg", study: { book: "A Sentinela", chapter: "", subject: "", title: "Continue a confiar em Jeová em tempos difíceis", imagePath: "/part-test.svg" } }
   ]
 };
 let outputResolution = "auto";
@@ -269,7 +270,7 @@ const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160
     mediaTitle = "";
 
     // Frente B: altura padrão (content) = grade cheia nas lower
-    // thirds; entrada/saída na mesma velocidade rápida (340ms);
+    // thirds; entrada/saída na mesma velocidade rápida (380ms);
     // capa da Sentinela encolhe só a citação, com paridade no
     // preview; cena da parte do estudo mostra o ícone watchtower.
     async function openOverlay(tag, viewport = { width: 1920, height: 1080 }) {
@@ -312,8 +313,8 @@ const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160
             const exit = total(parts);
             return { enter, exit };
           });
-          assert.ok(Math.abs(totals.enter - 340) <= 1 && Math.abs(totals.exit - 340) <= 1,
-            `lower third entrada/saída mesma velocidade rápida 340ms (entrou ${totals.enter}ms, saiu ${totals.exit}ms)`);
+          assert.ok(Math.abs(totals.enter - 380) <= 1 && Math.abs(totals.exit - 380) <= 1,
+            `lower third entrada/saída mesma velocidade rápida 380ms (entrou ${totals.enter}ms, saiu ${totals.exit}ms)`);
         }
         await page.close();
       }
@@ -327,7 +328,7 @@ const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160
     }
     widthLayout = "content";
 
-    // Título de mídia (fallback CSS): entrada = saída = 340ms.
+    // Título de mídia (fallback CSS): entrada = saída = 380ms.
     mediaTitle = "Imagem da semana";
     scenes.mediaTitle();
     {
@@ -347,8 +348,8 @@ const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160
         const exit = total(parts);
         return { enter, exit };
       });
-      assert.ok(Math.abs(totals.enter - 340) <= 1 && Math.abs(totals.exit - 340) <= 1,
-        `título entrada/saída mesma velocidade rápida 340ms (entrou ${totals.enter}ms, saiu ${totals.exit}ms)`);
+      assert.ok(Math.abs(totals.enter - 380) <= 1 && Math.abs(totals.exit - 380) <= 1,
+        `título entrada/saída mesma velocidade rápida 380ms (entrou ${totals.enter}ms, saiu ${totals.exit}ms)`);
       await page.close();
     }
     mediaTitle = "";
@@ -425,9 +426,9 @@ const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160
       await page.close();
     }
 
-    // Cena mostrar parte: estudo da Sentinela com ícone watchtower;
-    // discurso segue neutro.
-    for (const [partId, expected] of [["weekend-2026-2-study", "watchtower"], ["weekend-2026-2-talk", "neutral"]]) {
+    // Cena mostrar parte: só estudo da Sentinela com ícone watchtower
+    // novo; discurso volta ao antigo (neutro), títulos numerados.
+    for (const [partId, expected, expectedTitle] of [["weekend-2026-2-study", "watchtower", "2. Estudo de A Sentinela"], ["weekend-2026-2-talk", "neutral", "1. Discurso Público"]]) {
       setState({ mode: "part", selectedPartId: partId });
       const page = await openOverlay(`part-icon ${partId}`);
       const icon = await page.evaluate(() => {
@@ -436,18 +437,20 @@ const viewports = [["720p", 1280, 720], ["1080p", 1920, 1080], ["4k", 3840, 2160
         return {
           section: el.dataset.section,
           glyphCode: glyph && glyph.length >= 2 ? glyph.codePointAt(1) : 0,
-          fallbackSvg: Boolean(el.querySelector(".icon-fallback svg"))
+          fallbackSvg: Boolean(el.querySelector(".icon-fallback svg")),
+          title: document.querySelector("#partTitle")?.textContent || ""
         };
       });
       assert.equal(icon.section, expected, `ícone da parte ${partId}: ${icon.section}`);
       assert.equal(icon.glyphCode, expected === "watchtower" ? 0xe890 : 0xe658,
         `glifo ${expected} U+${icon.glyphCode.toString(16).toUpperCase()}`);
       assert.equal(icon.fallbackSvg, true, `fallback desenhado ${expected} presente`);
+      assert.equal(icon.title, expectedTitle, `título padrão da parte ${partId}`);
       await page.close();
     }
     activeMeeting = meeting;
     assert.deepEqual(errors, [], `no page errors (${errors.join("; ")})`);
-    console.log("Overlay resolution checks passed (720p, 1080p, 4K, ultrawide, portrait × cover/part/QR/clock/4 speakers/media title + title full-length/height-capped + altura padrão=grade cheia LT/título + entrada/saída 340ms + capa Sentinela fit só citação/preview paridade + ícone watchtower).");
+    console.log("Overlay resolution checks passed (720p, 1080p, 4K, ultrawide, portrait × cover/part/QR/clock/4 speakers/media title + title full-length/height-capped + altura padrão=grade cheia LT/título + entrada/saída 380ms + capa Sentinela fit só citação/preview paridade + ícone watchtower).");
   } finally {
     await browser.close();
     server.close();

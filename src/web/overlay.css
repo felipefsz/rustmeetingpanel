@@ -34,14 +34,17 @@
     --motion-duration-scene: 460ms;
     --motion-duration-exit: 300ms;
     --motion-duration-dialog-exit: 180ms;
-    /* Lower third/title: entrada e saída na mesma velocidade rápida
-       (total 340ms nas duas; card 240 + cauda da barra 100). */
-    --motion-duration-lower-third-exit: 340ms;
-    --motion-duration-lower-third: 340ms;
+    /* Lower third/title: entrada e saída na mesma velocidade rápida,
+       um pouco mais suave (total 380ms nas duas; card 280 + cauda
+       da barra/régua 100). Easing monotônico, sem bounce/overshoot. */
+    --motion-duration-lower-third-exit: 380ms;
+    --motion-duration-lower-third: 380ms;
+    --motion-duration-lower-third-card: 280ms;
     --motion-duration-cover-crossfade: 760ms;
-    --motion-ease-lower-build: cubic-bezier(0.33, 0.6, 0.3, 1);
+    --motion-ease-lower-build: cubic-bezier(0.25, 0.55, 0.25, 1);
+    --motion-ease-lower-exit: cubic-bezier(0.75, 0, 0.75, 0.45);
     --motion-delay-lower-third: 100ms;
-    --motion-delay-lower-third-exit: 190ms;
+    --motion-delay-lower-third-exit: 230ms;
     --motion-duration-loading: 1.35s;
     --motion-duration-live: 1.8s;
     --motion-duration-reduced-loop: 2.2s;
@@ -805,25 +808,25 @@ body:not([data-motion="off"]) .speaker-card.is-entering .speaker-accent {
    by a single clip and the text cascades inside that reveal. No
    static white layer, no bar starting after the white. */
 body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-entering {
-    animation: lower-third-card-build-in var(--motion-duration-standard) var(--motion-delay-lower-third) var(--motion-ease-lower-build) backwards;
+    animation: lower-third-card-build-in var(--motion-duration-lower-third-card) var(--motion-delay-lower-third) var(--motion-ease-lower-build) backwards;
 }
 body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-entering .speaker-name {
-    animation: lower-third-text-in var(--motion-duration-quick) var(--motion-delay-lower-third) var(--motion-ease) backwards;
+    animation: lower-third-text-in var(--motion-duration-quick) var(--motion-delay-lower-third) var(--motion-ease-lower-build) backwards;
 }
 body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-entering .speaker-description {
-    animation: lower-third-text-in var(--motion-duration-quick) calc(var(--motion-delay-lower-third) + var(--motion-stagger-short)) var(--motion-ease) backwards;
+    animation: lower-third-text-in var(--motion-duration-quick) calc(var(--motion-delay-lower-third) + var(--motion-stagger-short)) var(--motion-ease-lower-build) backwards;
 }
 body:not([data-motion="off"]) .speaker-card.is-entering .speaker-rule {
-    animation: rule-in var(--motion-duration-quick) var(--motion-delay-lower-third-exit) var(--motion-ease) both;
+    animation: rule-in var(--motion-duration-quick) var(--motion-delay-lower-third-exit) var(--motion-ease-lower-build) both;
 }
 body:not([data-motion="off"]):not([data-motion="reduced"]) .speaker-card.is-exiting {
-    animation: lower-third-card-build-out var(--motion-duration-standard) var(--motion-ease-exit) both;
+    animation: lower-third-card-build-out var(--motion-duration-lower-third-card) var(--motion-ease-lower-exit) both;
 }
 body:not([data-motion="off"]) .speaker-card.is-exiting .speaker-rule {
-    animation: lower-third-rule-out var(--motion-duration-quick) var(--motion-ease-exit) both;
+    animation: lower-third-rule-out var(--motion-duration-quick) var(--motion-ease-lower-exit) both;
 }
 body:not([data-motion="off"]) .speaker-card.is-exiting .speaker-accent {
-    animation: lower-third-bar-out var(--motion-duration-quick) var(--motion-delay-lower-third-exit) var(--motion-ease-exit) both;
+    animation: lower-third-bar-out var(--motion-duration-quick) var(--motion-delay-lower-third-exit) var(--motion-ease-lower-exit) both;
 }
 
 
@@ -1421,18 +1424,18 @@ body[data-surface="overlay"] .media-title-lower-third {
     -webkit-box-orient: vertical;
 }
 body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-accent { animation: lower-third-bar-in var(--motion-duration-quick) var(--motion-ease) both; }
-body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) { animation: lower-third-card-build-in var(--motion-duration-standard) var(--motion-delay-lower-third) var(--motion-ease-lower-build) backwards; }
-body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) .media-title-label { animation: lower-third-text-in var(--motion-duration-quick) var(--motion-delay-lower-third) var(--motion-ease) backwards; }
-body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) .media-title-copy h2 { animation: lower-third-text-in var(--motion-duration-quick) calc(var(--motion-delay-lower-third) + var(--motion-stagger-short)) var(--motion-ease) backwards; }
-body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-rule { animation: rule-in var(--motion-duration-quick) var(--motion-delay-lower-third-exit) var(--motion-ease) both; }
+body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) { animation: lower-third-card-build-in var(--motion-duration-lower-third-card) var(--motion-delay-lower-third) var(--motion-ease-lower-build) backwards; }
+body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) .media-title-label { animation: lower-third-text-in var(--motion-duration-quick) var(--motion-delay-lower-third) var(--motion-ease-lower-build) backwards; }
+body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third:not([hidden]):not(.is-exiting) .media-title-copy h2 { animation: lower-third-text-in var(--motion-duration-quick) calc(var(--motion-delay-lower-third) + var(--motion-stagger-short)) var(--motion-ease-lower-build) backwards; }
+body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third:not([hidden]) .media-title-rule { animation: rule-in var(--motion-duration-quick) var(--motion-delay-lower-third-exit) var(--motion-ease-lower-build) both; }
 body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third.is-exiting:not([hidden]) {
-    animation: lower-third-card-build-out var(--motion-duration-standard) var(--motion-ease-exit) both;
+    animation: lower-third-card-build-out var(--motion-duration-lower-third-card) var(--motion-ease-lower-exit) both;
 }
 body[data-motion-engine="css"]:not([data-motion="off"]) .media-title-lower-third.is-exiting:not([hidden]) .media-title-rule {
-    animation: lower-third-rule-out var(--motion-duration-quick) var(--motion-ease-exit) both;
+    animation: lower-third-rule-out var(--motion-duration-quick) var(--motion-ease-lower-exit) both;
 }
 body[data-motion-engine="css"]:not([data-motion="off"]):not([data-motion="reduced"]) .media-title-lower-third.is-exiting:not([hidden]) .media-title-accent {
-    animation: lower-third-bar-out var(--motion-duration-quick) var(--motion-delay-lower-third-exit) var(--motion-ease-exit) both;
+    animation: lower-third-bar-out var(--motion-duration-quick) var(--motion-delay-lower-third-exit) var(--motion-ease-lower-exit) both;
 }
 body[data-motion-engine="css"][data-motion="reduced"] .media-title-lower-third:not([hidden]) { animation: motion-fade-in var(--motion-duration-quick) var(--motion-ease) both; }
 @media (max-width: 560px) {

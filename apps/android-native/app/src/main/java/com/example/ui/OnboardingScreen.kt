@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.TouchApp
@@ -79,7 +80,7 @@ fun OnboardingScreen(
 ) {
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
-  val pagerState = rememberPagerState(pageCount = { 3 })
+  val pagerState = rememberPagerState(pageCount = { 4 })
   val scope = rememberCoroutineScope()
 
   BackHandler(enabled = reopenedFromHelp || pagerState.currentPage > 0) {
@@ -166,7 +167,8 @@ fun OnboardingScreen(
         when (page) {
           0 -> SlideOneLanSetup()
           1 -> SlideTwoQrAndRemotePreview()
-          else -> SlideThreeRolesAndTrust()
+          2 -> SlideThreeRolesAndTrust()
+          else -> SlideFourCongregation()
         }
       }
     }
@@ -207,13 +209,13 @@ fun OnboardingScreen(
       }
 
       val indicatorCd =
-        stringResource(R.string.onboarding_slide_indicator_cd, pagerState.currentPage + 1, 3)
+        stringResource(R.string.onboarding_slide_indicator_cd, pagerState.currentPage + 1, 4)
       Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.semantics { contentDescription = indicatorCd },
       ) {
-        val sectionColors = listOf(ext.treasures, ext.ministry, ext.wine)
+        val sectionColors = listOf(ext.treasures, ext.ministry, ext.wine, ext.tealAccent)
         sectionColors.forEachIndexed { idx, color ->
           val active = pagerState.currentPage == idx
           val width by animateDpAsState(targetValue = if (active) 24.dp else 8.dp, animationSpec = tween(200), label = "dot_w")
@@ -233,7 +235,7 @@ fun OnboardingScreen(
         }
       }
 
-      val isLast = pagerState.currentPage == 2
+      val isLast = pagerState.currentPage == 3
       Button(
         onClick = {
           haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -748,4 +750,56 @@ fun PanelLogoMark(heightDp: Int = 34) {
     rr(15f, 37f, 29f, 6f, 3f, ext.wine)
     rr(25f, 50f, 14f, 4f, 2f, screen)
   }
+}
+
+@Composable
+private fun SlideFourCongregation() {
+  val ext = LocalMeetingPanelColors.current
+  Surface(
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(PanelRadius.card),
+    color = MaterialTheme.colorScheme.surface,
+    border = glassBorder(),
+    shadowElevation = 2.dp,
+  ) {
+    Column(
+      modifier = Modifier.padding(18.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Box(
+        modifier =
+          Modifier
+            .size(56.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(ext.tealAccent.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Groups,
+          contentDescription = null,
+          tint = ext.tealAccent,
+          modifier = Modifier.size(30.dp),
+        )
+      }
+      Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = ext.surfaceSoft,
+        border = BorderStroke(1.dp, ext.hairline),
+      ) {
+        Text(
+          text = stringResource(R.string.onboarding_4_badge),
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+      }
+    }
+  }
+  SlideCopyBlock(
+    eyebrow = stringResource(R.string.onboarding_4_eyebrow),
+    eyebrowColor = ext.tealAccent,
+    title = stringResource(R.string.onboarding_4_title),
+    body = stringResource(R.string.onboarding_4_body),
+  )
 }

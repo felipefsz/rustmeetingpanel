@@ -1135,7 +1135,8 @@ function applyConnButtons() {
   document.querySelectorAll("section button, .thumbbar button").forEach((b) => {
     if (b.closest("[data-theme-seg], [data-lang-seg], [data-font-seg]") || ["moreReconnect", "miniStage", "partDetailsBtn", "mediaDetailsBtn", "mediaOverviewBtn", "checklistBtn"].includes(b.id)) return;
     let off = connState === "down" || readonly;
-    if (b.id === "songPause" || b.id === "songStop") off = off || !mediaOnAir();
+    if (b.id === "songPause") off = off || !transportActive();
+    if (b.id === "songStop") off = off || !mediaOnAir();
     if (b.id === "seekBack" || b.id === "seekForward") off = off || !transportActive();
     if (b.id === "mediaShowTitleBtn") off = off || !mediaTitleTarget();
     if (b.id === "mediaPrevBtn" || b.id === "mediaNextBtn") off = off || mediaItems().length < 2;
@@ -1166,6 +1167,7 @@ function applyConnButtons() {
   });
   // Sliders do transporte: mesma regra dos botões (conexão/papel) e
   // posição só com duração conhecida — sem duração, −10s/+15s seguem.
+  $("songPause").hidden = imageOnAir();
   const transportOff = connState === "down" || readonly || !transportActive();
   $("seekRange").disabled = transportOff || !(Number(state?.overlay?.video?.duration) > 0);
   $("volumeRange").disabled = transportOff;
@@ -1730,6 +1732,12 @@ function transportActive() {
   const ov = state?.overlay || {}, video = ov.video || {};
   return mediaOnAir() && ov.mode === "video" && video.mediaType !== "image";
 }
+// Imagem no ar: sem pausar nem avançar segundos (só vídeo tem
+// posição); Parar (tirar do ar) continua.
+function imageOnAir() {
+  const ov = state?.overlay || {}, video = ov.video || {};
+  return mediaOnAir() && (ov.mode === "image" || video.mediaType === "image");
+}
 // Relógio do servidor (bloco 16): a âncora de posição (currentTime
 // em telemetryAt, frame do servidor) é interpolada em tempo do
 // servidor — o relógio do celular pode estar adiantado/atrasado e
@@ -1847,8 +1855,9 @@ function airDescriptor() {
     .map((i) => ov.speakers?.[i]?.name).filter(Boolean);
   let d;
   if (mediaOnAir()) {
-    const paused = video.playing === false;
-    d = { kind: "video", mode: paused ? "Vídeo pausado" : "Vídeo", title: video.title || "Vídeo", tab: "media", paused, short: video.title || "Vídeo" };
+    const isImage = ov.mode === "image" || video.mediaType === "image";
+    const paused = !isImage && video.playing === false;
+    d = { kind: "video", mode: isImage ? "Imagem" : paused ? "Vídeo pausado" : "Vídeo", title: video.title || (isImage ? "Imagem" : "Vídeo"), tab: "media", paused, short: video.title || (isImage ? "Imagem" : "Vídeo") };
   } else if (speakerNames.length) {
     d = { kind: "speaker", mode: "Lower third", title: speakerNames.join(" · "), tab: "more", short: "Lower third: " + speakerNames.join(" · ") };
   } else if (ov.visible && ov.mode === "cover") {
@@ -2533,9 +2542,9 @@ function render() {
   badgeMore.setAttribute("aria-label", d.rehearsal ? "modo ensaio" : "lower third no ar");
   $("badgeParts").hidden = !(ov.visible && ov.mode === "part");
   $("badgeMedia").hidden = !mediaOnAir();
-  $("badgeMedia").textContent = video.playing === false ? "❚❚" : "▶";
-  $("badgeMedia").setAttribute("aria-label", video.playing === false ? "mídia pausada" : "mídia no ar");
-  $("badgeMedia").title = video.playing === false ? "Mídia pausada" : "Mídia no ar";
+  $("badgeMedia").textContent = !imageOnAir() && video.playing === false ? "❚❚" : "▶";
+  $("badgeMedia").setAttribute("aria-label", !imageOnAir() && video.playing === false ? "mídia pausada" : "mídia no ar");
+  $("badgeMedia").title = !imageOnAir() && video.playing === false ? "Mídia pausada" : "Mídia no ar";
   $("songPauseLabel").textContent = mediaOnAir() && video.playing === false ? "Retomar" : "Pausar";
   renderTransport();
 

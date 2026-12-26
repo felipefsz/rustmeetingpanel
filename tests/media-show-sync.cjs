@@ -217,7 +217,7 @@ for (const src of [mediaJs, remote]) {
 // crua do heartbeat (currentTime até ~5 s velho: +15 netava ~+10 e
 // clique rápido repetia o mesmo alvo absoluto = sem efeito).
 assert.doesNotMatch(panelJs, /videoState\.currentTime\) \|\| 0\) [-+] 1[05]/);
-assert.match(panelJs, /function seekRelative\(deltaSeconds\) \{\s*const base = pendingSeekPosition\(\) \?\? videoDisplayPosition\(\);/);
+assert.match(panelJs, /function seekRelative\(deltaSeconds\) \{\s*if \(videoState\.mediaType === "image"\) return Promise\.resolve\(null\);\s*const base = pendingSeekPosition\(\) \?\? videoDisplayPosition\(\);/);
 assert.equal((panelJs.match(/seekRelative\(-10\)/g) || []).length, 3);
 assert.equal((panelJs.match(/seekRelative\(15\)/g) || []).length, 3);
 // Preview pousa no alvo extrapolado do instante do seek, não no cru.
@@ -241,4 +241,16 @@ assert.match(overlayJs, /else if \(titleVisible && !\(nodes\.mediaImage\.complet
 assert.match(videoRs, /Id exato primeiro \(bloco 25\)/);
 assert.match(videoRs, /Identidade = item tocado \(bloco 25\)/);
 
+// --- Bloco 34 (frente B): imagem sem pausa/seek; capa por tipo ---
+for (const id of ["fsRewind10", "fsPlayPause", "fsForward15", "fsVolume"]) {
+  assert.match(panelHtml, new RegExp(`data-video-control[^>]*id="${id}"|id="${id}"[^>]*data-video-control`),
+    `tela cheia: ${id} some p/ imagem (data-video-control)`);
+}
+assert.match(panelJs, /mediaPlayPause"\) \{\s*if \(videoState\.mediaType === "image"\) return;/);
+assert.match(remote, /function imageOnAir\(\)/);
+assert.match(remote, /\$\("songPause"\)\.hidden = imageOnAir\(\);/);
+assert.match(remote, /b\.id === "songPause"\) off = off \|\| !transportActive\(\)/);
+assert.match(refreshRs, /kind == "weekend" && !cover\.is_empty\(\) && cover != first_article/);
+assert.match(refreshRs, /"Capa da apostila"/);
+assert.match(refreshRs, /if weekend && meeting\["watchtower"\]\.is_object\(\)/);
 console.log("media-show-sync checks passed");

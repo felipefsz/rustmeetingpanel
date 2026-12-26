@@ -84,6 +84,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun PartEditorSheet(
   part: RemotePart?,
+  qrManual: Boolean = false,
   canOperate: Boolean,
   operatePost: OperatePoster,
   onSaved: (String) -> Unit,
@@ -111,7 +112,7 @@ internal fun PartEditorSheet(
   var showDetail by remember(part?.id) { mutableStateOf(part?.display?.detail ?: true) }
   var showImage by remember(part?.id) { mutableStateOf(part?.display?.image ?: true) }
   var showStudy by remember(part?.id) { mutableStateOf(part?.display?.study ?: true) }
-  var showQr by remember(part?.id) { mutableStateOf(part?.display?.qr ?: false) }
+  var showQr by remember(part?.id) { mutableStateOf((part?.display?.qr ?: false) || qrManual) }
 
   var studyBook by remember(part?.id) { mutableStateOf(part?.study?.book.orEmpty()) }
   var studyContext by remember(part?.id) { mutableStateOf(part?.study?.chapter.orEmpty()) }

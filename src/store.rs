@@ -397,6 +397,7 @@ pub fn default_state() -> Value {
             "autoCover": true, "startedAt": "", "zeroAt": ""},
         "settings": {
             "sourceLanguage": "pt", "panelScale": "normal",
+            "legalTermsVersion": "", "onboardingDone": false,
             "overlayScale": "normal",
             "sectionOrder": ["presentation", "program", "timer", "media",
                 "resource", "speakers", "settings"],

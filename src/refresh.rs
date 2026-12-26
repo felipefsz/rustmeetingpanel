@@ -2431,7 +2431,7 @@ async fn official_media_library(
             })
             .unwrap_or_default();
         let cover = s(watchtower, "coverPath");
-        if !cover.is_empty() && cover != first_article {
+        if kind == "weekend" && !cover.is_empty() && cover != first_article {
             let mut item = LibraryItem::new(
                 "watchtower:cover:image".into(),
                 format!(
@@ -2459,6 +2459,44 @@ async fn official_media_library(
                 "bookTitle": profile.watchtower_name, "materialTitle": profile.study_edition_label,
                 "materialKind": "issue", "materialIndex": 1,
                 "groupId": "watchtower-cover", "groupTitle": profile.study_edition_label,
+                "groupOrder": 1, "sourcePosition": i64::MAX - 1,
+            });
+            item.occurrence = 1;
+            lib.add(item).await;
+        }
+    }
+
+    // Meio de semana: a capa da publicação é a da apostila — entra na
+    // biblioteca com o nome certo ("Capa da apostila"), espelhando a
+    // capa da Sentinela do fim de semana. Dedupe por URL no add()
+    // evita repetir se já for imagem de alguma parte.
+    if kind != "weekend" {
+        let cover = first_non_empty(&[
+            s(&meeting["publication"], "coverPath"),
+            s(watchtower, "coverPath"),
+        ]);
+        if !cover.is_empty() {
+            let mut item = LibraryItem::new(
+                "workbook:cover:image".into(),
+                if profile.code == "en" {
+                    "Workbook cover".into()
+                } else {
+                    "Capa da apostila".into()
+                },
+                cover.into(),
+                "image",
+            );
+            item.role = "workbook-cover".into();
+            item.source_url = s(&meeting["publication"], "sourceUrl").into();
+            item.order = i64::MAX - 1;
+            item.group_title = publication_title.clone();
+            item.context = json!({
+                "collectionTitle": collection_title, "meetingType": kind,
+                "publicationTitle": publication_title,
+                "bookTitle": profile.workbook_title,
+                "materialTitle": publication_title,
+                "materialKind": "issue", "materialIndex": 1,
+                "groupId": "workbook-cover", "groupTitle": publication_title,
                 "groupOrder": 1, "sourcePosition": i64::MAX - 1,
             });
             item.occurrence = 1;
@@ -2907,7 +2945,9 @@ async fn run(
                     meeting["publication"] = json!({});
                 }
                 meeting["publication"]["coverPath"] = json!(cover);
-                if meeting["watchtower"].is_object() {
+                // Só fim de semana: no meio de semana a capa é a da
+                // apostila, não a de A Sentinela.
+                if weekend && meeting["watchtower"].is_object() {
                     meeting["watchtower"]["coverPath"] = json!(cover);
                 }
                 meeting["coverImage"] = json!(cover);
@@ -3475,6 +3515,73 @@ mod tests {
         assert_eq!(library[2]["paragraph"], "3");
         assert_eq!(library[2]["caption"], "");
         assert_eq!(library[2]["description"], "desc");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn cover_item_name_matches_meeting_type() {
+        // Meio de semana: capa é da apostila (nunca "Capa de A
+        // Sentinela", mesmo com coverPath copiado p/ watchtower em
+        // cache antigo); fim de semana: capa de A Sentinela.
+        let root = std::env::temp_dir().join(format!("mp-refresh-cover-{}", std::process::id()));
+        let app = std::sync::Arc::new(crate::AppState::new(
+            root.clone(),
+            0,
+            false,
+            false,
+            crate::store::Store::load(&root).await,
+        ));
+        let midweek = serde_json::json!({
+            "publication": {"title": "APOSTILA DA REUNIÃO", "coverPath": "/cache/apostila.jpg"},
+            "program": [], "songs": [],
+            "watchtower": {"title": "Tema", "coverPath": "/cache/apostila.jpg", "images": []},
+        });
+        let library = official_media_library(
+            &app,
+            &reqwest::Client::new(),
+            &midweek,
+            "midweek",
+            2026,
+            51,
+            &Profile::portuguese(),
+        )
+        .await;
+        let titles: Vec<&str> = library.iter().filter_map(|i| i["title"].as_str()).collect();
+        assert!(
+            titles.contains(&"Capa da apostila"),
+            "meio de semana: {titles:?}"
+        );
+        assert!(
+            !titles.iter().any(|t| t.contains("Sentinela")),
+            "sem Sentinela: {titles:?}"
+        );
+        assert_eq!(library[0]["role"], "workbook-cover");
+        assert_eq!(library[0]["meetingType"], "midweek");
+
+        let weekend = serde_json::json!({
+            "publication": {"title": "A Sentinela", "coverPath": "/cache/sentinela.jpg"},
+            "program": [], "songs": [],
+            "watchtower": {"title": "Tema", "coverPath": "/cache/sentinela.jpg", "images": []},
+        });
+        let library = official_media_library(
+            &app,
+            &reqwest::Client::new(),
+            &weekend,
+            "weekend",
+            2026,
+            51,
+            &Profile::portuguese(),
+        )
+        .await;
+        let titles: Vec<&str> = library.iter().filter_map(|i| i["title"].as_str()).collect();
+        assert!(
+            titles.contains(&"Capa de A Sentinela"),
+            "fim de semana: {titles:?}"
+        );
+        assert!(
+            !titles.contains(&"Capa da apostila"),
+            "sem apostila: {titles:?}"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

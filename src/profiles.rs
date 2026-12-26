@@ -58,10 +58,26 @@ fn sanitize_congregation(value: &Value) -> Value {
     {
         return Value::Null;
     }
+    // Country (BRA/USA/…) and meeting-place coordinates come from the
+    // official donate details when the congregation is picked; they let
+    // the calendar search the right region (BR UF vs US state codes
+    // collide: AL/MA/PA/SC) without tiling a whole state. Absent on
+    // profiles saved before bloco 34 — readers must fall back.
+    let country = trunc(&value["country"], 3).to_uppercase();
+    let coord = |field: &str, limit: f64| {
+        value[field]
+            .as_f64()
+            .filter(|v| v.is_finite() && v.abs() <= limit && *v != 0.0)
+            .map(|v| json!((v * 1e6).round() / 1e6))
+            .unwrap_or(Value::Null)
+    };
     json!({
         "guid": trunc(&value["guid"], 64),
         "id": value["id"].as_i64().unwrap_or(0),
         "name": trunc(&value["name"], 120),
+        "country": if country.len() == 3 && country.bytes().all(|b| b.is_ascii_alphabetic()) { country } else { String::new() },
+        "latitude": coord("latitude", 90.0),
+        "longitude": coord("longitude", 180.0),
     })
 }
 

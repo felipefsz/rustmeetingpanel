@@ -702,24 +702,28 @@ internal fun MiniPlayerBar(
         MiniPlayerTimeText(s, clock, Modifier.testTag("miniplayer_time"))
       }
       if (canOperate) {
-        val pauseBg = MaterialTheme.colorScheme.primary
-        FilledTonalIconButton(
-          onClick = {
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onTogglePause()
-          },
-          colors = IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = pauseBg,
-            contentColor = bestOnColor(pauseBg),
-          ),
-          modifier = Modifier.size(48.dp).testTag("miniplayer_pause_button"),
-        ) {
-          Icon(
-            if (v.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-            contentDescription = stringResource(
-              if (v.playing) R.string.no_air_bar_pause_cd else R.string.no_air_bar_resume_cd
+        // Imagem no ar: sem pausar (só vídeo); ocultar/expandir ficam.
+        val imageOnAir = v.mediaType == "image" || s.overlay.mode == "image"
+        if (!imageOnAir) {
+          val pauseBg = MaterialTheme.colorScheme.primary
+          FilledTonalIconButton(
+            onClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              onTogglePause()
+            },
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+              containerColor = pauseBg,
+              contentColor = bestOnColor(pauseBg),
             ),
-          )
+            modifier = Modifier.size(48.dp).testTag("miniplayer_pause_button"),
+          ) {
+            Icon(
+              if (v.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+              contentDescription = stringResource(
+                if (v.playing) R.string.no_air_bar_pause_cd else R.string.no_air_bar_resume_cd
+              ),
+            )
+          }
         }
         FilledTonalIconButton(
           onClick = {
@@ -1178,6 +1182,8 @@ private fun MiniPlayerTimeText(
   modifier: Modifier = Modifier,
   color: Color = Color.Unspecified,
 ) {
+  // Imagem não tem posição/minutagem (só vídeo).
+  if (s.overlay.video.mediaType == "image" || s.overlay.mode == "image") return
   val dur = effectiveMediaDurationSeconds(s)
   val pos = clock.mediaPositionSeconds(s.overlay.video.sessionId, s.overlay.video.currentTimeSeconds).coerceAtLeast(0.0)
   Text(
