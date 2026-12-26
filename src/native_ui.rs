@@ -6060,23 +6060,29 @@ fn tray_icon(error: bool) -> slint::Image {
 /// Reduzir movimento: env explícita ou, no Linux/GNOME, o
 /// `enable-animations=false` do sistema (lido uma vez na abertura).
 /// Windows não tem leitura segura sem FFI/dependência nova: só env.
-fn reduce_motion() -> bool {
-    if matches!(
+/// Versões por cfg separadas: com o bloco Linux removido pelo cfg,
+/// a forma única virava `if .. { return true; } false` no Windows
+/// e o clippy do CI reprovava (needless_bool, run 213).
+fn reduce_motion_env() -> bool {
+    matches!(
         std::env::var("MEETINGPANEL_REDUCE_MOTION").as_deref(),
         Ok("1" | "true" | "yes")
-    ) {
-        return true;
-    }
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(output) = std::process::Command::new("gsettings")
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn reduce_motion() -> bool {
+    reduce_motion_env()
+        || std::process::Command::new("gsettings")
             .args(["get", "org.gnome.desktop.interface", "enable-animations"])
             .output()
-        {
-            return String::from_utf8_lossy(&output.stdout).trim() == "false";
-        }
-    }
-    false
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim() == "false")
+            .unwrap_or(false)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn reduce_motion() -> bool {
+    reduce_motion_env()
 }
 
 pub fn run(config: Config) -> i32 {
