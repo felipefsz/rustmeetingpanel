@@ -160,7 +160,7 @@ private class ReportLayouter(
   val atTop: Boolean get() = y <= top + 0.5f
 
   fun newPage() {
-    pages += mutableListOf()
+    pages.add(mutableListOf())
     y = top
   }
 
