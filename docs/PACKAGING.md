@@ -1,7 +1,7 @@
 # Empacotamento e distribuição
 
-> Estado (2026-12-16): **Rust é o oficial na `main`** (PowerShell é
-> legado em `legacy/ps1/`). Releases publicadas até a **2.7.0** (Windows + Linux juntos);
+> Estado (2026-12-26): **Rust é o oficial na `main`** (PowerShell é
+> legado em `legacy/ps1/`). Releases publicadas até a **2.7.0** (Windows + Linux juntos); código em **2.8.0 em desenvolvimento** (APK Android debug-signed via Alpha de teste enquanto não há keystore definitiva);
 > Caminho gratuito completo em
 > `docs/DISTRIBUTION.md` (Camada 5).
 

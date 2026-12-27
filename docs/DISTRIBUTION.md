@@ -186,10 +186,12 @@ job em `push: tags: ["v*"]` com `prerelease: ${{ contains(github.ref_name, '-dev
 
 ## Checklist de release (grátis, manual)
 
-1. CI verde na `main`; baixar os artifacts Windows + Linux.
+1. CI verde na `main`; baixar os artifacts Windows + Linux + Android.
 2. `scripts/checksums.sh` nos assets; gerar .deb/AppImage/instalador
    se forem anexados.
 3. Criar a release `vX.Y.Z` com texto PT, linha `---`, texto EN;
-   anexar exe, binário Linux e `SHA256SUMS`.
+   anexar exe, binário Linux, `meetingpanel-android.apk` (asset que o
+   self-update do app espera; versionCode monotônico; sem secrets é
+   debug-signed de teste, declarar no texto) e `SHA256SUMS`.
 4. Conferir a página de download apontando para a release nova
    (os botões usam `releases/latest/download/...`, sem edição).

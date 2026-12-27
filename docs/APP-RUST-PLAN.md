@@ -3,8 +3,11 @@
 Pesquisa e plano em 2026-12-19, a pedido do Andrey (v2.7.0 publicada):
 "o /app todo em Rust, esse webview consome muito RAM; opção de reiniciar
 servidor e outras; tipo ArtCraft, Discord em Rust, renderizado na GPU/CPU".
-**Nada implementado ainda** — este documento é a decisão fundamentada e as
-fases. Escopo é **só a janela desktop**: o overlay continua web (OBS
+**Estado 2026-12-26:** supervisor Slint (`--native`) implementado na
+`main` como janela do servidor (status, atualização com progresso
+real, reiniciar), atrás do mesmo contrato; painel segue principal e o
+controle de reunião nativo desktop fica para depois. Este documento é
+a decisão fundamentada e as fases. Escopo é **só a janela desktop**: o overlay continua web (OBS
 precisa de browser source) e o remote continua web (celular sem instalar
 nada). O frontend web não morre; ganha uma casca nativa ao lado.
 

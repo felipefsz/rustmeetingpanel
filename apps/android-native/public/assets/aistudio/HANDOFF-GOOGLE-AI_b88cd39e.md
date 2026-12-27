@@ -3,8 +3,9 @@
 > **Histórico (2026-12-14) — superseded:** este dossiê descreve o estado
 > da época (branch `rust-migration`, PowerShell ainda oficial). Hoje o
 > **Rust é o oficial na `main`** (desde a v2.0.0), o app que funcionou é o
-> **nativo Kotlin/Compose** em `apps/android-native/` (validado em
-> 2026-12-14 e **pausado**; este scaffold Tauri ficou guardado) e as URLs
+> **nativo Kotlin/Compose sem WebView** em `apps/android-native/`
+> (caminho ativo, em paridade com o painel; este scaffold Tauri ficou
+> guardado) e as URLs
 > são limpas: `/panel`, `/overlay`, `/app`, `/remote` (`.html` ainda
 > aceito). Leia o restante como registro histórico, não como instrução atual.
 

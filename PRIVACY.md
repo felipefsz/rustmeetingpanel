@@ -1,9 +1,11 @@
 # Privacidade / Privacy
 
 O Meeting Panel é **local-first**: não há conta, nuvem nem telemetria do
-projeto. Nada do que você digita (nomes de pessoas, congregação,
-configurações) é enviado para o mantenedor ou para terceiros pelo
-programa. Este documento diz o que fica guardado, onde, o que sai pela
+projeto. Nada do que você digita (nomes de pessoas, configurações) é
+enviado para o mantenedor. As únicas consultas que levam algo digitado
+são as buscas que você mesmo pede nas fontes oficiais (nome da
+congregação na busca; identificador da congregação escolhida para o
+circuito automático) — detalhadas abaixo. Este documento diz o que fica guardado, onde, o que sai pela
 rede e como apagar. English version below, after `---`.
 
 ## O que fica no seu computador
@@ -33,8 +35,11 @@ senha do OBS. Diagnósticos copiados são redigidos (sem tokens/senhas).
 - **Fontes oficiais JW** (jw.org / wol.jw.org / hub.jw.org): buscar o
   programa da semana, mídia, cânticos, calendário e busca de
   congregação. São requisições de leitura com User-Agent do programa;
-  nenhum dado seu (nomes, configurações) vai junto. Sem rede, o
-  painel usa a cópia local em cache.
+  nomes de pessoas e configurações não vão junto. A busca de
+  congregação envia o termo que você digitou, e o circuito automático
+  consulta `hub.jw.org/donate` com o identificador da congregação
+  escolhida (o perfil guarda localmente país/coordenadas da
+  congregação para isso). Sem rede, o painel usa a cópia local.
 - **GitHub** (só ao verificar/atualizar): consultar releases e baixar
   o executável novo, conferindo o SHA-256 publicado. No canal Alpha o
   ZIP vem pelo proxy público nightly.link, com o mesmo digest
@@ -56,6 +61,17 @@ senha do OBS. Diagnósticos copiados são redigidos (sem tokens/senhas).
 
 Não há analytics, rastreadores, anúncios nem coleta de uso.
 
+## No celular (APK Android)
+
+O app guarda no aparelho: PCs salvos e a sessão de pareamento, tema e
+tamanho de fonte, aceite dos termos e a trava biométrica opcional (a
+digital/PIN é do sistema Android; o app nunca vê a biometria). A câmera
+é usada só para ler o QR de pareamento; notificações são locais
+(reunião/temporizador). O update do APK consulta o GitHub/nightly.link
+com o mesmo SHA-256 conferido. Relatório em PDF só sai do celular se
+você compartilhar/salvar/imprimir. Para apagar tudo do app: limpe os
+dados do aplicativo nas configurações do Android ou desinstale.
+
 ## Como apagar
 
 - **Um aparelho**: revogue na janela do app (ou apague
@@ -72,8 +88,11 @@ Não há analytics, rastreadores, anúncios nem coleta de uso.
 # Privacy (English)
 
 Meeting Panel is **local-first**: no account, no cloud, no project
-telemetry. Nothing you type (people's names, congregation, settings)
-is sent to the maintainer or third parties by the program.
+telemetry. Nothing you type (people's names, settings) is sent to the
+maintainer. The only queries carrying something you typed are the
+searches you request on the official sources (congregation name in
+search; chosen congregation id for the automatic circuit) — detailed
+below.
 
 ## What stays on your computer
 
@@ -101,8 +120,11 @@ password. Copied diagnostics are redacted (no tokens/passwords).
 
 - **Official JW sources** (jw.org / wol.jw.org / hub.jw.org): fetching
   the weekly program, media, songs, calendar and congregation search.
-  Read-only requests with the program's User-Agent; none of your data
-  goes along. Offline, the panel uses the local cache copy.
+  Read-only requests with the program's User-Agent; people's names and
+  settings never go along. Congregation search sends the term you
+  typed, and the automatic circuit queries `hub.jw.org/donate` with
+  the chosen congregation's id (the profile stores its country/
+  coordinates locally for that). Offline, the panel uses the cache.
 - **GitHub** (only when checking/updating): release lookup and the new
   executable download, verified against the published SHA-256. The
   Alpha channel ZIP comes via the public nightly.link proxy, with the
@@ -123,6 +145,17 @@ password. Copied diagnostics are redacted (no tokens/passwords).
   (pairing is still required).
 
 No analytics, trackers, ads or usage collection.
+
+## On the phone (Android APK)
+
+The app stores on the device: saved PCs and the pairing session, theme
+and font size, terms acceptance, and the optional biometric lock (the
+fingerprint/PIN belongs to Android; the app never sees biometrics).
+The camera is used only to scan the pairing QR; notifications are
+local. APK updates check GitHub/nightly.link with the same verified
+SHA-256. A report PDF leaves the phone only if you share/save/print
+it. To erase everything from the app: clear the app data in Android
+settings or uninstall.
 
 ## How to delete
 

@@ -1,8 +1,10 @@
 # Meeting Panel - Documentação Completa do Projeto
 
 > **Histórico pré-corte (PowerShell).** Estado atual: Rust oficial na
-> `main` (PS1 legado em `legacy/ps1/`), v2.7.0 pública
-> (pública: 2.7.0), camadas 0–5 fechadas no essencial, Android pausado.
+> `main` (PS1 legado em `legacy/ps1/`), v2.7.0 pública;
+> código em **2.8.0 (em desenvolvimento, ainda não publicada)**,
+> camadas 0–5 fechadas no essencial e remote Android nativo
+> Kotlin/Compose ativo (`/remote` web só como reserva).
 > Onde este texto divergir do código, vale o código (`src/*.rs`) e
 > `docs/ROADMAP.md` / `docs/API-INVENTORY.md`.
 
@@ -10,7 +12,7 @@
 ## Visão Geral
 
 - **Nome do Projeto**: Meeting Panel - Reunião do Meio de Semana e Fim de Semana
-- **Versão Atual**: 2.7.0 (publicada)
+- **Versão Atual**: 2.8.0 (em desenvolvimento; publicada: 2.7.0)
 - **Objetivo**: Painel local para OBS Studio exibir conteúdo de reuniões
 - **Público‑alvo**: Condutores de reuniões nas congregações
 - **Principais Funcionalidades**:
@@ -547,7 +549,7 @@ Documenta arquitetura completa de vídeo.
 
 ### Project Quick Start
 - Path: `<repo-root>`
-- Current version: 2.7.0 (public)
+- Current version: 2.8.0 (in development; published: 2.7.0)
 - Port: 9387
 - Language: Rust (backend oficial na main, `src/*.rs`; PS1 legado em `legacy/ps1/`), HTML/CSS/JS (frontend)
 - No runtime frameworks; npm is used for checks and tests only
@@ -566,7 +568,7 @@ Documenta arquitetura completa de vídeo.
 ### If user asks to "add a new setting"
 1. Default state in `src/store.rs`
 2. Add to settings object
-3. Add migration in `src/store.rs` (state version atual: 9)
+3. Add migration in `src/store.rs` (state version atual: 10)
 4. Add validation in the settings handler (`src/ops.rs`/`src/main.rs`)
 5. Add UI in panel.html settings dialog
 6. Add to panel.js settings load/save
@@ -576,8 +578,8 @@ Register in `API_ROUTES` + router in `src/main.rs`, handler in the
 domain module (`src/*.rs`); document in docs/API-INVENTORY.md.
 
 ### If user asks to "update version"
-1. Edit `version` in config/app.json (the only manual step; the server, health route, panel footer and User-Agent read it at runtime)
-2. Run `npm run sync:app` to propagate it to package.json, package-lock.json, README.md, docs and the panel.html fallback
+1. Edit `version` in config/app.json (the only manual bump step; the server/health read CARGO_PKG_VERSION at compile time)
+2. Run `npm run sync:app` to propagate it to Cargo.toml, package.json, package-lock.json, Android default, service-worker cache, README.md, docs and the panel.html fallback; `npm run test:appinfo` fails on any drift
 3. Publish a GitHub Release (Windows + Linux, PT/EN text) — no `releases/` folder in the repo; installer NSIS exists (`packaging/meetingpanel.nsi`)
 
 ### Common Pitfalls

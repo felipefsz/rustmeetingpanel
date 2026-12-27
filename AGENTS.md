@@ -8,7 +8,8 @@ v1.1.0 é legado arquivado em `legacy/ps1/`, sem manutenção. O frontend é
 HTML, CSS e JavaScript sem framework de runtime, embutido no exe; não quebre
 o contrato de API. npm é usado apenas para validação e testes. O conteúdo
 JW/WOL é obtido em fontes oficiais e mantido no cache local conforme a
-configuração. Versão atual: v2.7.0.
+configuração. Versão pública: v2.7.0; código em v2.8.0
+(em desenvolvimento, ainda não publicada).
 
 > **REGRA DE RELEASE (Andrey): antes de atualizar/publicar qualquer versão,
 > conferir TODOS os `.md` do projeto e coisas do tipo — README, CHANGELOG,
@@ -29,7 +30,8 @@ configuração. Versão atual: v2.7.0.
 - **Versões**: SemVer sem pular número nas releases; minor só com conteúdo
   substancial (se estiver pouco, acumule na mesma versão). Release sempre
   Windows+Linux juntos, texto PT e EN separados por uma linha `---`;
-  Andrey publica manualmente. Estado: pública **2.7.0**.
+  Andrey publica manualmente. Estado: pública **2.7.0**; código
+  **2.8.0 em desenvolvimento** (próxima a publicar, sem pular número).
 - **Modo de trabalho**: "continuar" = sequência com subagentes em paralelo
   + críticos de engenharia sênior e de design produto/UI/UX a cada fase,
   testes no terminal sempre, push por bloco, não ignorar erros, funcional
@@ -41,10 +43,11 @@ configuração. Versão atual: v2.7.0.
   workflow só Andrey cola manualmente na `main`. Se o card expirar, nada
   subiu: diga claramente e tente de novo com ele presente.
 - **Android reaberto por Andrey (2026-12-20)**: remote nativo Kotlin/Compose
-  em `apps/android-native/` (fases 0-2: fundação, self-update por canal,
-  shell glass; telas 100% nativas na fase 3), painel como referência-mãe,
-  escopo Windows/Linux/APK (iOS depois, módulo KMP-ready). Scaffold Tauri
-  em `apps/android/` segue guardado. Plano: `docs/REMOTE-ANDROID-NATIVO.md`.
+  em `apps/android-native/`, telas 100% nativas sem WebView (`/remote`
+  web só como reserva), painel como referência-mãe, escopo
+  Windows/Linux/APK (iOS fora por enquanto). Scaffold Tauri em
+  `apps/android/` segue guardado. Plano/estado:
+  `docs/REMOTE-ANDROID-NATIVO.md` + `apps/android-native/PARIDADE.md`.
 - Não afirme verificação total sem ter feito: diga o que foi verificado,
   o que não foi e o que só o CI ou o teste dele no PC/OBS/celular prova.
 
@@ -74,7 +77,7 @@ domínio JW/reunião) · `docs/TECHNICAL-DOCUMENTATION.md` (contratos) ·
 `docs/ASTRYX-ADOPTION.md` (mapa Astryx) · `docs/APP-PLAN.md` (apps
 desktop/celular, decisão Tauri) · `docs/REMOTE-ANDROID-NATIVO.md`
 (remote Android nativo Kotlin/Compose: padrões Meta/Google/Discord/
-Play Store, telas, animação, self-update; fases 0-2 implementadas) ·
+Play Store, telas, animação, self-update; telas nativas entregues) ·
 `docs/APP-RUST-PLAN.md` (janela
 desktop nativa Rust sem WebView: pesquisa, Slint×egui, fases) · `docs/DISTRIBUTION.md` (distribuição
 grátis, canais, workflow por tag) · `docs/PACKAGING.md` (empacotamento) ·
@@ -95,7 +98,9 @@ porte) · `docs/PLAYLIST-FIXTURES.md` (fixtures .jwlplaylist) ·
 00–10 de 2026-12-19: válidas/já existe/adiadas 2.8/3.0) ·
 `docs/PLANO-B.md` (falhas ao vivo: overlay, suspensão, isolamento de rede, backup) ·
 `docs/RELEASE-CHECKLIST.md` (checklist de publicação, regra dos .md) ·
-`docs/ANDROID-COMPOSE-CLI.md` (Android CLI/Compose atuais e prioridade).
+`docs/ANDROID-COMPOSE-CLI.md` (Android CLI/Compose atuais e prioridade) ·
+`docs/APP-RUST-SCORES.md`/`APP-RUST-SPIKE.md`/`APP-RUST-TOP20.md`
+(pesquisa GUI Rust) · `brand/README.md` (identidade visual).
 
 Outros: `legacy/ps1/README.md` (legado v1.1.0, sem manutenção) ·
 `packages/releases/README.md` (assets de release) · `tests/README.md`
@@ -140,6 +145,7 @@ contrato) · `tests/fixtures/wol/README.md` (corpus WOL) ·
 - `packaging/` + `scripts/`: NSIS, .deb, AppImage, checksums, screenshots.
 - `tests/`: regressões permanentes; `docs/`: projeto, contratos técnicos e roadmap.
 - `cache/` e `storage/`: dados gerados, nunca código-fonte nem segredo.
+- `apps/android-native/`: APK Android nativo Kotlin/Compose; `apps/android/`: scaffold Tauri guardado; `brand/`: logo/identidade.
 - `skills-muse/`: skills do projeto (`lean-panel-work`,
   `panel-design-critique`); tooling local de agentes (`.agents/`, `.codex/`)
   é ignorado pelo Git, não versionado e não é runtime.
@@ -182,16 +188,21 @@ local diferente.
 - Sincronização por SSE (`GET /api/events`); polling de `/api/state` é só
   fallback (backend sem SSE ou stream caído).
 - LAN é opt-in (`settings.lanEnabled`, desligada por padrão, vale ao
-  reiniciar) com pareamento por QR e papéis só-ver (30 d)/operar (12 h);
-  configurações, uploads, atualização, shutdown e overlay são localhost-only
-  (`auth.rs`/`pairing.rs`). Nunca afrouxe isso sem atualizar `SECURITY.md`.
+  reiniciar) com pareamento por QR e papéis só-ver (30 d)/operar
+  (janela ociosa de 12 h com renovação deslizante pelo uso, teto
+  absoluto de 30 d do pareamento). Quem opera pode usar no celular
+  `settings`/`program`/`meeting-type` só com a allowlist mínima de
+  chaves ao vivo; LAN/OBS/autostart/cache/reset, criar/editar/excluir
+  perfis, upload, backup, atualização do servidor, shutdown e overlay
+  seguem só no PC (`auth.rs`/`pairing.rs`). Nunca afrouxe isso sem
+  atualizar `SECURITY.md`.
 - obs-websocket é opcional e desligado por padrão (`settings.obsEnabled`);
   a senha nunca entra no `state.json` nem vai para host público.
 - Self-update em 3 canais (Estável/Teste/Alpha-Actions) só aceita build
   do GitHub do projeto com digest SHA-256 da API, health-check e
   rollback (`.old.exe`); sem digest, falha fechado; nenhum token
   embutido (Alpha baixa o ZIP via nightly.link).
-- Valide com `cargo test` na raiz (258 testes locais em 2026-12-19; CI verde da 2.7.0 foi a run #121) e clippy `-D warnings`;
+- Valide com `cargo test` na raiz (321 testes verdes em 2026-12-26: 315 unitários + 6 de integração; última CI verde conferida: run #217, `d02acdd`, 6/6) e clippy `-D warnings`;
   dependência nova exige justificativa em `docs/DEPENDENCIES.md` e aviso em
   `THIRD-PARTY-NOTICES.md`.
 

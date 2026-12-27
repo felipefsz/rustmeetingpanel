@@ -96,11 +96,12 @@ Chunks do app Angular conferidos: rotas públicas são só
 `congregationMeetings` (dias/horários/endereço), `assemblies`
 (`circuitSectionName`, data, local), `conventions` (início/fim, tema).
 Congregação não informa circuito nem coordenadas na busca por nome —
-circuito é configuração manual; bounds derivam da UF do circuito.
+circuito vem da API pública donate (bloco 34, abaixo) ou manual, que
+sempre vence; bounds derivam da UF do circuito.
 
 ### Perfis de congregação (v2.5.0)
 2+ congregações no mesmo PC: `state.profiles[]` + `activeProfileId`
-(schema v9; migração automática do cadastro antigo para o 1º perfil).
+(schema v10; migração automática do cadastro antigo para o 1º perfil).
 Cada perfil guarda: nome/cor do avatar, congregação (guid/id/nome do
 hub), circuito + grupo A/B, semana da visita do viajante, data do
 congresso (1º dia; fim = +2, congresso é fim de semana de 3 dias),
@@ -138,7 +139,7 @@ painel, selecionar uma data atípica no calendário avisa na hora
 (notificação) e "Carregar semana" abre confirmação visível — fechar
 fica na semana atual e mantém o aviso; o texto é o mesmo padrão do
 congresso ("sem reunião local") para assembleia e Celebração.
-O hub **não** fornece: circuito da congregação (manual), semana da
+O hub **não** fornece: semana da
 visita, nem garante tema/texto da assembleia/congresso em toda
 resposta; congresso vem por bounds da UF (sem filtro de circuito na
 API), então a data manual pode corrigir um congresso de outra cidade.
@@ -180,5 +181,5 @@ recarregava a semana **atual** em vez da selecionada (o "tentar
 novamente" repetia a semana certa); agora atualiza a semana ativa.
 
 ## Fluxo 2.7.0
-- Temporizador inicial regressivo padrão 5 min (configurável/auto hub ou manual) → capa ↔ texto do ano em loop configurável (fundo branco, sem logo) → cântico → comentários iniciais automáticos; finais manuais só com o estudo contando ou concluído (estudo pulado/preparado não libera, em servidor/painel/remote/app), comentários no ritmo com absorção.
+- Temporizador inicial regressivo padrão 5 min (configurável/auto hub ou manual) → capa ↔ texto do ano em loop configurável (fundo branco, sem logo) → cântico → comentários iniciais automáticos; finais manuais só com o estudo contando ou concluído (estudo pulado/preparado não libera, em servidor/painel/remote/app), comentários entram na conta do ritmo; estudo bíblico igual aos outros, sem absorção pelos finais.
 - Áudio único eleito painel×overlay; selecionar ≠ atualizar (Exibir vira Atualizar); remote guiado 1:1 no operar.

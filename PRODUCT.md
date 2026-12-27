@@ -4,7 +4,7 @@
 
 ## Platform
 
-web (painel/overlay/remoto) + app Windows local (janela própria e bandeja), backend Rust oficial
+web (painel/overlay/remoto reserva) + app Windows/Linux local (janela nativa do servidor e bandeja) + APK Android nativo, backend Rust oficial
 
 ## Users
 
@@ -32,7 +32,7 @@ Library instalado.
 O operador usa `/panel` como dock do OBS ou navegador e `/overlay` como
 saída visual (URLs limpas; `.html` antigo ainda aceito). O servidor roda
 por padrão em `127.0.0.1:9387` no backend **Rust oficial** (`main`, exe
-único com janela do app/bandeja no Windows; v2.7.0 pública); o PowerShell v1.1.0 é legado em `legacy/ps1/`. As
+único com janela do servidor/bandeja; v2.7.0 pública, código 2.8.0 em desenvolvimento); o PowerShell v1.1.0 é legado em `legacy/ps1/`. As
 reuniões de meio de semana e fim de semana são selecionáveis; conteúdo oficial
 é consultado online e preservado em cache para uso offline. Português e inglês
 são interfaces e idiomas de conteúdo prioritários.
@@ -44,13 +44,16 @@ playlists `.jwlplaylist`, QR, timer, lower thirds, fontes Plyr/native e
 catálogo bibliográfico WOL. O frontend é HTML, CSS e JavaScript sem
 framework de runtime; o backend Rust oficial traz sincronização por SSE
 (polling só como fallback), rede local opt-in com pareamento por QR e
-papéis só-ver/operar, controle remoto/PWA e app com bottom nav/top menu e
-tema por aparelho, perfis de congregação, calendários de visita/congresso/
+papéis só-ver/operar (operar com renovação deslizante e teto de 30 dias),
+APK Android nativo em paridade de operação com o painel (`/remote` web só
+como reserva, sem instalação como PWA na LAN HTTP), tema por aparelho,
+onboarding com termos/licenças na primeira abertura, perfis de congregação
+com circuito automático (donate), calendários de visita/congresso/
 assembleia, guia rápido `/guide`, checklist pré-reunião,
-relatório pós-reunião, descoberta mDNS opt-in, integração opcional com o
+relatório pós-reunião (PDF no APK), descoberta mDNS opt-in, integração opcional com o
 OBS via obs-websocket (desligada por padrão) e atualização automática pelo
 GitHub com digest, rollback e limpeza automática do `.old.exe`.
-Distribuição sem custo: exe + Linux; instalador NSIS sem admin, AppImage,
+Distribuição sem custo: exe + Linux + APK Android (hoje Alpha de teste debug-signed, sem keystore definitiva); instalador NSIS sem admin, AppImage,
 `.deb` e checksums opcionais, quando anexados (SmartScreen não some grátis). Interface completa em
 português e inglês. O servidor
 continua local por padrão (LAN só com opt-in explícito), fontes externas
@@ -70,7 +73,7 @@ As decisões são sustentadas por `README.md`, `docs/PROJECT.md`,
 `docs/TECHNICAL-DOCUMENTATION.md`, `docs/RUST-MIGRATION.md` e
 `docs/APP-PLAN.md`, os fluxos existentes em `src/` (`src/*.rs` +
 `src/web/`), a suíte de regressão em `tests/` e os testes Rust
-(`cargo test` na raiz; 217/217; CI verde run #121 (`d8e5133`)). O projeto também possui exemplos reais de reuniões,
+(`cargo test` na raiz; 321 testes verdes; última CI verde conferida: run #217, `d02acdd`, 6/6). O projeto também possui exemplos reais de reuniões,
 playlists, mídia e uso no OBS documentados e testados localmente.
 
 ## Product Principles

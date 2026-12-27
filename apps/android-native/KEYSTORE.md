@@ -13,7 +13,8 @@ rotulado no app; com secrets, o Alpha oficial vence.
 Hoje: `com.aistudio.meetingpanel.mpctrl` (herdado do AI Studio, funciona no
 seu celular). Trocar (ex.: algo seu e definitivo) exige **reinstalar uma
 vez** e reparear; depois de distribuir, trocar quebra a atualização de
-todos. Recomendação: decidir agora, antes da primeira release com APK.
+todos. Recomendação: decidir agora — o APK já circula como Alpha de teste;
+trocar depois quebra a atualização de quem já instalou.
 Se trocar, é uma linha em `app/build.gradle.kts` (`applicationId`) — peça
 que eu faço junto com a primeira build assinada.
 
@@ -65,8 +66,10 @@ Segredos do repositório (Settings → Secrets → Actions), criados por você:
   (`[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\meetingpanel-upload.jks"))`)
 - `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `ANDROID_KEY_ALIAS` (`upload`)
 
-O job Android (workflow só você cola, como o `rust.yml`) decodifica a chave
-num arquivo temporário do runner, exporta `KEYSTORE_PATH`, `STORE_PASSWORD`,
+O job Android já roda no CI (`rust.yml`, colado pelo Andrey; a
+integração não edita workflows). Quando os secrets existem, ele
+decodifica a chave num arquivo temporário do runner (sem secrets —
+estado atual — assina com a chave de teste estável), exporta `KEYSTORE_PATH`, `STORE_PASSWORD`,
 `KEY_PASSWORD`, `KEY_ALIAS` e carimba a identidade da build:
 
 - `MP_VERSION_NAME` (ex.: `2.8.0` ou `2.8.0-dev.1`) e
@@ -85,14 +88,16 @@ num arquivo temporário do runner, exporta `KEYSTORE_PATH`, `STORE_PASSWORD`,
   (Teste: `dev`; Estável: `stable`)
 
 Comando: `gradle :app:assembleRelease :app:testDebugUnitTest` em
-`apps/android-native/` (JDK 17+ e Android SDK no runner). Meta: APK
-≤15 MB (R8 + shrink já ligados; conferir o tamanho no job).
+`apps/android-native/` (JDK 17+ e Android SDK no runner). Tamanho
+atual: ~3,5 MB (R8 + shrink ligados; teto do Andrey: 50 MB, o mais
+leve possível sem remover biblioteca nativa que funciona).
 **Atenção:** o repo não tem `gradle/wrapper/gradle-wrapper.jar` (só o
 script `gradlew` + `gradle-wrapper.properties`), então `./gradlew` ainda
 não roda — o job do CI usa `gradle/actions/setup-gradle` (Gradle 9.3.1).
 Ao abrir no Android Studio, commite o jar gerado (+ `gradlew.bat`) e aí
-`./gradlew` passa a valer local e no CI. Texto pronto do job:
-`workflow-android.txt` (entregue ao Andrey pra colar no `rust.yml`).
+`./gradlew` passa a valer local e no CI. O job Android vigente é o do
+`rust.yml` no GitHub (6 jobs, run #217 verde em 2026-12-26, APK
+debug-signed sem secrets).
 
 ## 5. Primeira instalação
 

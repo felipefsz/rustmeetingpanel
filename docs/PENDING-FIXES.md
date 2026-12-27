@@ -1,6 +1,6 @@
 # Pendências dos críticos (não ignorar)
 
-Atualizado 2026-12-19 (v2.7.0 publicada; 2.8.0 em desenvolvimento local; camadas 0–5 fechadas no essencial). Varredura original do port: 2026-12-14. Itens riscados
+Atualizado 2026-12-26 (v2.7.0 publicada; 2.8.0 em desenvolvimento, ainda não publicada; última CI verde conferida: run #217, `d02acdd`, 6/6; camadas 0–5 fechadas no essencial, remote Android nativo entregue em blocos). Varredura original do port: 2026-12-14. Itens riscados
 foram verificados no código/testes; o restante é o que falta de verdade.
 
 ## Engenharia

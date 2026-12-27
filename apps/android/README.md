@@ -1,10 +1,10 @@
-# Meeting Panel — APK Android (scaffold Tauri, guardado/pausado)
+# Meeting Panel — APK Android (scaffold Tauri, guardado)
 
-> **Estado (2026-12-16):** este scaffold Tauri está **guardado e pausado**.
-> O app que **funcionou** no celular do Andrey (2026-12-14) é o nativo
-> Kotlin/Compose + WebView em `apps/android-native/` — também pausado,
-> foco é o painel. O texto abaixo é o registro do scaffold, não o caminho
-> atual do app.
+> **Estado (2026-12-26):** este scaffold Tauri está **guardado** e não é
+> o caminho do app. O app atual é o nativo Kotlin/Compose sem WebView
+> em `apps/android-native/` (controle 100% nativo, `/remote` web só
+> como reserva), em paridade com o painel. O texto abaixo é o registro
+> histórico do scaffold.
 
 Casca **Tauri 2** fina sobre o controle remoto que já existe (`/remote` +
 `/pair`, servidos pelo exe no PC). O app **não** embute o servidor nem o

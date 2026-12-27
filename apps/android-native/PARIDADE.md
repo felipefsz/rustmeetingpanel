@@ -1,4 +1,4 @@
-# Paridade painel × Android nativo — inventário (2026-12-20)
+# Paridade painel × Android nativo — inventário (atualizado 2026-12-26)
 
 Referência-mãe: o **painel** (`DESIGN.md`, `src/web/panel.css`, `ui-kit.css`).
 O /remote web já distorce um pouco do painel; o app da IA do Google lembrava,
@@ -21,12 +21,12 @@ sensação nativa Meta/One UI (barra flutuante, sheets, gestos do sistema).
 | Tipografia | título 1.12rem, label 0.71rem ls 0.13em, body 1.35 | 17sp, label 12sp ls 0.9, body 1.5 | alinhada |
 | Ícones da navegação | traço 1.8 pontas redondas | Material preenchido | traço próprio igual ao /remote |
 | Movimento | curva `cubic-bezier(.22,.72,.28,1)`, 150/240/460ms | Material genérico | tokens do painel, spring sem bounce |
-| Barra do controle | tabbar do /remote + dock | chips no topo + tabbar web | barra glass nativa 4 destinos, tabbar web escondida |
+| Barra do controle | tabbar do /remote + dock | chips no topo + tabbar web | barra glass nativa 5 destinos, tabbar web escondida |
 | Voltar | — | diálogo sair/trocar, recarregava | hierárquico, raiz minimiza, estado preservado |
 | Atualização | 3 canais SHA-256 | não tinha | Estável/Teste/Alpha igual ao desktop |
-| Versão | SemVer do projeto | `1.0` (code 2) | carimbada pelo CI, padrão 2.7.0 |
+| Versão | SemVer do projeto | `1.0` (code 2) | carimbada pelo CI, padrão 2.8.0 (em desenvolvimento; pública 2.7.0) |
 
-## O que falta (não cabe nas fases 0–2 — fase 3/4 do plano)
+## Entregue depois das fases 0–2 (blocos 6–36)
 
 Bloco 6 (2026-12-20, operar 1:1 com o /remote): escolher semana/data com
 semanas atípicas marcadas (assembleia/congresso/Celebração confirmam,
@@ -41,23 +41,23 @@ podia `/api/refresh`, `/api/weekend-opening-song`, `/api/media`
 (papel/conexão/no ar), nav thumb glass (pílula translúcida), raios
 2/4/8/12/999 (card 12, botão 8), tablet master-detail em Mídias.
 
-Bloco 7 (2026-12-20): EN completo nas strings nativas (`values-en`, mesmo
-catálogo 250/250; UI nova já usa `stringResource`, textos antigos
-hardcoded seguem PT), lower thirds lote 1–4 + layout (slots 2/4,
+Bloco 7 (2026-12-20): EN completo nas strings nativas (`values-en`;
+hoje 918/918 strings PT/EN), lower thirds lote 1–4 + layout (slots 2/4,
 distribuição split/manual, nomes longos, posição aplicar-a-todas e por
 slot, largura só leitura como no web), QR com zoom +/− e colar link
 (lanterna já existia), selo de ritmo + reiniciar (2 toques) + automação
 pendente cancelável, temporizador minutos custom 1–180, overtime
 "Excedido +m:ss" e programado p/ zerar no horário da reunião
-(hub/manual, deste aparelho), pending "Enviando…" + Desfazer 6 s de
-cena/lower. Barras: top transparente/flutuante (voltar redondo IG +
+(hub/manual, deste aparelho), ack otimista (sem selo "Enviando") +
+Desfazer de cena/lower. Barras: top transparente/flutuante (voltar redondo IG +
 pílula glass), bottom pílula glass com thumb animado, rail tablet
 flutuante, voltar redondo nas sheets/QR — Astryx (anatomia/tokens) +
 app Muse (pílula flutuante), paleta viva, ≥48dp, TalkBack papel/tab.
 
-Também faltam no nativo:
-widget, notificação ao vivo completa, TalkBack auditado, blur real na
-barra (ver libs abaixo).
+Notificação ao vivo do timer e miniplayer sincronizado já existem
+(`LiveTimerService.kt`, `MiniPlayer.kt`). Ainda faltam no nativo:
+widget, TalkBack auditado em aparelho e blur real na barra (ver libs
+abaixo).
 
 Bloco 14: atualização do app com canal Estável/Teste/Alpha e verificar
 agora nas configurações da tela inicial E da sessão (antes a seção só
@@ -73,10 +73,10 @@ Só no PC por desenho (não é falta): configurações do sistema, criar/
 editar/excluir perfis/congregação (trocar em uso pode), upload, backup,
 OBS, atualizar o programa do PC (canal do servidor).
 
-Relatório da reunião (Frente C): aba Mais gera a prévia com os mesmos
-números/texto do PC (`buildMeetingReportText` + checklist fresco do
-`/api/preflight`, como imprimir/exportar no PC) e oferece compartilhar,
-copiar, salvar `.txt` (mesmo nome do PC) e imprimir (PrintManager).
+Relatório da reunião: aba Mais gera a prévia em folha-papel com o
+mesmo layout do PC (resumo + tabelas, checklist fresco do
+`/api/preflight`) e oferece compartilhar/salvar em **PDF A4** e
+imprimir a folha (PrintManager); copiar continua texto, secundário.
 Comentários finais no app seguem o gate estrito do servidor: só com o
 estudo contando ou concluído.
 
@@ -87,10 +87,10 @@ estudo contando ou concluído.
   que o painel já segue. Código Astryx no app: não existe caminho seguro.
 - **Material 3 (Compose)** — Apache 2.0, Google: base atual, mantida.
 - **Haze** (blur de fundo Compose, MIT, Chris Banes): traria o vidro real
-  na barra. Não adicionada agora: sem compilador neste ambiente pra
-  validar, e forma+movimento importam mais que o vidro (Instagram usa
-  pílula sólida). Candidata segura pra fase 4, atrás da opção "reduzir
-  transparência" que já existe.
+  na barra. Não adicionada: forma+movimento importam mais que o vidro
+  (Instagram usa pílula sólida) e blur custa bateria/GPU em celular
+  simples. Candidata atrás da opção "reduzir transparência" que já
+  existe, só com medição de FPS/bateria.
 - **Navigation Compose / DataStore / CameraX / ML Kit on-device / OkHttp**
   — Apache 2.0 (ML Kit: termos do Google, roda no aparelho): já em uso,
   mantidas. Nenhuma biblioteca nova entrou nas fases 0–2; o enxugamento
@@ -99,6 +99,16 @@ estudo contando ou concluído.
 
 Inspiração de padrões (sem código de terceiros): barra flutuante em pílula
 e sheets arrastáveis (Meta/Instagram/WhatsApp), blur translúcido leve e
-ações no polegar (One UI), 4 destinos claros (Discord), floating toolbar
+ações no polegar (One UI), destinos claros (Discord), floating toolbar
 e predictive back (Material 3 Expressive), mini-player→barra "no ar"
-(Spotify, fase 3/4).
+(Spotify, entregue).
+
+Blocos 15–36 (resumo; detalhe no CHANGELOG): ack/idempotência e
+otimista sem selos, miniplayer em todas as abas com Media3
+sincronizado ao overlay, barras sem fundo sólido e depois
+transparentes edge-to-edge (status glass, pílula acima da navegação
+do sistema), Mais redesenhado, tutorial/ajuda, QR pelo app indo ao
+overlay, relatório em PDF, onboarding com termos/licenças na primeira
+abertura, circuito automático (donate) ao escolher a congregação,
+sessão de operar deslizante com aviso de expiração e animação de
+instalação na atualização.

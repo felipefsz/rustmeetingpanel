@@ -340,10 +340,15 @@ relatórios), como troca de área com até cinco itens. A faixa "no ar" é super
 de status quadrada com borda viva, não pílula flutuante sobre o conteúdo. O
 overlay não possui navegação visível.
 
-**Remote e app** seguem o padrão mobile do kit compartilhado
+**Remote web** segue o padrão mobile do kit compartilhado
 (`mobile-kit.css`/`mobile-kit.js`): bottom nav animada com indicador
-deslizante, top menu animado, tema claro/escuro e **tamanho da fonte
-(Pequena/Padrão/Grande) por aparelho**, independentes do PC. A escala mobile é
+deslizante, top menu animado, tema claro/escuro e tamanho da fonte por
+aparelho, independentes do PC. **App Android nativo** (Compose) é
+superfície própria com os mesmos tokens/paleta: pílulas flutuantes sem
+fundo sólido atrás das barras, edge-to-edge com status transparente
+(véu glass) e pílula acima da navegação do sistema, alvos ≥48dp,
+tablet master-detail e animações sem bounce; paridade de operação com
+o painel (faltam widget, TalkBack auditado em aparelho e blur real). A escala mobile é
 de celular de verdade (corpo 15px, cards com padding 14px e gaps de 12px,
 alvos de toque ≥44px que nunca encolhem com a fonte pequena); no painel, o
 tamanho da fonte é configuração do programa (Configurações › Geral, aplicada
@@ -402,7 +407,7 @@ Toda transição comum deve comunicar uma mudança real e usar somente
 `transform` e `opacity` (exceção: `clip-path` na revelação dos lower
 thirds/título de mídia do overlay). A sequência editorial usa `150ms` para foco e
 microfeedback, `240ms` para listas, cards e estados do painel, `460ms` para
-cenas e lower thirds e `300ms` para saídas. A entrada usa
+cenas, `380ms` para lower thirds/título de mídia (entrada e saída) e `300ms` para saídas. A entrada usa
 `cubic-bezier(0.22, 0.72, 0.28, 1)`; a saída usa
 `cubic-bezier(0.55, 0, 0.75, 0.25)`.
 
@@ -600,5 +605,5 @@ nao esconder uma acao operacional.
 - **Headroom:** cabecalho fixo que some ao rolar nao entra: em operacao o
   operador precisa do estado sempre visivel; esconder chrome custa atencao.
 
-## Movimento 2.7.0
-- Lower/título crescem da barra vertical até a direita, sem bounce, sincronizados; capa↔texto do ano crossfade suave; transições de mídia esmaecem.
+## Movimento (2.7.0, ajustado na 2.8.0 em desenvolvimento)
+- Lower/título crescem da barra vertical até a direita, sem bounce, sincronizados; entrada e saída na mesma velocidade suave (380 ms); altura padrão do título igual à da lower em grade cheia (grade muda só a largura); capa↔texto do ano crossfade suave; transições de mídia esmaecem.

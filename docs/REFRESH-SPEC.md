@@ -1,8 +1,10 @@
 # Especificação do pipeline POST /api/refresh (porte fiel)
 
 > **Histórico pré-corte (PowerShell).** Estado atual: Rust oficial na
-> `main` (PS1 legado em `legacy/ps1/`), v2.7.0 pública
-> (pública: 2.7.0), camadas 0–5 fechadas no essencial, Android pausado.
+> `main` (PS1 legado em `legacy/ps1/`), v2.7.0 pública;
+> código em **2.8.0 (em desenvolvimento, ainda não publicada)**,
+> camadas 0–5 fechadas no essencial e remote Android nativo
+> Kotlin/Compose ativo (`/remote` web só como reserva).
 > Onde este texto divergir do código, vale o código (`src/*.rs`) e
 > `docs/ROADMAP.md` / `docs/API-INVENTORY.md`.
 

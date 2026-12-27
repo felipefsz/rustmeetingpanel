@@ -1,5 +1,9 @@
 # Timeline automática (porte de Timeline.ps1 + TimelineMedia.ps1)
 
+> Estado 2026-12-26 (2.8.0 dev): a timeline inclui também o segmento
+> `closing-comments` (comentários finais, manuais, só após o estudo) e
+> o temporizador inicial; regras vigentes em `docs/DOMAIN-NOTES.md`.
+
 Estado em `state.operation.timeline`: `phase`
 (`idle|ready|waiting|running|paused|media|complete`), `sessionId`,
 `activeItemId/expectedItemId/anchorPartId`, `schedule[]`,

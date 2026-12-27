@@ -6,14 +6,15 @@ público/observável — stack interna não pública não é afirmada) e o que
 faz sentido pro Meeting Panel. Escopo atual: Windows, Linux e APK
 Android; iOS depois.
 
-**Estado 2026-12-20: remote nativo implementado** em
-`apps/android-native/` — telas Início/Timeline/Mídias/Partes/Mais
-100% Compose sem WebView (`/remote` só reserva), Atualizar visível,
-preview de mídia, long-press, animações sem bounce, tablet, timer na
-notificação, troca de congregação p/ operar e QR/deep link.
-Compilado/testado local (55 testes); falta prova no celular e CI do
-commit. Assinatura definitiva: passo dele em
-`apps/android-native/KEYSTORE.md` (nenhuma chave no repo).
+**Estado 2026-12-26: remote nativo entregue em blocos (até o 36)** em
+`apps/android-native/` — telas Início/Roteiro/Mídias/Partes/Mais
+100% Compose sem WebView (`/remote` só reserva), Atualizar visível com
+animação de instalação, preview de mídia, long-press, animações sem
+bounce, tablet, timer na notificação, troca de congregação p/ operar,
+QR/deep link, onboarding/termos, circuito automático e relatório em
+PDF. Última CI verde conferida: run #217 (`d02acdd`, 6/6, APK
+debug-signed). Assinatura definitiva: passo dele em
+`apps/android-native/KEYSTORE.md` (nenhuma chave definitiva no repo).
 
 ## Decisão de base (críticos seniores, 2026-12-20)
 
@@ -116,8 +117,9 @@ Com APK: telas/gestos/permissões novos. Nada de OTA de código.
 2. Shell nativo glass com WebView atrás (transição segura). **Feito**
    (barra dirige as abas web existentes; Mais nativa; Mídias/Lower com
    segmento; voltar hierárquico/minimiza; teclado esconde a barra).
-3. Telas nativas 1:1 com o painel; WebView sai.
-4. Polimento: widget, tile, notificação ao vivo, TalkBack, tablet.
+3. Telas nativas 1:1 com o painel; WebView sai. **Feito** (blocos 1–36).
+4. Polimento: widget e TalkBack auditado em aparelho seguem abertos;
+   tile, notificação ao vivo e tablet entregues.
 5. iOS futuro via KMP/Compose Multiplatform — decisão dele.
 
 ## Blocos 9–10
@@ -126,9 +128,10 @@ Bloco 9: UI/UX, ícone One UI, assinatura de teste estável. Bloco 10:
 porte Google AI Studio corrigido (modularização, contraste WCAG,
 barra "No ar", QR gerado via ZXing, fontes Noto, filtros), APK
 release ~3,2 MB, ML Kit via Play Services e Rust atual mantidos.
-Pendente de decisão: ações novas que postam em rotas localhost-only
-(`/api/settings`, `/api/program`, `/api/meeting-type`) retornam 403
-no servidor real — liberar p/ operate no Rust ou virar só-leitura.
+Decisão tomada (bloco 11, Andrey): `/api/settings`, `/api/program` e
+`/api/meeting-type` liberadas para quem opera, com allowlist mínima de
+chaves ao vivo em settings; só-ver continua barrado e o restante
+(LAN/OBS/autostart/cache/reset, perfis, upload, backup) segue só no PC.
 
 ## Ideias extras (pra ele escolher, não implementadas)
 

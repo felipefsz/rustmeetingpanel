@@ -1,14 +1,13 @@
 # Inventário de rotas /api/*
 
-Estado real (2026-12-16; pública 2.7.0):
+Estado real (atualizado 2026-12-26; pública 2.7.0, código 2.8.0 em desenvolvimento):
 backend Rust oficial na `main` (`src/main.rs`, axum) é a fonte das
 rotas; a tabela abaixo registra a origem PowerShell legado
 (`legacy/ps1/server/Routes.ps1`) e a fase do porte. Total no Rust:
-**46 rotas `/api/*`, 50 pares método+rota** (`/api/state` tem
-GET/HEAD/POST; health e video/state têm GET/HEAD). Contrato de
-métodos/405: `API_ROUTES` em `main.rs` (45 rotas, inclui
-`/api/calendar`; `DELETE /api/pair/devices/{id}` existe no router mas
-fora de `API_ROUTES`). Fora da API: URLs limpas `/` → `/panel`
+**50 rotas `/api/*`, 55 pares método+rota** (`/api/state` tem
+GET/HEAD/POST; health e video/state têm GET/HEAD; history GET/POST).
+Contrato de métodos/405: `API_ROUTES` em `main.rs` (50 entradas,
+inclui `DELETE /api/pair/devices/{id}`). Fora da API: URLs limpas `/` → `/panel`
 (permanente), `/panel`, `/overlay`, `/app`, `/remote`, `/guide`
 (guia embutido de `docs/guide.html`), `/pair` (as formas `.html`
 seguem aceitas como estáticos), `/icons/{name}`, `/favicon.ico`
@@ -22,6 +21,8 @@ not-found.html`, `manifest.webmanifest`, `sw.js`.
 | Método | Rota | Handler | Acesso / contrato |
 |---|---|---|---|
 | GET | `/api/events` | `events::events` | SSE: snapshot `state` imediato, `video` p/ telemetria, `ping` a cada 15 s; polling `/api/state` é fallback |
+| POST | `/api/app/focus` | `appstatus::focus` | só localhost + CSRF; traz a janela do app p/ frente |
+| POST | `/api/profiles/switch` | `profiles::switch` | operate (trocar congregação p/ operar pode no celular) + CSRF; `confirmLive` com reunião ao vivo |
 | GET | `/api/app/status` | `appstatus::status` | só localhost; versão/uptime/semana/download/OBS/log (50 linhas) p/ `/app`; `updateProgress {phase,percent,writtenBytes,totalBytes}` (percent null = indeterminado) p/ barra da janela nativa |
 | POST | `/api/pair/token` | `pairing::pair_token` | só localhost; `{role?}` view/operate, token único 5 min, devolve URL `/pair?token=…`; 409 se LAN desligada |
 | POST | `/api/pair/claim` | `pairing::pair_claim` | público no LAN; `{token,deviceName}`, papel vem do token; cookie `meetingpanel_session` HttpOnly SameSite=Lax (view 30 d, operate 12 h sem uso, renovação deslizante até teto absoluto de 30 d do pareamento) |
@@ -61,7 +62,8 @@ chaves ao vivo em `update.rs` — LAN/OBS/autostart/update/cache/
 idioma/reset seguem só no PC, corpo misto é recusado inteiro).
 Localhost-only mesmo para operate (lista completa de `auth.rs`):
 pair/token, pair/devices (GET e DELETE), update/*, import-playlist*,
-shutdown, app/status, profiles, backup, backup/restore,
+shutdown, app/status, app/focus, autostart, history, profiles (exceto
+profiles/switch), backup, backup/restore,
 backup/undo, diagnostics, congregations, rehearsal, cache/prune,
 obs/scenes, obs/password, media/upload, video/upload,
 catalog/refresh,

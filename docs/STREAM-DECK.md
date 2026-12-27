@@ -30,8 +30,9 @@ cliques, controlar o `<video>` diretamente ou enviar comandos em loop.
 - `GET /api/events` (SSE, backend Rust) existe para painel/overlay; para
   automacao simples prefira `GET /api/state`. (O PS1 legado, em `legacy/ps1/`, nao tinha SSE.)
 - Automacao remota na rede local exige aparelho pareado (papel operate
-  para timer/action/speaker); configuracoes, upload, refresh e
-  desligamento sao somente no proprio computador.
+  para timer/action/speaker/refresh e ajustes ao vivo por allowlist);
+  configuracoes do servidor, upload e desligamento sao somente no
+  proprio computador.
 - Controle de cenas do OBS pelo painel (obs-websocket, desligado por
   padrao) e configurado na pagina do aplicativo, nao por estas rotas.
 

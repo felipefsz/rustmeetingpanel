@@ -2,11 +2,11 @@
 
 # Meeting Panel - Reuniões de Meio de Semana e Fim de Semana
 
-**v2.7.0**
+**v2.8.0 em desenvolvimento** (publicada: v2.7.0)
 
 Painel local para anunciar, no OBS Studio, a capa da semana, as partes das reuniões, o relógio, mídia e até quatro pessoas. O conteúdo oficial pode ser carregado em português ou inglês.
 
-> **Estado atual:** v2.7.0 publicada — backend **Rust oficial** (Cargo na raiz, `meetingpanel.exe` único). PowerShell v1.1.0 arquivado em `legacy/ps1/` e como pacote baixável nas Releases. Testes Rust: 258 locais (`cargo test` na raiz); CI verde da 2.7.0 foi a run #121 (`d8e5133`).
+> **Estado atual:** v2.7.0 publicada; código em **v2.8.0 (em desenvolvimento, ainda não publicada)** — backend **Rust oficial** (Cargo na raiz, `meetingpanel.exe` único) e remote Android nativo Kotlin/Compose (`/remote` web só como reserva). PowerShell v1.1.0 arquivado em `legacy/ps1/` e como pacote baixável nas Releases. Testes Rust: 321 verdes no `cargo test` (315 unitários + 6 de integração, 2026-12-26); última CI verde conferida: run #217 (`d02acdd`, 6/6).
 
 ## Como iniciar
 
@@ -15,16 +15,16 @@ Painel local para anunciar, no OBS Studio, a capa da semana, as partes das reuni
 3. Defina 1920 x 1080. Para o perfil Leve use 30 FPS; o perfil Completo pode usar 60 FPS em um PC confortável.
 4. Mantenha o CSS personalizado vazio e não marque Arquivo local.
 5. Para operar dentro do OBS, abra Exibir > Docks > Docks de navegador personalizados e crie um dock com http://127.0.0.1:9387/panel.
-6. Use a engrenagem para abrir as categorias Geral, Painéis, Grade e painel, Lower thirds, Códigos QR, Gráficos, Atalhos e Restaurar. As alterações desse menu só são salvas ao clicar em Aplicar; Cancelar ou fechar descarta o rascunho.
+6. Use a engrenagem para abrir as categorias Congregação, Geral, Operação, Tela inicial, Saída OBS, Mídia e fontes, Atalhos e Backup e restaurar. Na primeira abertura (2.8.0), o programa pede a congregação e o aceite dos termos/licenças — uma vez só, e de novo apenas se os termos mudarem. As alterações desse menu só são salvas ao clicar em Aplicar; Cancelar ou fechar descarta o rascunho.
 
 Por padrão o painel e a fonte funcionam no mesmo PC, só em loopback (`127.0.0.1:9387`); nenhuma outra máquina acessa a porta. No app Rust, a rede local é **opt-in** (desligada por padrão; ligar/desligar vale ao reiniciar o servidor): com ela ligada, um celular pareado por QR code pode ver ou operar pelo controle remoto — ver "App Rust" abaixo. Nunca exponha a porta diretamente na internet.
 
 ## App Rust (oficial)
 
-1. Execute `meetingpanel.exe`. No Windows ele abre a janela do app (status, semana ativa, QR de pareamento, aparelhos pareados, atualização e OBS) e fica na bandeja do sistema; fechar a janela destrói o WebView (nada de Chromium residente ao lado do OBS) e a bandeja a reabre sob demanda. O painel e o overlay abrem no navegador do operador, nas mesmas URLs de sempre.
+1. Execute `meetingpanel.exe`. Ele abre a janela nativa do servidor (Slint, sem WebView: status, semana ativa, QR de pareamento, aparelhos pareados, atualização com progresso e OBS) e fica na bandeja do sistema; a janela web antiga segue como reserva (`--webview`) e `--server` roda só o servidor. O painel e o overlay abrem no navegador do operador, nas mesmas URLs de sempre. (Janela nativa padrão: 2.8.0, ainda não publicada; na 2.7.0 baixável a janela é a web.)
 2. Painel, overlay e remoto sincronizam por SSE (`GET /api/events`), com polling de `/api/state` apenas como fallback.
-3. **Rede local + QR:** ligue a rede local na janela do app, gere o QR escolhendo o papel do aparelho (**só ver**, sessão de 30 dias, ou **operar**, sessão de 12 h) e leia com o celular. O token do QR é de uso único e expira em 5 minutos; aparelhos podem ser revogados na janela do app. Configurações, uploads, atualização, desligar o servidor e o overlay continuam acessíveis só do próprio PC, mesmo para aparelhos "operar".
-4. **Controle remoto:** o celular pareado usa `/remote` (pareamento em `/pair`). Há manifest e service worker do shell, mas eles só registram em **contexto seguro** (HTTPS ou localhost): na rede local HTTP o controle funciona como página web pareada, **sem instalação como PWA** e sem cache offline (API/SSE/mídia sempre pela rede). PWA instalável de verdade depende de HTTPS na LAN, adiado — ver `PRIVACY.md` e `docs/ROADMAP.md`.
+3. **Rede local + QR:** ligue a rede local na janela do app, gere o QR escolhendo o papel do aparelho (**só ver**, sessão de 30 dias, ou **operar**, sessão de 12 h) e leia com o celular. O token do QR é de uso único e expira em 5 minutos; aparelhos podem ser revogados na janela do app. Quem opera pode ajustar no celular só as chaves ao vivo liberadas (capa, QR, ritmo etc.); LAN/OBS/autostart/cache/reset, perfis (criar/editar/excluir), uploads, backup, atualização do servidor, desligar o servidor e o overlay continuam só do próprio PC. A sessão de operar renova com o uso (janela ociosa de 12 h, teto de 30 dias do pareamento) e o app avisa antes de expirar.
+4. **Controle pelo celular (2.8.0, ainda não publicada):** o caminho principal é o **APK Android nativo** (Kotlin/Compose, sem WebView), pareado pelo QR; ele se atualiza pelos canais Estável/Teste/Alpha com SHA-256 e animação de instalação. Hoje o APK que circula é o **Alpha de teste assinado com chave de teste (debug-signed)** — o Android pode mostrar aviso ao instalar fora da loja, e quando a chave definitiva entrar, trocar de assinatura exige reinstalar uma vez. A página `/remote` (pareamento em `/pair`) segue como reserva no navegador: na rede local HTTP ela funciona como página pareada, **sem instalação como PWA** (manifest/service worker só em contexto seguro) e sem cache offline.
 5. **OBS (opcional, desligado por padrão):** com o obs-websocket v5 ligado no OBS, o app troca a cena do programa conforme capa/parte/oculto (nomes de cena configuráveis). A senha do OBS fica fora do `state.json` e só é enviada a host local/privado.
 6. **Atualização automática:** a janela do app consulta as releases do GitHub e, ao aplicar, exige o digest SHA-256 publicado, testa o binário novo numa porta descartável, mantém o antigo como `.old.exe` para rollback e reinicia sozinho. Depois que a versão nova abre e serve, o `.old.exe` é removido automaticamente (limpeza no boot seguinte, no máximo).
 
@@ -33,11 +33,11 @@ Por padrão o painel e a fonte funcionam no mesmo PC, só em loopback (`127.0.0.
 - **Perfis de congregação:** 2 ou mais congregações no mesmo PC, com tela de escolha estilo Netflix, troca pelo cabeçalho e circuito com grupo A/B; o cadastro atual migra sozinho para o primeiro perfil e trocar com reunião ao vivo pede confirmação.
 - **Calendários:** visita do viajante, congresso (3 dias) e assembleia no mesmo seletor de calendário da semana, com selo do evento mais próximo (inclui Celebração).
 - **Guia rápido:** `/guide` embutido no exe (offline, PT/EN), ligado do cabeçalho do painel e da página de download.
-- **Fluxo guiado (2.7.0):** temporizador inicial de 5 min (configurável, auto no horário do hub/manual) → capa ↔ texto do ano em loop (configurável, fundo branco, sem logo) → cântico → comentários iniciais automáticos; finais só após o estudo, comentários na conta do ritmo.
+- **Fluxo guiado (desde a 2.7.0):** temporizador inicial de 5 min (configurável, auto no horário do hub/manual) → capa ↔ texto do ano em loop (configurável, fundo branco, sem logo) → cântico → comentários iniciais automáticos; finais só após o estudo, comentários na conta do ritmo.
 - **Áudio único:** painel só soa sem overlay; overlay aberto assume na mesma minutagem (um dono eleito, sem duplicar).
 - **Selecionar ≠ atualizar:** setas/menu só selecionam com algo no ar; Exibir vira Atualizar em mídia, parte e lower thirds. Remote com fluxo guiado, long-press e linha do tempo.
 - **Checklist pré-reunião:** verificação pontual (semana, cache, fontes, mídias, oradores, servidor, OBS) com resumo honesto do que não dá para verificar.
-- **Relatório pós-reunião:** planejado × real × estouro por parte, copiável, em PT/EN.
+- **Relatório pós-reunião:** planejado × real × estouro por parte, em PT/EN, com histórico por perfil; no PC imprime/exporta e no APK (2.8.0) tem o mesmo layout em folha, com compartilhar/salvar em PDF e imprimir (copiar continua texto).
 - **Descoberta na rede local (mDNS):** opt-in, desligada por padrão; ajuda o celular a achar o PC sem digitar IP.
 - **Idiomas:** interface completa em português e inglês (painel, remote, app, pareamento, guia e erros), além do idioma do conteúdo oficial.
 
@@ -101,7 +101,7 @@ Em Configurações > Códigos QR é possível ativar ou ocultar o cartão opcion
 
 No cartão Lower thirds, os botões `LT 1` a `LT 4` permitem selecionar várias pessoas e `Exibir selecionadas` coloca todas no ar simultaneamente. Os botões `Exibir` de cada slot continuam funcionando individualmente.
 
-Completo usa as fontes web públicas Noto Sans e Noto Serif entregues pelo próprio JW.ORG e ativa transições curtas por GPU. Ele não usa jQuery, plugins nem fontes de terceiros: JavaScript nativo mantém o painel menor, mais rápido e mais fácil de manter. Se a internet falhar, o navegador usa automaticamente as fontes do Windows. As opções Fonte do painel e Fonte da tela OBS são independentes e podem ser Pequena, Normal ou Grande.
+Completo usa as fontes web públicas Noto Sans e Noto Serif entregues pelo próprio JW.ORG e ativa transições curtas por GPU. Ele não usa jQuery, plugins nem fontes de terceiros: JavaScript nativo mantém o painel menor, mais rápido e mais fácil de manter. Se a internet falhar, o navegador usa automaticamente as fontes do sistema. As opções Fonte do painel e Fonte da tela OBS são independentes, com cinco tamanhos cada (o antigo “grande” da tela OBS virou o “normal” padrão, presets deslocados mantendo os tamanhos).
 
 O tema Escuro altera o painel de operação; no remote e no app o tema é por aparelho (claro/escuro independente do PC). O botão ao lado da engrenagem alterna Claro/Escuro imediatamente; dentro das configurações a mudança aguarda Aplicar. Redefinir Atalhos restaura somente as teclas; Redefinir Ordem e grade restaura a disposição; Todas as configurações restaura aparência, cache, layout de lower thirds e perfil, sem apagar o programa ou os nomes.
 
@@ -117,7 +117,7 @@ A tipografia exata da capa fica incorporada ao PDF oficial e não é extraída n
 
 ## Atualização semanal
 
-O script calcula a semana ISO no horário do próprio computador. Ele verifica a cada cinco minutos e, ao chegar uma segunda-feira, passa para a nova semana automaticamente. O botão de atualização também permite informar ano e número da semana para testar uma semana específica.
+O programa calcula a semana ISO no horário do próprio computador. Ele verifica a cada cinco minutos e, ao chegar uma segunda-feira, passa para a nova semana automaticamente. O botão de atualização também permite informar ano e número da semana para testar uma semana específica.
 
 Os dados vêm da página semanal do WOL. A capa sem marca é extraída uma única vez do JWPUB oficial oferecido pela página das apostilas e fica no cache local para não depender da internet durante a exibição. A paleta separa a tinta do título, o traço/divisor, o texto auxiliar e o período inferior; títulos, linhas, lower thirds e detalhes acompanham a apostila correta sem coletar cores da ilustração.
 
@@ -131,7 +131,7 @@ Identificadores internos, nomes de arquivos e pastas ficam em inglês. Os textos
 
 ## Versões
 
-A versão pública atual é `2.7.0`. As versões públicas seguem o formato `x.y.z` (semver). O número inteiro `version` em `storage/state.json` é uma migração interna do formato dos dados e pode mudar independentemente.
+A versão pública atual é `2.7.0`; o código está em `2.8.0` (em desenvolvimento, ainda não publicada — é a próxima, sem pular número). As versões públicas seguem o formato `x.y.z` (semver). O número inteiro `version` em `storage/state.json` é uma migração interna do formato dos dados e pode mudar independentemente.
 
 As versões são publicadas nas Releases do GitHub (Windows e Linux juntos):
 `meetingpanel.exe` + binário Linux; instalador NSIS sem admin, AppImage,
@@ -184,6 +184,9 @@ detalhes em `docs/DISTRIBUTION.md`. O endpoint `/api/refresh` atualiza apenas os
 - `src/*.rs`: backend Rust oficial, um módulo por domínio (`profiles.rs`, `calendar.rs`, `mdns.rs`, `static_assets.rs`, `preflight.rs` etc.); `Cargo.toml`/`Cargo.lock` na raiz. URLs limpas `/panel`, `/overlay`, `/app`, `/remote`, `/guide`.
 - `src/web/mobile-kit.js`/`mobile-kit.css`: kit compartilhado remote/app (bottom nav, top menu, tema por aparelho); `docs/guide.html`: guia rápido embutido em `/guide`.
 - `legacy/ps1/`: PowerShell v1.1.0 arquivado, sem manutenção.
+- `apps/android-native/`: APK Android nativo Kotlin/Compose (controle pelo celular); `apps/android/`: scaffold Tauri guardado.
+- `brand/`: logo e identidade visual.
+- `PRIVACY.md` e `docs/TERMS.md`: privacidade e termos de uso (PT/EN).
 - `src/web/app.html`: janela do app Rust (status, pareamento QR, aparelhos, atualização, OBS). `src/web/remote.html` e `src/web/pair.html`: controle remoto e pareamento do celular; `src/web/manifest.webmanifest` e `src/web/sw.js`: PWA (shell apenas).
 - `src/web/vendor/qrcode/`: gerador de QR local `qrcode-generator`, distribuído sob licença MIT.
 - `src/web/vendor/plyr/`: player offline Plyr, distribuído sob licença MIT.

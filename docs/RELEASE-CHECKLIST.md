@@ -50,6 +50,11 @@ substancial (se estiver pouco, acumular na mesma versão).
       falha fechado sem ele.
 - [ ] Opcionais quando forem: instalador NSIS, AppImage, `.deb`
       (mesma versão, gerados dos mesmos binários).
+- [ ] APK Android `meetingpanel-android.apk` do mesmo CI verde anexado
+      (o self-update do app busca esse asset; sem ele a release sai sem
+      update p/ celular). Conferir versionCode monotônico e assinatura:
+      sem os 4 secrets é debug-signed de teste — dizer isso no texto da
+      release; com keystore definitiva, APK oficial assinado.
 - [ ] Smoke test do exe baixado: abre, `/api/health` responde a
       versão nova, painel/overlay carregam, update de uma versão
       anterior funciona (ou registrar que só o teste do Andrey prova).
@@ -61,8 +66,8 @@ substancial (se estiver pouco, acumular na mesma versão).
 - [ ] Texto da release em **português e inglês separados por uma
       linha `---`**, sem jargão interno, dizendo o que mudou para o
       operador e limites conhecidos.
-- [ ] Assets anexados: exe Windows + binário Linux (+ SHA256SUMS e
-      opcionais). Conferir na página da release depois de publicar.
+- [ ] Assets anexados: exe Windows + binário Linux + APK Android
+      (+ SHA256SUMS e opcionais). Conferir na página da release depois de publicar.
 - [ ] Canal Estável só recebe release estável; Teste/Alpha conforme
       `docs/DISTRIBUTION.md`.
 

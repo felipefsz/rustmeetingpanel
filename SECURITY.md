@@ -94,7 +94,7 @@ headers CORS. Aparelhos pareados podem ser revogados na janela do app.
 - obs-websocket (opcional, desligado por padrão): a senha fica fora do
   `state.json` (`storage/runtime/`, permissões restritas ao usuário) e só é
   enviada a host loopback/privado, nunca a host público.
-- O crate usa `#![forbid(unsafe_code)]`; dependências são auditadas no CI
+- O crate usa `#![deny(unsafe_code)]` (allow só no código gerado pela macro Slint, feature `native`); dependências são auditadas no CI
   (`cargo audit`/clippy) e o `Cargo.lock` é versionado.
 - Headers: `nosniff`, `Referrer-Policy: no-referrer` e
   `Permissions-Policy` em tudo; `frame-ancestors 'none'` +
@@ -113,7 +113,7 @@ headers CORS. Aparelhos pareados podem ser revogados na janela do app.
   operador (o supervisor prova identidade só para o próprio filho).
   Não rode o painel numa conta compartilhada esperando isolamento
   entre usuários locais; PIN/token de API local é decisão pendente
-  (2.8). O que o loopback **não** aceita é página web cross-site
+  (pós-2.8). O que o loopback **não** aceita é página web cross-site
   comandando via navegador (CSRF acima) nem Host de domínio (DNS
   rebinding).
 - Privacidade (o que guarda, onde, HTTP na LAN, como apagar):

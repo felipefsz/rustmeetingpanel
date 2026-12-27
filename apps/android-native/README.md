@@ -1,10 +1,13 @@
 # Meeting Panel — Android nativo (Kotlin/Compose)
 
-Controle remoto nativo do Meeting Panel: conexão/pareamento nativos e,
-na fase 2, shell glass com 4 destinos (Início · Partes · Mídias/Lower ·
-Mais) sobre o `/remote` servido pelo PC — sem recarregar entre abas.
-Self-update nos canais Estável/Teste/Alpha com SHA-256 fail-closed,
-igual ao painel. Não embute servidor nem conteúdo da reunião.
+Controle remoto nativo do Meeting Panel: conexão/pareamento e telas
+100% nativas Kotlin/Compose, sem WebView (`/remote` web só como
+reserva), em paridade de operação com o painel (faltam widget, TalkBack auditado em aparelho e blur real) — Início, Roteiro, Mídias, Partes
+e Mais, sem recarregar entre abas. Self-update nos canais
+Estável/Teste/Alpha com SHA-256 fail-closed, igual ao painel, com
+animação de instalação. Não embute servidor nem conteúdo da reunião.
+Código em 2.8.0 (em desenvolvimento; pública 2.7.0); APK atual sai
+debug-signed enquanto não há secrets da keystore definitiva.
 
 Plano e fases: `docs/REMOTE-ANDROID-NATIVO.md`. Paridade com o painel:
 `PARIDADE.md`. Assinatura do APK: `KEYSTORE.md` (passo do Andrey).

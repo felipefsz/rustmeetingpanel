@@ -1,8 +1,10 @@
 # Documentacao tecnica - Meeting Panel
 
 > **Histórico pré-corte (PowerShell).** Estado atual: Rust oficial na
-> `main` (PS1 legado em `legacy/ps1/`), v2.7.0 pública
-> (pública: 2.7.0), camadas 0–5 fechadas no essencial, Android pausado.
+> `main` (PS1 legado em `legacy/ps1/`), v2.7.0 pública;
+> código em **2.8.0 (em desenvolvimento, ainda não publicada)**,
+> camadas 0–5 fechadas no essencial e remote Android nativo
+> Kotlin/Compose ativo (`/remote` web só como reserva).
 > Onde este texto divergir do código, vale o código (`src/*.rs`) e
 > `docs/ROADMAP.md` / `docs/API-INVENTORY.md`.
 
@@ -18,12 +20,12 @@ Este documento descreve a arquitetura local, os contratos entre arquivos e as co
 
 ## Principios
 
-- Padrao: somente `127.0.0.1:9387`. No Rust, LAN e opt-in (`settings.lanEnabled`, desligado por padrao, vale ao reiniciar) com pareamento QR e papeis ver/operar; settings/upload/update/shutdown e o overlay sao sempre localhost.
+- Padrao: somente `127.0.0.1:9387`. No Rust, LAN e opt-in (`settings.lanEnabled`, desligado por padrao, vale ao reiniciar) com pareamento QR e papeis ver/operar; upload/update/shutdown e o overlay sao sempre localhost; settings/program/meeting-type tem allowlist p/ quem opera (ver SECURITY.md).
 - HTML, CSS e JavaScript puros no frontend; backend Rust/axum oficial na `main` (`src/*.rs`, frontend embutido via rust-embed); PowerShell é legado em `legacy/ps1/`. Sem React, jQuery ou Node em tempo de execucao; SQLite so para ler `userData.db` da playlist.
 - Os perfis `low`, `normal` e `full` aplicam presets de animacao, fontes e polling. `custom` usa `settings.performanceOptions`; alterar uma opcao individual no painel seleciona esse perfil automaticamente.
 - O painel e a saida do OBS leem o mesmo estado JSON. O painel envia comandos; a saida nunca controla o programa. `BroadcastChannel` e apenas uma otimizacao; o servidor continua sendo a fonte de verdade.
 - Conteudo principal e lower thirds sao modos exclusivos: ativar um LT oculta capa, parte ou relogio; ativar uma apresentacao remove todos os LT.
-- A versao publica segue semver e hoje e `2.7.0`. O campo interno `version` do JSON e apenas a versao do esquema persistido e pode crescer independentemente.
+- A versao publica segue semver e hoje e `2.7.0`; o codigo esta em `2.8.0` (em desenvolvimento, ainda nao publicada). O campo interno `version` do JSON e apenas a versao do esquema persistido e pode crescer independentemente.
 
 ## Arquivos e responsabilidades
 
@@ -328,7 +330,7 @@ A funcao `Save-HighResCover` complementa `Save-PublicationCover`: ela tenta uma 
 
 ## Versionamento e Releases
 
-O projeto usa numeracao semantica (`MAJOR.MINOR.PATCH`). A versao publica (e o nome do projeto) vem de um unico lugar, `config/app.json`, e o servidor, o rodape do painel, o console e `/api/health` a leem de la. O campo `version` em `storage/state.json` e uma versao interna do esquema de dados, independente da versao publica.
+O projeto usa numeracao semantica (`MAJOR.MINOR.PATCH`). A versao do codigo vive em `config/app.json` como ponto manual unico do bump; o servidor/health leem `CARGO_PKG_VERSION` (Cargo.toml) em tempo de compilacao, e `npm run sync:app` propaga o app.json para Cargo.toml, package.json/package-lock, Android (default do gradle), cache do service worker, README, docs e o rodape de fallback do panel.html. `npm run test:appinfo` falha se qualquer copia divergir. O campo `version` em `storage/state.json` e uma versao interna do esquema de dados, independente da versao publica.
 
 Versoes aprovadas sao publicadas como GitHub Releases (Windows + Linux
 juntos, texto PT/EN); nao ha pasta `releases/` no repositorio. O corte
@@ -336,8 +338,8 @@ Rust foi a v2.0.0; a v2.0.1 foi a Camada 0. Ha instalador NSIS por
 usuario (`packaging/meetingpanel.nsi`), .deb e AppImage (Camada 5).
 
 Para bumpar a versao:
-1. Editar `version` em `config/app.json` (unico ponto manual)
-2. Rodar `npm run sync:app`: propaga para package.json, package-lock.json, README, docs e o rodape de fallback do panel.html (o User-Agent e o servidor leem o arquivo em tempo de execucao)
+1. Editar `version` em `config/app.json` (unico ponto manual do bump)
+2. Rodar `npm run sync:app`: propaga para Cargo.toml, package.json, package-lock.json, Android, service worker, README, docs e o rodape de fallback do panel.html
 3. `npm run test:appinfo` falha se algum arquivo estatico ficar fora de sincronia
 4. Publicar a GitHub Release com os artifacts do CI (exe + Linux) apos aprovacao
 
@@ -385,7 +387,7 @@ No Rust os modulos espelham o dominio em `src/` (`main`, `store`,
 `ops`, `action`, `refresh`, `sources`, `calendar`, `media`, `download`,
 `upload`, `playlist`, `timeline`, `events`, `auth`, `pairing`, `obs`,
 `selfupdate`, `tray`, `clock` via jiff, entre outros); testes com
-`cargo test` na raiz (95/95 em 2026-12-14).
+`cargo test` na raiz (321 testes verdes em 2026-12-26: 315 unitarios + 6 de integracao).
 
 ## Interface
 

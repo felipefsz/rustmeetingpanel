@@ -237,3 +237,8 @@ ou manter só para teste interno é decisão do Andrey, registrar em 2.8.
    Andrey), release via CI com attestations, axe, RES-01/02, UX-12b.
 3. **3.0:** estado tipado, bundle ES modules, API v1/OpenAPI/jobs,
    HTTPS LAN/PWA real, CSP estrita, assinatura offline.
+
+> **Feitos depois desta análise (2026-12-19):** sessão deslizante de
+> operar (bloco 36), keepawake, PLANO-B, idempotência `commandId`
+> (bloco 15) e `DELETE /api/pair/devices/{id}` no contrato
+> `API_ROUTES`. Itens acima que os citam como futuros estão superados.

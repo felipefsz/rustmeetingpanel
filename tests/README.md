@@ -42,9 +42,9 @@ para `tests/scratch/` e não é commitado). Scripts em `package.json`.
 
 ## Rust
 
-- Unitários no próprio crate (`#[cfg(test)]` em `src/**/*.rs`, 217 testes
-  anotados — 189 `#[test]` + 12 `#[tokio::test]` — contados em
-  2026-12-17): `cargo test --locked` na raiz.
+- Rust: `cargo test --locked` na raiz — 321 testes verdes em
+  2026-12-26 (315 unitários no crate + 6 de integração em
+  `tests/native_client_integration.rs`).
 - `fault-injection.cjs` (falha induzida hermética: kill -9 no timer e
   no debounce, upstream 500 via proxy local, escrita falhando e disco
   cheio em tmpfs; precisa do binário, `cargo build && npm run
@@ -54,10 +54,26 @@ para `tests/scratch/` e não é commitado). Scripts em `package.json`.
   `docs/FAULT-INJECTION.md`.
 - `rust-parity.sh`: smoke de contrato contra o binário debug (health,
   state, timer, action, upload, calendar, sources/catalog status, 404/405).
-- CI `.github/workflows/rust.yml`: jobs `build-test` (build release + test
-  + clippy `-D warnings`, Windows/Ubuntu), `audit` (`cargo audit`),
-  `frontend` e `deny` (`cargo-deny`); dispara em push/PR quando mudam
-  `src/**`, `Cargo.*` ou o próprio workflow. Pendência manual: `build.rs`
-  ainda está fora desses `paths` — mudança só nele não dispara o CI
-  (a integração não edita o workflow; Andrey cola o ajuste).
+- CI `.github/workflows/rust.yml` (versão vigente é a colada no
+  GitHub; a cópia local pode defasar, pois a integração não edita
+  workflows): 6 jobs — `build-test` Windows/Ubuntu (build release +
+  test + clippy `-D warnings`), `audit`, `frontend checks`, `deny` e
+  `android (APK)`; última verde conferida: run #217 (`d02acdd`).
+  Atenção: `CHANGELOG.md` sozinho não dispara o CI (filtro de paths);
+  mudança só em doc pode precisar de um arquivo que dispare junto.
 - Fixtures: ver `tests/fixtures/README.md` e `tests/fixtures/wol/README.md`.
+
+## Também na suíte (inventário 2026-12-26)
+- Estáticos/contrato: `a11y-static.cjs`, `autostart-static.cjs`,
+  `closing-gate.cjs`, `favicon-cache.cjs`, `legal-onboarding.cjs`
+  (onboarding/termos), `live-protections-static.cjs`,
+  `media-preview-cache.cjs`, `media-progress-bar.cjs`,
+  `panel-presentation-static.cjs`, `settings-organization.cjs`,
+  `song-names-static.cjs`, `update-auto-check-static.cjs`,
+  `visual-manifest.cjs`, `week-skeleton.cjs`.
+- Servidor/sync (portas só do pool fixo do `AGENTS.md`):
+  `command-ack.cjs`, `media-show-sync.cjs`, `mobile-editors.cjs`,
+  `net-budget.cjs`, `panel-narrow.cjs`, `remote-presentation.cjs`,
+  `supervisor-headless.sh`, `sync-measure.cjs`,
+  `video-command-telemetry.cjs`, `video-ended-replay.cjs`.
+- `native_client_integration.rs`: integração do cliente nativo (Rust).

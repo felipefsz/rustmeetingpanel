@@ -1,6 +1,6 @@
-# Roteiro — Meeting Panel (pública v2.7.0)
+# Roteiro — Meeting Panel (pública v2.7.0; código v2.8.0 em desenvolvimento)
 
-Atualizado 2026-12-18 (v2.7.0 publicada, CI run #121 verde). Rust oficial na `main`, PS1 legado em `legacy/ps1/`. Camadas 0–5 fechadas no essencial. Funcional primeiro; Android é luxo pra depois (pausado).
+Atualizado 2026-12-26 (v2.7.0 publicada; 2.8.0 em desenvolvimento, ainda não publicada; última CI verde conferida: run #217, `d02acdd`, 6/6). Rust oficial na `main`, PS1 legado em `legacy/ps1/`. Camadas 0–5 fechadas no essencial. Funcional primeiro; remote Android nativo Kotlin/Compose ativo (`/remote` web só como reserva).
 
 Versão (SemVer disciplinado, como praticado): minor ao fechar
 camada ou bloco substancial — 2.1 = Camada 1 (não publicada separada),
@@ -112,16 +112,22 @@ sobe versão.
 - [x] Distribuição sem custo (Camada 5): download PT/EN, instalador
       NSIS sem admin, .deb, AppImage e checksums.
 
-## Camada 6 — Plataformas (luxo, depois)
-- [ ] Android nativo: retomar apps/android-native (checklist, notificação,
-      Tile, biometria opt-in, tablet) — servidor intacto.
+## Camada 6 — Plataformas
+- [x] Android nativo retomado e entregue em blocos (apps/android-native,
+      Kotlin/Compose sem WebView): paridade com o painel, checklist,
+      notificação do timer, biometria opt-in, tablet master-detail,
+      onboarding/termos, circuito automático, relatório em PDF e
+      self-update por canal. Falta só o que depende de aparelho/PC do
+      Andrey (prova em reunião real) e a keystore definitiva dele
+      (APK atual sai debug-signed, sem secrets).
 - [~] Janela desktop nativa em Rust sem WebView (`docs/APP-RUST-PLAN.md`):
       Fases 1a/1b feitas atrás de flag (`--supervisor`/`--native`,
       feature `native`), com paridade total do /app web na janela
       (4 abas, 2026-12-19), v2.8.0 em desenvolvimento (bump feito, sem publicar); falta prova
       no Windows (bandeja/NVDA/update com supervisor) e o controle de
       reunião nativo (Fases 2–4).
-      Remote nativo sem WebKit (APK Android) é desenho futuro no mesmo doc.
+      Remote nativo sem WebKit (APK Android) já é o app entregue
+      (ver item acima); o desenho original segue no mesmo doc.
 - Escopo fechado (Andrey, 2026-12-19): só Windows, Linux e APK Android;
   iOS fora por enquanto.
 
@@ -140,8 +146,8 @@ no bloco pré-2.8.
       miudezas SEC-04 (parcial)/06a/b/c/h/10, FE-05/07/08/09, A11Y-02–06.
       Feito localmente em 2026-12-19, sem push (aguardando Andrey).
 - [ ] Adiado 2.8: configurar OBS automaticamente (PROD-01) + dono do áudio
-      explícito; pareamento com aprovação no PC, sessão deslizante com
-      aviso e código digitável; automação visível/cancelável; fontes Noto
+      explícito; pareamento com aprovação no PC e código digitável
+      (sessão deslizante com aviso de expiração entregue no bloco 36); automação visível/cancelável; fontes Noto
       locais (OFL); CI com e2e/visual/soak e release via CI com
       attestations (workflows colados pelo Andrey); axe no CI; overlay
       resiliente e PC acordado durante a reunião; quem agiu/auditoria;

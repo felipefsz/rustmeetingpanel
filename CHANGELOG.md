@@ -4,6 +4,13 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Varredura de todos os `.md` (regra de release): estado coerente em
+  todo o projeto — pública 2.7.0 × código 2.8.0 em desenvolvimento,
+  remote Android nativo ativo sem WebView (nada de "Android pausado"
+  ou "fase 2"), contagens e CI atualizadas (321 testes Rust verdes, run
+  #217 verde) e `config/app.json` sincronizado em 2.8.0
+  (`test:appinfo` verde; rodapé do painel não mostra mais 2.6.0).
+
 - Bloco 36: relatório do APK com o mesmo layout bonito do PC —
   prévia em folha-papel com resumo e tabelas, compartilhar/salvar
   em PDF A4 e imprimir a folha (copiar continua texto, secundário).
@@ -66,7 +73,7 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
   congela âncora em loading até dono confirmar; app pousa no alvo
   exato e pause confirmado exato); título de mídia e lower thirds
   com altura padrão igual à grade cheia e entrada/saída na mesma
-  velocidade rápida (340 ms); capa da Sentinela encolhe só a
+  velocidade rápida (340 ms; substituído pelos 380 ms do bloco 34); capa da Sentinela encolhe só a
   citação, preservando fonte de data/rótulos/publicação, com ícone
   watchtower na cena do estudo; comentários finais só liberam com
   estudo contando ou concluído (ocultar cântico não pula a
@@ -523,9 +530,8 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
   vez, toast educado PT/EN, com o caminho: parear de novo pelo QR) —
   antes expirava em silêncio no meio da reunião; o horário "até" da
   permissão também estava errado (segundos lidos como ms) e foi
-  corrigido. Sem renovação deslizante de propósito: no HTTP da LAN
-  ela viraria sessão eterna via SSE (limite registrado em
-  docs/PENDING-FIXES.md). Tela do celular fica acesa com Wake Lock
+  corrigido. (Na época sem renovação deslizante; ela entrou no
+  bloco 36 com teto absoluto de 30 dias do pareamento.) Tela do celular fica acesa com Wake Lock
   opcional/silencioso (primeiro toque + voltar à aba; indisponível no
   HTTP de alguns navegadores, sem quebrar nada) e o mini-stage não
   anuncia mais o temporizador a cada segundo no leitor de tela.
@@ -643,14 +649,14 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
   consultas servia a lista antiga em silêncio e dizia "já está no
   mais recente" mesmo com run nova verde); resposta guardada agora
   avisa que não conseguiu confirmar, e a identidade do Alpha é
-  run+commit, nunca a versão (2.7.0 igual em vários builds).
+  run+commit, nunca a versão (2.8.0 igual em vários builds).
 - Janela nativa ganha a aba **Reunião** (Fase 2 parcial): status ao
   vivo da timeline/parte atual e da próxima, exibir parte
   selecionada, preparar/pôr próxima parte, capa/ocultar e
   temporizador, pela mesma API local, com confirmações; lower
   thirds/mídias/configurações seguem no painel web.
 
-## v2.7.0
+## v2.7.0 (publicada)
 
 - Rodada 7: capa↔texto suave sem bounce, lower da barra até a direita
   sem cortar letras, título de imagem em destaque, barra de mídia baixa,

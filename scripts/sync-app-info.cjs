@@ -13,10 +13,13 @@ const check = process.argv.includes("--check");
 if (!/^\d+\.\d+\.\d+$/.test(info.version)) throw new Error(`config/app.json: invalid version "${info.version}"`);
 
 const targets = [
+  { file: "Cargo.toml", edits: [[/^(version = ")[^"]+(")/m, `$1${info.version}$2`]] },
+  { file: "apps/android-native/app/build.gradle.kts", edits: [[/(buildEnv\("MP_VERSION_NAME", ")[^"]+("\))/, `$1${info.version}$2`]] },
+  { file: "src/web/sw.js", edits: [[/(const CACHE = "meetingpanel-shell-v)[0-9.]+(-\d+")/, `$1${info.version}$2`]] },
   { file: "package.json", edits: [[/("version":\s*")[^"]+(")/, `$1${info.version}$2`], [/("name":\s*")[^"]+(")/, `$1${info.id}$2`]] },
   { file: "src/web/panel.html", edits: [[/(class="app-version"[^>]*>v)[^<]+(<)/, `$1${info.version}$2`], [/(<meta name="application-name" content=")[^"]+(")/, `$1${info.displayName}$2`]] },
   { file: "package-lock.json", edits: [[/^(\{\s*"name":\s*")[^"]+(",\s*"version":\s*")[^"]+(")/, `$1${info.id}$2${info.version}$3`], [/("packages":\s*\{\s*"":\s*\{\s*"name":\s*")[^"]+(",\s*"version":\s*")[^"]+(")/, `$1${info.id}$2${info.version}$3`]] },
-  { file: "README.md", edits: [[/^\*\*v[^*]+\*\*/m, `**v${info.version}**`]] }, // "versão pública atual" é a última publicada, não a em desenvolvimento
+  { file: "README.md", edits: [[/^\*\*v[0-9.]+([^*]*)\*\*/m, `**v${info.version}$1**`]] }, // cabeçalho = versão do código; a pública citada no texto é a última publicada
   { file: "docs/PROJECT.md", edits: [[/(\*\*Versão Atual\*\*: )\S+/, `$1${info.version}`], [/(- Current version: )\S+/, `$1${info.version}`]] },
   { file: "LICENSE", edits: [[/(Copyright \(c\) \d{4} ).*( contributors)/, `$1${info.displayName}$2`]] }
 ];
