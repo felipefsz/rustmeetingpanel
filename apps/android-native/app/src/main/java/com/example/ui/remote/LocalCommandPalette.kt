@@ -97,7 +97,6 @@ import com.example.ui.str
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.PanelRadius
 import com.example.ui.theme.bestOnColor
-import java.text.Normalizer
 import java.util.Locale
 import kotlinx.coroutines.delay
 
@@ -183,16 +182,8 @@ internal data class LocalSearchLabels(
   val opensQr: String,
 )
 
-private val CombiningMarksRegex = Regex("\\p{InCombiningDiacriticalMarks}+")
-private val WhitespaceRegex = Regex("\\s+")
-
-internal fun normalizeSearchText(raw: String): String {
-  if (raw.isBlank()) return ""
-  val decomposed = Normalizer.normalize(raw.trim(), Normalizer.Form.NFD)
-  return CombiningMarksRegex.replace(decomposed, "")
-    .lowercase(Locale.ROOT)
-    .replace(WhitespaceRegex, " ")
-}
+// normalizeSearchText vem de MeetingHistory.kt (mesmo pacote):
+// redeclaração aqui derrubou a compilação na run 225.
 
 internal fun buildLocalSearchIndex(
   state: RemoteState,

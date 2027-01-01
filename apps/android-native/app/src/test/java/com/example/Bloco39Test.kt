@@ -26,12 +26,18 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * Bloco 39 (AI Studio bloco 3 corrigido): busca rápida com
  * confirmação, modo só-temporizador, vibração opt-in e atalhos do
- * ícone. Só lógica pura — prova Android é o CI.
+ * ícone. Lógica pura, mas o estado de exemplo usa org.json —
+ * sem Robolectric o android.jar de teste é stub e quebra (run 225).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 class Bloco39Test {
 
   private val labels =

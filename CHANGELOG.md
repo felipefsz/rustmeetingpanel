@@ -4,6 +4,12 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- CI run 225: removida redeclaração de `normalizeSearchText` na
+  busca rápida (já existia no histórico, mesmo pacote) que derrubava
+  a compilação Android; a busca reusa a função do histórico. E o
+  `Bloco39Test` ganhou o runner Robolectric (usa `org.json`, que no
+  android.jar de teste é stub).
+
 - **Busca rápida, só-temporizador e atalhos no APK (bloco 39,
   AI Studio bloco 3 corrigido)**: busca local (partes, mídias,
   cânticos, QR e telas) com navegação e ação ao vivo em seções
