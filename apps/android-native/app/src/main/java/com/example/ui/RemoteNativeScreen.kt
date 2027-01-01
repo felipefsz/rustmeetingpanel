@@ -140,6 +140,7 @@ import com.example.system.LiveTimerService
 import com.example.ui.remote.Ease
 import com.example.ui.remote.HomeTab
 import com.example.ui.remote.LiveClock
+import com.example.ui.remote.LocalMeetingHistoryObserver
 import com.example.ui.remote.LowerThirdSheet
 import com.example.ui.remote.MediaTab
 import com.example.ui.remote.MiniPlayerBar
@@ -1286,6 +1287,8 @@ fun RemoteNativeScreen(
             null
           }
         val currentState = state
+        // Cópia local do ritmo p/ histórico offline; prévia nunca grava.
+        LocalMeetingHistoryObserver(state = currentState, isPreview = previewState != null, host = host)
         val navBadgeMedia = currentState?.let { mediaOnAir(it) } == true
         val navBadgeTimeline = currentState?.timeline?.phase == "running"
         val navItems =
@@ -1822,6 +1825,8 @@ fun RemoteNativeScreen(
                           onOpenQrManager = openQrManager,
                           bottomPadding = barsInset,
                           topPadding = topInset,
+                          isPreview = previewState != null,
+                          canOperate = canOperate,
                         )
                     }
                   }

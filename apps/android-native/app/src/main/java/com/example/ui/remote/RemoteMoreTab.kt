@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QrCode2
@@ -126,6 +127,8 @@ internal fun MoreTab(
   onOpenQrManager: () -> Unit = {},
   bottomPadding: Dp = 16.dp,
   topPadding: Dp = 8.dp,
+  isPreview: Boolean = false,
+  canOperate: Boolean = false,
 ) {
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
@@ -133,6 +136,7 @@ internal fun MoreTab(
   val canOperate = session?.canOperate == true
   var showTutorial by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
   var showReport by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+  var showHistory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
   var showLegal by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
   LazyColumn(
@@ -331,6 +335,31 @@ internal fun MoreTab(
           s = s,
           host = host,
           onDismiss = { showReport = false },
+        )
+      }
+    }
+
+    // Histórico e ritmo (bloco 38): leitura do PC (view só perfil
+    // ativo, operate todos) + cópia local offline; exportar
+    // texto/PDF/CSV. Excluir/limpar no PC segue só no PC.
+    item(key = "history", contentType = "history") {
+      MoreGroupCard(accent = ext.treasures) {
+        MoreNavRow(
+          icon = Icons.Rounded.History,
+          tint = ext.treasures,
+          title = context.str(R.string.history_title),
+          subtitle = context.str(R.string.history_subtitle),
+          testTag = "more_history_button",
+          onClick = { showHistory = true },
+        )
+      }
+      if (showHistory) {
+        MeetingHistorySheet(
+          s = s,
+          host = host,
+          onDismiss = { showHistory = false },
+          isPreview = isPreview,
+          canOperate = canOperate,
         )
       }
     }

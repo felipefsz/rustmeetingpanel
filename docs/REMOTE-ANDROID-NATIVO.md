@@ -6,14 +6,14 @@ público/observável — stack interna não pública não é afirmada) e o que
 faz sentido pro Meeting Panel. Escopo atual: Windows, Linux e APK
 Android; iOS depois.
 
-**Estado 2026-12-26: remote nativo entregue em blocos (até o 36)** em
+**Estado 2027-01-01: remote nativo entregue em blocos (até o 38)** em
 `apps/android-native/` — telas Início/Roteiro/Mídias/Partes/Mais
 100% Compose sem WebView (`/remote` só reserva), Atualizar visível com
 animação de instalação, preview de mídia, long-press, animações sem
 bounce, tablet, timer na notificação, troca de congregação p/ operar,
-QR/deep link, onboarding/termos, circuito automático e relatório em
-PDF. Última CI verde conferida: run #217 (`d02acdd`, 6/6, APK
-debug-signed). Assinatura definitiva: passo dele em
+QR/deep link, onboarding/termos, circuito automático, relatório em
+PDF e Histórico e ritmo (bloco 38). Última CI verde conferida antes
+do bloco 38: run #223 (6/6, APK debug-signed). Assinatura definitiva: passo dele em
 `apps/android-native/KEYSTORE.md` (nenhuma chave definitiva no repo).
 
 ## Decisão de base (críticos seniores, 2026-12-20)
@@ -137,4 +137,4 @@ chaves ao vivo em settings; só-ver continua barrado e o restante
 
 Modo só temporizador pro orador, vibração ao fim da parte, QR de
 presença, botões físicos de volume pra próxima parte, Wear OS, prévia
-do overlay em miniatura, histórico de ritmo no celular.
+do overlay em miniatura.

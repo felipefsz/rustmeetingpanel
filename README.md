@@ -145,8 +145,9 @@ antes da primeira versão não-estável e volta ao estável sempre
 oferecida.
 
 Ao terminar uma reunião, o relatório fica no histórico do perfil da
-congregação (botão "Histórico de reuniões" na linha do tempo), só
-neste computador. Perfis podem ser exportados/importados em arquivo
+congregação (botão "Histórico de reuniões" na linha do tempo e
+aba Mais do APK; no celular é só leitura — só-ver vê a congregação
+ativa, quem opera vê todas — e excluir/limpar continua só no PC). Perfis podem ser exportados/importados em arquivo
 pelo seletor de congregações, sem senhas nem sessões.
 
 Na v2.6.0 (publicada): iniciar com o sistema opcional e

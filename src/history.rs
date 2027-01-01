@@ -1,16 +1,17 @@
 //! Meeting history: past post-meeting reports, per congregation profile.
-//! Local-only data (never in the view projection, localhost-only route):
-//! date, planned vs actual, per-item times. Archived automatically when
-//! the timeline completes; the operator can delete one entry or clear a
-//! profile's history. Retention is capped so state.json stays small.
+//! Never streamed in `/api/state`/SSE. `GET /api/history` is read-only for
+//! paired LAN devices (`view` sees only the active profile; `operate` and
+//! loopback see every profile); mutations stay localhost-only with CSRF.
+//! Archived automatically when the timeline completes; retention is capped
+//! so state.json stays small.
 
-use crate::AppState;
+use crate::{auth::SnapshotAccess, AppState};
 use axum::{
     body::Bytes,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    Json,
+    Extension, Json,
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -201,13 +202,45 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
         .into_response()
 }
 
-/// GET /api/history — localhost-only (auth.rs).
-pub async fn history_get(State(app): State<Arc<AppState>>) -> Response {
+/// Entries served to one access level. Always sanitized + capped on the
+/// way out (a hand-edited state.json cannot leak extra fields or an
+/// unbounded payload to the LAN); `Reduced` (view / missing extension,
+/// fail-closed) only sees the active profile, and an empty active id
+/// sees nothing.
+fn history_for_access(state: &Value, access: SnapshotAccess) -> Vec<Value> {
+    let mut normalized = json!({"meetingHistory": state["meetingHistory"].clone()});
+    normalize_history(&mut normalized);
+    let entries = normalized["meetingHistory"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if access == SnapshotAccess::Full {
+        return entries;
+    }
+    let active_id = state["activeProfileId"].as_str().unwrap_or("").trim();
+    if active_id.is_empty() {
+        return Vec::new();
+    }
+    entries
+        .into_iter()
+        .filter(|entry| entry["profileId"].as_str() == Some(active_id))
+        .collect()
+}
+
+/// GET /api/history — paired LAN read (view: active profile only;
+/// operate/loopback: all profiles). POST stays localhost-only (auth.rs).
+pub async fn history_get(
+    State(app): State<Arc<AppState>>,
+    access: Option<Extension<SnapshotAccess>>,
+) -> Response {
     let state = app.store.snapshot().await;
+    let access = access
+        .map(|Extension(a)| a)
+        .unwrap_or(SnapshotAccess::Reduced);
     Json(json!({
         "ok": true,
         "activeProfileId": state["activeProfileId"].clone(),
-        "history": state["meetingHistory"].clone(),
+        "history": history_for_access(&state, access),
     }))
     .into_response()
 }
@@ -329,5 +362,29 @@ mod tests {
             160
         );
         assert_eq!(history[0]["items"][0]["plannedSeconds"], 24 * 3600);
+    }
+    #[test]
+    fn history_projection_filters_sanitizes_and_fails_closed() {
+        let state = json!({
+            "activeProfileId": "p1",
+            "meetingHistory": [
+                {"id": "a", "profileId": "p1", "profileName": "Central", "plannedSeconds": 600,
+                 "actualSeconds": 610, "secret": "nao-vaza", "items": [{"title": "Parte", "plannedSeconds": 600, "actualSeconds": 610, "completed": true, "extra": 1}]},
+                {"id": "b", "profileId": "p2", "profileName": "Norte", "plannedSeconds": 600, "actualSeconds": 700, "items": []},
+                {"id": "", "profileId": "p1", "items": []},
+                {"id": "orphan", "profileId": "", "items": []},
+                "lixo"
+            ]
+        });
+        let view = history_for_access(&state, SnapshotAccess::Reduced);
+        assert_eq!(view.len(), 1);
+        assert_eq!(view[0]["id"], "a");
+        assert!(view[0].get("secret").is_none());
+        assert!(view[0]["items"][0].get("extra").is_none());
+        let full = history_for_access(&state, SnapshotAccess::Full);
+        assert_eq!(full.len(), 2);
+        let mut no_active = state.clone();
+        no_active["activeProfileId"] = json!("");
+        assert!(history_for_access(&no_active, SnapshotAccess::Reduced).is_empty());
     }
 }

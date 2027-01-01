@@ -4,6 +4,17 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- **Histórico e ritmo no APK (bloco 38, AI Studio bloco 2 corrigido)**:
+  aba Mais abre folha nativa com reuniões passadas, busca/filtros,
+  resumo, gráfico de desvio, top atrasos e exportar texto/PDF A4/CSV.
+  `GET /api/history` vira leitura pareada na LAN (só-ver vê só a
+  congregação ativa; quem opera vê todas; resposta sanitizada/com teto
+  e fora do SSE; excluir/limpar continua só no PC com CSRF). Cópia
+  local offline no aparelho com desfazer — prévia nunca grava e cópia
+  removida não ressuscita na mesma reunião; tolerância usa a chave
+  real do ritmo, exportação abre o seletor na thread certa e delta
+  negativo do CSV continua número. Strings PT/EN 997/997.
+
 - CI run 222: `zbus`/`zvariant` atualizados no lock (advisories
   RUSTSEC-2026-0724/0740/0741/0752 publicados depois do lock) e
   jar do Robolectric baixado pelo Gradle com leitura offline nos

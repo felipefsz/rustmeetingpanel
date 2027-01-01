@@ -34,7 +34,7 @@ not-found.html`, `manifest.webmanifest`, `sw.js`.
 | GET | `/api/session` | `pairing::session_info` | papel/nome/expiração do aparelho chamador + reemite o cookie com a expiração renovada; sem sessão pareada responde local/operate (allowlist view) |
 | GET | `/api/congregations` | `calendar::congregations` | só localhost; proxy hub.jw.org: `?q=<nome>` busca, `?guid=<uuid>` confere congregação salva, `?details=<uuid>&name=<nome>` circuito da congregação (donate API pública) + opções de assembleia/congresso ao redor |
 | POST | `/api/profiles` | `profiles::profiles_post` | só localhost + CSRF; `{action: create\|update\|delete\|switch\|export\|import, id?, profile?, profileFile?, confirmLive?, confirmOverwrite?}`; troca/substituição com reunião ao vivo = 409 sem confirmação; import colidindo = 409 sem `confirmOverwrite` |
-| GET/POST | `/api/history` | `history::history_get/history_post` | só localhost (+ CSRF no POST); histórico de reuniões por perfil; POST `{action: delete\|clear, id?, profileId?}` |
+| GET/POST | `/api/history` | `history::history_get/history_post` | GET/HEAD pareado na LAN (view: só perfil ativo; operate/loopback: todos; resposta sanitizada e com teto; fora de `/api/state`/SSE); POST só localhost + CSRF `{action: delete\|clear, id?, profileId?}` |
 | GET | `/api/backup` | `backup::export` | só localhost; exporta settings/perfis/mídias/oradores, nunca segredos (senha OBS/sessões fora) |
 | POST | `/api/backup/restore` | `backup::restore` | só localhost + CSRF; sem `confirm` devolve resumo; guarda ponto de desfazer e exige `confirmLive` com reunião ao vivo |
 | POST | `/api/backup/undo` | `backup::undo_restore` | só localhost + CSRF; desfaz a última restauração (consome o ponto) |
@@ -52,7 +52,7 @@ Acesso LAN (`auth.rs`, só com `settings.lanEnabled` no bind; senão
 loopback): remoto exige Host IP privado/loopback e sessão pareada, exceto
 `/pair`, claim e assets do pareamento. `view` lê allowlist
 (health/state/events/video-state/calendar/languages/session/
-song-catalog/preflight + estáticos/cache) e recebe **snapshot
+song-catalog/preflight/history + estáticos/cache) e recebe **snapshot
 reduzido** em `/api/state` e no SSE (`store::view_projection`;
 loopback e `operate` recebem o completo); `operate` soma POST
 timer/action/video/speaker/notification/media/refresh/
@@ -62,7 +62,7 @@ chaves ao vivo em `update.rs` — LAN/OBS/autostart/update/cache/
 idioma/reset seguem só no PC, corpo misto é recusado inteiro).
 Localhost-only mesmo para operate (lista completa de `auth.rs`):
 pair/token, pair/devices (GET e DELETE), update/*, import-playlist*,
-shutdown, app/status, app/focus, autostart, history, profiles (exceto
+shutdown, app/status, app/focus, autostart, POST history, profiles (exceto
 profiles/switch), backup, backup/restore,
 backup/undo, diagnostics, congregations, rehearsal, cache/prune,
 obs/scenes, obs/password, media/upload, video/upload,

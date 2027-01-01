@@ -84,6 +84,12 @@ interface DevicePrefsRepository {
     get() = flowOf("system")
 
   suspend fun setLanguageChoice(choice: String) = Unit
+
+  /** Filtro de status do Histórico e ritmo (preferência local, sem tokens). */
+  val historyStatusFilter: Flow<String>
+    get() = flowOf("ALL")
+
+  suspend fun setHistoryStatusFilter(filterName: String) = Unit
 }
 
 /**
@@ -108,6 +114,7 @@ class DeviceStorage(private val context: Context) : DevicePrefsRepository {
     val THEME_CHOICE = stringPreferencesKey("theme_choice_v1")
     val LANGUAGE_CHOICE = stringPreferencesKey("language_choice_v1")
     val ACCEPTED_TERMS_VERSION = stringPreferencesKey("accepted_terms_version_v1")
+    val HISTORY_STATUS_FILTER = stringPreferencesKey("history_status_filter_v1")
   }
 
   override val savedPcs: Flow<List<SavedPc>> =
@@ -197,6 +204,16 @@ class DeviceStorage(private val context: Context) : DevicePrefsRepository {
 
   override suspend fun setBiometricLockEnabled(enabled: Boolean) {
     context.meetingPanelDataStore.edit { prefs -> prefs[Keys.BIOMETRIC_LOCK] = enabled }
+  }
+
+  override val historyStatusFilter: Flow<String> =
+    context.meetingPanelDataStore.data.map { prefs ->
+      prefs[Keys.HISTORY_STATUS_FILTER]?.takeIf { it in HISTORY_FILTER_NAMES } ?: "ALL"
+    }
+
+  override suspend fun setHistoryStatusFilter(filterName: String) {
+    if (filterName !in HISTORY_FILTER_NAMES) return
+    context.meetingPanelDataStore.edit { prefs -> prefs[Keys.HISTORY_STATUS_FILTER] = filterName }
   }
 
   override suspend fun setLiveNotificationEnabled(enabled: Boolean) {
@@ -311,6 +328,7 @@ class DeviceStorage(private val context: Context) : DevicePrefsRepository {
 
   companion object {
     private const val UI_MIRROR_PREFS = "meetingpanel_ui_mirror"
+    private val HISTORY_FILTER_NAMES = setOf("ALL", "AHEAD", "ON_TRACK", "BEHIND")
     const val MAX_SAVED_PCS = 5
     const val MAX_ALIAS_LENGTH = 40
     const val MAX_MEETING_LENGTH = 80

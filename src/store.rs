@@ -246,9 +246,10 @@ fn video_with_anchor_defaults(video: &Value) -> Value {
     video
 }
 
-/// Snapshot without the meeting history: past reports are local-only
-/// data served by /api/history (localhost), never streamed to paired
-/// devices — not even "operate", whose snapshot is otherwise full.
+/// Snapshot without the meeting history: past reports are served only
+/// by `GET /api/history` (paired read, filtered by role in history.rs),
+/// never streamed in `/api/state`/SSE — not even to "operate", whose
+/// snapshot is otherwise full.
 pub fn without_history(state: &Value) -> Value {
     let mut snapshot = state.clone();
     if let Some(object) = snapshot.as_object_mut() {

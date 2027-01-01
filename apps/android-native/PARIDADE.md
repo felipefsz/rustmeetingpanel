@@ -42,7 +42,7 @@ podia `/api/refresh`, `/api/weekend-opening-song`, `/api/media`
 2/4/8/12/999 (card 12, botão 8), tablet master-detail em Mídias.
 
 Bloco 7 (2026-12-20): EN completo nas strings nativas (`values-en`;
-hoje 918/918 strings PT/EN), lower thirds lote 1–4 + layout (slots 2/4,
+hoje 997/997 strings PT/EN), lower thirds lote 1–4 + layout (slots 2/4,
 distribuição split/manual, nomes longos, posição aplicar-a-todas e por
 slot, largura só leitura como no web), QR com zoom +/− e colar link
 (lanterna já existia), selo de ritmo + reiniciar (2 toques) + automação
@@ -102,6 +102,13 @@ e sheets arrastáveis (Meta/Instagram/WhatsApp), blur translúcido leve e
 ações no polegar (One UI), destinos claros (Discord), floating toolbar
 e predictive back (Material 3 Expressive), mini-player→barra "no ar"
 (Spotify, entregue).
+
+Bloco 38 (AI Studio bloco 2, corrigido): **Histórico e ritmo** na aba
+Mais — leitura pareada de `/api/history` (só-ver: congregação ativa;
+operar: todas; excluir/limpar no PC segue só no PC), busca/filtros,
+resumo, gráfico de desvio tocável, top atrasos, copiar/compartilhar
+texto, PDF A4 e CSV; cópia local offline com desfazer (prévia nunca
+grava; cópia removida não ressuscita na mesma reunião).
 
 Blocos 15–36 (resumo; detalhe no CHANGELOG): ack/idempotência e
 otimista sem selos, miniplayer em todas as abas com Media3

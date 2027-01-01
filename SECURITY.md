@@ -78,7 +78,10 @@ headers CORS. Aparelhos pareados podem ser revogados na janela do app.
 - Aparelho só-ver recebe snapshot reduzido do estado (sem settings, perfis
   alheios, guid da congregação ou diagnósticos) em `/api/state`, SSE e
   `/api/calendar`; revogar o aparelho ou expirar a sessão encerra o stream
-  ao vivo em até um ping.
+  ao vivo em até um ping. Em `/api/history`, apenas leitura (`GET`/`HEAD`) é
+  permitida para aparelhos pareados (só-ver enxerga somente o perfil ativo;
+  operar enxerga todos os perfis, como no snapshot completo);
+  excluir ou limpar (`POST`) continua exclusivo deste PC com CSRF.
 - Iniciar com o sistema é opt-in e desligado por padrão
   (`settings.autostartEnabled`): só o botão na tela do servidor, neste PC
   (rota localhost-only com CSRF), grava a entrada do sistema (Windows:

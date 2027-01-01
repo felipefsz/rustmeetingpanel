@@ -42,8 +42,8 @@ pub enum Access {
     Redirect(&'static str),
 }
 
-/// How much of the state snapshot a client may receive on `/api/state`
-/// and the SSE stream. Loopback and the "operate" role get the full
+/// How much of the state snapshot a client may receive on `/api/state`,
+/// the SSE stream and `/api/history` (history itself is never streamed). Loopback and the "operate" role get the full
 /// snapshot the panel/remote render from; "view" — and, fail-closed,
 /// any unknown or missing remote role — gets the reduced projection
 /// (`store::view_projection`).
@@ -183,7 +183,6 @@ fn is_localhost_only(method: &str, path: &str) -> bool {
         | "/api/app/focus"
         | "/api/autostart"
         | "/api/profiles"
-        | "/api/history"
         | "/api/backup"
         | "/api/backup/restore"
         | "/api/backup/undo"
@@ -200,6 +199,7 @@ fn is_localhost_only(method: &str, path: &str) -> bool {
         | "/overlay.html"
         | "/app"
         | "/overlay" => true,
+        "/api/history" => method != "GET" && method != "HEAD",
         "/api/state" => method != "GET" && method != "HEAD",
         _ => false,
     }
@@ -218,6 +218,7 @@ fn is_view_api(path: &str) -> bool {
             | "/api/session"
             | "/api/song-catalog"
             | "/api/preflight"
+            | "/api/history"
     )
 }
 
@@ -323,6 +324,9 @@ pub fn authorize(info: &RequestInfo) -> Access {
         && matches!(info.path, "/" | "/panel" | "/panel.html")
     {
         return Access::Redirect("/remote?notice=view-only");
+    }
+    if info.path == "/api/history" && !matches!(role, "view" | "operate") {
+        return FORBIDDEN;
     }
     if is_localhost_only(info.method, info.path) {
         return LOCAL_ONLY;
@@ -710,5 +714,45 @@ mod tests {
         );
         assert_eq!(session_token(Some("meetingpanel_session="), None), None);
         assert_eq!(session_token(None, None), None);
+    }
+    #[test]
+    fn history_is_read_only_on_lan() {
+        assert_eq!(
+            authorize(&remote("GET", "/api/history", None)),
+            UNAUTHORIZED
+        );
+        assert_eq!(
+            authorize(&remote("GET", "/api/history", Some("view"))),
+            Access::Allow
+        );
+        assert_eq!(
+            authorize(&remote("GET", "/api/history", Some("operate"))),
+            Access::Allow
+        );
+        assert_eq!(
+            authorize(&remote("HEAD", "/api/history", Some("view"))),
+            Access::Allow
+        );
+        assert_eq!(
+            authorize(&remote("GET", "/api/history", Some("admin"))),
+            FORBIDDEN
+        );
+        assert_eq!(
+            authorize(&remote("POST", "/api/history", Some("view"))),
+            LOCAL_ONLY
+        );
+        assert_eq!(
+            authorize(&remote("POST", "/api/history", Some("operate"))),
+            LOCAL_ONLY
+        );
+        assert_eq!(
+            authorize(&remote("DELETE", "/api/history", Some("operate"))),
+            LOCAL_ONLY
+        );
+        let mut local_post = loopback("POST", "/api/history");
+        local_post.local_csrf_ok = false;
+        assert_eq!(authorize(&local_post), CSRF);
+        local_post.local_csrf_ok = true;
+        assert_eq!(authorize(&local_post), Access::Allow);
     }
 }
