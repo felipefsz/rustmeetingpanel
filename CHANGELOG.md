@@ -4,6 +4,11 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- CI run 222: `zbus`/`zvariant` atualizados no lock (advisories
+  RUSTSEC-2026-0724/0740/0741/0752 publicados depois do lock) e
+  jar do Robolectric baixado pelo Gradle com leitura offline nos
+  testes, sem depender do Maven Central no meio da suíte.
+
 - Bloco 37 (AI Studio, bloco 1 — só higiene, sem função nova):
   dependências Android atualizadas (OkHttp 5.3.2, Lifecycle 2.10,
   Activity Compose 1.13.1, DataStore 1.3), as 24 chaves ao vivo de

@@ -227,6 +227,26 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
 }
 
+// Robolectric baixa o android-all em tempo de teste pelo fetcher próprio
+// (Maven Central direto, sem retry/cache do Gradle): uma falha de rede
+// derruba todas as classes Robolectric de uma vez (run 222). Quem baixa
+// é o Gradle (retry + cache); o Robolectric lê a cópia local offline.
+// Atualizar o pin JUNTO com a versão do Robolectric/SDK dos testes.
+val robolectricAndroidAll by configurations.creating
+dependencies {
+  robolectricAndroidAll("org.robolectric:android-all-instrumented:16-robolectric-13921718-i7")
+}
+val robolectricDepsDir = layout.buildDirectory.dir("robolectric-deps")
+val fetchRobolectricAndroidAll by tasks.registering(Copy::class) {
+  from(robolectricAndroidAll)
+  into(robolectricDepsDir)
+}
+tasks.withType<Test>().configureEach {
+  dependsOn(fetchRobolectricAndroidAll)
+  systemProperty("robolectric.dependency.dir", robolectricDepsDir.get().asFile.absolutePath)
+  systemProperty("robolectric.offline", "true")
+}
+
 // Falha de teste unitário vira anotação do CI (::error::), legível sem
 // abrir o log do job: nome do teste + primeira linha da exceção.
 // finalizedBy (não gradle.buildFinished): buildFinished é incompatível com
