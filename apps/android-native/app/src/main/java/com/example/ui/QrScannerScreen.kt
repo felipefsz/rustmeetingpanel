@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.util.Size as AndroidSize
 import androidx.activity.compose.BackHandler
@@ -71,7 +72,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -143,7 +143,16 @@ fun QrScannerScreen(
   }
   var torchEnabled by remember { mutableStateOf(false) }
   var zoomRatio by remember { mutableStateOf(1f) }
-  val clipboard = LocalClipboardManager.current
+  val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
+  val readClipboardText: () -> String = {
+    clipboard?.primaryClip
+      ?.takeIf { it.itemCount > 0 }
+      ?.getItemAt(0)
+      ?.coerceToText(context)
+      ?.toString()
+      ?.trim()
+      .orEmpty()
+  }
   var invalidQrMessage by remember { mutableStateOf<String?>(null) }
   var cameraError by remember { mutableStateOf<String?>(null) }
   var cameraAttempt by remember { mutableStateOf(0) }
@@ -324,7 +333,7 @@ fun QrScannerScreen(
             }
             OutlinedButton(
               onClick = {
-                val pasted = clipboard.getText()?.text?.trim().orEmpty()
+                val pasted = readClipboardText()
                 if (pasted.isNotEmpty() && TargetResolver.parseTarget(pasted) != null) {
                   runCatching { onQrScanned(pasted) }
                 } else {
@@ -473,7 +482,7 @@ fun QrScannerScreen(
         }
         OutlinedButton(
           onClick = {
-            val pasted = clipboard.getText()?.text?.trim().orEmpty()
+            val pasted = readClipboardText()
             if (pasted.isNotEmpty() && TargetResolver.parseTarget(pasted) != null) {
               invalidQrMessage = null
               runCatching { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }

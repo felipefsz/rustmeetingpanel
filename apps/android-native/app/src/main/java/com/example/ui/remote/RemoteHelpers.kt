@@ -39,7 +39,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.List
+import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -144,7 +144,7 @@ internal enum class NativeTab(@StringRes val labelRes: Int, val icon: ImageVecto
   HOME(R.string.shell_tab_home, Icons.Rounded.Home),
   TIMELINE(R.string.tab_timeline, Icons.Rounded.Timeline),
   MEDIA(R.string.shell_segment_media, Icons.Rounded.Image),
-  PARTS(R.string.shell_tab_parts, Icons.Rounded.List),
+  PARTS(R.string.shell_tab_parts, Icons.AutoMirrored.Rounded.List),
   MORE(R.string.shell_tab_more, Icons.Rounded.MoreHoriz),
 }
 

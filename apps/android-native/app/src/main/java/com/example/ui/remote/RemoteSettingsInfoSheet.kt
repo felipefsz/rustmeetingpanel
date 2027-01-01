@@ -34,7 +34,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -390,12 +393,17 @@ internal fun RemoteSettingsInfoSheet(
                 enabled = canOperate && st.autoCoverDelaySeconds > 0,
                 modifier = Modifier.size(48.dp).testTag("settings_auto_cover_minus"),
               ) {
-                Icon(Icons.Rounded.Remove, contentDescription = "-1s")
+                Icon(
+                  Icons.Rounded.Remove,
+                  contentDescription = "${context.str(R.string.settings_auto_cover_delay)}, -1s",
+                )
               }
               Text(
                 "${st.autoCoverDelaySeconds}s",
                 style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.Bold,
+                // TalkBack anuncia o valor novo ao tocar +/-.
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
               )
               FilledTonalIconButton(
                 onClick = {
@@ -405,7 +413,10 @@ internal fun RemoteSettingsInfoSheet(
                 enabled = canOperate && st.autoCoverDelaySeconds < 120,
                 modifier = Modifier.size(48.dp).testTag("settings_auto_cover_plus"),
               ) {
-                Icon(Icons.Rounded.Add, contentDescription = "+1s")
+                Icon(
+                  Icons.Rounded.Add,
+                  contentDescription = "${context.str(R.string.settings_auto_cover_delay)}, +1s",
+                )
               }
             }
 
@@ -453,12 +464,12 @@ internal fun RemoteSettingsInfoSheet(
               // Otimista: clique rápido não desfaz o anterior antes do SSE.
               var qrLocal by remember(st.qrPartIds) { mutableStateOf(st.qrPartIds) }
               Text(context.str(R.string.settings_qr_parts), fontWeight = FontWeight.SemiBold)
-              if (state?.meeting?.program.isNullOrEmpty()) {
+              if (state.meeting?.program.isNullOrEmpty()) {
                 SettingsBody(context.str(R.string.settings_qr_parts_empty))
               } else if (qrLocal.isEmpty()) {
                 SettingsBody(context.str(R.string.settings_qr_parts_none))
               }
-              state?.meeting?.program.orEmpty().forEach { part ->
+              state.meeting?.program.orEmpty().forEach { part ->
                 val checked = part.id in qrLocal
                 Row(
                   Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -768,19 +779,20 @@ fun SettingsStepper(
       enabled = enabled && local > range.first,
       modifier = Modifier.size(48.dp).testTag("${testTagPrefix}_minus"),
     ) {
-      Icon(Icons.Rounded.Remove, contentDescription = "-${step}s")
+      Icon(Icons.Rounded.Remove, contentDescription = "$label, -${step}s")
     }
     Text(
       formatStepperSeconds(local),
       style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
       fontWeight = FontWeight.Bold,
+      modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )
     FilledTonalIconButton(
       onClick = { local = (local + step).coerceIn(range); onChange(local) },
       enabled = enabled && local < range.last,
       modifier = Modifier.size(48.dp).testTag("${testTagPrefix}_plus"),
     ) {
-      Icon(Icons.Rounded.Add, contentDescription = "+${step}s")
+      Icon(Icons.Rounded.Add, contentDescription = "$label, +${step}s")
     }
   }
 }

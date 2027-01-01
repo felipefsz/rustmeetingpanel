@@ -27,7 +27,7 @@ abstract class Bloco18ModesBase(private val prefix: String) {
     val outDir =
       File(
         System.getenv("MP_SHOTS_DIR")
-          ?: (System.getProperty("user.home") + "/workspace/meetingpanel-work/shots-bloco18")
+          ?: (System.getProperty("user.home").orEmpty() + "/workspace/meetingpanel-work/shots-bloco18")
       )
     outDir.mkdirs()
     composeTestRule.setContent {

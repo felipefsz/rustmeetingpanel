@@ -277,13 +277,37 @@ class DeviceStorage(private val context: Context) : DevicePrefsRepository {
 
   override val languageChoice: Flow<String> =
     context.meetingPanelDataStore.data.map { prefs ->
-      prefs[Keys.LANGUAGE_CHOICE]?.takeIf { it in setOf("system", "pt", "en") } ?: "system"
+      val choice =
+        prefs[Keys.LANGUAGE_CHOICE]?.takeIf { it in setOf("system", "pt", "en") } ?: "system"
+      // Semeia o espelho síncrono: quem já tinha idioma salvo antes
+      // desta versão ganha o mirror na 1ª leitura do DataStore.
+      mirrorLanguageChoice(choice)
+      choice
     }
 
   override suspend fun setLanguageChoice(choice: String) {
     if (choice !in setOf("system", "pt", "en")) return
     context.meetingPanelDataStore.edit { prefs -> prefs[Keys.LANGUAGE_CHOICE] = choice }
+    mirrorLanguageChoice(choice)
   }
+
+  /**
+   * Espelho síncrono do idioma p/ attachBaseContext() (notificação,
+   * tile), sem bloquear a main thread com runBlocking no DataStore
+   * a cada abertura. DataStore segue a fonte; isto é cache inicial.
+   */
+  fun mirrorLanguageChoice(choice: String) {
+    if (choice !in setOf("system", "pt", "en")) return
+    if (languageChoiceSync() == choice) return
+    context.getSharedPreferences(UI_MIRROR_PREFS, Context.MODE_PRIVATE)
+      .edit().putString("language_choice", choice).apply()
+  }
+
+  /** Idioma do espelho; null = ainda não semeado (1ª vez pós-update). */
+  fun languageChoiceSync(): String? =
+    context.getSharedPreferences(UI_MIRROR_PREFS, Context.MODE_PRIVATE)
+      .getString("language_choice", null)
+      ?.takeIf { it in setOf("system", "pt", "en") }
 
   companion object {
     private const val UI_MIRROR_PREFS = "meetingpanel_ui_mirror"

@@ -857,7 +857,7 @@ internal fun parseDurationSeconds(value: Any?): Int {
 
 internal fun JSONObject.str(key: String, default: String = ""): String =
   when (val v = opt(key)) {
-    null, JSONObject.NULL -> default
+    null -> default
     is String -> v
     is Number, is Boolean -> v.toString()
     else -> default
@@ -872,6 +872,7 @@ internal fun JSONObject.long(key: String, default: Long = 0L): Long =
 
 internal fun JSONObject.longOrNull(key: String): Long? =
   when (val v = opt(key)) {
+    null -> null
     is Number -> v.toLong()
     is String -> v.trim().toLongOrNull() ?: v.trim().toDoubleOrNull()?.toLong()
     else -> null
@@ -879,6 +880,7 @@ internal fun JSONObject.longOrNull(key: String): Long? =
 
 internal fun JSONObject.double(key: String, default: Double = 0.0): Double =
   when (val v = opt(key)) {
+    null -> default
     is Number -> v.toDouble().takeIf { it.isFinite() } ?: default
     is String -> v.trim().toDoubleOrNull()?.takeIf { it.isFinite() } ?: default
     else -> default
@@ -886,6 +888,7 @@ internal fun JSONObject.double(key: String, default: Double = 0.0): Double =
 
 internal fun JSONObject.bool(key: String, default: Boolean = false): Boolean =
   when (val v = opt(key)) {
+    null -> default
     is Boolean -> v
     is Number -> v.toInt() != 0
     is String -> when (v.trim().lowercase()) {

@@ -109,12 +109,12 @@ class ParityLogicTest {
     assertEquals(listOf(0, 1, 2), speakerSlotIndices(s))
     // Lote filtra vazia (1) e exibe conjunto.
     val body = lowerBatchSetBody(s, setOf(0, 1, 2))!!
-    assertEquals("[0,2]", body.optJSONArray("indices").toString())
+    assertEquals("[0,2]", body.optJSONArray("indices")?.toString())
     // Mesmo conjunto no ar = ocultar (toggle).
     val onAir = state(
       """{"phase":"idle","schedule":[]}""", """{"speakerSlotCount":4}""",
       """{"speakers":[{"name":"Ana"},{"name":"Bia"}],"activeSpeakerIndices":[0,1]}""")
-    assertEquals("[]", lowerBatchSetBody(onAir, setOf(0, 1))!!.optJSONArray("indices").toString())
+    assertEquals("[]", lowerBatchSetBody(onAir, setOf(0, 1))!!.optJSONArray("indices")?.toString())
     // Sem nome = null (UI avisa e abre editor).
     val empty = state("""{"phase":"idle","schedule":[]}""", "{}", """{"speakers":[{}]}""")
     assertNull(lowerBatchSetBody(empty, emptySet()))
@@ -125,7 +125,7 @@ class ParityLogicTest {
     assertEquals("shrink", layout.optString("lowerThirdLongName"))
     assertEquals(
       """["left","center","center","center"]""",
-      lowerPositionsBody(listOf("left", "up")).optJSONArray("speakerPositions").toString(),
+      lowerPositionsBody(listOf("left", "up")).optJSONArray("speakerPositions")?.toString(),
     )
   }
 
@@ -181,7 +181,7 @@ class ParityLogicTest {
       listOf("hide", "set", "select"),
       stepsLt.map { it.body.optString("action") },
     )
-    assertEquals("[0,2]", stepsLt[1].body.optJSONArray("indices").toString())
+    assertEquals("[0,2]", stepsLt[1].body.optJSONArray("indices")?.toString())
     assertTrue(undoSteps(cur, cur).isEmpty())
   }
 

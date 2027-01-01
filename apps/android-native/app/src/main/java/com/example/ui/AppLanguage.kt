@@ -195,17 +195,20 @@ fun Throwable.userMessage(context: Context, @StringRes fallbackRes: Int): String
 
 /**
  * Contexto no idioma salvo p/ fora do Compose (notificação, tile):
- * lê a preferência uma vez (DataStore local, rápido) com fallback sistema.
+ * lê o espelho síncrono sem bloquear a thread principal. Só na 1ª
+ * vez após atualizar (espelho ainda vazio) lê o DataStore uma vez
+ * com timeout — essa leitura semeia o espelho p/ as próximas.
  */
 fun Context.withStoredAppLanguage(): Context {
+  val storage = com.example.data.DeviceStorage(applicationContext)
   val choice =
-    runCatching {
-        kotlinx.coroutines.runBlocking {
-          kotlinx.coroutines.withTimeoutOrNull(800) {
-            com.example.data.DeviceStorage(applicationContext).languageChoice.first()
+    runCatching { storage.languageChoiceSync() }.getOrNull()
+      ?: runCatching {
+          kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeoutOrNull(800) { storage.languageChoice.first() }
           }
         }
-      }
-      .getOrNull() ?: AppLanguage.SYSTEM
+        .getOrNull()
+      ?: AppLanguage.SYSTEM
   return withAppLanguage(choice)
 }

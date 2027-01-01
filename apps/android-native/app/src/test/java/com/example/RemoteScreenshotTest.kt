@@ -35,7 +35,7 @@ class RemoteScreenshotTest {
     val outDir =
       File(
         System.getenv("MP_SHOTS_DIR")
-          ?: (System.getProperty("user.home") + "/workspace/meetingpanel-work/shots-android-native")
+          ?: (System.getProperty("user.home").orEmpty() + "/workspace/meetingpanel-work/shots-android-native")
       )
     outDir.mkdirs()
     composeTestRule.setContent {
@@ -81,7 +81,7 @@ class RemoteScreenshotTest {
   private fun shotTo(name: String) {
     val outDir = File(
       System.getenv("MP_SHOTS_DIR")
-        ?: (System.getProperty("user.home") + "/workspace/meetingpanel-work/shots-android-native"))
+        ?: (System.getProperty("user.home").orEmpty() + "/workspace/meetingpanel-work/shots-android-native"))
     outDir.mkdirs()
     // Sheet/dialog vive em janela própria: compõe activity + diálogo.
     val view = composeTestRule.activity.window.decorView

@@ -345,7 +345,7 @@ class RemoteApi(
         execute(host, "/api/state", body = null)
       } catch (e: CancellationException) {
         throw e
-      } catch (e: Throwable) {
+      } catch (e: Exception) {
         throw e.asRemoteApiException()
       }
     val json = response.body
@@ -482,10 +482,10 @@ class RemoteApi(
             if (!response.isSuccessful) {
               throw errorFrom(
                 response.code,
-                parseJson(runCatching { response.body?.string() }.getOrNull()) ?: JSONObject(),
+                parseJson(runCatching { response.body.string() }.getOrNull()) ?: JSONObject(),
               )
             }
-            val source = response.body?.source() ?: throw IOException("SSE sem corpo")
+            val source = response.body.source()
             val parser = SseParser()
             while (isActive) {
               val line = source.readUtf8Line() ?: break // EOF: reconecta
@@ -515,7 +515,7 @@ class RemoteApi(
           }
         } catch (e: CancellationException) {
           throw e
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
           // Rede/HTTP/timeout do watchdog: cai p/ polling + reconnect.
         } finally {
           // CAS: o finally do coletor antigo não apaga a chamada
@@ -601,7 +601,7 @@ class RemoteApi(
           .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
           .build()
       client.newCall(request).execute().use { response ->
-        val text = runCatching { response.body?.string() }.getOrNull()
+        val text = runCatching { response.body.string() }.getOrNull()
         RemoteResponse(response.code, parseJson(text)) to response.headers("Set-Cookie")
       }
     }

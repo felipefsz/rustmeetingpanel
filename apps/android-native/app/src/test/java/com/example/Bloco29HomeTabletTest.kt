@@ -39,7 +39,7 @@ private fun shotHome(rule: HomeRule, name: String) {
   val dir =
     File(
       System.getenv("MP_SHOTS_DIR")
-        ?: (System.getProperty("user.home") + "/workspace/meetingpanel-work/shots-bloco29")
+        ?: (System.getProperty("user.home").orEmpty() + "/workspace/meetingpanel-work/shots-bloco29")
     ).apply { mkdirs() }
   val view = rule.activity.window.decorView
   val bmp =

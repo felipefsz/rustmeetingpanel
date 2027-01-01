@@ -144,7 +144,7 @@ class MeetingContentApi : MeetingContentClient {
     return try {
       client.newCall(req).execute().use { resp ->
         when (resp.code) {
-          200 -> HttpFetchOutcome(200, resp.body?.string())
+          200 -> HttpFetchOutcome(200, resp.body.string())
           401,
           403 -> HttpFetchOutcome(401, null)
           else -> HttpFetchOutcome(resp.code, null)

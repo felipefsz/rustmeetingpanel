@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.StatusBarManager
+import android.content.ClipboardManager
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -91,7 +92,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -167,7 +167,14 @@ fun ConnectionScreen(
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
-  val clipboardManager = LocalClipboardManager.current
+  val clipboardManager = remember(context) { context.getSystemService(ClipboardManager::class.java) }
+  val readClipboardText: () -> String? = {
+    clipboardManager?.primaryClip
+      ?.takeIf { it.itemCount > 0 }
+      ?.getItemAt(0)
+      ?.coerceToText(context)
+      ?.toString()
+  }
   val scrollState = rememberScrollState()
 
   val biometricSupported = remember(context) { BiometricGate.canAuthenticate(context) }
@@ -274,7 +281,7 @@ fun ConnectionScreen(
             ConnectionPrimaryColumn(
               uiState = uiState,
               isInvalidInputError = isInvalidInputError,
-              clipboardTextProvider = { clipboardManager.getText()?.text },
+              clipboardTextProvider = readClipboardText,
               onTargetChange = onTargetChange,
               onScanQrClick = onScanQrClick,
               onPasteLinkClick = onPasteLinkClick,
@@ -323,7 +330,7 @@ fun ConnectionScreen(
               ConnectionPrimaryColumn(
                 uiState = uiState,
                 isInvalidInputError = isInvalidInputError,
-                clipboardTextProvider = { clipboardManager.getText()?.text },
+                clipboardTextProvider = readClipboardText,
                 onTargetChange = onTargetChange,
                 onScanQrClick = onScanQrClick,
                 onPasteLinkClick = onPasteLinkClick,

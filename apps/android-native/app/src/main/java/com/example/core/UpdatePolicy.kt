@@ -26,11 +26,14 @@ data class SemVer(val major: Long, val minor: Long, val patch: Long, val dev: Lo
     val core =
       compareValuesBy(this, other, { it.major }, { it.minor }, { it.patch })
     if (core != 0) return core
+    val selfDev = dev
+    val otherDev = other.dev
     return when {
-      dev == null && other.dev == null -> 0
-      dev != null && other.dev == null -> -1 // dev precede a própria estável
-      dev == null && other.dev != null -> 1
-      else -> dev!!.compareTo(other.dev!!)
+      selfDev == null && otherDev == null -> 0
+      selfDev != null && otherDev == null -> -1 // dev precede a própria estável
+      selfDev == null -> 1
+      otherDev == null -> -1
+      else -> selfDev.compareTo(otherDev)
     }
   }
 

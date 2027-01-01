@@ -36,35 +36,44 @@ class SalaoTileService : TileService() {
 
 
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private var probeJob: kotlinx.coroutines.Job? = null
 
   override fun onStartListening() {
     super.onStartListening()
     val tile = qsTile ?: return
     tile.icon = Icon.createWithResource(this, R.drawable.ic_tile_remote)
 
-    serviceScope.launch {
-      val pcs = runCatching { DeviceStorage(applicationContext).savedPcs.first() }.getOrDefault(emptyList())
-      val primary = pcs.firstOrNull { TargetResolver.isPrivateIpv4(it.host) }
-      val label =
-        if (primary != null && primary.alias.isNotBlank()) {
-          getString(R.string.tile_connect_prefix, primary.alias)
-        } else {
-          getString(R.string.tile_default_label)
-        }
-      val reachable =
-        if (primary != null) {
-          ServerProbe(applicationContext).isServerReachable(primary.host, timeoutMs = 1200L)
-        } else {
-          false
-        }
+    probeJob?.cancel()
+    probeJob =
+      serviceScope.launch {
+        val pcs = runCatching { DeviceStorage(applicationContext).savedPcs.first() }.getOrDefault(emptyList())
+        val primary = pcs.firstOrNull { TargetResolver.isPrivateIpv4(it.host) }
+        val label =
+          if (primary != null && primary.alias.isNotBlank()) {
+            getString(R.string.tile_connect_prefix, primary.alias)
+          } else {
+            getString(R.string.tile_default_label)
+          }
+        val reachable =
+          if (primary != null) {
+            ServerProbe(applicationContext).isServerReachable(primary.host, timeoutMs = 1200L)
+          } else {
+            false
+          }
 
-      tile.label = label
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        tile.subtitle = primary?.host
+        tile.label = label
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          tile.subtitle = primary?.host
+        }
+        tile.state = if (reachable) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        runCatching { tile.updateTile() }
       }
-      tile.state = if (reachable) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-      runCatching { tile.updateTile() }
-    }
+  }
+
+  override fun onStopListening() {
+    probeJob?.cancel()
+    probeJob = null
+    super.onStopListening()
   }
 
   override fun onClick() {

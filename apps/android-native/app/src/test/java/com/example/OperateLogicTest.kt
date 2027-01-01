@@ -248,7 +248,7 @@ class OperateLogicTest {
       "overlay":{},"timer":{},"operation":{},
       "settings":{"partQrIds":["p1"],"partImageHiddenIds":["p2"],"partStudyDetailsIds":["p1"]}}""")
     val p1 = s.meeting!!.program[0]
-    val p2 = s.meeting!!.program[1]
+    val p2 = s.meeting.program[1]
     assertTrue(com.example.core.partIsImageActive(s, p1))
     assertFalse(com.example.core.partIsImageActive(s, p2))
     assertTrue(com.example.core.partIsQrActive(s, p1))

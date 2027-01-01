@@ -112,11 +112,13 @@ class MainActivity : FragmentActivity() {
         else -> SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
       }
     enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-    if (Build.VERSION.SDK_INT >= 29) {
+    if (Build.VERSION.SDK_INT in 29..34) {
+      @Suppress("DEPRECATION")
       window.isStatusBarContrastEnforced = false
       window.isNavigationBarContrastEnforced = false
     }
-    if (Build.VERSION.SDK_INT >= 28) {
+    if (Build.VERSION.SDK_INT in 28..34) {
+      @Suppress("DEPRECATION")
       window.navigationBarDividerColor = AndroidColor.TRANSPARENT
     }
     window.setBackgroundDrawable(
@@ -473,7 +475,19 @@ class MainActivity : FragmentActivity() {
                 updateController.downloadAndInstall(
                   meetingActive = if (inRemoteSession) sessionMeetingActive.value else false,
                   revalidateMeetingActive = {
-                    if (inRemoteSession) sessionMeetingActive.value else false
+                    // Revalida pela rede no momento de instalar (bloco
+                    // 37): o booleano em memória pode congelar se o
+                    // SSE cair durante o download. Erro = null =
+                    // fail-closed no UpdateController.
+                    when (val activeRoute = viewModel.uiState.value.route) {
+                      is ShellRoute.RemoteSession -> {
+                        val cookie =
+                          AndroidSessionCookieStore().getCookieHeader(activeRoute.host)
+                        MeetingContentApi().fetchMeetingActive(activeRoute.host, cookie)
+                      }
+                      ShellRoute.PreviewSession -> sessionMeetingActive.value
+                      else -> false
+                    }
                   },
                 )
               },

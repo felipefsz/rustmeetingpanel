@@ -52,7 +52,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Title
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -539,7 +539,7 @@ internal fun MediaTab(
               ) volHold = null
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(Icons.Rounded.VolumeUp, stringResource(R.string.media_volume_cd))
+              Icon(Icons.AutoMirrored.Rounded.VolumeUp, stringResource(R.string.media_volume_cd))
               Slider(
                 value = vol ?: volHold?.first ?: video.volume.toFloat().coerceIn(0f, 100f),
                 onValueChange = { vol = it },
@@ -1220,7 +1220,7 @@ internal fun MediaTab(
           .padding(
             start = if (isLandscape) 8.dp else 0.dp,
             end = if (isLandscape) 12.dp else 0.dp,
-            bottom = if (isLandscape) 12.dp else bottomPadding - 16.dp,
+            bottom = if (isLandscape) 12.dp else (bottomPadding - 16.dp).coerceAtLeast(0.dp),
           )
       ) { FloatingActionBarEntrance { mediaShowBar() } }
       }
@@ -1231,9 +1231,10 @@ internal fun MediaTab(
   // Preview maximizado (tela cheia, igual painel): toque no preview ou
   // botão ⛶ abre; sair fácil — voltar, botão fechar, arrastar p/ baixo
   // ou toque alterna controles. Tempo/controles na mesma âncora única.
-  if (fullscreenPreview && (fullscreenItem ?: selected) != null) {
+  val fullscreenSel = if (fullscreenPreview) fullscreenItem ?: selected else null
+  if (fullscreenSel != null) {
     // Foto/mídia fixada na abertura: SSE/seleção não trocam o preview.
-    val sel = fullscreenItem ?: selected!!
+    val sel = fullscreenSel
     val selOnAir = anyOnAir && mediaItemMatchesOnAir(video.sourceId, sel)
     var controlsVisible by remember { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
@@ -1464,7 +1465,7 @@ internal fun MediaTab(
                 }
                 if (!imageOnAir) Row(verticalAlignment = Alignment.CenterVertically) {
                   Icon(
-                    Icons.Rounded.VolumeUp,
+                    Icons.AutoMirrored.Rounded.VolumeUp,
                     contentDescription = stringResource(R.string.media_volume_cd),
                     tint = Color(0xFFF4F1EA),
                   )

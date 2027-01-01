@@ -53,7 +53,7 @@ class Bloco17Test {
     val dir =
       File(
         System.getenv("MP_SHOTS_DIR")
-          ?: (System.getProperty("user.home") + "/workspace/meetingpanel-work/shots-bloco17")
+          ?: (System.getProperty("user.home").orEmpty() + "/workspace/meetingpanel-work/shots-bloco17")
       ).apply { mkdirs() }
     val view = rule.activity.window.decorView
     val bmp =

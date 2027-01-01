@@ -239,7 +239,7 @@ fun meetingTimeToday(
       settings.meetingTimeManual
     } else {
       if (!isMeetingDay) return null
-      (if (weekendDay == todayDayOfWeek) mt?.optString("weekendTime") else mt?.optString("midweekTime"))
+      (if (weekendDay == todayDayOfWeek) mt.optString("weekendTime") else mt.optString("midweekTime"))
         .orEmpty()
         .take(5)
     }

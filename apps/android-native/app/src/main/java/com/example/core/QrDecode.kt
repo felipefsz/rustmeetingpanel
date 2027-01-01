@@ -60,7 +60,7 @@ object QrDecode {
       val (data, w, h) = rotate(packed, pw, pw, rotationDegrees)
       val source = PlanarYUVLuminanceSource(data, w, h, 0, 0, w, h, false)
       val bitmap = BinaryBitmap(HybridBinarizer(source))
-      val r = reader.get()
+      val r = reader.get() ?: return@runCatching null
       val tryInverted = frameCounter.incrementAndGet() % 4 == 0
       runCatching { r.decode(bitmap, fastHints).text }
         .recoverCatching { r.decode(bitmap, hardHints).text }

@@ -152,7 +152,7 @@ class ServerProbe(private val context: Context) : LanProber {
         client.newCall(reqBuilder.build()).execute().use { response ->
           when (response.code) {
             200 -> {
-              val body = response.body?.string().orEmpty()
+              val body = response.body.string()
               SessionCheckResult.Valid(meetingLabel = extractMeetingLabel(body))
             }
             401,

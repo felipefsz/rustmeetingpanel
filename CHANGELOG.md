@@ -4,6 +4,20 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- Bloco 37 (AI Studio, bloco 1 — só higiene, sem função nova):
+  dependências Android atualizadas (OkHttp 5.3.2, Lifecycle 2.10,
+  Activity Compose 1.13.1, DataStore 1.3), as 24 chaves ao vivo de
+  configurações agora atualizam otimisticamente no APK sem esperar
+  o eco, clipboard sem API depreciada, backup/transferência do
+  Android fechados em todos os domínios, idioma fora do Compose
+  lido de espelho síncrono semeado do DataStore (sem bloquear a
+  thread principal), atualização revalidando reunião ativa pela
+  rede antes de instalar, tile cancelando sonda pendente, `!!`
+  zerado no código principal e avisos de compilação/testes limpos.
+  Trocar de aparelho não leva PCs salvos/tema/idioma pelo backup
+  do Android — é de propósito, pra sessão não sair do aparelho;
+  parear de novo pelo QR.
+
 - Varredura de todos os `.md` (regra de release): estado coerente em
   todo o projeto — pública 2.7.0 × código 2.8.0 em desenvolvimento,
   remote Android nativo ativo sem WebView (nada de "Android pausado"

@@ -108,7 +108,7 @@ class Bloco16LogicTest {
 private fun shotsDir(): File =
   File(
     System.getenv("MP_SHOTS_DIR")
-      ?: (System.getProperty("user.home") + "/workspace/meetingpanel-work/shots-bloco16")
+      ?: (System.getProperty("user.home").orEmpty() + "/workspace/meetingpanel-work/shots-bloco16")
   ).apply { mkdirs() }
 
 private fun shot(rule: androidx.compose.ui.test.junit4.AndroidComposeTestRule<*, *>, name: String) {

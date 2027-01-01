@@ -35,7 +35,7 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -302,7 +302,7 @@ internal fun MoreTab(
       ) {
         PreflightTile(host = host, modifier = Modifier.weight(1f).fillMaxHeight())
         MoreTile(
-          icon = Icons.Rounded.HelpOutline,
+          icon = Icons.AutoMirrored.Rounded.HelpOutline,
           tint = ext.wine,
           title = context.str(R.string.tutorial_open),
           subtitle = context.str(R.string.tutorial_subtitle),
@@ -340,7 +340,7 @@ internal fun MoreTab(
     item(key = "legal", contentType = "legal") {
       MoreGroupCard(accent = ext.ministry) {
         MoreNavRow(
-          icon = Icons.Rounded.HelpOutline,
+          icon = Icons.AutoMirrored.Rounded.HelpOutline,
           tint = ext.ministry,
           title = context.str(R.string.legal_about_title),
           subtitle = context.str(R.string.legal_about_subtitle),
@@ -786,7 +786,7 @@ private fun PreflightTile(host: String, modifier: Modifier = Modifier) {
                   "ok" -> Icons.Rounded.CheckCircle to ext.tealAccent
                   "warning" -> Icons.Rounded.WarningAmber to ext.ministry
                   "error" -> Icons.Rounded.ErrorOutline to ext.wine
-                  else -> Icons.Rounded.HelpOutline to MaterialTheme.colorScheme.onSurfaceVariant
+                  else -> Icons.AutoMirrored.Rounded.HelpOutline to MaterialTheme.colorScheme.onSurfaceVariant
                 }
               Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))

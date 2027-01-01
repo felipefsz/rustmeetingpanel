@@ -57,7 +57,7 @@ class UiUseTest {
   private fun shot(name: String) {
     val dir = File(
       System.getenv("MP_SHOTS_DIR")
-        ?: (System.getProperty("user.home") + "/workspace/meetingpanel-work/shots-android-native")
+        ?: (System.getProperty("user.home").orEmpty() + "/workspace/meetingpanel-work/shots-android-native")
     )
     dir.mkdirs()
     val view = rule.activity.window.decorView
@@ -117,7 +117,7 @@ class UiLandscapeTest {
     rule.onNodeWithText("Atualizar parte", substring = true, useUnmergedTree = true).assertExists()
     val dir = File(
       System.getenv("MP_SHOTS_DIR")
-        ?: (System.getProperty("user.home") + "/workspace/meetingpanel-work/shots-android-native")
+        ?: (System.getProperty("user.home").orEmpty() + "/workspace/meetingpanel-work/shots-android-native")
     )
     dir.mkdirs()
     val view = rule.activity.window.decorView

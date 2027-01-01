@@ -274,7 +274,7 @@ class Bloco15Test {
     val outDir =
       File(
         System.getenv("MP_SHOTS_DIR")
-          ?: (System.getProperty("user.home") + "/workspace/meetingpanel-work/shots-android-native")
+          ?: (System.getProperty("user.home").orEmpty() + "/workspace/meetingpanel-work/shots-android-native")
       )
     outDir.mkdirs()
     val view = rule.activity.window.decorView

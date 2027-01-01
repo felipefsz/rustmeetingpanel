@@ -283,7 +283,7 @@ fun WeekSheet(
   }
 
   val identity: WeekIdentity? =
-    if (mode == "date" && pickedDate != null) isoWeekOf(pickedDate!!)
+    if (mode == "date") pickedDate?.let { isoWeekOf(it) }
     else weekIdentity(yearText.toIntOrNull() ?: 0, weekText.toIntOrNull() ?: 0)
   val special = identity?.let { specialMarksInWeek(marks, it) }.orEmpty()
   val weekMarks = identity?.let { id ->

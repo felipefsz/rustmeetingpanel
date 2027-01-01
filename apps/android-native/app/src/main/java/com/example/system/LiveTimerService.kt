@@ -202,7 +202,7 @@ class LiveTimerService : Service() {
       shortClient.newCall(req).execute().use { resp ->
         when (resp.code) {
           200 -> {
-            val body = resp.body?.string().orEmpty()
+            val body = resp.body.string()
             body.contains("\"role\":\"operate\"") || body.contains("\"role\": \"operate\"")
           }
           401, 403 -> {
@@ -234,7 +234,7 @@ class LiveTimerService : Service() {
           return
         }
         if (resp.isSuccessful) {
-          val snap = LiveTimerParser.parseStateJson(resp.body?.string().orEmpty(), getString(R.string.home_cover))
+          val snap = LiveTimerParser.parseStateJson(resp.body.string(), getString(R.string.home_cover))
           if (snap != null) {
             lastSnapshot = snap
           }
@@ -264,7 +264,7 @@ class LiveTimerService : Service() {
           return false
         }
         if (!resp.isSuccessful) return true
-        val source = resp.body?.source() ?: return true
+        val source = resp.body.source()
         var eventName = ""
         val dataBuilder = StringBuilder()
 
@@ -324,7 +324,7 @@ class LiveTimerService : Service() {
             updateNotification(lastSnapshot)
           }
           200 -> {
-            val snap = LiveTimerParser.parseStateJson(resp.body?.string().orEmpty(), getString(R.string.home_cover))
+            val snap = LiveTimerParser.parseStateJson(resp.body.string(), getString(R.string.home_cover))
             if (snap != null) {
               lastSnapshot = snap
               updateNotification(snap)

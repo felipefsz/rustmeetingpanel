@@ -20,12 +20,17 @@ data class ResolvedTarget(
  * Espelha as regras de `apps/android/dist/index.html` e `rust/src/auth.rs`:
  * aceita somente IPv4 literal privado/loopback/link-local na porta 9387.
  * Domínios, IPs públicos, outras portas, HTTPS, credenciais na URL e
- * rotas localhost-only do PC são bloqueados.
+ * rotas administrativas/API são bloqueados para navegação em WebView.
+ *
+ * Nota: [RemoteApi] não usa [isWebViewNavigationAllowed]; rotas de operação
+ * da LAN (como `/api/settings` e `/api/program`) continuam liberadas via
+ * API HTTP para clientes autenticados com papel `operate` (com allowlist no
+ * servidor Rust), mas permanecem bloqueadas para navegação direta em WebView.
  */
 object TargetResolver {
   const val SERVER_PORT = 9387
 
-  private val LOCALHOST_ONLY_PREFIXES =
+  private val STRICT_LOCALHOST_ONLY_PREFIXES =
     listOf(
       "/api/pair/token",
       "/api/pair/devices",
@@ -33,18 +38,25 @@ object TargetResolver {
       "/api/import-playlist",
       "/api/shutdown",
       "/api/app/status",
-      "/api/settings",
-      "/api/media",
       "/api/video/upload",
-      "/api/refresh",
       "/api/catalog/refresh",
-      "/api/program",
-      "/api/meeting-type",
-      "/api/weekend-opening-song",
       "/api/obs/password",
       "/app.html",
       "/overlay.html",
     )
+
+  private val LAN_OPERATE_API_BLOCKED_IN_WEBVIEW =
+    listOf(
+      "/api/settings",
+      "/api/media",
+      "/api/refresh",
+      "/api/program",
+      "/api/meeting-type",
+      "/api/weekend-opening-song",
+    )
+
+  private val WEBVIEW_BLOCKED_PREFIXES =
+    STRICT_LOCALHOST_ONLY_PREFIXES + LAN_OPERATE_API_BLOCKED_IN_WEBVIEW
 
   fun isPrivateIpv4(host: String): Boolean {
     val trimmed = host.trim()
@@ -144,7 +156,7 @@ object TargetResolver {
     if (expectedHost != null && host != expectedHost) return false
 
     val path = uri.path.orEmpty()
-    if (LOCALHOST_ONLY_PREFIXES.any { path == it || path.startsWith(it) }) {
+    if (WEBVIEW_BLOCKED_PREFIXES.any { path == it || path.startsWith(it) }) {
       return false
     }
     return true

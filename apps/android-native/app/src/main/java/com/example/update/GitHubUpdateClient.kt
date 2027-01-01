@@ -147,7 +147,7 @@ class GitHubUpdateClient(
     client.newCall(req).execute().use { resp ->
       if (resp.code == 403 || resp.code == 429) throw RateLimitedException()
       if (resp.code != 200) throw IOException("HTTP ${resp.code}")
-      return resp.body?.string() ?: throw IOException("empty body")
+      return resp.body.string()
     }
   }
 

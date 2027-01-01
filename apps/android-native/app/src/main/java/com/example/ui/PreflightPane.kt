@@ -18,7 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
@@ -455,6 +455,6 @@ private fun statusVisuals(status: String): Pair<ImageVector, Color> {
     "ok" -> Icons.Rounded.CheckCircle to ext.online
     "warning" -> Icons.Rounded.WarningAmber to ext.amber
     "error" -> Icons.Rounded.ErrorOutline to ext.wine
-    else -> Icons.Rounded.HelpOutline to ext.muted
+    else -> Icons.AutoMirrored.Rounded.HelpOutline to ext.muted
   }
 }

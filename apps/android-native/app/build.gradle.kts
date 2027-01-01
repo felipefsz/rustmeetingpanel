@@ -42,7 +42,7 @@ val mpBuildSource = buildEnv("MP_BUILD_SOURCE", "stable")
 // Com secrets, a chave definitiva do Andrey
 // vence. Chave definitiva nunca vai pro repo (KEYSTORE.md).
 val keystoreProps = Properties().apply {
-  val f = rootProject.file("keystore.properties")
+  val f = project.layout.projectDirectory.file("../keystore.properties").asFile
   if (f.exists()) f.inputStream().use { load(it) }
 }
 fun signingValue(prop: String, env: String): String? =
@@ -99,7 +99,11 @@ android {
       val ks = layout.buildDirectory.file("test-signing.keystore").get().asFile
       if (!ks.exists()) {
         ks.parentFile.mkdirs()
-        ks.writeBytes(Base64.getMimeDecoder().decode(rootProject.file("test-signing.keystore.b64").readText()))
+        ks.writeBytes(
+          Base64.getMimeDecoder().decode(
+            project.layout.projectDirectory.file("../test-signing.keystore.b64").asFile.readText()
+          )
+        )
       }
       storeFile = ks
       storePassword = "android"

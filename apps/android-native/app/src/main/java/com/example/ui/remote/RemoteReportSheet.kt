@@ -2,6 +2,7 @@ package com.example.ui.remote
 
 import android.app.Activity
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -59,14 +60,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -226,7 +225,7 @@ internal fun MeetingReportSheet(
     (LocalActivityResultRegistryOwner.current as? Activity)
       ?: context.findReportActivity()
   val ext = LocalMeetingPanelColors.current
-  val clipboard = LocalClipboardManager.current
+  val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
   val scope = rememberCoroutineScope()
   val texts = remember(context) { meetingReportTexts(context) }
   // Retrato da abertura: não recompõe com o SSE ao vivo.
@@ -449,7 +448,10 @@ internal fun MeetingReportSheet(
             modifier = mod,
           ) {
             feedback = null
-            runCatching { clipboard.setText(AnnotatedString(fullText)) }
+            runCatching {
+              val cm = checkNotNull(clipboard) { "ClipboardManager unavailable" }
+              cm.setPrimaryClip(ClipData.newPlainText(context.str(R.string.report_title), fullText))
+            }
               .onSuccess { showFeedback(context.str(R.string.report_copied)) }
                 .onFailure { showFeedback(context.str(R.string.report_copy_failed), isError = true) }
               }

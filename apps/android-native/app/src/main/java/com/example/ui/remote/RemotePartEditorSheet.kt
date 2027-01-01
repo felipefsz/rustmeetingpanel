@@ -514,8 +514,8 @@ internal fun PartEditorSheet(
         }
       }
 
-      if (error != null) {
-        Text(error!!, color = ext.wine, style = MaterialTheme.typography.bodySmall)
+      error?.let { msg ->
+        Text(msg, color = ext.wine, style = MaterialTheme.typography.bodySmall)
       }
 
       Button(
@@ -543,7 +543,7 @@ internal fun PartEditorSheet(
             study = showStudy,
           )
           val body =
-            if (isNew) {
+            if (part == null) {
               partProgramAddBody(
                 section = section,
                 title = title,
@@ -561,7 +561,7 @@ internal fun PartEditorSheet(
               )
             } else {
               partProgramUpdateBody(
-                id = part!!.id,
+                id = part.id,
                 section = section,
                 title = title,
                 duration = duration,

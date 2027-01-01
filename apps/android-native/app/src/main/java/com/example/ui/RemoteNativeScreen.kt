@@ -958,7 +958,7 @@ fun RemoteNativeScreen(
           }
         } catch (e: kotlinx.coroutines.CancellationException) {
           throw e
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
           // Backoff crescente: erro determinístico no snapshot não
           // vira loop de reconexão piscando selo/banner a cada 1 s.
           delay(restartDelayMs)
@@ -1666,7 +1666,7 @@ fun RemoteNativeScreen(
                     verticalArrangement = Arrangement.Center,
                   ) {
                     Text(
-                      error!!,
+                      error.orEmpty(),
                       style = MaterialTheme.typography.titleMedium,
                       fontWeight = FontWeight.SemiBold,
                     )
@@ -2224,7 +2224,7 @@ fun RemoteNativeScreen(
   }
 }
 
-private fun applyLocalPreviewAction(
+internal fun applyLocalPreviewAction(
   cur: RemoteState,
   path: String,
   body: JSONObject,
@@ -2405,21 +2405,43 @@ private fun applyLocalPreviewAction(
           }
         }
       } ?: st.qrCustomItems
+      // Bloco 37 (AI Studio bloco 1): as 11 chaves restantes da
+      // allowlist remota também otimistas — todas as 24 de
+      // REMOTE_SETTINGS_KEYS sem esperar o eco do SSE. Array vazio
+      // em qrPartIds limpa; chave ausente preserva o valor atual.
+      val qrPartIds = s.optJSONArray("qrPartIds")?.let { arr ->
+        buildList {
+          for (i in 0 until arr.length()) {
+            arr.optString(i).takeIf { it.isNotBlank() }?.let(::add)
+          }
+        }
+      } ?: st.qrPartIds
       cur.copy(
         settings = st.copy(
           meetingMode = s.optString("meetingMode", st.meetingMode),
           coverSourceMidweek = s.optString("coverSourceMidweek", st.coverSourceMidweek),
           coverSourceWeekend = s.optString("coverSourceWeekend", st.coverSourceWeekend),
+          coverDisplayMode = s.optString("coverDisplayMode", st.coverDisplayMode),
+          coverYearTextEnabled = s.optBoolean("coverYearTextEnabled", st.coverYearTextEnabled),
+          coverYearTextDelaySeconds = s.optInt("coverYearTextDelaySeconds", st.coverYearTextDelaySeconds),
+          lowerThirdTwoLayout = s.optString("lowerThirdTwoLayout", st.lowerThirdTwoLayout),
           nextCueBehavior = s.optString("nextCueBehavior", st.nextCueBehavior),
           autoCoverDelaySeconds = s.optInt("autoCoverDelaySeconds", st.autoCoverDelaySeconds),
           qrPanelEnabled = s.optBoolean("qrPanelEnabled", st.qrPanelEnabled),
           qrInPartEnabled = s.optBoolean("qrInPartEnabled", st.qrInPartEnabled),
           qrSelectionMode = s.optString("qrSelectionMode", st.qrSelectionMode),
           qrDisplayMode = s.optString("qrDisplayMode", st.qrDisplayMode),
+          qrPartIds = qrPartIds,
           timelineEnabled = s.optBoolean("timelineEnabled", st.timelineEnabled),
           timelineAutomatic = s.optBoolean("timelineAutomatic", st.timelineAutomatic),
           timelineAutoPrepare = s.optBoolean("timelineAutoPrepare", st.timelineAutoPrepare),
           timelineAutoStartOnHide = s.optBoolean("timelineAutoStartOnHide", st.timelineAutoStartOnHide),
+          timelineTimerStepEnabled = s.optBoolean("timelineTimerStepEnabled", st.timelineTimerStepEnabled),
+          timelineOpeningSeconds = s.optInt("timelineOpeningSeconds", st.timelineOpeningSeconds),
+          openingCommentsSeconds = s.optInt("openingCommentsSeconds", st.openingCommentsSeconds),
+          closingCommentsSeconds = s.optInt("closingCommentsSeconds", st.closingCommentsSeconds),
+          timelinePacingToleranceSeconds = s.optInt("timelinePacingToleranceSeconds", st.timelinePacingToleranceSeconds),
+          timelinePacingWarningSeconds = s.optInt("timelinePacingWarningSeconds", st.timelinePacingWarningSeconds),
           qrCustomItems = customItems,
         )
       )

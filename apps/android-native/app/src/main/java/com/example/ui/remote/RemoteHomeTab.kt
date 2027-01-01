@@ -813,7 +813,7 @@ private fun SceneTileButton(
       Box(
         Modifier
           .fillMaxWidth()
-          .heightIn(min = 46.dp)
+          .heightIn(min = 48.dp)
           .padding(horizontal = 8.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
       ) {

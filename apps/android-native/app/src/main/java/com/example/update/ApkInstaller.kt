@@ -82,29 +82,35 @@ fun canRequestInstalls(context: Context): Boolean =
   Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
     context.packageManager.canRequestPackageInstalls()
 
+private fun signingInfoFlags(): Int =
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+    PackageManager.GET_SIGNING_CERTIFICATES
+  } else {
+    @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
+  }
+
+private fun PackageInfo.signingCertDigests(): Set<String> {
+  val signatures =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      signingInfo?.apkContentsSigners?.toList().orEmpty()
+    } else {
+      @Suppress("DEPRECATION") signatures?.toList().orEmpty()
+    }
+  return signatures
+    .map { sig ->
+      MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
+        .joinToString("") { "%02x".format(it) }
+    }
+    .toSet()
+}
+
 /** Instalação atual usa a chave pública de teste? null = não deu pra ler. */
 fun isInstalledTestSigned(context: Context): Boolean? {
   val pm = context.packageManager
-  val flags =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-      PackageManager.GET_SIGNING_CERTIFICATES
-    } else {
-      @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
-    }
-  val info = runCatching { pm.getPackageInfo(context.packageName, flags) }.getOrNull()
+  val info = runCatching { pm.getPackageInfo(context.packageName, signingInfoFlags()) }.getOrNull()
     ?: return null
-  val signatures =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-      info.signingInfo?.apkContentsSigners?.toList().orEmpty()
-    } else {
-      @Suppress("DEPRECATION") info.signatures?.toList().orEmpty()
-    }
-  if (signatures.isEmpty()) return null
-  val digests =
-    signatures.map { sig ->
-      MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
-        .joinToString("") { "%02x".format(it) }
-    }.toSet()
+  val digests = info.signingCertDigests()
+  if (digests.isEmpty()) return null
   return digests == setOf(com.example.core.TEST_SIGNING_CERT_SHA256)
 }
 
@@ -277,8 +283,7 @@ class ApkInstaller(private val context: Context) {
           if (resp.code != 200) {
             throw DownloadFailureException(DownloadFailureKind.HTTP, resp.code)
           }
-          val body =
-            resp.body ?: throw DownloadFailureException(DownloadFailureKind.BODY)
+          val body = resp.body
           val digest = MessageDigest.getInstance("SHA-256")
           var total = 0L
           body.byteStream().use { input ->
@@ -369,12 +374,7 @@ class ApkInstaller(private val context: Context) {
    */
   private fun verifyArchive(apk: File, offer: UpdateOffer): Int? {
     val pm = context.packageManager
-    val flags =
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        PackageManager.GET_SIGNING_CERTIFICATES
-      } else {
-        @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
-      }
+    val flags = signingInfoFlags()
     val archive: PackageInfo =
       pm.getPackageArchiveInfo(apk.absolutePath, flags)
         ?: return R.string.update_invalid_apk
@@ -407,21 +407,6 @@ class ApkInstaller(private val context: Context) {
     } else {
       @Suppress("DEPRECATION") versionCode.toLong()
     }
-
-  private fun PackageInfo.signingCertDigests(): Set<String> {
-    val signatures =
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        signingInfo?.apkContentsSigners?.toList().orEmpty()
-      } else {
-        @Suppress("DEPRECATION") signatures?.toList().orEmpty()
-      }
-    return signatures
-      .map { sig ->
-        MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
-          .joinToString("") { "%02x".format(it) }
-      }
-      .toSet()
-  }
 
   private fun installViaPackageInstaller(apk: File) {
     val installer = context.packageManager.packageInstaller
