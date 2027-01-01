@@ -56,8 +56,8 @@ app Muse (pílula flutuante), paleta viva, ≥48dp, TalkBack papel/tab.
 
 Notificação ao vivo do timer e miniplayer sincronizado já existem
 (`LiveTimerService.kt`, `MiniPlayer.kt`). Ainda faltam no nativo:
-widget, TalkBack auditado em aparelho e blur real na barra (ver libs
-abaixo).
+TalkBack auditado em aparelho e blur real na barra (ver libs
+abaixo). Widget entregue no bloco 40.
 
 Bloco 14: atualização do app com canal Estável/Teste/Alpha e verificar
 agora nas configurações da tela inicial E da sessão (antes a seção só
@@ -116,8 +116,8 @@ telas e pendente avisa na conexão. Busca destaca item na aba sem
 selecionar no PC, confirmação ao vivo congela alvo. Pendente de
 prova: CI (compilar/testes) e aparelho real — TalkBack da busca/
 marcos, orçamento/máscara de atalhos do launcher, paisagem com
-fonte 2x no só-temporizador e vibração. Widget,
-prévia do overlay, volume e pull-to-refresh ficaram fora.
+fonte 2x no só-temporizador e vibração. Prévia do overlay e pull-to-refresh ficaram fora;
+widget/volume entraram no bloco 40.
 
 Bloco 38 (AI Studio bloco 2, corrigido): **Histórico e ritmo** na aba
 Mais — leitura pareada de `/api/history` (só-ver: congregação ativa;
@@ -135,3 +135,14 @@ overlay, relatório em PDF, onboarding com termos/licenças na primeira
 abertura, circuito automático (donate) ao escolher a congregação,
 sessão de operar deslizante com aviso de expiração e animação de
 instalação na atualização.
+
+Bloco 40 (AI Studio bloco 4, corrigido): **widget da tela inicial**
+(status do PC sem IP, última verificação, Partes/Temporizador ao
+expandir ≥132dp, só abre telas, probe throttle 30s/coalescência,
+broadcast externo contido, tokens do painel, prévia no seletor) e
+**botões físicos de volume p/ partes** (opt-in desligado, só
+operar, prévia prepara, ar confirma com alvo congelado, sem alvo
+devolve ao volume do aparelho, modalOpen completo incl. toda
+folha sheetCap e só-temporizador). Pendente de prova: CI e
+aparelho — widget no launcher Samsung (tamanhos/fonte grande),
+TalkBack do widget, volume com modal aberto e confirmação no ar.

@@ -96,6 +96,12 @@ interface DevicePrefsRepository {
     get() = flowOf(false)
 
   suspend fun setVibrateOnTimerEnd(enabled: Boolean) = Unit
+
+  /** Botões físicos de volume p/ partes (opt-in, desligado por padrão). */
+  val volumeKeysPartNav: Flow<Boolean>
+    get() = flowOf(false)
+
+  suspend fun setVolumeKeysPartNav(enabled: Boolean) = Unit
 }
 
 /**
@@ -122,6 +128,7 @@ class DeviceStorage(private val context: Context) : DevicePrefsRepository {
     val ACCEPTED_TERMS_VERSION = stringPreferencesKey("accepted_terms_version_v1")
     val HISTORY_STATUS_FILTER = stringPreferencesKey("history_status_filter_v1")
     val VIBRATE_ON_TIMER_END = booleanPreferencesKey("vibrate_on_timer_end_v1")
+    val VOLUME_KEYS_PART_NAV = booleanPreferencesKey("volume_keys_part_nav_v1")
   }
 
   override val savedPcs: Flow<List<SavedPc>> =
@@ -228,6 +235,13 @@ class DeviceStorage(private val context: Context) : DevicePrefsRepository {
 
   override suspend fun setVibrateOnTimerEnd(enabled: Boolean) {
     context.meetingPanelDataStore.edit { prefs -> prefs[Keys.VIBRATE_ON_TIMER_END] = enabled }
+  }
+
+  override val volumeKeysPartNav: Flow<Boolean> =
+    context.meetingPanelDataStore.data.map { prefs -> prefs[Keys.VOLUME_KEYS_PART_NAV] ?: false }
+
+  override suspend fun setVolumeKeysPartNav(enabled: Boolean) {
+    context.meetingPanelDataStore.edit { prefs -> prefs[Keys.VOLUME_KEYS_PART_NAV] = enabled }
   }
 
   override suspend fun setLiveNotificationEnabled(enabled: Boolean) {

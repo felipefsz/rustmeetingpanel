@@ -1115,5 +1115,31 @@
     <string name="shortcut_target_history">Histórico e ritmo</string>
     <string name="shortcut_target_search">a busca rápida</string>
     <string name="search_highlighted_state">Destacado pela busca</string>
+    <string name="widget_description">Mostra se o PC da reunião está disponível e abre o controle, Partes ou Temporizador. Não mostra o endereço IP.</string>
+    <string name="widget_default_title">Meeting Panel</string>
+    <string name="widget_pc_title">PC da reunião</string>
+    <string name="widget_connect_title">Conectar ao PC</string>
+    <string name="widget_status_online">Disponível na rede</string>
+    <string name="widget_status_offline">Sem resposta na rede</string>
+    <string name="widget_status_none">Nenhum PC salvo ainda</string>
+    <string name="widget_status_checking">Verificando…</string>
+    <string name="widget_connect_button">Conectar</string>
+    <string name="widget_open_button">Abrir</string>
+    <string name="widget_open_cd">Abrir controle da reunião</string>
+    <string name="widget_parts_cd">Abrir Partes</string>
+    <string name="widget_timer_cd">Abrir Temporizador</string>
+    <string name="widget_refresh_cd">Atualizar status do PC</string>
+    <string name="widget_last_checked_format">Verificado %1$s</string>
+    <string name="widget_shortcut_parts">Partes</string>
+    <string name="widget_shortcut_timer">Temporizador</string>
+    <string name="volume_keys_part_nav_title">Botões de volume para partes</string>
+    <string name="volume_keys_part_nav_body">Volume + avança e Volume − volta. Desligado por padrão e só funciona p/ quem opera. Ligado, os botões não ajustam o volume enquanto o controle está aberto sem folha/modal; na primeira/última parte o volume volta a funcionar. No modo prévia só prepara; no modo ar pede confirmação antes de trocar o que está no ar.</string>
+    <string name="volume_keys_prev_prepared_notice">Parte preparada: %1$s</string>
+    <string name="volume_keys_prev_on_air_notice">No ar: %1$s</string>
+    <string name="volume_keys_confirm_title">Pôr no ar?</string>
+    <string name="volume_keys_confirm_next_body">Volume + vai pôr no ar: %1$s</string>
+    <string name="volume_keys_confirm_prev_body">Volume − vai pôr no ar: %1$s</string>
+    <string name="volume_keys_confirm_action">Pôr no ar</string>
+    <string name="volume_keys_confirm_changed">O alvo mudou desde que este diálogo abriu. Feche e aperte o volume de novo.</string>
 </resources>
 

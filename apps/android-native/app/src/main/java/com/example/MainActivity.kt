@@ -6,6 +6,7 @@ import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
@@ -50,6 +51,7 @@ import com.example.system.AndroidShortcutSync
 import com.example.system.BiometricGate
 import com.example.system.ShortcutTarget
 import com.example.system.LiveTimerService
+import com.example.system.SalaoWidgetProvider
 import com.example.ui.ConnectionScreen
 import com.example.ui.ProvideAppLanguage
 import com.example.ui.LegalGateScreen
@@ -63,11 +65,48 @@ import com.example.ui.shell.systemNavBottomPadding
 import com.example.ui.theme.MeetingPanelTheme
 import com.example.ui.theme.PaperDark
 import com.example.ui.theme.PaperLight
+import com.example.ui.remote.HardwareVolumeKeyHost
+import com.example.ui.remote.VolumeCueDirection
 import com.example.ui.update.UpdateBanner
 import com.example.ui.update.UpdateSheet
 import com.example.update.UpdateController
 
-class MainActivity : FragmentActivity() {
+class MainActivity : FragmentActivity(), HardwareVolumeKeyHost {
+
+  // Botões físicos de volume p/ partes (bloco 40, opt-in): handler
+  // só existe com opt-in + operar + sem modal; retornar false (sem
+  // alvo/modal) devolve a tecla ao volume do aparelho.
+  private var volumeKeyHandler: ((VolumeCueDirection) -> Boolean)? = null
+  private var consumedVolumeKeyCode: Int? = null
+
+  override fun setVolumeKeyHandler(handler: ((VolumeCueDirection) -> Boolean)?) {
+    volumeKeyHandler = handler
+    if (handler == null) consumedVolumeKeyCode = null
+  }
+
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    val keyCode = event.keyCode
+    if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+      val handler = volumeKeyHandler
+      if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && handler != null) {
+        val direction =
+          if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) VolumeCueDirection.NEXT
+          else VolumeCueDirection.PREVIOUS
+        if (handler(direction)) {
+          consumedVolumeKeyCode = keyCode
+          return true
+        }
+        // Sem alvo: não consome — volume do aparelho funciona.
+      } else if (event.action == KeyEvent.ACTION_UP && consumedVolumeKeyCode == keyCode) {
+        consumedVolumeKeyCode = null
+        return true
+      } else if (event.action == KeyEvent.ACTION_DOWN && consumedVolumeKeyCode == keyCode) {
+        // Segurar não repete o avanço.
+        return true
+      }
+    }
+    return super.dispatchKeyEvent(event)
+  }
 
   private val viewModel: MainViewModel by viewModels {
     MainViewModel.Factory(
@@ -612,6 +651,23 @@ class MainActivity : FragmentActivity() {
   }
 
   private fun handleIntent(intent: Intent?) {
+    // Widget (bloco 40): só abre Partes/Temporizador pelo mesmo
+    // pendente dos atalhos do ícone; o deep link do host segue
+    // abaixo p/ conectar. Nenhuma ação da reunião dispara aqui.
+    when (intent?.getStringExtra(SalaoWidgetProvider.EXTRA_WIDGET_TARGET)) {
+      SalaoWidgetProvider.TARGET_PARTS -> {
+        pendingShortcutTarget = ShortcutTarget.PARTS
+        pendingShortcutAtMs = System.currentTimeMillis()
+        pendingShortcutNonce++
+        intent.removeExtra(SalaoWidgetProvider.EXTRA_WIDGET_TARGET)
+      }
+      SalaoWidgetProvider.TARGET_TIMER -> {
+        pendingShortcutTarget = ShortcutTarget.TIMER
+        pendingShortcutAtMs = System.currentTimeMillis()
+        pendingShortcutNonce++
+        intent.removeExtra(SalaoWidgetProvider.EXTRA_WIDGET_TARGET)
+      }
+    }
     val shortcutTarget = AndroidShortcutSync.resolveShortcutTarget(intent?.action)
     if (shortcutTarget != null) {
       // Só navegação: guarda o alvo e a sessão abre a tela quando

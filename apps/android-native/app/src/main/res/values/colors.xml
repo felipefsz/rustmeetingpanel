@@ -7,4 +7,14 @@
     <color name="teal_primary">#2A6B77</color>
     <color name="wine_accent">#942924</color>
     <color name="gold_accent">#AB7800</color>
+    <!-- Widget tela inicial: tokens exatos Color.kt/panel.css. -->
+    <color name="widget_surface">#F6F5F2</color>
+    <color name="widget_border">#D9D5CF</color>
+    <color name="widget_text_primary">#292929</color>
+    <color name="widget_text_secondary">#5D5952</color>
+    <color name="widget_accent">#2A6B77</color>
+    <color name="widget_accent_fg">#FFFFFF</color>
+    <color name="widget_status_online_dot">#2E7D4F</color>
+    <color name="widget_status_offline_dot">#942924</color>
+    <color name="widget_refresh_bg">#E7F0F1</color>
 </resources>

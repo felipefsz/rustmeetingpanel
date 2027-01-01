@@ -118,7 +118,7 @@ Com APK: telas/gestos/permissões novos. Nada de OTA de código.
    (barra dirige as abas web existentes; Mais nativa; Mídias/Lower com
    segmento; voltar hierárquico/minimiza; teclado esconde a barra).
 3. Telas nativas 1:1 com o painel; WebView sai. **Feito** (blocos 1–36).
-4. Polimento: widget e TalkBack auditado em aparelho seguem abertos;
+4. Polimento: widget entregue (bloco 40); TalkBack auditado em aparelho segue aberto;
    tile, notificação ao vivo e tablet entregues.
 5. iOS futuro via KMP/Compose Multiplatform — decisão dele.
 
@@ -135,6 +135,6 @@ chaves ao vivo em settings; só-ver continua barrado e o restante
 
 ## Ideias extras (pra ele escolher, não implementadas)
 
-Modo só temporizador pro orador, vibração ao fim da parte, QR de
-presença, botões físicos de volume pra próxima parte, Wear OS, prévia
-do overlay em miniatura.
+QR de presença, Wear OS, prévia do overlay em miniatura.
+(Entregues depois: só-temporizador e vibração no bloco 39;
+widget e botões de volume no bloco 40.)

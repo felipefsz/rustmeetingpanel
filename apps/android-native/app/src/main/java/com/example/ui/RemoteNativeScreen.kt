@@ -141,12 +141,18 @@ import com.example.network.RemoteApiException
 import com.example.network.RemoteConnection
 import com.example.network.RemoteResponse
 import com.example.system.LiveTimerService
+import com.example.system.SalaoWidgetProvider
 import com.example.system.ShortcutTarget
 import com.example.ui.remote.Ease
 import com.example.ui.remote.HomeTab
 import com.example.ui.remote.LiveClock
 import com.example.ui.remote.LocalMeetingHistoryObserver
 import com.example.ui.remote.LocalCommandPaletteSheet
+import com.example.ui.remote.VolumeCueAction
+import com.example.ui.remote.VolumeCueDirection
+import com.example.ui.remote.VolumeKeysPartNavEffect
+import com.example.ui.remote.volumeCueConfirmEnabled
+import com.example.ui.remote.volumeModalOpen
 import com.example.ui.remote.LocalSearchItem
 import com.example.ui.remote.LocalSearchTarget
 import com.example.ui.remote.LowerThirdSheet
@@ -398,6 +404,9 @@ fun RemoteNativeScreen(
   // Vibração ao zerar: opt-in, desligada por padrão (bloco 39).
   val vibrateOnTimerEnd by
     remember(prefs) { prefs.vibrateOnTimerEnd }.collectAsState(initial = false)
+  // Botões de volume p/ partes: opt-in, desligado por padrão (bloco 40).
+  val volumeKeysPartNav by
+    remember(prefs) { prefs.volumeKeysPartNav }.collectAsState(initial = false)
   val reduceMotion = rememberReduceMotion()
 
   DisposableEffect(context, keepScreenOn) {
@@ -786,6 +795,8 @@ fun RemoteNativeScreen(
   var showReportSheet by rememberSaveable { mutableStateOf(false) }
   var recentSearchIds by remember { mutableStateOf<List<String>>(emptyList()) }
   var pendingLiveSearch by remember { mutableStateOf<FrozenLiveSearch?>(null) }
+  // Confirmação congelada do volume no modo ar (bloco 40).
+  var pendingVolumeCue by remember { mutableStateOf<VolumeCueAction?>(null) }
   // Destaque local do item buscado (bloco 39): nunca seleciona no PC.
   var searchFocusPartId by remember { mutableStateOf("") }
   var searchFocusMediaKey by remember { mutableStateOf("") }
@@ -2306,6 +2317,10 @@ fun RemoteNativeScreen(
               // Pulso de teste ao ligar (bloco 39); prévia não vibra.
               if (enabled && previewState == null) vibrateTestPulse(context)
             },
+            volumeKeysPartNav = volumeKeysPartNav,
+            onToggleVolumeKeysPartNav = { enabled ->
+              scope.launch { prefs.setVolumeKeysPartNav(enabled) }
+            },
             onScanNewQr = onScanNewQr,
             onChangePc = onChangePc,
             onDismiss = { showSettingsSheet = false },
@@ -2550,6 +2565,122 @@ fun RemoteNativeScreen(
             restoreKeepScreenOn = keepScreenOn,
             post = stablePost,
             onClose = { showSpeakerTimer = false },
+          )
+        }
+
+        // Volume físico p/ partes (bloco 40): modalOpen COMPLETO —
+        // SheetVisibility conta toda folha com sheetCap (semana,
+        // cântico, lower, QR, editores, checklist, tutorial, update,
+        // histórico, relatório, busca, configurações) + estados
+        // explícitos + só-temporizador + confirmações. Prévia posta
+        // direto; ar só abre confirmação congelada. Sem alvo, o
+        // handler devolve a tecla ao volume do aparelho.
+        VolumeKeysPartNavEffect(
+          enabled = volumeKeysPartNav,
+          canOperate = canOperate,
+          modalOpen =
+            volumeModalOpen(
+              sheetOpenCount = SheetVisibility.openCount,
+              week = showWeekSheet,
+              song = showSongSheet,
+              settings = showSettingsSheet,
+              lower = showLowerSheet,
+              qrManager = showQrManagerSheet,
+              search = showSearchSheet,
+              speakerTimer = showSpeakerTimer,
+              history = showHistorySheet,
+              report = showReportSheet,
+              pendingLiveSearch = pendingLiveSearch != null,
+              pendingVolumeConfirm = pendingVolumeCue != null,
+              confirmHideLiveMedia = confirmHideLiveMedia,
+            ),
+          isPreview = previewState != null,
+          currentState = currentState,
+          onPreviewCue = { action ->
+            val notice =
+              when (action.direction) {
+                VolumeCueDirection.NEXT ->
+                  context.str(R.string.next_cue_prepared_notice, action.targetTitle)
+                VolumeCueDirection.PREVIOUS ->
+                  context.str(R.string.volume_keys_prev_prepared_notice, action.targetTitle)
+              }
+            post("/api/action", action.payload, notice)
+          },
+          onAirCue = { action -> pendingVolumeCue = action },
+        )
+
+        // Rótulo público da reunião p/ o widget (sem IP/token);
+        // prévia nunca grava.
+        val widgetMeetingLabel = currentState?.meeting?.label.orEmpty()
+        LaunchedEffect(widgetMeetingLabel, previewState != null) {
+          if (previewState == null && widgetMeetingLabel.isNotBlank()) {
+            SalaoWidgetProvider.noteMeetingLabel(context, widgetMeetingLabel)
+          }
+        }
+
+        val pendingVolume = pendingVolumeCue
+        if (pendingVolume != null && currentState != null) {
+          val volumeHaptics = LocalHapticFeedback.current
+          val confirmEnabled = volumeCueConfirmEnabled(pendingVolume, currentState)
+          AlertDialog(
+            onDismissRequest = { pendingVolumeCue = null },
+            title = { Text(stringResource(R.string.volume_keys_confirm_title)) },
+            text = {
+              Text(
+                context.str(
+                  if (pendingVolume.direction == VolumeCueDirection.NEXT)
+                    R.string.volume_keys_confirm_next_body
+                  else R.string.volume_keys_confirm_prev_body,
+                  pendingVolume.targetTitle,
+                ) +
+                  if (!confirmEnabled) {
+                    "\n\n" + context.str(R.string.volume_keys_confirm_changed)
+                  } else {
+                    ""
+                  }
+              )
+            },
+            confirmButton = {
+              Button(
+                onClick = {
+                  // Revalida o alvo congelado no toque: alvo mudou,
+                  // não põe outra parte no ar.
+                  val fresh = state
+                  if (fresh != null && volumeCueConfirmEnabled(pendingVolume, fresh)) {
+                    pendingVolumeCue = null
+                    volumeHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    val notice =
+                      when (pendingVolume.direction) {
+                        VolumeCueDirection.NEXT ->
+                          context.str(R.string.next_cue_on_air_notice, pendingVolume.targetTitle)
+                        VolumeCueDirection.PREVIOUS ->
+                          context.str(
+                            R.string.volume_keys_prev_on_air_notice,
+                            pendingVolume.targetTitle,
+                          )
+                      }
+                    post("/api/action", pendingVolume.payload, notice)
+                  }
+                },
+                enabled = confirmEnabled,
+                colors =
+                  ButtonDefaults.buttonColors(
+                    containerColor = ext.wine,
+                    contentColor = bestOnColor(ext.wine),
+                  ),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("volume_cue_confirm_button"),
+              ) {
+                Text(stringResource(R.string.volume_keys_confirm_action))
+              }
+            },
+            dismissButton = {
+              TextButton(
+                onClick = { pendingVolumeCue = null },
+                modifier = Modifier.heightIn(min = 48.dp),
+              ) {
+                Text(stringResource(R.string.common_cancel))
+              }
+            },
           )
         }
 

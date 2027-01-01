@@ -2,4 +2,14 @@
 <resources>
     <!-- PaperDark: splash/fundo de lançamento no modo escuro do sistema. -->
     <color name="launch_background">#171A1B</color>
+    <!-- Widget tela inicial escuro: SurfaceDark/InkDark/tokens dark. -->
+    <color name="widget_surface">#222627</color>
+    <color name="widget_border">#485150</color>
+    <color name="widget_text_primary">#F4F1EA</color>
+    <color name="widget_text_secondary">#C3C9C6</color>
+    <color name="widget_accent">#2A6B77</color>
+    <color name="widget_accent_fg">#FFFFFF</color>
+    <color name="widget_status_online_dot">#7FC79B</color>
+    <color name="widget_status_offline_dot">#CE9F9D</color>
+    <color name="widget_refresh_bg">#263E40</color>
 </resources>

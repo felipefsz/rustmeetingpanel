@@ -95,6 +95,8 @@ internal fun RemoteSettingsInfoSheet(
   onToggleKeepScreenOn: (Boolean) -> Unit = {},
   vibrateOnTimerEnd: Boolean = false,
   onToggleVibrateOnTimerEnd: (Boolean) -> Unit = {},
+  volumeKeysPartNav: Boolean = false,
+  onToggleVolumeKeysPartNav: (Boolean) -> Unit = {},
   onScanNewQr: () -> Unit,
   onChangePc: () -> Unit,
   onDismiss: () -> Unit,
@@ -226,6 +228,14 @@ internal fun RemoteSettingsInfoSheet(
             checked = vibrateOnTimerEnd,
             onCheckedChange = onToggleVibrateOnTimerEnd,
             testTag = "remote_settings_vibrate_timer_end_switch",
+          )
+          HorizontalDivider(color = ext.hairline)
+          MergedSwitchRow(
+            title = context.str(R.string.volume_keys_part_nav_title),
+            body = context.str(R.string.volume_keys_part_nav_body),
+            checked = volumeKeysPartNav,
+            onCheckedChange = onToggleVolumeKeysPartNav,
+            testTag = "remote_settings_volume_keys_nav_switch",
           )
         }
       }

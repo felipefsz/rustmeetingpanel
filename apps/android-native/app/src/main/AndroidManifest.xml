@@ -113,6 +113,22 @@
                 android:name="android.service.quicksettings.TILE_CATEGORY"
                 android:value="android.service.quicksettings.CATEGORY_CONNECTIVITY" />
         </service>
+
+        <!-- Widget tela inicial (bloco 40): exportado só p/ o sistema
+             entregar APPWIDGET_UPDATE. A ação custom de refresh NÃO
+             entra no intent-filter (broadcast externo não dispara
+             probe; refresh interno é explícito e com throttle). -->
+        <receiver
+            android:name=".system.SalaoWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_default_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/salao_widget_info" />
+        </receiver>
     </application>
 
 </manifest>

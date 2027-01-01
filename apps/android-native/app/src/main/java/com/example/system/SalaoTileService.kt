@@ -48,9 +48,13 @@ class SalaoTileService : TileService() {
       serviceScope.launch {
         val pcs = runCatching { DeviceStorage(applicationContext).savedPcs.first() }.getOrDefault(emptyList())
         val primary = pcs.firstOrNull { TargetResolver.isPrivateIpv4(it.host) }
+        // Sem IP na cortina (bloco 40): apelido que é IP vira genérico.
+        val displayAlias =
+          if (primary != null) SalaoWidgetProvider.widgetDisplayAlias(primary.alias, primary.host)
+          else ""
         val label =
-          if (primary != null && primary.alias.isNotBlank()) {
-            getString(R.string.tile_connect_prefix, primary.alias)
+          if (displayAlias.isNotBlank()) {
+            getString(R.string.tile_connect_prefix, displayAlias)
           } else {
             getString(R.string.tile_default_label)
           }
@@ -63,7 +67,12 @@ class SalaoTileService : TileService() {
 
         tile.label = label
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-          tile.subtitle = primary?.host
+          tile.subtitle =
+            when {
+              primary == null -> null
+              reachable -> getString(R.string.widget_status_online)
+              else -> getString(R.string.widget_status_offline)
+            }
         }
         tile.state = if (reachable) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         runCatching { tile.updateTile() }

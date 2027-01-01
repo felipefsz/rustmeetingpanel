@@ -4,6 +4,21 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- **Widget e botões de volume no APK (bloco 40, AI Studio bloco 4
+  corrigido)**: widget da tela inicial com status do PC salvo,
+  última verificação e atalhos Partes/Temporizador ao expandir —
+  **sem mostrar IP** (apelido que é IP vira genérico; tile QS idem),
+  só abre telas, refresh com "Verificando…" e probe com throttle
+  de 30 s/coalescência (broadcast externo não vira varredura na
+  LAN; ação custom fora do intent-filter), expandido só a partir
+  de 132 dp p/ não nascer cortado, tokens exatos do painel e
+  prévia no seletor. Botões físicos de volume p/ partes, opt-in
+  desligado por padrão e só p/ quem opera: prévia só prepara,
+  modo ar pede confirmação com alvo congelado, sem alvo (primeira/
+  última parte) a tecla volta ao volume do aparelho, segurar não
+  repete e nenhuma folha/modal/modo só-temporizador deixa a tecla
+  agir por trás (modalOpen completo). Strings PT/EN 1104/1104.
+
 - CI run 225: removida redeclaração de `normalizeSearchText` na
   busca rápida (já existia no histórico, mesmo pacote) que derrubava
   a compilação Android; a busca reusa a função do histórico. E o

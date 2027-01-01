@@ -1082,5 +1082,31 @@
     <string name="shortcut_target_history">History and pacing</string>
     <string name="shortcut_target_search">quick search</string>
     <string name="search_highlighted_state">Highlighted from search</string>
+    <string name="widget_description">Shows whether the meeting PC is available and opens the remote, Parts or Timer. It does not show the IP address.</string>
+    <string name="widget_default_title">Meeting Panel</string>
+    <string name="widget_pc_title">Meeting PC</string>
+    <string name="widget_connect_title">Connect to PC</string>
+    <string name="widget_status_online">Available on LAN</string>
+    <string name="widget_status_offline">No response on LAN</string>
+    <string name="widget_status_none">No saved PC yet</string>
+    <string name="widget_status_checking">Checking…</string>
+    <string name="widget_connect_button">Connect</string>
+    <string name="widget_open_button">Open</string>
+    <string name="widget_open_cd">Open meeting remote</string>
+    <string name="widget_parts_cd">Open Parts</string>
+    <string name="widget_timer_cd">Open Timer</string>
+    <string name="widget_refresh_cd">Refresh PC status</string>
+    <string name="widget_last_checked_format">Checked %1$s</string>
+    <string name="widget_shortcut_parts">Parts</string>
+    <string name="widget_shortcut_timer">Timer</string>
+    <string name="volume_keys_part_nav_title">Volume buttons for parts</string>
+    <string name="volume_keys_part_nav_body">Volume Up advances and Volume Down goes back. Off by default and only works for operators. When on, the buttons do not adjust volume while the remote is open with no sheet/modal; on the first/last part volume works again. In preview mode it only prepares; in air mode it asks before changing what is on air.</string>
+    <string name="volume_keys_prev_prepared_notice">Part prepared: %1$s</string>
+    <string name="volume_keys_prev_on_air_notice">On air: %1$s</string>
+    <string name="volume_keys_confirm_title">Put on air?</string>
+    <string name="volume_keys_confirm_next_body">Volume Up will put on air: %1$s</string>
+    <string name="volume_keys_confirm_prev_body">Volume Down will put on air: %1$s</string>
+    <string name="volume_keys_confirm_action">Put on air</string>
+    <string name="volume_keys_confirm_changed">The target changed since this dialog opened. Close it and press volume again.</string>
 </resources>
 
