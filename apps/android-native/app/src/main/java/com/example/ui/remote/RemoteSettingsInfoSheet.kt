@@ -93,6 +93,8 @@ internal fun RemoteSettingsInfoSheet(
   onToggleReduceTransparency: (Boolean) -> Unit,
   keepScreenOn: Boolean = false,
   onToggleKeepScreenOn: (Boolean) -> Unit = {},
+  vibrateOnTimerEnd: Boolean = false,
+  onToggleVibrateOnTimerEnd: (Boolean) -> Unit = {},
   onScanNewQr: () -> Unit,
   onChangePc: () -> Unit,
   onDismiss: () -> Unit,
@@ -216,6 +218,14 @@ internal fun RemoteSettingsInfoSheet(
             checked = keepScreenOn,
             onCheckedChange = onToggleKeepScreenOn,
             testTag = "remote_settings_keep_screen_on_switch",
+          )
+          HorizontalDivider(color = ext.hairline)
+          MergedSwitchRow(
+            title = context.str(R.string.vibrate_on_timer_end_title),
+            body = context.str(R.string.vibrate_on_timer_end_body),
+            checked = vibrateOnTimerEnd,
+            onCheckedChange = onToggleVibrateOnTimerEnd,
+            testTag = "remote_settings_vibrate_timer_end_switch",
           )
         }
       }

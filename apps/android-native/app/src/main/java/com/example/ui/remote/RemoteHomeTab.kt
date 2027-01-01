@@ -122,6 +122,7 @@ internal fun HomeTab(
   onNotice: (String) -> Unit = {},
   onOpenLowerSheet: () -> Unit = {},
   onOpenQrManager: () -> Unit = {},
+  onOpenSpeakerTimer: () -> Unit = {},
   pendingPosts: Int = 0,
   // /api/refresh em voo: ícone vira spinner e o botão trava.
   refreshBusy: Boolean = false,
@@ -341,7 +342,7 @@ internal fun HomeTab(
       title = context.str(R.string.home_timer_card),
       testTag = "home_timer_category",
     ) {
-      TimerCard(s, canOperate, post, calendarJson, scheduledZeroAtMs, onSchedule, clock)
+      TimerCard(s, canOperate, post, calendarJson, scheduledZeroAtMs, onSchedule, clock, onOpenSpeakerTimer)
     }
   }
   val lowerBlock: @Composable () -> Unit = {
@@ -449,6 +450,7 @@ internal fun TimerCard(
   scheduledZeroAtMs: Long = 0L,
   onSchedule: (Long) -> Unit = {},
   clock: LiveClock = LiveClock(),
+  onOpenSpeakerTimer: () -> Unit = {},
 ) {
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
@@ -488,6 +490,23 @@ internal fun TimerCard(
         fontWeight = FontWeight.Bold,
       )
       TimerReadoutSlice(s, clock, caps)
+      // Modo só-temporizador (bloco 39): leitura em tela cheia,
+      // vale também só-ver; transporte lá dentro segue o papel.
+      OutlinedButton(
+        onClick = onOpenSpeakerTimer,
+        shape = RoundedCornerShape(PanelRadius.button),
+        modifier =
+          Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("speaker_timer_open_button"),
+      ) {
+        Icon(Icons.Rounded.Timer, contentDescription = null)
+        Spacer(Modifier.width(8.dp))
+        Text(
+          context.str(R.string.search_action_speaker_timer),
+          fontWeight = FontWeight.Bold,
+          maxLines = 2,
+          textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+      }
 
       if (canOperate) {
         val timerOnAir = s.overlay.visible && s.overlay.mode == "timer"

@@ -129,6 +129,10 @@ internal fun MoreTab(
   topPadding: Dp = 8.dp,
   isPreview: Boolean = false,
   canOperate: Boolean = false,
+  // Histórico/relatório moram no orquestrador (busca e atalho do
+  // ícone abrem as mesmas folhas); null = estado local (testes).
+  onOpenHistory: (() -> Unit)? = null,
+  onOpenReport: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
@@ -327,7 +331,7 @@ internal fun MoreTab(
           title = context.str(R.string.report_title),
           subtitle = context.str(R.string.report_subtitle),
           testTag = "more_report_button",
-          onClick = { showReport = true },
+          onClick = { if (onOpenReport != null) onOpenReport() else showReport = true },
         )
       }
       if (showReport) {
@@ -350,7 +354,7 @@ internal fun MoreTab(
           title = context.str(R.string.history_title),
           subtitle = context.str(R.string.history_subtitle),
           testTag = "more_history_button",
-          onClick = { showHistory = true },
+          onClick = { if (onOpenHistory != null) onOpenHistory() else showHistory = true },
         )
       }
       if (showHistory) {

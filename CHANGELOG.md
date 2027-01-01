@@ -4,6 +4,31 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- **Busca rápida, só-temporizador e atalhos no APK (bloco 39,
+  AI Studio bloco 3 corrigido)**: busca local (partes, mídias,
+  cânticos, QR e telas) com navegação e ação ao vivo em seções
+  separadas — ação ao vivo (próxima deixa, ocultar, capa,
+  iniciar/pausar) só p/ quem opera, desabilitada com explicação
+  p/ só-ver, sempre com diálogo de confirmação (ocultar mídia usa
+  o diálogo que já existia) e a tecla Search do teclado nunca
+  dispara ação ao vivo. Modo só-temporizador em tela cheia p/
+  acompanhar à distância (dígito dimensionado por largura, altura
+  e escala de fonte; TalkBack anuncia só marcos — início, 1 min,
+  fim e overtime a cada 30 s; sair por pílula visível ou Voltar),
+  com vibração ao zerar opt-in e desligada por padrão (nunca na
+  prévia; pulso de teste ao ligar). Atalhos do ícone do app: só
+  2 estáticos (Partes e Tempo, PT/EN) p/ não expulsar os
+  dinâmicos de PC/QR do orçamento do launcher — Histórico/Busca
+  seguem dentro do app; sem vaga, dinâmicos existentes não são
+  apagados. Só abrem telas, nunca disparam ação da reunião;
+  atalho pendente avisa na conexão. Busca destaca o item na aba
+  (sem selecionar no PC; cântico da Sentinela abre Mídias, não a
+  folha do inicial), tecla Search só fecha o teclado e a
+  confirmação ao vivo congela o alvo ao abrir. Só-temporizador:
+  overtime +M:SS, marcos TalkBack por cruzamento e layout
+  compacto/rolável em paisagem/fonte grande. Strings PT/EN
+  1078/1078.
+
 - **Histórico e ritmo no APK (bloco 38, AI Studio bloco 2 corrigido)**:
   aba Mais abre folha nativa com reuniões passadas, busca/filtros,
   resumo, gráfico de desvio, top atrasos e exportar texto/PDF A4/CSV.

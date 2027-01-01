@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -55,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -121,6 +123,10 @@ internal fun PartsTab(
   // levantar o No ar acima dela (fonte grande cresce a barra;
   // offset fixo sobrepunha — bloco 25).
   onActionBarHeight: (Dp) -> Unit = {},
+  // Destaque local vindo da busca (bloco 39): rola até a parte e
+  // marca a borda, SEM selecionar no PC (select continua no toque).
+  focusPartId: String = "",
+  focusNonce: Int = 0,
   post: Poster,
 ) {
   val context = LocalContext.current
@@ -141,6 +147,31 @@ internal fun PartsTab(
       ?: programAll.firstOrNull { it.id == s.overlay.activePartId }
       ?: programAll.firstOrNull()
   val partOnAir = s.overlay.visible && s.overlay.mode == "part"
+  val partsListState = rememberLazyListState()
+  var scrolledFocusNonce by remember { mutableStateOf(0) }
+  LaunchedEffect(focusNonce, program) {
+    if (focusNonce == 0 || focusPartId.isBlank() || scrolledFocusNonce == focusNonce) {
+      return@LaunchedEffect
+    }
+    if (query.isNotBlank()) {
+      query = ""
+      return@LaunchedEffect // program recompõe sem filtro e o efeito volta
+    }
+    var index = 1 // campo de busca
+    var targetIndex = -1
+    program.groupBy { it.section.ifBlank { context.str(R.string.parts_program_fallback) } }
+      .values.forEach { parts ->
+        index++ // cabeçalho da seção
+        parts.forEach { part ->
+          if (part.id == focusPartId) targetIndex = index
+          index++
+        }
+      }
+    if (targetIndex >= 0) {
+      scrolledFocusNonce = focusNonce
+      runCatching { partsListState.animateScrollToItem(targetIndex) }
+    }
+  }
   // Sem barra, altura zero: o shell não levanta o No ar à toa com
   // a medida velha de uma barra que já saiu.
   if (!canOperate || selected == null) {
@@ -200,7 +231,8 @@ internal fun PartsTab(
 
   val partsList: @Composable (Modifier) -> Unit = { listMod ->
     LazyColumn(
-      listMod,
+      state = partsListState,
+      modifier = listMod,
       contentPadding = PaddingValues(
         top = topPadding,
         bottom = if (canOperate && selected != null) bottomPadding + 72.dp else bottomPadding,
@@ -214,6 +246,7 @@ internal fun PartsTab(
           items(parts, key = { it.id }, contentType = { "part" }) { part ->
             val isSelected = part.id == s.overlay.selectedPartId
             val isActive = partOnAir && part.id == s.overlay.activePartId
+            val isSearchFocus = focusNonce > 0 && part.id == focusPartId
             val cardBg =
               when {
                 isActive -> MaterialTheme.colorScheme.primaryContainer
@@ -240,6 +273,7 @@ internal fun PartsTab(
               when {
                 isActive -> context.str(R.string.a11y_state_on_air)
                 isSelected -> context.str(R.string.a11y_state_selected)
+                isSearchFocus -> context.str(R.string.search_highlighted_state)
                 else -> null
               }
             Card(
@@ -253,10 +287,12 @@ internal fun PartsTab(
                 when {
                   isActive -> BorderStroke(1.5.dp, ext.tealAccent)
                   isSelected -> BorderStroke(1.5.dp, ext.ministry)
+                  isSearchFocus -> BorderStroke(2.dp, ext.tealAccent)
                   else -> glassBorder()
                 },
               modifier =
                 Modifier.fillMaxWidth()
+                  .testTag(if (isSearchFocus) "part_search_focus" else "part_card_${part.id}")
                   .semantics { if (a11yState != null) stateDescription = a11yState }
                   .combinedClickable(
                     onClick = {

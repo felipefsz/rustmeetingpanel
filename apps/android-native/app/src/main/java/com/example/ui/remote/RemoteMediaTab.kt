@@ -34,7 +34,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -157,6 +159,13 @@ internal fun MediaTab(
   operatePost: OperatePoster,
   onNotice: (String) -> Unit,
   onOpenSong: () -> Unit,
+  // Destaque local vindo da busca (bloco 39): seleciona SÓ neste
+  // aparelho (selectedKey já é local) e rola até o item/cântico,
+  // sem pôr nada no ar nem selecionar no PC.
+  focusMediaKey: String = "",
+  focusSongNumber: Int = -1,
+  focusSongOccurrence: Int = 0,
+  focusNonce: Int = 0,
 ) {
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
@@ -192,6 +201,48 @@ internal fun MediaTab(
         anyOnAir && mediaItemMatchesOnAir(video.sourceId, it)
       }
       ?: items.firstOrNull()
+  val mediaListState = rememberLazyListState()
+  val mediaGridState = rememberLazyGridState()
+  val songsListState = rememberLazyListState()
+  var scrolledFocusNonce by remember { mutableStateOf(0) }
+  LaunchedEffect(focusNonce, items, songs, isTablet) {
+    if (focusNonce == 0 || scrolledFocusNonce == focusNonce) return@LaunchedEffect
+    if (query.isNotBlank() || typeFilter != MediaTypeFilter.ALL) {
+      query = ""
+      typeFilter = MediaTypeFilter.ALL
+      return@LaunchedEffect // items recompõe sem filtro e o efeito volta
+    }
+    when {
+      focusMediaKey.isNotBlank() -> {
+        val idx = items.indexOfFirst { it.key == focusMediaKey }
+        if (idx < 0) return@LaunchedEffect
+        selectedKey = focusMediaKey
+        scrolledFocusNonce = focusNonce
+        runCatching {
+          if (isTablet) {
+            mediaGridState.animateScrollToItem(idx)
+          } else {
+            // busca + título cânticos + cânticos + ações + detalhe
+            val detailRows = if (selected != null || anyOnAir) 1 else 0
+            mediaListState.animateScrollToItem(3 + songs.size + detailRows + idx / 2)
+          }
+        }
+      }
+      focusSongNumber >= 0 -> {
+        val idx =
+          songs.indexOfFirst {
+            it.number == focusSongNumber && it.occurrence == focusSongOccurrence
+          }.takeIf { it >= 0 }
+            ?: songs.indexOfFirst { it.number == focusSongNumber }
+        if (idx < 0) return@LaunchedEffect
+        scrolledFocusNonce = focusNonce
+        runCatching {
+          if (isTablet) songsListState.animateScrollToItem(idx)
+          else mediaListState.animateScrollToItem(2 + idx)
+        }
+      }
+    }
+  }
 
   fun playItem(item: RemoteMediaItem, showTitle: Boolean = false) {
     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -456,6 +507,7 @@ internal fun MediaTab(
   val mediaGrid: @Composable (Modifier) -> Unit = { mod ->
     LazyVerticalGrid(
       columns = GridCells.Adaptive(if (isTablet) 180.dp else 150.dp),
+      state = mediaGridState,
       modifier = mod,
       contentPadding = PaddingValues(bottom = 8.dp),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -988,12 +1040,22 @@ internal fun MediaTab(
   }
 
   val songCard: @Composable (com.example.core.RemoteSong) -> Unit = { song ->
+    val isSearchFocus =
+      focusNonce > 0 && focusSongNumber >= 0 &&
+        song.number == focusSongNumber && song.occurrence == focusSongOccurrence
     Card(
       shape = RoundedCornerShape(PanelRadius.card),
       colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-      border = glassBorder(),
+      border = if (isSearchFocus) BorderStroke(2.dp, ext.tealAccent) else glassBorder(),
       elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-      modifier = Modifier.fillMaxWidth(),
+      modifier =
+        Modifier.fillMaxWidth()
+          .testTag(if (isSearchFocus) "song_search_focus" else "song_card_${song.number}_${song.occurrence}")
+          .semantics {
+            if (isSearchFocus) {
+              stateDescription = context.str(R.string.search_highlighted_state)
+            }
+          },
     ) {
       Row(
         Modifier.padding(12.dp).heightIn(min = 48.dp),
@@ -1127,7 +1189,8 @@ internal fun MediaTab(
       searchAndHeaderBlock()
       SectionTitle(context.str(R.string.media_songs))
       LazyColumn(
-        Modifier.heightIn(max = 220.dp),
+        state = songsListState,
+        modifier = Modifier.heightIn(max = 220.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         itemsIndexed(
@@ -1169,7 +1232,8 @@ internal fun MediaTab(
       val rows = remember(items) { items.chunked(2) }
       Box(Modifier.weight(1f).fillMaxWidth()) {
       LazyColumn(
-        Modifier.fillMaxSize(),
+        state = mediaListState,
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
           top = topPadding,
           bottom = if (canOperate && selected != null) bottomPadding + 72.dp else bottomPadding,

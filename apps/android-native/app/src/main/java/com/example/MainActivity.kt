@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.toArgb
@@ -43,6 +48,7 @@ import com.example.network.MeetingContentApi
 import com.example.network.ServerProbe
 import com.example.system.AndroidShortcutSync
 import com.example.system.BiometricGate
+import com.example.system.ShortcutTarget
 import com.example.system.LiveTimerService
 import com.example.ui.ConnectionScreen
 import com.example.ui.ProvideAppLanguage
@@ -74,6 +80,13 @@ class MainActivity : FragmentActivity() {
   }
 
   private var pendingDeepLinkUri by mutableStateOf<String?>(null)
+  // Atalho do ícone (bloco 39): só abre tela dentro da sessão;
+  // pendente expira p/ não pular de tela num conectar tardio.
+  private var pendingShortcutTarget by mutableStateOf<ShortcutTarget?>(null)
+  private var pendingShortcutAtMs by mutableStateOf(0L)
+  // Toque repetido no mesmo atalho renova o prazo: o nonce relança
+  // a expiração mesmo com o alvo igual (bloco 39, críticos).
+  private var pendingShortcutNonce by mutableStateOf(0)
 
   // Último tema aplicado às barras do sistema (reaplica no onResume:
   // voltar de outro app/configuração pode restaurar scrim/ícones).
@@ -243,6 +256,15 @@ class MainActivity : FragmentActivity() {
           }
         }
 
+        LaunchedEffect(pendingShortcutNonce) {
+          if (pendingShortcutTarget != null) {
+            kotlinx.coroutines.delay(120_000)
+            if (System.currentTimeMillis() - pendingShortcutAtMs >= 120_000) {
+              pendingShortcutTarget = null
+            }
+          }
+        }
+
         // Em tablets (layout 2 colunas), carrega pré-reunião automaticamente para o PC online
         LaunchedEffect(isTwoPane, uiState.quickReconnectPc?.host) {
           val quickHost = uiState.quickReconnectPc?.host
@@ -360,6 +382,40 @@ class MainActivity : FragmentActivity() {
                   onOpenUpdateOffer = { showUpdateSheet = true },
                   onRefreshInstallPermission = updateController::refreshInstallPermission,
                 )
+                // Atalho pendente: avisa na conexão que, ao conectar,
+                // abre a tela do atalho (bloco 39, críticos) — nada
+                // de pular de tela sem explicação minutos depois.
+                val pendingShortcut = pendingShortcutTarget
+                if (pendingShortcut != null) {
+                  Surface(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier =
+                      Modifier.align(Alignment.TopCenter)
+                        .padding(horizontal = 14.dp)
+                        .padding(top = 56.dp)
+                        .widthIn(max = 560.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                  ) {
+                    Text(
+                      text =
+                        androidx.compose.ui.res.stringResource(
+                          R.string.shortcut_pending_notice,
+                          androidx.compose.ui.res.stringResource(
+                            when (pendingShortcut) {
+                              ShortcutTarget.PARTS -> R.string.shortcut_target_parts
+                              ShortcutTarget.TIMER -> R.string.shortcut_target_timer
+                              ShortcutTarget.HISTORY -> R.string.shortcut_target_history
+                              ShortcutTarget.SEARCH -> R.string.shortcut_target_search
+                            }
+                          ),
+                        ),
+                      style = MaterialTheme.typography.bodyMedium,
+                      modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                  }
+                }
                 if (
                   canShowUpdateBanner(
                     meetingActive = false,
@@ -420,6 +476,9 @@ class MainActivity : FragmentActivity() {
                   onCheckUpdateNow = { updateController.check(force = true) },
                   onRefreshInstallPermission = updateController::refreshInstallPermission,
                   onMeetingActiveChange = { sessionMeetingActive.value = it },
+                  shortcutTarget = pendingShortcutTarget,
+                  shortcutPendingSinceMs = pendingShortcutAtMs,
+                  onConsumeShortcutTarget = { pendingShortcutTarget = null },
                 )
               }
             }
@@ -553,6 +612,15 @@ class MainActivity : FragmentActivity() {
   }
 
   private fun handleIntent(intent: Intent?) {
+    val shortcutTarget = AndroidShortcutSync.resolveShortcutTarget(intent?.action)
+    if (shortcutTarget != null) {
+      // Só navegação: guarda o alvo e a sessão abre a tela quando
+      // houver estado do PC. Nenhuma ação da reunião dispara aqui.
+      pendingShortcutTarget = shortcutTarget
+      pendingShortcutAtMs = System.currentTimeMillis()
+      pendingShortcutNonce++
+      return
+    }
     when (intent?.action) {
       AndroidShortcutSync.ACTION_OPEN_QR_SCANNER -> viewModel.handleOpenQrShortcut()
       Intent.ACTION_VIEW -> {

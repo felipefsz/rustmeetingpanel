@@ -95,14 +95,26 @@ internal fun QrManagerSheet(
   post: Poster,
   onNotice: (String) -> Unit,
   onDismiss: () -> Unit,
+  // Item vindo da busca (bloco 39): abre o gerenciador já neste QR
+  // (id do item custom ou id da parte do recurso), sem pôr no ar.
+  initialQrId: String = "",
 ) {
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
   val haptics = LocalHapticFeedback.current
   val options = remember(s) { availableQrResources(s) }
-  var selectedIndex by remember(options.size, s.overlay.resource.url) {
+  var selectedIndex by remember(options.size, s.overlay.resource.url, initialQrId) {
+    val focusIdx =
+      if (initialQrId.isBlank()) -1
+      else options.indexOfFirst { it.id == initialQrId || it.partId == initialQrId }
     val activeIdx = options.indexOfFirst { it.url == s.overlay.resource.url }
-    mutableIntStateOf(if (activeIdx >= 0) activeIdx else 0)
+    mutableIntStateOf(
+      when {
+        focusIdx >= 0 -> focusIdx
+        activeIdx >= 0 -> activeIdx
+        else -> 0
+      }
+    )
   }
   val safeIndex = selectedIndex.coerceIn(0, (options.size - 1).coerceAtLeast(0))
   val current = options.getOrNull(safeIndex)

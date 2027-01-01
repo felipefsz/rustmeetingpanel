@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Só 2 atalhos estáticos (bloco 39, críticos): cada estático ocupa
+     o orçamento do launcher e expulsava os dinâmicos de PC/QR.
+     Histórico/Busca seguem dentro do app (aba Mais / lupa); alvo
+     antigo fixado na tela inicial continua resolvido no código. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_parts"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_parts"
+        android:shortcutShortLabel="@string/shortcut_parts_short"
+        android:shortcutLongLabel="@string/shortcut_parts_long">
+        <intent
+            android:action="com.example.action.OPEN_TARGET_PARTS"
+            android:targetPackage="com.aistudio.meetingpanel.mpctrl"
+            android:targetClass="com.example.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_timer"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_timer"
+        android:shortcutShortLabel="@string/shortcut_timer_short"
+        android:shortcutLongLabel="@string/shortcut_timer_long">
+        <intent
+            android:action="com.example.action.OPEN_TARGET_TIMER"
+            android:targetPackage="com.aistudio.meetingpanel.mpctrl"
+            android:targetClass="com.example.MainActivity" />
+    </shortcut>
+</shortcuts>

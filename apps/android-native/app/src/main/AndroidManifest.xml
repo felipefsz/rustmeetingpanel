@@ -66,6 +66,13 @@
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
             </intent-filter>
+            <!-- Atalhos do ícone (bloco 39): só abrem telas do app
+                 (só Partes/Tempo, p/ não expulsar dinâmicos PC/QR),
+                 nunca disparam
+                 ação da reunião sozinhos. -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- Compartilhar o PDF do relatório da reunião (folha do PC);

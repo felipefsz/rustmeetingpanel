@@ -42,7 +42,7 @@ podia `/api/refresh`, `/api/weekend-opening-song`, `/api/media`
 2/4/8/12/999 (card 12, botão 8), tablet master-detail em Mídias.
 
 Bloco 7 (2026-12-20): EN completo nas strings nativas (`values-en`;
-hoje 997/997 strings PT/EN), lower thirds lote 1–4 + layout (slots 2/4,
+hoje 1078/1078 strings PT/EN), lower thirds lote 1–4 + layout (slots 2/4,
 distribuição split/manual, nomes longos, posição aplicar-a-todas e por
 slot, largura só leitura como no web), QR com zoom +/− e colar link
 (lanterna já existia), selo de ritmo + reiniciar (2 toques) + automação
@@ -102,6 +102,22 @@ e sheets arrastáveis (Meta/Instagram/WhatsApp), blur translúcido leve e
 ações no polegar (One UI), destinos claros (Discord), floating toolbar
 e predictive back (Material 3 Expressive), mini-player→barra "no ar"
 (Spotify, entregue).
+
+Bloco 39 (AI Studio bloco 3, corrigido): **busca rápida local**
+(navegação × ação ao vivo em seções separadas; ao vivo só operar,
+com confirmação sempre e tecla Search só fechando o teclado),
+**modo só-temporizador** em tela cheia (dígito por largura/altura/
+fonte, TalkBack só em marcos) com **vibração ao zerar opt-in**
+(desligada por padrão, nunca na prévia, pulso de teste ao ligar)
+e **atalhos do ícone**: só 2 estáticos (Partes/Tempo) p/ não
+expulsar dinâmicos PC/QR do orçamento do launcher (sem vaga,
+existentes preservados; Histórico/Busca dentro do app), só abrem
+telas e pendente avisa na conexão. Busca destaca item na aba sem
+selecionar no PC, confirmação ao vivo congela alvo. Pendente de
+prova: CI (compilar/testes) e aparelho real — TalkBack da busca/
+marcos, orçamento/máscara de atalhos do launcher, paisagem com
+fonte 2x no só-temporizador e vibração. Widget,
+prévia do overlay, volume e pull-to-refresh ficaram fora.
 
 Bloco 38 (AI Studio bloco 2, corrigido): **Histórico e ritmo** na aba
 Mais — leitura pareada de `/api/history` (só-ver: congregação ativa;

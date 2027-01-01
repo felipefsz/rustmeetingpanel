@@ -23,11 +23,20 @@ class AndroidShortcutSync(private val context: Context) : ShortcutSync {
 
   override fun syncShortcuts(savedPcs: List<SavedPc>) {
     runCatching {
-      val maxCount = ShortcutManagerCompat.getMaxShortcutCountPerActivity(context).coerceAtLeast(2)
+      // 2 atalhos estáticos (res/xml/shortcuts.xml) ocupam o
+      // orçamento do launcher. Sem vaga p/ dinâmico, NÃO chama
+      // setDynamicShortcuts: apagar os PC/QR existentes por falta
+      // de vaga era o grave dos críticos (bloco 39).
+      val eligiblePcs = savedPcs.filter { TargetResolver.isPrivateIpv4(it.host) }
+      val plan =
+        planDynamicShortcuts(
+          maxPerActivity = ShortcutManagerCompat.getMaxShortcutCountPerActivity(context),
+          staticCount = STATIC_SHORTCUT_COUNT,
+          savedPcCount = eligiblePcs.size,
+        ) ?: return@runCatching
       val pcShortcuts =
-        savedPcs
-          .filter { TargetResolver.isPrivateIpv4(it.host) }
-          .take((maxCount - 1).coerceIn(1, 3))
+        eligiblePcs
+          .take(plan.pcSlots)
           .mapIndexed { index, pc ->
             val label = pc.alias.ifBlank { pc.host }
             val intent =
@@ -65,6 +74,46 @@ class AndroidShortcutSync(private val context: Context) : ShortcutSync {
 
   companion object {
     const val ACTION_OPEN_QR_SCANNER = "com.example.action.OPEN_QR_SCANNER"
+    const val ACTION_OPEN_TARGET_PARTS = "com.example.action.OPEN_TARGET_PARTS"
+    const val ACTION_OPEN_TARGET_TIMER = "com.example.action.OPEN_TARGET_TIMER"
+    const val ACTION_OPEN_TARGET_HISTORY = "com.example.action.OPEN_TARGET_HISTORY"
+    const val ACTION_OPEN_TARGET_SEARCH = "com.example.action.OPEN_TARGET_SEARCH"
     private const val SHORTCUT_QR_ID = "scan_qr"
+    const val STATIC_SHORTCUT_COUNT = 2
+
+    /** Alvo de navegação do atalho do ícone; null = não é atalho nosso. */
+    fun resolveShortcutTarget(action: String?): ShortcutTarget? =
+      when (action) {
+        ACTION_OPEN_TARGET_PARTS -> ShortcutTarget.PARTS
+        ACTION_OPEN_TARGET_TIMER -> ShortcutTarget.TIMER
+        ACTION_OPEN_TARGET_HISTORY -> ShortcutTarget.HISTORY
+        ACTION_OPEN_TARGET_SEARCH -> ShortcutTarget.SEARCH
+        else -> null
+      }
   }
+}
+
+/** Telas que o atalho do ícone pode abrir — nunca ação ao vivo. */
+enum class ShortcutTarget { PARTS, TIMER, HISTORY, SEARCH }
+
+/** Plano de atalhos dinâmicos dentro do orçamento do launcher. */
+data class DynamicShortcutPlan(val pcSlots: Int, val includeQr: Boolean)
+
+/**
+ * Orçamento puro (bloco 39): estáticos comem do teto do launcher;
+ * sobrando vaga, QR sempre entra e PCs ocupam o resto (máx. 3).
+ * Sem vaga nenhuma retorna null = não sincronizar, preservando os
+ * dinâmicos que já existem em vez de apagá-los.
+ */
+fun planDynamicShortcuts(
+  maxPerActivity: Int,
+  staticCount: Int,
+  savedPcCount: Int,
+): DynamicShortcutPlan? {
+  val budget = maxPerActivity - staticCount
+  if (budget <= 0) return null
+  return DynamicShortcutPlan(
+    pcSlots = minOf(savedPcCount.coerceAtLeast(0), budget - 1, 3),
+    includeQr = true,
+  )
 }

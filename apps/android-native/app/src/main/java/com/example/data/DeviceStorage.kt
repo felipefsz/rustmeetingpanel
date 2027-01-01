@@ -90,6 +90,12 @@ interface DevicePrefsRepository {
     get() = flowOf("ALL")
 
   suspend fun setHistoryStatusFilter(filterName: String) = Unit
+
+  /** Vibrar ao zerar o temporizador (opt-in, desligado por padrão). */
+  val vibrateOnTimerEnd: Flow<Boolean>
+    get() = flowOf(false)
+
+  suspend fun setVibrateOnTimerEnd(enabled: Boolean) = Unit
 }
 
 /**
@@ -115,6 +121,7 @@ class DeviceStorage(private val context: Context) : DevicePrefsRepository {
     val LANGUAGE_CHOICE = stringPreferencesKey("language_choice_v1")
     val ACCEPTED_TERMS_VERSION = stringPreferencesKey("accepted_terms_version_v1")
     val HISTORY_STATUS_FILTER = stringPreferencesKey("history_status_filter_v1")
+    val VIBRATE_ON_TIMER_END = booleanPreferencesKey("vibrate_on_timer_end_v1")
   }
 
   override val savedPcs: Flow<List<SavedPc>> =
@@ -214,6 +221,13 @@ class DeviceStorage(private val context: Context) : DevicePrefsRepository {
   override suspend fun setHistoryStatusFilter(filterName: String) {
     if (filterName !in HISTORY_FILTER_NAMES) return
     context.meetingPanelDataStore.edit { prefs -> prefs[Keys.HISTORY_STATUS_FILTER] = filterName }
+  }
+
+  override val vibrateOnTimerEnd: Flow<Boolean> =
+    context.meetingPanelDataStore.data.map { prefs -> prefs[Keys.VIBRATE_ON_TIMER_END] ?: false }
+
+  override suspend fun setVibrateOnTimerEnd(enabled: Boolean) {
+    context.meetingPanelDataStore.edit { prefs -> prefs[Keys.VIBRATE_ON_TIMER_END] = enabled }
   }
 
   override suspend fun setLiveNotificationEnabled(enabled: Boolean) {

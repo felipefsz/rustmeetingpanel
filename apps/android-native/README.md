@@ -3,7 +3,9 @@
 Controle remoto nativo do Meeting Panel: conexão/pareamento e telas
 100% nativas Kotlin/Compose, sem WebView (`/remote` web só como
 reserva), em paridade de operação com o painel (faltam widget, TalkBack auditado em aparelho e blur real) — Início, Roteiro, Mídias, Partes
-e Mais, sem recarregar entre abas. Self-update nos canais
+e Mais, sem recarregar entre abas. Busca rápida local (ação ao
+vivo só com confirmação), modo só-temporizador em tela cheia com
+vibração opt-in ao zerar e atalhos do ícone que só abrem telas. Self-update nos canais
 Estável/Teste/Alpha com SHA-256 fail-closed, igual ao painel, com
 animação de instalação. Não embute servidor nem conteúdo da reunião.
 Código em 2.8.0 (em desenvolvimento; pública 2.7.0); APK atual sai

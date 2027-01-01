@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -94,7 +95,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -127,6 +130,7 @@ import com.example.core.UpdateChannel
 import com.example.core.applyOpeningSongChoice
 import com.example.core.canShowUpdateBanner
 import com.example.core.isMeetingActiveForUpdate
+import com.example.core.nextCueTarget
 import com.example.core.optimisticTimer
 import com.example.core.overlaySnapshot
 import com.example.core.scheduledCountdownSeconds
@@ -137,11 +141,21 @@ import com.example.network.RemoteApiException
 import com.example.network.RemoteConnection
 import com.example.network.RemoteResponse
 import com.example.system.LiveTimerService
+import com.example.system.ShortcutTarget
 import com.example.ui.remote.Ease
 import com.example.ui.remote.HomeTab
 import com.example.ui.remote.LiveClock
 import com.example.ui.remote.LocalMeetingHistoryObserver
+import com.example.ui.remote.LocalCommandPaletteSheet
+import com.example.ui.remote.LocalSearchItem
+import com.example.ui.remote.LocalSearchTarget
 import com.example.ui.remote.LowerThirdSheet
+import com.example.ui.remote.MeetingHistorySheet
+import com.example.ui.remote.MeetingReportSheet
+import com.example.ui.remote.SpeakerTimerOverlay
+import com.example.ui.remote.TimerEndVibrationObserver
+import com.example.ui.remote.vibrateTestPulse
+import com.example.ui.remote.isLiveAction
 import com.example.ui.remote.MediaTab
 import com.example.ui.remote.MiniPlayerBar
 import com.example.ui.remote.MoreTab
@@ -234,6 +248,35 @@ private class SettledInsetState {
 }
 
 /**
+ * Ação ao vivo da busca CONGELADA ao abrir a confirmação (bloco 39,
+ * críticos): alvo, texto e ação não mudam com SSE/tick enquanto o
+ * diálogo está aberto. Confirmar só vale p/ o alvo congelado.
+ */
+internal data class FrozenLiveSearch(
+  val item: LocalSearchItem,
+  val detail: String,
+  /** Parte-alvo da próxima deixa; null = indisponível ao abrir. */
+  val nextCuePartId: String?,
+  /** "start"/"pause" congelado p/ o temporizador. */
+  val timerAction: String,
+  val coverDisplay: String,
+)
+
+/**
+ * Confirmar habilitado? Próxima deixa indisponível ao abrir, ou
+ * alvo que mudou com o diálogo aberto, desabilita (bloco 39).
+ */
+internal fun frozenLiveConfirmEnabled(
+  frozen: FrozenLiveSearch,
+  currentNextCuePartId: String?,
+): Boolean =
+  if (frozen.item.target is LocalSearchTarget.TriggerNextCue) {
+    frozen.nextCuePartId != null && frozen.nextCuePartId == currentNextCuePartId
+  } else {
+    true
+  }
+
+/**
  * Orquestrador nativo (sem WebView) do Meeting Panel Remote.
  *
  * Mantém paridade 1:1 de API/SSE/telemetria/pareamento/revalidação/agendamento/
@@ -267,6 +310,12 @@ fun RemoteNativeScreen(
   onCheckUpdateNow: () -> Unit = {},
   onRefreshInstallPermission: () -> Unit = {},
   onMeetingActiveChange: (Boolean?) -> Unit = {},
+  // Atalho do ícone do app (bloco 39): só abre tela, nunca ação.
+  shortcutTarget: ShortcutTarget? = null,
+  // Quando o atalho foi tocado: conectar bem depois avisa antes de
+  // pular de tela (bloco 39, críticos).
+  shortcutPendingSinceMs: Long = 0L,
+  onConsumeShortcutTarget: () -> Unit = {},
 ) {
   val api = remember(host) { RemoteApi() }
   val scope = rememberCoroutineScope()
@@ -346,6 +395,9 @@ fun RemoteNativeScreen(
     remember(prefs) { prefs.reduceTransparency }.collectAsState(initial = false)
   val keepScreenOn by
     remember(prefs) { prefs.keepScreenOn }.collectAsState(initial = true)
+  // Vibração ao zerar: opt-in, desligada por padrão (bloco 39).
+  val vibrateOnTimerEnd by
+    remember(prefs) { prefs.vibrateOnTimerEnd }.collectAsState(initial = false)
   val reduceMotion = rememberReduceMotion()
 
   DisposableEffect(context, keepScreenOn) {
@@ -725,6 +777,22 @@ fun RemoteNativeScreen(
   var showSettingsSheet by remember { mutableStateOf(false) }
   var showLowerSheet by remember { mutableStateOf(false) }
   var showQrManagerSheet by remember { mutableStateOf(false) }
+  // Bloco 39: busca rápida, só-temporizador, histórico/relatório
+  // (também abertos por busca/atalho do ícone) e confirmação de
+  // ação ao vivo vinda da busca.
+  var showSearchSheet by rememberSaveable { mutableStateOf(false) }
+  var showSpeakerTimer by rememberSaveable { mutableStateOf(false) }
+  var showHistorySheet by rememberSaveable { mutableStateOf(false) }
+  var showReportSheet by rememberSaveable { mutableStateOf(false) }
+  var recentSearchIds by remember { mutableStateOf<List<String>>(emptyList()) }
+  var pendingLiveSearch by remember { mutableStateOf<FrozenLiveSearch?>(null) }
+  // Destaque local do item buscado (bloco 39): nunca seleciona no PC.
+  var searchFocusPartId by remember { mutableStateOf("") }
+  var searchFocusMediaKey by remember { mutableStateOf("") }
+  var searchFocusSongNumber by remember { mutableIntStateOf(-1) }
+  var searchFocusSongOccurrence by remember { mutableIntStateOf(0) }
+  var searchFocusNonce by remember { mutableIntStateOf(0) }
+  var qrFocusId by remember { mutableStateOf("") }
 
   // Bloco 27: callbacks ESTÁVEIS p/ as abas/barras. Antes cada
   // recomposição da tela (notice, pendingPosts, undo, SSE) criava
@@ -746,11 +814,48 @@ fun RemoteNativeScreen(
   val openSettings: () -> Unit = remember { { showSettingsSheet = true } }
   val openLower: () -> Unit = remember { { showLowerSheet = true } }
   val openQrManager: () -> Unit = remember { { showQrManagerSheet = true } }
+  val openSearch: () -> Unit = remember { { showSearchSheet = true } }
+  val openSpeakerTimer: () -> Unit = remember { { showSpeakerTimer = true } }
+  val openHistory: () -> Unit = remember { { showHistorySheet = true } }
+  val openReport: () -> Unit = remember { { showReportSheet = true } }
   val goTabStable: (NativeTab) -> Unit = remember { { tab = it } }
   val selectTabIndex: (Int) -> Unit = remember { { tab = NativeTab.entries[it] } }
   val scheduleStable: (Long) -> Unit = remember { { scheduledZeroAtMs = it } }
   val actionBarHeightStable: (androidx.compose.ui.unit.Dp) -> Unit =
     remember { { height -> if (height != partsActionBarHeight) partsActionBarHeight = height } }
+
+  // Atalho do ícone: espera o estado do PC e só abre a tela.
+  // Conexão imediata navega direto; conectar bem depois do toque
+  // AVISA que está abrindo pelo atalho, em vez de pular de tela
+  // sem explicação (bloco 39, críticos).
+  LaunchedEffect(shortcutTarget, state != null) {
+    val target = shortcutTarget
+    if (target != null && state != null) {
+      val waitedMs = System.currentTimeMillis() - shortcutPendingSinceMs
+      if (shortcutPendingSinceMs > 0L && waitedMs > 5_000L) {
+        showNotice(
+          context.str(
+            R.string.shortcut_opening_notice,
+            context.str(
+              when (target) {
+                ShortcutTarget.PARTS -> R.string.shortcut_target_parts
+                ShortcutTarget.TIMER -> R.string.shortcut_target_timer
+                ShortcutTarget.HISTORY -> R.string.shortcut_target_history
+                ShortcutTarget.SEARCH -> R.string.shortcut_target_search
+              }
+            ),
+          )
+        )
+      }
+      when (target) {
+        ShortcutTarget.PARTS -> tab = NativeTab.PARTS
+        ShortcutTarget.TIMER -> showSpeakerTimer = true
+        ShortcutTarget.HISTORY -> showHistorySheet = true
+        ShortcutTarget.SEARCH -> showSearchSheet = true
+      }
+      onConsumeShortcutTarget()
+    }
+  }
 
   // Pareamento nativo: claim direto na API.
   LaunchedEffect(host, targetUrl) {
@@ -1407,15 +1512,29 @@ fun RemoteNativeScreen(
               titleColor = ext.monthTitle,
               modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
               trailing = {
-                IconButton(
-                  onClick = { showSettingsSheet = true },
-                  modifier = Modifier.testTag("remote_settings_button"),
-                ) {
-                  Icon(
-                    Icons.Rounded.Settings,
-                    contentDescription = stringResource(R.string.remote_settings_cd),
-                    tint = ext.tealAccent,
-                  )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  if (currentState != null) {
+                    IconButton(
+                      onClick = openSearch,
+                      modifier = Modifier.testTag("remote_search_button"),
+                    ) {
+                      Icon(
+                        Icons.Rounded.Search,
+                        contentDescription = stringResource(R.string.search_open_cd),
+                        tint = ext.tealAccent,
+                      )
+                    }
+                  }
+                  IconButton(
+                    onClick = { showSettingsSheet = true },
+                    modifier = Modifier.testTag("remote_settings_button"),
+                  ) {
+                    Icon(
+                      Icons.Rounded.Settings,
+                      contentDescription = stringResource(R.string.remote_settings_cd),
+                      tint = ext.tealAccent,
+                    )
+                  }
                 }
               },
             )
@@ -1747,6 +1866,7 @@ fun RemoteNativeScreen(
                           onNotice = stableNotice,
                           onOpenLowerSheet = openLower,
                           onOpenQrManager = openQrManager,
+                          onOpenSpeakerTimer = openSpeakerTimer,
                           pendingPosts = pendingPosts,
                           refreshBusy = refreshInFlight > 0,
                           isTablet = isTablet,
@@ -1788,6 +1908,10 @@ fun RemoteNativeScreen(
                           operatePost = stableOperatePost,
                           onNotice = stableNotice,
                           onOpenSong = openSong,
+                          focusMediaKey = searchFocusMediaKey,
+                          focusSongNumber = searchFocusSongNumber,
+                          focusSongOccurrence = searchFocusSongOccurrence,
+                          focusNonce = searchFocusNonce,
                         )
 
                       NativeTab.PARTS ->
@@ -1806,6 +1930,8 @@ fun RemoteNativeScreen(
                           isLandscape = isLandscape,
                           actionBarMaxWidth = partsFooterSplit?.actionBarMaxWidth ?: 440.dp,
                           onActionBarHeight = actionBarHeightStable,
+                          focusPartId = searchFocusPartId,
+                          focusNonce = searchFocusNonce,
                           post = stablePost,
                         )
 
@@ -1827,6 +1953,8 @@ fun RemoteNativeScreen(
                           topPadding = topInset,
                           isPreview = previewState != null,
                           canOperate = canOperate,
+                          onOpenHistory = openHistory,
+                          onOpenReport = openReport,
                         )
                     }
                   }
@@ -2138,6 +2266,7 @@ fun RemoteNativeScreen(
             post = stablePost,
             onNotice = stableNotice,
             onDismiss = { showQrManagerSheet = false },
+            initialQrId = qrFocusId,
           )
         }
 
@@ -2171,6 +2300,12 @@ fun RemoteNativeScreen(
             onToggleKeepScreenOn = { enabled ->
               scope.launch { prefs.setKeepScreenOn(enabled) }
             },
+            vibrateOnTimerEnd = vibrateOnTimerEnd,
+            onToggleVibrateOnTimerEnd = { enabled ->
+              scope.launch { prefs.setVibrateOnTimerEnd(enabled) }
+              // Pulso de teste ao ligar (bloco 39); prévia não vibra.
+              if (enabled && previewState == null) vibrateTestPulse(context)
+            },
             onScanNewQr = onScanNewQr,
             onChangePc = onChangePc,
             onDismiss = { showSettingsSheet = false },
@@ -2186,7 +2321,240 @@ fun RemoteNativeScreen(
           )
         }
 
+        // Vibração opt-in ao zerar (bloco 39): folha invisível que
+        // lê o tick do timer; prévia nunca vibra.
+        TimerEndVibrationObserver(
+          state = currentState,
+          clock = liveClock,
+          enabled = vibrateOnTimerEnd,
+          isPreview = previewState != null,
+        )
+
+        if (showSearchSheet && currentState != null) {
+          LocalCommandPaletteSheet(
+            state = currentState,
+            canOperate = canOperate,
+            recentIds = recentSearchIds,
+            onSelect = { item ->
+              // Ação ao vivo: só operar e SEMPRE com confirmação
+              // (bloco 39) — tocar no item não executa nada ainda.
+              if (item.target.isLiveAction) {
+                if (!canOperate) return@LocalCommandPaletteSheet
+                showSearchSheet = false
+                // Ocultar mídia no ar usa o diálogo que já existe
+                // no resto do app (parar vídeo nomeado).
+                if (item.target is LocalSearchTarget.TriggerHideLive &&
+                  mediaOnAir(currentState)
+                ) {
+                  confirmHideLiveMedia = true
+                } else {
+                  // Congela alvo/ação/texto AGORA (bloco 39,
+                  // críticos): SSE/tick com o diálogo aberto não
+                  // troca o que a pessoa está confirmando.
+                  val cueTarget =
+                    if (item.target is LocalSearchTarget.TriggerNextCue) {
+                      nextCueTarget(currentState)
+                    } else {
+                      null
+                    }
+                  val detail =
+                    when (item.target) {
+                      LocalSearchTarget.TriggerNextCue ->
+                        when {
+                          cueTarget == null -> context.str(R.string.next_cue_unavailable)
+                          currentState.settings.nextCueBehavior == "air" ->
+                            context.str(R.string.next_cue_air, cueTarget.title)
+                          else -> context.str(R.string.next_cue_prepare, cueTarget.title)
+                        }
+                      LocalSearchTarget.TriggerHideLive ->
+                        context.str(R.string.search_confirm_hide_body)
+                      LocalSearchTarget.TriggerShowCover ->
+                        context.str(R.string.search_confirm_cover_body)
+                      LocalSearchTarget.TriggerToggleTimer ->
+                        context.str(
+                          if (currentState.timer.isRunning) {
+                            R.string.search_confirm_timer_pause_body
+                          } else {
+                            R.string.search_confirm_timer_start_body
+                          }
+                        )
+                      else -> ""
+                    }
+                  pendingLiveSearch =
+                    FrozenLiveSearch(
+                      item = item,
+                      detail = detail,
+                      nextCuePartId = cueTarget?.id,
+                      timerAction = if (currentState.timer.isRunning) "pause" else "start",
+                      coverDisplay =
+                        currentState.settings.coverDisplayMode.ifBlank { "cover-yeartext" },
+                    )
+                }
+                return@LocalCommandPaletteSheet
+              }
+              recentSearchIds =
+                (listOf(item.id) + recentSearchIds.filterNot { it == item.id }).take(6)
+              showSearchSheet = false
+              when (val target = item.target) {
+                // Navegação pura com destaque LOCAL do item: nunca
+                // põe nada no ar nem seleciona no PC (bloco 39).
+                is LocalSearchTarget.OpenPart -> {
+                  searchFocusPartId = target.partId
+                  searchFocusNonce++
+                  tab = NativeTab.PARTS
+                }
+                is LocalSearchTarget.OpenMedia -> {
+                  searchFocusMediaKey = target.itemKey
+                  searchFocusSongNumber = -1
+                  searchFocusNonce++
+                  tab = NativeTab.MEDIA
+                }
+                is LocalSearchTarget.OpenSong ->
+                  if (target.isOpening) {
+                    // Só o cântico inicial atual abre a folha dele.
+                    showSongSheet = true
+                  } else {
+                    // Sentinela/meio/fim: Mídias com destaque.
+                    searchFocusMediaKey = ""
+                    searchFocusSongNumber = target.songNumber
+                    searchFocusSongOccurrence = target.occurrence
+                    searchFocusNonce++
+                    tab = NativeTab.MEDIA
+                  }
+                is LocalSearchTarget.OpenQr -> {
+                  qrFocusId = target.qrId
+                  showQrManagerSheet = true
+                }
+                LocalSearchTarget.OpenSpeakerTimer -> showSpeakerTimer = true
+                LocalSearchTarget.OpenLowerThirds -> showLowerSheet = true
+                LocalSearchTarget.OpenSettings -> showSettingsSheet = true
+                LocalSearchTarget.OpenReport -> showReportSheet = true
+                LocalSearchTarget.OpenHistory -> showHistorySheet = true
+                LocalSearchTarget.OpenWeekPicker -> showWeekSheet = true
+                else -> Unit
+              }
+            },
+            onDismiss = { showSearchSheet = false },
+          )
+        }
+
+        // Confirmação de ação ao vivo da busca, com alvo congelado.
+        val pendingLive = pendingLiveSearch
+        if (pendingLive != null && currentState != null) {
+          val confirmEnabled =
+            frozenLiveConfirmEnabled(
+              pendingLive,
+              nextCueTarget(currentState)?.id,
+            )
+          val haptics = LocalHapticFeedback.current
+          AlertDialog(
+            onDismissRequest = { pendingLiveSearch = null },
+            title = { Text(pendingLive.item.title) },
+            text = {
+              Text(
+                context.str(R.string.search_confirm_body, pendingLive.detail) +
+                  if (!confirmEnabled && pendingLive.nextCuePartId != null) {
+                    "\n\n" + context.str(R.string.search_confirm_changed)
+                  } else {
+                    ""
+                  }
+              )
+            },
+            confirmButton = {
+              Button(
+                enabled = confirmEnabled,
+                onClick = {
+                  pendingLiveSearch = null
+                  // Háptico só ao confirmar (bloco 39, críticos).
+                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                  recentSearchIds =
+                    (listOf(pendingLive.item.id) +
+                      recentSearchIds.filterNot { it == pendingLive.item.id }).take(6)
+                  // Gate fresco: papel pode ter caído com o diálogo
+                  // aberto; post() também barra só-ver.
+                  if (session?.canOperate == true) {
+                    when (pendingLive.item.target) {
+                      LocalSearchTarget.TriggerNextCue ->
+                        post(
+                          "/api/action",
+                          JSONObject().put("action", "nextCue"),
+                          pendingLive.item.title,
+                        )
+                      LocalSearchTarget.TriggerHideLive ->
+                        post(
+                          "/api/action",
+                          sceneBody("hide"),
+                          context.str(R.string.notice_hidden),
+                        )
+                      LocalSearchTarget.TriggerShowCover ->
+                        post(
+                          "/api/action",
+                          sceneBody("cover", coverDisplay = pendingLive.coverDisplay),
+                          context.str(R.string.notice_cover_on_air),
+                        )
+                      LocalSearchTarget.TriggerToggleTimer ->
+                        post(
+                          "/api/timer",
+                          JSONObject().put("action", pendingLive.timerAction),
+                          null,
+                        )
+                      else -> Unit
+                    }
+                  }
+                },
+                colors =
+                  ButtonDefaults.buttonColors(
+                    containerColor = ext.wine,
+                    contentColor = bestOnColor(ext.wine),
+                  ),
+                modifier =
+                  Modifier.heightIn(min = 48.dp).testTag("search_live_confirm_button"),
+              ) {
+                Text(context.str(R.string.search_confirm_action))
+              }
+            },
+            dismissButton = {
+              TextButton(
+                onClick = { pendingLiveSearch = null },
+                modifier = Modifier.heightIn(min = 48.dp),
+              ) {
+                Text(context.str(R.string.common_cancel))
+              }
+            },
+          )
+        }
+
+        if (showHistorySheet && currentState != null) {
+          MeetingHistorySheet(
+            s = currentState,
+            host = host,
+            onDismiss = { showHistorySheet = false },
+            isPreview = previewState != null,
+            canOperate = canOperate,
+          )
+        }
+
+        if (showReportSheet && currentState != null) {
+          MeetingReportSheet(
+            s = currentState,
+            host = host,
+            onDismiss = { showReportSheet = false },
+          )
+        }
+
+        if (showSpeakerTimer && currentState != null) {
+          SpeakerTimerOverlay(
+            s = currentState,
+            clock = liveClock,
+            canOperate = canOperate,
+            restoreKeepScreenOn = keepScreenOn,
+            post = stablePost,
+            onClose = { showSpeakerTimer = false },
+          )
+        }
+
         if (confirmHideLiveMedia && currentState != null) {
+          val hideHaptics = LocalHapticFeedback.current
           val liveTitle =
             currentState.overlay.video.title.ifBlank { context.str(R.string.phase_media) }
           AlertDialog(
@@ -2197,6 +2565,8 @@ fun RemoteNativeScreen(
               Button(
                 onClick = {
                   confirmHideLiveMedia = false
+                  // Háptico só ao confirmar (bloco 39, críticos).
+                  hideHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
                   post(
                     "/api/video",
                     JSONObject().put("action", "stop"),

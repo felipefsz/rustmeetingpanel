@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Histórico = relógio com seta anti-horária (voltar no tempo),
+     glifo na zona segura central. Mantido p/ atalho antigo fixado. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#FF2A6B77"
+        android:pathData="M24,24m-19,0a19,19 0,1 1,38 0a19,19 0,1 1,-38 0" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:pathData="M15.6,20.2A9,9 0,1 1,15 27.5" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M14.2,14.6l4.6,4.4 -6.2,1.2zM23,19.4h2.1v5.4l4,2.3 -1.1,1.9L23,26z" />
+</vector>
