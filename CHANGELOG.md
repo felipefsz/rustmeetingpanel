@@ -4,6 +4,15 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- **Modularização Android, arquivo 2 de 8**: zoom pinch e player
+  Media3 sincronizado (`ZoomableMediaBox`, `onAirMediaItem`,
+  `SyncedPlayerHolder`, `rememberSyncedMutedPlayer`,
+  `SyncedMutedVideo`) movidos byte-idênticos de `MiniPlayer.kt`
+  (1243 → 671 linhas) para o novo `SyncedMediaView.kt` (594
+  linhas), mesmo pacote e assinaturas, sem mudança de
+  comportamento; a barra/controles do miniplayer ficam onde
+  estavam.
+
 - **Modularização Android, arquivo 1 de 8**: helpers puros
   (`sectionColor`, `songLabel`, `phaseLabel`, `hexColor`, `blend`,
   `mediaOnAir`, `fmt`, `putAll`, `sceneBody`, `onAirSummary`) movidos

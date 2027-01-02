@@ -232,8 +232,9 @@ foram verificados no código/testes; o restante é o que falta de verdade.
 - [ ] Modularização Android (dívida registrada na auditoria do bloco
   42, 2027-01-02): arquivos grandes seguem como estão —
   `RemoteNativeScreen.kt` (~3,3 mil linhas), `RemoteMediaTab.kt`
-  (~1,9 mil), `OperateSheets.kt` (~1,6 mil), `MiniPlayer.kt`
-  (~1,2 mil, incl. `SyncedMutedVideo`). Mover composables entre
+  (~1,9 mil), `OperateSheets.kt` (~1,6 mil). Passos 1–2 de 8
+  feitos (`RemoteLogicHelpers.kt`, `SyncedMediaView.kt`;
+  `MiniPlayer.kt` caiu p/ 671 linhas). Mover composables entre
   arquivos do mesmo pacote só com prova de multiset de linhas
   **e** compilação/teste na mesma rodada; sem Gradle local neste
   ambiente (porta fora do pool), mover às cegas arrisca
