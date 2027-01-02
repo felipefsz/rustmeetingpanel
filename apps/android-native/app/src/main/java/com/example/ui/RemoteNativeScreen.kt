@@ -167,6 +167,7 @@ import com.example.ui.remote.MiniPlayerBar
 import com.example.ui.remote.MoreTab
 import com.example.ui.remote.NativeTab
 import com.example.ui.remote.PartsTab
+import com.example.ui.remote.MiniOverlayMaximizedDialog
 import com.example.ui.remote.PersistentNoAirBar
 import com.example.ui.remote.Poster
 import com.example.ui.remote.QUICK
@@ -792,6 +793,7 @@ fun RemoteNativeScreen(
   var showSearchSheet by rememberSaveable { mutableStateOf(false) }
   var showSpeakerTimer by rememberSaveable { mutableStateOf(false) }
   var showHistorySheet by rememberSaveable { mutableStateOf(false) }
+  var showOverlayPreview by rememberSaveable { mutableStateOf(false) }
   var showReportSheet by rememberSaveable { mutableStateOf(false) }
   var recentSearchIds by remember { mutableStateOf<List<String>>(emptyList()) }
   var pendingLiveSearch by remember { mutableStateOf<FrozenLiveSearch?>(null) }
@@ -2207,6 +2209,21 @@ fun RemoteNativeScreen(
                     modifier = barModifier,
                     undoKey = undoRevision,
                     undoLabel = undoLabel,
+                    host = host,
+                    yearText =
+                      calendarJson?.optJSONObject("calendar")?.optString("yearText")
+                        ?.takeIf { it.isNotBlank() }
+                        ?: calendarJson?.optString("yearText").orEmpty(),
+                    onOpenControl = {
+                      when {
+                        currentState.overlay.activeSpeakerIndices.isNotEmpty() &&
+                          !currentState.overlay.visible -> showLowerSheet = true
+                        currentState.overlay.mode == "part" -> tab = NativeTab.PARTS
+                        mediaOnAir(currentState) -> tab = NativeTab.MEDIA
+                        else -> tab = NativeTab.HOME
+                      }
+                    },
+                    post = stablePost,
                   )
                 }
               }
@@ -2445,6 +2462,7 @@ fun RemoteNativeScreen(
                 LocalSearchTarget.OpenSettings -> showSettingsSheet = true
                 LocalSearchTarget.OpenReport -> showReportSheet = true
                 LocalSearchTarget.OpenHistory -> showHistorySheet = true
+                LocalSearchTarget.OpenOverlayPreview -> showOverlayPreview = true
                 LocalSearchTarget.OpenWeekPicker -> showWeekSheet = true
                 else -> Unit
               }
@@ -2549,6 +2567,60 @@ fun RemoteNativeScreen(
           )
         }
 
+        if (showOverlayPreview && currentState != null) {
+          MiniOverlayMaximizedDialog(
+            state = currentState,
+            host = host,
+            clock = liveClock,
+            yearText =
+              calendarJson?.optJSONObject("calendar")?.optString("yearText")
+                ?.takeIf { it.isNotBlank() }
+                ?: calendarJson?.optString("yearText").orEmpty(),
+            canOperate = canOperate,
+            reduceTransparency = reduceTransparency,
+            onTogglePause = {
+              if (mediaOnAir(currentState)) {
+                val v = currentState.overlay.video
+                post(
+                  "/api/video",
+                  JSONObject().putAll(
+                    "action" to if (v.playing) "pause" else "resume",
+                    "sessionId" to v.sessionId,
+                  ),
+                  null,
+                )
+              } else {
+                post(
+                  "/api/timer",
+                  JSONObject().put(
+                    "action",
+                    if (currentState.timer.isRunning) "pause" else "start",
+                  ),
+                  null,
+                )
+              }
+            },
+            onHideLive = {
+              if (mediaOnAir(currentState)) {
+                confirmHideLiveMedia = true
+              } else {
+                post("/api/action", sceneBody("hide"), context.str(R.string.notice_hidden))
+              }
+            },
+            onOpenControl = {
+              when {
+                currentState.overlay.activeSpeakerIndices.isNotEmpty() &&
+                  !currentState.overlay.visible -> showLowerSheet = true
+                currentState.overlay.mode == "part" -> tab = NativeTab.PARTS
+                mediaOnAir(currentState) -> tab = NativeTab.MEDIA
+                else -> tab = NativeTab.HOME
+              }
+            },
+            post = if (canOperate) stablePost else null,
+            onDismiss = { showOverlayPreview = false },
+          )
+        }
+
         if (showReportSheet && currentState != null) {
           MeetingReportSheet(
             s = currentState,
@@ -2593,6 +2665,7 @@ fun RemoteNativeScreen(
               pendingLiveSearch = pendingLiveSearch != null,
               pendingVolumeConfirm = pendingVolumeCue != null,
               confirmHideLiveMedia = confirmHideLiveMedia,
+              overlayPreview = showOverlayPreview,
             ),
           isPreview = previewState != null,
           currentState = currentState,

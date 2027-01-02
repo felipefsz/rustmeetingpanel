@@ -114,6 +114,7 @@ internal fun volumeModalOpen(
   pendingLiveSearch: Boolean,
   pendingVolumeConfirm: Boolean,
   confirmHideLiveMedia: Boolean,
+  overlayPreview: Boolean = false,
 ): Boolean =
   sheetOpenCount > 0 ||
     week ||
@@ -127,7 +128,8 @@ internal fun volumeModalOpen(
     report ||
     pendingLiveSearch ||
     pendingVolumeConfirm ||
-    confirmHideLiveMedia
+    confirmHideLiveMedia ||
+    overlayPreview
 
 /**
  * Liga volume+/− à navegação de partes: opt-in, só operar, nunca

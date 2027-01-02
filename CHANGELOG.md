@@ -4,6 +4,20 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- **Prévia aproximada do overlay no APK (bloco 41, AI Studio
+  bloco 5 corrigido)**: miniatura 16:9 na barra "No ar" (split
+  estreito fica só o botão expandir, sem espremer o resumo) +
+  maximizada com pinça/zoom, também pela busca rápida. É
+  reconstrução a partir do estado, rotulada **aproximada** — não é
+  o overlay real do OBS. Lower third aparece como camada sobre
+  qualquer cena (parte/vídeo/capa), capa/texto do ano segue a
+  variante real incl. loop capa↔texto do ano e o desligado nas
+  configurações, palco cabe em paisagem e ignora a fonte do
+  sistema. Controles rápidos (capa/texto do ano/temporizador/
+  próxima deixa) só p/ quem opera, em vinho com selo AO VIVO e
+  confirmação de alvo congelado — nada de chip de filtro postando
+  no toque; só-ver só acompanha. Strings PT/EN 1140/1140.
+
 - **Widget e botões de volume no APK (bloco 40, AI Studio bloco 4
   corrigido)**: widget da tela inicial com status do PC salvo,
   última verificação e atalhos Partes/Temporizador ao expandir —

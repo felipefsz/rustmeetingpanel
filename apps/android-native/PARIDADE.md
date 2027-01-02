@@ -116,8 +116,9 @@ telas e pendente avisa na conexão. Busca destaca item na aba sem
 selecionar no PC, confirmação ao vivo congela alvo. Pendente de
 prova: CI (compilar/testes) e aparelho real — TalkBack da busca/
 marcos, orçamento/máscara de atalhos do launcher, paisagem com
-fonte 2x no só-temporizador e vibração. Prévia do overlay e pull-to-refresh ficaram fora;
-widget/volume entraram no bloco 40.
+fonte 2x no só-temporizador e vibração. Pull-to-refresh ficou fora;
+widget/volume entraram no bloco 40 e a prévia aproximada do
+overlay no bloco 41.
 
 Bloco 38 (AI Studio bloco 2, corrigido): **Histórico e ritmo** na aba
 Mais — leitura pareada de `/api/history` (só-ver: congregação ativa;
@@ -146,3 +147,13 @@ devolve ao volume do aparelho, modalOpen completo incl. toda
 folha sheetCap e só-temporizador). Pendente de prova: CI e
 aparelho — widget no launcher Samsung (tamanhos/fonte grande),
 TalkBack do widget, volume com modal aberto e confirmação no ar.
+
+Bloco 41 (AI Studio bloco 5, corrigido): **prévia aproximada do
+overlay** — miniatura 16:9 na barra "No ar" (split estreito: só
+botão expandir) + maximizada com pinça/zoom e entrada na busca
+rápida; rotulada aproximada (não é o overlay do OBS), LT como
+camada sobre qualquer cena, capa/texto do ano na variante real
+(loop incluído), palco em paisagem/fonte do sistema travada,
+controles rápidos vinho AO VIVO com confirmação congelada só p/
+operar. Pendente de prova: CI e aparelho — fidelidade visual
+contra o OBS, TalkBack do palco, paisagem/fonte grande.

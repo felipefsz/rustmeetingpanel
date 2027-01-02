@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MusicNote
@@ -126,6 +127,7 @@ internal sealed interface LocalSearchTarget {
   data object OpenSettings : LocalSearchTarget
   data object OpenReport : LocalSearchTarget
   data object OpenHistory : LocalSearchTarget
+  data object OpenOverlayPreview : LocalSearchTarget
   data object OpenWeekPicker : LocalSearchTarget
   data object TriggerNextCue : LocalSearchTarget
   data object TriggerHideLive : LocalSearchTarget
@@ -164,6 +166,7 @@ internal data class LocalSearchLabels(
   val actionSettings: String,
   val actionReport: String,
   val actionHistory: String,
+  val actionOverlayPreview: String,
   val actionWeek: String,
   val actionNextCue: String,
   val actionHideLive: String,
@@ -377,6 +380,16 @@ internal fun buildLocalSearchIndex(
       )
       add(
         LocalSearchItem(
+          id = "act:overlay_preview",
+          category = LocalSearchCategory.ACTION,
+          title = labels.actionOverlayPreview,
+          subtitle = labels.navSubtitle,
+          keywords = "overlay previa preview aproximada palco tela cheia",
+          target = LocalSearchTarget.OpenOverlayPreview,
+        )
+      )
+      add(
+        LocalSearchItem(
           id = "act:report",
           category = LocalSearchCategory.ACTION,
           title = labels.actionReport,
@@ -503,6 +516,7 @@ internal fun LocalCommandPaletteSheet(
         actionSettings = context.str(R.string.search_action_settings),
         actionReport = context.str(R.string.search_action_report),
         actionHistory = context.str(R.string.search_action_history),
+        actionOverlayPreview = context.str(R.string.search_action_overlay_preview),
         actionWeek = context.str(R.string.search_action_week),
         actionNextCue = context.str(R.string.search_action_next_cue),
         actionHideLive = context.str(R.string.search_action_hide_live),
@@ -898,6 +912,7 @@ private fun searchItemIcon(item: LocalSearchItem): ImageVector =
     LocalSearchTarget.OpenSettings -> Icons.Rounded.Settings
     LocalSearchTarget.OpenReport -> Icons.Rounded.Assessment
     LocalSearchTarget.OpenHistory -> Icons.Rounded.History
+    LocalSearchTarget.OpenOverlayPreview -> Icons.Rounded.Fullscreen
     LocalSearchTarget.OpenWeekPicker -> Icons.Rounded.CalendarMonth
     LocalSearchTarget.TriggerNextCue -> Icons.Rounded.SkipNext
     LocalSearchTarget.TriggerHideLive -> Icons.Rounded.VisibilityOff

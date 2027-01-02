@@ -48,6 +48,7 @@ class Bloco39Test {
       actionSettings = "Configurações",
       actionReport = "Relatório",
       actionHistory = "Histórico e ritmo",
+      actionOverlayPreview = "Abrir prévia aproximada do overlay",
       actionWeek = "Escolher semana",
       actionNextCue = "Próxima deixa",
       actionHideLive = "Ocultar do ar",

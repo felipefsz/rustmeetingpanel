@@ -20,6 +20,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Image
@@ -54,6 +56,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -366,6 +369,12 @@ internal fun PersistentNoAirBar(
   // Nome da ação reversível (ex.: "Parte X no ar"): a bolha
   // expandida diz o que o Desfazer desfaz, sem repetir o resumo.
   undoLabel: String = "",
+  // Prévia aproximada do overlay (bloco 41): miniatura na barra +
+  // maximizada. post nulo/só-ver = sem ações ao vivo na prévia.
+  host: String = "",
+  yearText: String = "",
+  onOpenControl: () -> Unit = {},
+  post: Poster? = null,
 ) {
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
@@ -418,26 +427,17 @@ internal fun PersistentNoAirBar(
     if (!canUndo || isLive || isTimerRunning) undoExpanded = false
   }
   val compact = !isLive && !isTimerRunning && !undoExpanded
+  var overlayPreviewMaximized by remember { mutableStateOf(false) }
   val corner by animateDpAsState(
-    999.dp,
+    if (compact) 999.dp else 22.dp,
     tween(if (compact) QUICK else STANDARD, easing = Ease),
     label = "noAirCorner",
   )
-  Surface(
-    shape = RoundedCornerShape(corner),
-    color = surfaceColor,
-    contentColor = MaterialTheme.colorScheme.onSurface,
-    border = barBorder,
-    shadowElevation = 4.dp,
-    modifier =
-      modifier
-        .then(if (compact) Modifier.wrapContentWidth() else Modifier.fillMaxWidth())
-        .animateContentSize(tween(if (compact) QUICK else STANDARD, easing = Ease))
-        .testTag("persistent_no_air_bar"),
-  ) {
+  @Composable
+  fun barRowContent(showThumb: Boolean, narrowSplit: Boolean, showExpandButton: Boolean) {
     Row(
       Modifier.padding(
-        start = 14.dp,
+        start = if (showThumb) 8.dp else 14.dp,
         end = if (compact && !(canUndo && canOperate)) 14.dp else 6.dp,
         top = 6.dp,
         bottom = 6.dp,
@@ -445,12 +445,23 @@ internal fun PersistentNoAirBar(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      Box(
-        Modifier
-          .size(10.dp)
-          .clip(CircleShape)
-          .background(if (isLive) ext.tealAccent else ext.muted)
-      )
+      if (showThumb) {
+        MiniOverlayFloatingThumb(
+          state = state,
+          host = host,
+          clock = clock,
+          yearText = yearText,
+          compactSize = narrowSplit,
+          onClick = { overlayPreviewMaximized = true },
+        )
+      } else {
+        Box(
+          Modifier
+            .size(10.dp)
+            .clip(CircleShape)
+            .background(if (isLive) ext.tealAccent else ext.muted)
+        )
+      }
       Column(
         Modifier
           .then(if (compact) Modifier else Modifier.weight(1f))
@@ -547,8 +558,77 @@ internal fun PersistentNoAirBar(
             )
           }
         }
+        if (showExpandButton) {
+          IconButton(
+            onClick = {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              overlayPreviewMaximized = true
+            },
+            modifier = Modifier.size(48.dp).testTag("overlay_preview_expand_button"),
+          ) {
+            Icon(
+              Icons.Rounded.Fullscreen,
+              contentDescription = stringResource(R.string.mini_preview_expand_cd),
+              tint = ext.tealAccent,
+            )
+          }
+        }
       }
     }
+  }
+
+  Surface(
+    shape = RoundedCornerShape(corner),
+    color = surfaceColor,
+    contentColor = MaterialTheme.colorScheme.onSurface,
+    border = barBorder,
+    shadowElevation = 4.dp,
+    modifier =
+      modifier
+        .then(if (compact) Modifier.wrapContentWidth() else Modifier.fillMaxWidth())
+        .animateContentSize(tween(if (compact) QUICK else STANDARD, easing = Ease))
+        .testTag("persistent_no_air_bar"),
+  ) {
+    if (compact) {
+      barRowContent(
+        showThumb = false,
+        narrowSplit = false,
+        showExpandButton = MINI_OVERLAY_PREVIEW_ENABLED,
+      )
+    } else {
+      BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val actionCount =
+          (if (canUndo && canOperate) 1 else 0) +
+            (if (showPauseToggle) 1 else 0) +
+            (if (canOperate && isLive) 1 else 0)
+        val fontScale = LocalDensity.current.fontScale
+        val showThumb =
+          MINI_OVERLAY_PREVIEW_ENABLED && isLive &&
+            maxWidth >= (if (fontScale > 1.3f) 460.dp else 360.dp) &&
+            (actionCount <= 2 || maxWidth >= 420.dp)
+        barRowContent(
+          showThumb = showThumb,
+          narrowSplit = maxWidth < 420.dp,
+          showExpandButton = MINI_OVERLAY_PREVIEW_ENABLED && !showThumb,
+        )
+      }
+    }
+  }
+
+  if (MINI_OVERLAY_PREVIEW_ENABLED && overlayPreviewMaximized) {
+    MiniOverlayMaximizedDialog(
+      state = state,
+      host = host,
+      clock = clock,
+      yearText = yearText,
+      canOperate = canOperate,
+      reduceTransparency = reduceTransparency,
+      onTogglePause = onTogglePause,
+      onHideLive = onHideLive,
+      onOpenControl = onOpenControl,
+      post = if (canOperate) post else null,
+      onDismiss = { overlayPreviewMaximized = false },
+    )
   }
 }
 
@@ -1160,7 +1240,12 @@ internal fun CollapsibleCategory(
 
 /** Folha do relógio da barra No ar: só ela lê o tick. */
 @Composable
-private fun NoAirClockText(state: RemoteState, clock: LiveClock, hasMedia: Boolean) {
+internal fun NoAirClockText(
+  state: RemoteState,
+  clock: LiveClock,
+  hasMedia: Boolean,
+  color: Color? = null,
+) {
   val liveClockText =
     when {
       hasMedia -> {
@@ -1187,7 +1272,7 @@ private fun NoAirClockText(state: RemoteState, clock: LiveClock, hasMedia: Boole
       fontWeight = FontWeight.Bold,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
-      color = MaterialTheme.colorScheme.onSurface,
+      color = color ?: MaterialTheme.colorScheme.onSurface,
       style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
     )
   }

@@ -1141,5 +1141,42 @@
     <string name="volume_keys_confirm_prev_body">Volume − vai pôr no ar: %1$s</string>
     <string name="volume_keys_confirm_action">Pôr no ar</string>
     <string name="volume_keys_confirm_changed">O alvo mudou desde que este diálogo abriu. Feche e aperte o volume de novo.</string>
+    <!-- Bloco 41: prévia aproximada do overlay (AI Studio bloco 5 corrigido) -->
+    <string name="mini_preview_section">Prévia do overlay</string>
+    <string name="mini_preview_hidden">Oculto</string>
+    <string name="mini_preview_cover">Capa</string>
+    <string name="mini_preview_yeartext">Texto do ano</string>
+    <string name="mini_preview_part">Parte</string>
+    <string name="mini_preview_qr">QR Code</string>
+    <string name="mini_preview_resource">Recurso</string>
+    <string name="mini_preview_nothing_on_air">Nada no ar</string>
+    <string name="mini_preview_tap_hint">Toque para abrir os controles deste modo</string>
+    <string name="mini_preview_expand_cd">Expandir prévia aproximada do overlay</string>
+    <string name="mini_preview_open_control">Abrir controle</string>
+    <string name="mini_preview_pinch_hint">Arraste para fechar · pinça para zoom</string>
+    <string name="overlay_midweek_meeting">Reunião do meio de semana</string>
+    <string name="overlay_weekend_meeting">Reunião de fim de semana</string>
+    <string name="overlay_bible_reading">Leitura bíblica</string>
+    <string name="overlay_study_text">Texto do estudo</string>
+    <string name="overlay_meeting_workbook">Apostila da Reunião</string>
+    <string name="overlay_watchtower_study">Estudo de A Sentinela</string>
+    <string name="overlay_year_text_label">Texto do ano</string>
+    <string name="overlay_material_for_reading">Material para leitura</string>
+    <string name="overlay_read_on_site">Leia no site</string>
+    <string name="overlay_local_time">Horário local</string>
+    <string name="mini_preview_standby">Em espera</string>
+    <string name="mini_preview_status_cd">Estado do overlay: %1$s</string>
+    <string name="mini_preview_quick_cover">Capa</string>
+    <string name="mini_preview_quick_yeartext">Texto do ano</string>
+    <string name="mini_preview_quick_timer">Temporizador</string>
+    <string name="mini_preview_quick_next">Próxima deixa</string>
+    <string name="mini_preview_quick_hide">Ocultar</string>
+    <string name="mini_preview_approx">Prévia aproximada</string>
+    <string name="mini_preview_approx_cd">Prévia aproximada do overlay, pode diferir do OBS</string>
+    <string name="mini_preview_live_section">Ação ao vivo — confirma antes</string>
+    <string name="mini_preview_confirm_cover_body">Põe a capa no ar agora.</string>
+    <string name="mini_preview_confirm_yeartext_body">Põe o texto do ano no ar agora.</string>
+    <string name="mini_preview_confirm_timer_body">Põe o temporizador no ar agora.</string>
+    <string name="search_action_overlay_preview">Abrir prévia aproximada do overlay</string>
 </resources>
 

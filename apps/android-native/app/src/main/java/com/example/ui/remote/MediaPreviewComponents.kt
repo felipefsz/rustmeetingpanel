@@ -330,7 +330,13 @@ internal fun MediaPreviewImage(host: String, item: RemoteMediaItem) {
  * o Compose pula o pôster inteiro no scroll/tick.
  */
 @Composable
-internal fun MediaPreviewImage(host: String, raw: String, isImage: Boolean, title: String) {
+internal fun MediaPreviewImage(
+  host: String,
+  raw: String,
+  isImage: Boolean,
+  title: String,
+  contentScale: ContentScale = ContentScale.Fit,
+) {
   val isLocalPreview = raw.startsWith("preview://")
   val url =
     when {
@@ -406,7 +412,7 @@ internal fun MediaPreviewImage(host: String, raw: String, isImage: Boolean, titl
         bitmap = remember(current.bitmap) { current.bitmap.asImageBitmap() },
         contentDescription = title,
         modifier = Modifier.fillMaxSize(),
-        contentScale = ContentScale.Fit,
+        contentScale = contentScale,
       )
     }
     PreviewImageState.Loading -> {

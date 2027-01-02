@@ -1108,5 +1108,42 @@
     <string name="volume_keys_confirm_prev_body">Volume Down will put on air: %1$s</string>
     <string name="volume_keys_confirm_action">Put on air</string>
     <string name="volume_keys_confirm_changed">The target changed since this dialog opened. Close it and press volume again.</string>
+    <!-- Bloco 41: prévia aproximada do overlay (AI Studio bloco 5 corrigido) -->
+    <string name="mini_preview_section">Overlay preview</string>
+    <string name="mini_preview_hidden">Hidden</string>
+    <string name="mini_preview_cover">Cover</string>
+    <string name="mini_preview_yeartext">Year text</string>
+    <string name="mini_preview_part">Part</string>
+    <string name="mini_preview_qr">QR Code</string>
+    <string name="mini_preview_resource">Resource</string>
+    <string name="mini_preview_nothing_on_air">Nothing on air</string>
+    <string name="mini_preview_tap_hint">Tap to open controls for this mode</string>
+    <string name="mini_preview_expand_cd">Expand approximate overlay preview</string>
+    <string name="mini_preview_open_control">Open control</string>
+    <string name="mini_preview_pinch_hint">Swipe down to close · pinch to zoom</string>
+    <string name="overlay_midweek_meeting">Midweek Meeting</string>
+    <string name="overlay_weekend_meeting">Weekend Meeting</string>
+    <string name="overlay_bible_reading">Bible reading</string>
+    <string name="overlay_study_text">Study text</string>
+    <string name="overlay_meeting_workbook">Meeting workbook</string>
+    <string name="overlay_watchtower_study">Watchtower Study</string>
+    <string name="overlay_year_text_label">Year text</string>
+    <string name="overlay_material_for_reading">Material for reading</string>
+    <string name="overlay_read_on_site">Read on site</string>
+    <string name="overlay_local_time">Local time</string>
+    <string name="mini_preview_standby">Standby</string>
+    <string name="mini_preview_status_cd">Overlay status: %1$s</string>
+    <string name="mini_preview_quick_cover">Cover</string>
+    <string name="mini_preview_quick_yeartext">Year text</string>
+    <string name="mini_preview_quick_timer">Timer</string>
+    <string name="mini_preview_quick_next">Next cue</string>
+    <string name="mini_preview_quick_hide">Hide</string>
+    <string name="mini_preview_approx">Approximate preview</string>
+    <string name="mini_preview_approx_cd">Approximate overlay preview, may differ from OBS</string>
+    <string name="mini_preview_live_section">Live action — confirms first</string>
+    <string name="mini_preview_confirm_cover_body">Puts the cover on air now.</string>
+    <string name="mini_preview_confirm_yeartext_body">Puts the year text on air now.</string>
+    <string name="mini_preview_confirm_timer_body">Puts the timer on air now.</string>
+    <string name="search_action_overlay_preview">Open approximate overlay preview</string>
 </resources>
 
