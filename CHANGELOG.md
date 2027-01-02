@@ -4,6 +4,12 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- **Modularização Android, arquivo 4 de 8**: ação otimista local
+  (`applyLocalPreviewAction`) movida byte-idêntica de
+  `RemoteNativeScreen.kt` (3330 → 2920 linhas) para o novo
+  `RemotePreviewActions.kt` (414 linhas), mesmo pacote e assinatura,
+  sem mudança de comportamento.
+
 - **Modularização Android, arquivo 3 de 8**: folhas de mídia
   (`MediaEditorSheet`, `MediaStatePill`, `MediaSceneButton`,
   `MediaOverviewSheet`) movidas byte-idênticas de
