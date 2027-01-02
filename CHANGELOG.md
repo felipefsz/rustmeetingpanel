@@ -4,6 +4,15 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- **Modularização Android, arquivo 7 de 8**: preview maximizado de
+  mídia (Dialog tela cheia com zoom, transporte e volume) movido de
+  `RemoteMediaTab.kt` (1736 → 1432 linhas) para o novo
+  `MediaPreviewOverlay.kt` (412 linhas), chamada no mesmo ponto.
+  Corpo movido sem alteração e capturas viraram parâmetros;
+  `remember` nos mesmos níveis (estado por abertura, seek/volume
+  por sessão) e confirmações ao vivo por callback, sem alargar o
+  tipo privado da aba. Sem mudança de comportamento.
+
 - **Modularização Android, arquivo 6 de 8**: folhas da sessão
   (semana, cântico inicial, lower thirds, QR e
   configurações/informações) movidas de `RemoteNativeScreen.kt`
