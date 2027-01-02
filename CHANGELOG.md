@@ -4,6 +4,14 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- **Modularização Android, arquivo 3 de 8**: folhas de mídia
+  (`MediaEditorSheet`, `MediaStatePill`, `MediaSceneButton`,
+  `MediaOverviewSheet`) movidas byte-idênticas de
+  `OperateSheets.kt` (1600 → 831 linhas) para o novo
+  `MediaSheets.kt` (830 linhas), mesmo pacote e assinaturas, sem
+  mudança de comportamento; `BusyButton`/`NoteCard` viraram
+  `internal` por serem usados dos dois lados.
+
 - **Modularização Android, arquivo 2 de 8**: zoom pinch e player
   Media3 sincronizado (`ZoomableMediaBox`, `onAirMediaItem`,
   `SyncedPlayerHolder`, `rememberSyncedMutedPlayer`,
