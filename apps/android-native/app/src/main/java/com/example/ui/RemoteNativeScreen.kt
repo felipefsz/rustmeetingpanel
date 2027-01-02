@@ -147,12 +147,10 @@ import com.example.ui.remote.volumeCueConfirmEnabled
 import com.example.ui.remote.volumeModalOpen
 import com.example.ui.remote.LocalSearchItem
 import com.example.ui.remote.LocalSearchTarget
-import com.example.ui.remote.LowerThirdSheet
 import com.example.ui.remote.MeetingHistorySheet
 import com.example.ui.remote.MeetingReportSheet
 import com.example.ui.remote.SpeakerTimerOverlay
 import com.example.ui.remote.TimerEndVibrationObserver
-import com.example.ui.remote.vibrateTestPulse
 import com.example.ui.remote.isLiveAction
 import com.example.ui.remote.MediaTab
 import com.example.ui.remote.MiniPlayerBar
@@ -166,8 +164,7 @@ import com.example.ui.remote.MiniOverlayMaximizedDialog
 import com.example.ui.remote.PersistentNoAirBar
 import com.example.ui.remote.Poster
 import com.example.ui.remote.QUICK
-import com.example.ui.remote.QrManagerSheet
-import com.example.ui.remote.RemoteSettingsInfoSheet
+import com.example.ui.remote.RemoteSessionSheetsHost
 import com.example.ui.remote.STANDARD
 import com.example.ui.remote.Seal
 import com.example.ui.remote.ShimmerBox
@@ -2345,105 +2342,49 @@ fun RemoteNativeScreen(
           }
         }
 
-        if (showWeekSheet && currentState != null) {
-          WeekSheet(
-            currentState,
-            canOperate,
-            host,
-            previewState != null,
-            stableOperatePost,
-            stableNotice,
-            parentScope = scope,
-            refreshBusy = refreshInFlight > 0,
-          ) { showWeekSheet = false }
-        }
-
-        if (showSongSheet && currentState != null) {
-          OpeningSongSheet(
-            currentState,
-            canOperate,
-            host,
-            previewState != null,
-            stableOperatePost,
-            stableNotice,
-          ) { showSongSheet = false }
-        }
-
-        if (showLowerSheet && currentState != null) {
-          LowerThirdSheet(
-            s = currentState,
-            canOperate = canOperate,
-            post = stablePost,
-            onNotice = stableNotice,
-            onDismiss = { showLowerSheet = false },
-          )
-        }
-
-        if (showQrManagerSheet && currentState != null) {
-          QrManagerSheet(
-            s = currentState,
-            canOperate = canOperate,
-            post = stablePost,
-            onNotice = stableNotice,
-            onDismiss = { showQrManagerSheet = false },
-            initialQrId = qrFocusId,
-          )
-        }
-
-        if (showSettingsSheet) {
-          val connLabel =
-            when (effectiveConnection) {
-              RemoteConnection.LIVE -> context.str(R.string.seal_live)
-              RemoteConnection.POLLING -> context.str(R.string.seal_polling)
-              RemoteConnection.DOWN -> context.str(R.string.seal_no_connection)
-              RemoteConnection.CONNECTING -> context.str(R.string.seal_connecting)
-            }
-          RemoteSettingsInfoSheet(
-            host = host,
-            state = currentState,
-            session = session,
-            connectionLabel = connLabel,
-            isPreview = previewState != null,
-            canOperate = canOperate,
-            post = stablePost,
-            themeChoice = themeChoice,
-            onSelectTheme = onSelectTheme,
-            languageChoice = languageChoice,
-            onSelectLanguage = onSelectLanguage,
-            liveNotifEnabled = liveNotifEnabled,
-            onToggleLiveNotif = ::setLiveNotif,
-            reduceTransparency = reduceTransparency,
-            onToggleReduceTransparency = { enabled ->
-              scope.launch { prefs.setReduceTransparency(enabled) }
-            },
-            keepScreenOn = keepScreenOn,
-            onToggleKeepScreenOn = { enabled ->
-              scope.launch { prefs.setKeepScreenOn(enabled) }
-            },
-            vibrateOnTimerEnd = vibrateOnTimerEnd,
-            onToggleVibrateOnTimerEnd = { enabled ->
-              scope.launch { prefs.setVibrateOnTimerEnd(enabled) }
-              // Pulso de teste ao ligar (bloco 39); prévia não vibra.
-              if (enabled && previewState == null) vibrateTestPulse(context)
-            },
-            volumeKeysPartNav = volumeKeysPartNav,
-            onToggleVolumeKeysPartNav = { enabled ->
-              scope.launch { prefs.setVolumeKeysPartNav(enabled) }
-            },
-            onScanNewQr = onScanNewQr,
-            onChangePc = onChangePc,
-            onDismiss = { showSettingsSheet = false },
-            updateState = updateState,
-            onSelectUpdateChannel = onSelectUpdateChannel,
-            onToggleUpdateWifiOnly = onToggleUpdateWifiOnly,
-            onCheckUpdateNow = onCheckUpdateNow,
-            onOpenUpdateOffer = {
-              showSettingsSheet = false
-              onOpenUpdateOffer()
-            },
-            onRefreshInstallPermission = onRefreshInstallPermission,
-          )
-        }
+        RemoteSessionSheetsHost(
+          currentState = currentState,
+          canOperate = canOperate,
+          host = host,
+          isPreview = previewState != null,
+          stablePost = stablePost,
+          stableOperatePost = stableOperatePost,
+          stableNotice = stableNotice,
+          scope = scope,
+          refreshBusy = refreshInFlight > 0,
+          qrFocusId = qrFocusId,
+          session = session,
+          effectiveConnection = effectiveConnection,
+          themeChoice = themeChoice,
+          onSelectTheme = onSelectTheme,
+          languageChoice = languageChoice,
+          onSelectLanguage = onSelectLanguage,
+          liveNotifEnabled = liveNotifEnabled,
+          onToggleLiveNotif = ::setLiveNotif,
+          reduceTransparency = reduceTransparency,
+          keepScreenOn = keepScreenOn,
+          vibrateOnTimerEnd = vibrateOnTimerEnd,
+          volumeKeysPartNav = volumeKeysPartNav,
+          prefs = prefs,
+          onScanNewQr = onScanNewQr,
+          onChangePc = onChangePc,
+          updateState = updateState,
+          onSelectUpdateChannel = onSelectUpdateChannel,
+          onToggleUpdateWifiOnly = onToggleUpdateWifiOnly,
+          onCheckUpdateNow = onCheckUpdateNow,
+          onOpenUpdateOffer = onOpenUpdateOffer,
+          onRefreshInstallPermission = onRefreshInstallPermission,
+          showWeekSheet = showWeekSheet,
+          onDismissWeekSheet = { showWeekSheet = false },
+          showSongSheet = showSongSheet,
+          onDismissSongSheet = { showSongSheet = false },
+          showLowerSheet = showLowerSheet,
+          onDismissLowerSheet = { showLowerSheet = false },
+          showQrManagerSheet = showQrManagerSheet,
+          onDismissQrManagerSheet = { showQrManagerSheet = false },
+          showSettingsSheet = showSettingsSheet,
+          onDismissSettingsSheet = { showSettingsSheet = false },
+        )
 
         // Vibração opt-in ao zerar (bloco 39): folha invisível que
         // lê o tick do timer; prévia nunca vibra.

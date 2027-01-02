@@ -4,6 +4,16 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- **Modularização Android, arquivo 6 de 8**: folhas da sessão
+  (semana, cântico inicial, lower thirds, QR e
+  configurações/informações) movidas de `RemoteNativeScreen.kt`
+  (2920 → 2861 linhas) para o novo `RemoteSessionSheetsHost.kt`
+  (170 linhas), chamada no mesmo ponto e na mesma ordem. O bloco
+  não tinha `remember`/`LaunchedEffect`; o corpo foi movido sem
+  alteração e as capturas viraram parâmetros (baixar as flags
+  virou callbacks de dismiss), sem mudança de comportamento —
+  configurações continua abrindo mesmo sem conexão.
+
 - **Modularização Android, arquivo 5 de 8**: cards de mídia e de
   cântico movidos de `RemoteMediaTab.kt` (1913 → 1736 linhas) para
   o novo `RemoteMediaCards.kt` (265 linhas), mesmo pacote. Os dois
