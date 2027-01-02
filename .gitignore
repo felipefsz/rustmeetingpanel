@@ -30,3 +30,5 @@ rust/target/
 
 /target/
 tests/visual-baselines/*.actual.png
+# Material local de outra IA/dev, fora do GitHub
+_local/

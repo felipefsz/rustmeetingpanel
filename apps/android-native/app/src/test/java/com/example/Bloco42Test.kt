@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -155,7 +156,7 @@ class Bloco42Test {
     rule.waitForIdle()
     val node = rule.onNodeWithTag("parts_pull_refresh").assertExists()
     val actions =
-      node.fetchSemanticsNode().config[SemanticsProperties.CustomActions]
+      node.fetchSemanticsNode().config[SemanticsActions.CustomActions]
     assertTrue(
       "customActions=$actions",
       actions.any { it.label == "Atualizar" },
@@ -253,7 +254,7 @@ class Bloco42Test {
     val node = rule.onNodeWithTag("media_pull_refresh").assertExists()
     val config = node.fetchSemanticsNode().config
     assertEquals(listOf("Atualizar"), config[SemanticsProperties.ContentDescription])
-    val actions = config[SemanticsProperties.CustomActions]
+    val actions = config[SemanticsActions.CustomActions]
     assertTrue("customActions=$actions", actions.any { it.label == "Atualizar" })
     assertTrue(actions.first { it.label == "Atualizar" }.action())
     assertEquals(1, refreshed)

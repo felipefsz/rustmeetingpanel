@@ -240,3 +240,12 @@ foram verificados no código/testes; o restante é o que falta de verdade.
   import/visibilidade `private` quebrados só descobertos no CI.
   Fazer em bloco próprio, um arquivo por vez, com CI verde entre
   eles — não junto de mudança de comportamento.
+
+- [ ] Registro da auditoria ZIP AI Studio (2027-01-02): inventário por
+  hash ZIP 531 × repo 514 tracked — 419 idênticos, 85 diferentes
+  (integração corrigida, não cópia), 27 só no ZIP, 10 só no repo.
+  `docs/PROJECT-AUDIT.md` do ZIP não entra como backlog aprovado
+  (recomenda modo ensaio, removido por decisão do Andrey); itens
+  úteis já absorvidos nesta lista. Lacunas só de teste, sem função
+  faltando: cenários de render do widget e asserção AND+ranking da
+  busca rápida do ZIP não têm equivalente 1:1 nos testes atuais.
