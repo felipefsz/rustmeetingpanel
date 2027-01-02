@@ -298,7 +298,9 @@ class MiniOverlayPreviewTest {
     val state = RemoteState.parse(json)
     rule.setContent {
       MeetingPanelTheme {
-        Box(Modifier.width(420.dp)) {
+        // Dentro da largura do qualificador (411dp): 420dp era
+        // coagido e alimentava a animação inicial da barra.
+        Box(Modifier.width(400.dp)) {
         PersistentNoAirBar(
           state = state,
           canOperate = true,
@@ -313,10 +315,14 @@ class MiniOverlayPreviewTest {
         }
       }
     }
+    // Avança o relógio: animateContentSize da barra clipa a thumb
+    // até a animação terminar (waitForIdle sozinho não avança).
+    rule.mainClock.advanceTimeBy(1_000)
     rule.waitForIdle()
     // Um só alvo de expansão: com thumb visível, sem botão expandir.
     rule.onNodeWithTag("overlay_preview_thumb").assertIsDisplayed().performClick()
     rule.onNodeWithTag("overlay_preview_expand_button").assertDoesNotExist()
+    rule.mainClock.advanceTimeBy(1_000)
     rule.waitForIdle()
 
     rule.onNodeWithTag("mini_overlay_fullscreen").assertIsDisplayed()
@@ -353,9 +359,11 @@ class MiniOverlayPreviewTest {
         }
       }
     }
+    rule.mainClock.advanceTimeBy(1_000)
     rule.waitForIdle()
     rule.onNodeWithTag("overlay_preview_thumb").assertDoesNotExist()
     rule.onNodeWithTag("overlay_preview_expand_button").performClick()
+    rule.mainClock.advanceTimeBy(1_000)
     rule.waitForIdle()
     rule.onNodeWithTag("mini_overlay_fullscreen").assertIsDisplayed()
     rule.onNodeWithTag("mini_overlay_quick_bar").assertDoesNotExist()

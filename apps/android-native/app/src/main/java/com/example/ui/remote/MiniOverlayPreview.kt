@@ -133,7 +133,7 @@ internal fun MiniOverlayFloatingThumb(
   val ltNames = model.speakers.joinToString(" · ") { it.name }
   val cd =
     context.str(R.string.mini_preview_approx_cd) + ": " + modeLabel +
-      if (ltNames.isNotBlank() && model.kind != MiniOverlayPreviewKind.SPEAKER) {
+      if (ltNames.isNotBlank()) {
         " · " + ltNames
       } else {
         ""
@@ -142,13 +142,21 @@ internal fun MiniOverlayFloatingThumb(
   Box(
     modifier =
       modifier
+        // Tamanho explícito: alvo de toque e bounds semânticos reais
+        // (run 228: nó existia mas não era "displayed" p/ o teste).
+        .width(thumbWidth)
         .heightIn(min = 48.dp)
-        .clickable(role = Role.Button) {
+        // testTag ANTES do clearAndSetSemantics: depois dele o
+        // Compose descarta a tag e o nó some da árvore (run 228).
+        .testTag("overlay_preview_thumb")
+        .clickable(
+          onClickLabel = context.str(R.string.mini_preview_expand_cd),
+          role = Role.Button,
+        ) {
           haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
           onClick()
         }
-        .clearAndSetSemantics { contentDescription = cd }
-        .testTag("overlay_preview_thumb"),
+        .clearAndSetSemantics { contentDescription = cd },
     contentAlignment = Alignment.Center,
   ) {
     Box(
@@ -305,10 +313,10 @@ internal fun MiniOverlayMaximizedDialog(
         modifier = Modifier.align(Alignment.TopStart)
           .statusBarsPadding()
           .padding(start = 12.dp, top = 76.dp)
+          .testTag("mini_overlay_approx_chip")
           .clearAndSetSemantics {
             contentDescription = context.str(R.string.mini_preview_approx_cd)
-          }
-          .testTag("mini_overlay_approx_chip"),
+          },
       ) {
         Text(
           text = context.str(R.string.mini_preview_approx),
@@ -367,9 +375,9 @@ internal fun MiniOverlayMaximizedDialog(
             contentColor =
               if (model.isLive) bestOnColor(LifeWine) else Color(0xFFD5DCD9),
             modifier =
-              Modifier.clearAndSetSemantics {
+              Modifier.testTag("mini_overlay_status_chip").clearAndSetSemantics {
                 contentDescription = context.str(R.string.mini_preview_status_cd, statusLabel)
-              }.testTag("mini_overlay_status_chip"),
+              },
           ) {
             Text(
               text = statusLabel,
