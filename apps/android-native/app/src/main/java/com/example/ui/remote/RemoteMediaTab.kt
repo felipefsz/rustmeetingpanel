@@ -410,106 +410,6 @@ internal fun MediaTab(
     }
   }
 
-  val mediaItemCard: @Composable (RemoteMediaItem, Modifier) -> Unit = { item, cardModifier ->
-    val onAir = anyOnAir && mediaItemMatchesOnAir(video.sourceId, item)
-    val isSel = selectedKey == item.key && !onAir
-    val cardBg =
-      when {
-        onAir -> MaterialTheme.colorScheme.primaryContainer
-        isSel -> MaterialTheme.colorScheme.secondaryContainer
-        else -> MaterialTheme.colorScheme.surface
-      }
-    val cardFg =
-      if (onAir || isSel) bestOnColor(cardBg)
-      else MaterialTheme.colorScheme.onSurface
-    val cardSubFg =
-      if (onAir || isSel) ensureContrast(MaterialTheme.colorScheme.onSurfaceVariant, cardBg, 4.5f)
-      else MaterialTheme.colorScheme.onSurfaceVariant
-    val stateLabel =
-      when {
-        onAir && video.showTitle ->
-          "${context.str(R.string.a11y_state_on_air)}, ${context.str(R.string.a11y_state_title_visible)}"
-        onAir -> context.str(R.string.a11y_state_on_air)
-        isSel -> context.str(R.string.a11y_state_selected)
-        else -> null
-      }
-    Card(
-      shape = RoundedCornerShape(PanelRadius.card),
-      colors = CardDefaults.cardColors(containerColor = cardBg, contentColor = cardFg),
-      border =
-        when {
-          onAir -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-          isSel -> BorderStroke(1.5.dp, ext.ministry)
-          else -> glassBorder()
-        },
-      elevation = CardDefaults.cardElevation(defaultElevation = if (onAir) 2.dp else 1.dp),
-      modifier =
-        cardModifier
-          .semantics { if (stateLabel != null) stateDescription = stateLabel }
-          .combinedClickable(
-            onClick = {
-              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              selectedKey = item.key
-            },
-            onLongClick = {
-              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-              details = item
-            },
-            onLongClickLabel = context.str(R.string.common_details),
-          ),
-    ) {
-      Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(
-          Modifier.fillMaxWidth().height(72.dp)
-            .clip(RoundedCornerShape(PanelRadius.floating))
-            .background(MediaStageBg)
-        ) {
-          MediaPreviewImage(
-            host = host,
-            raw = if (item.isImage) item.playUrl.ifBlank { item.poster } else item.poster,
-            isImage = item.isImage,
-            title = item.title,
-          )
-        }
-        Text(
-          item.title.ifBlank { item.name },
-          fontWeight = FontWeight.Bold,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
-          color = cardFg,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-          val pillBg = if (onAir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-          val pillFg = bestOnColor(pillBg)
-          Surface(
-            shape = RoundedCornerShape(PanelRadius.pill),
-            color = pillBg,
-            contentColor = pillFg,
-          ) {
-            Text(
-              when {
-                onAir -> context.str(R.string.seal_on_air)
-                item.available -> context.str(R.string.media_local)
-                else -> context.str(R.string.media_online)
-              },
-              Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-              color = pillFg,
-              fontSize = 11.sp,
-              fontWeight = FontWeight.Bold,
-            )
-          }
-          if (item.durationSeconds > 0) {
-            Text(
-              fmt(item.durationSeconds),
-              fontSize = 11.sp,
-              color = cardSubFg,
-              style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-            )
-          }
-        }
-      }
-    }
-  }
 
   val mediaGrid: @Composable (Modifier) -> Unit = { mod ->
     LazyVerticalGrid(
@@ -521,7 +421,7 @@ internal fun MediaTab(
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       items(items, key = { it.key }, contentType = { "media" }) { item ->
-        mediaItemCard(item, Modifier.fillMaxWidth())
+        MediaItemCard(item, Modifier.fillMaxWidth(), anyOnAir, video, selectedKey, host, onSelect = { selectedKey = it.key }, onDetails = { details = it })
       }
     }
   }
@@ -1046,83 +946,6 @@ internal fun MediaTab(
     }
   }
 
-  val songCard: @Composable (com.example.core.RemoteSong) -> Unit = { song ->
-    val isSearchFocus =
-      focusNonce > 0 && focusSongNumber >= 0 &&
-        song.number == focusSongNumber && song.occurrence == focusSongOccurrence
-    Card(
-      shape = RoundedCornerShape(PanelRadius.card),
-      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-      border = if (isSearchFocus) BorderStroke(2.dp, ext.tealAccent) else glassBorder(),
-      elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-      modifier =
-        Modifier.fillMaxWidth()
-          .testTag(if (isSearchFocus) "song_search_focus" else "song_card_${song.number}_${song.occurrence}")
-          .semantics {
-            if (isSearchFocus) {
-              stateDescription = context.str(R.string.search_highlighted_state)
-            }
-          },
-    ) {
-      Row(
-        Modifier.padding(12.dp).heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Box(
-          modifier = Modifier
-            .size(38.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.primaryContainer),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            Icons.Rounded.MusicNote,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.size(20.dp),
-          )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f).padding(end = 8.dp)) {
-          Text(
-            songLabel(context, song.number, song.title),
-            modifier = Modifier.fillMaxWidth(),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-          )
-          if (song.durationSeconds > 0) {
-            Text(
-              fmt(song.durationSeconds),
-              style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-            )
-          }
-        }
-        if (canOperate) {
-          Button(
-            onClick = {
-              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-              post(
-                "/api/video",
-                JSONObject().putAll(
-                  "action" to "play",
-                  "id" to song.id,
-                  "sourceId" to song.sourceId.ifBlank { song.id },
-                  "url" to song.url.ifBlank { song.videoUrl },
-                  "title" to song.title,
-                  "poster" to song.poster,
-                  "duration" to song.durationSeconds,
-                  "sectionKey" to "song",
-                ),
-                song.title,
-              )
-            },
-            shape = RoundedCornerShape(PanelRadius.button),
-            modifier = Modifier.heightIn(min = 48.dp),
-          ) { Text(context.str(R.string.media_play)) }
-        }
-      }
-    }
-  }
 
   val mediaActionsHeader: @Composable () -> Unit = {
     val filterOptions = listOf(
@@ -1212,7 +1035,7 @@ internal fun MediaTab(
           songs,
           key = { idx, song -> "song:$idx:${song.id}:${song.number}:${song.occurrence}" },
           contentType = { _, _ -> "song" },
-        ) { _, song -> songCard(song) }
+        ) { _, song -> SongCard(song, focusNonce, focusSongNumber, focusSongOccurrence, canOperate, post) }
       }
       mediaActionsHeader()
       Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1270,7 +1093,7 @@ internal fun MediaTab(
           songs,
           key = { idx, song -> "song:$idx:${song.id}:${song.number}:${song.occurrence}" },
           contentType = { _, _ -> "song" },
-        ) { _, song -> songCard(song) }
+        ) { _, song -> SongCard(song, focusNonce, focusSongNumber, focusSongOccurrence, canOperate, post) }
         item(key = "media_actions_head", contentType = "actions") { mediaActionsHeader() }
         if (allItems.isEmpty()) {
           item(key = "media_empty_state", contentType = "empty") {
@@ -1293,7 +1116,7 @@ internal fun MediaTab(
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               pair.forEach { item ->
-                mediaItemCard(item, Modifier.weight(1f))
+                MediaItemCard(item, Modifier.weight(1f), anyOnAir, video, selectedKey, host, onSelect = { selectedKey = it.key }, onDetails = { details = it })
               }
               if (pair.size == 1) {
                 Spacer(Modifier.weight(1f))

@@ -4,6 +4,15 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- **Modularização Android, arquivo 5 de 8**: cards de mídia e de
+  cântico movidos de `RemoteMediaTab.kt` (1913 → 1736 linhas) para
+  o novo `RemoteMediaCards.kt` (265 linhas), mesmo pacote. Os dois
+  eram lambdas locais da aba, então o corpo foi movido sem
+  alteração e as capturas viraram parâmetros (as duas escritas de
+  estado viraram callbacks); sem `remember`/`LaunchedEffect` nos
+  cards, nenhum slot de composição muda de lugar e o comportamento
+  é o mesmo.
+
 - **Modularização Android, arquivo 4 de 8**: ação otimista local
   (`applyLocalPreviewAction`) movida byte-idêntica de
   `RemoteNativeScreen.kt` (3330 → 2920 linhas) para o novo
