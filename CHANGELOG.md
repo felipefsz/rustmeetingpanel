@@ -4,6 +4,14 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- **Modularização Android, arquivo 1 de 8**: helpers puros
+  (`sectionColor`, `songLabel`, `phaseLabel`, `hexColor`, `blend`,
+  `mediaOnAir`, `fmt`, `putAll`, `sceneBody`, `onAirSummary`) movidos
+  de `RemoteHelpers.kt` (1288 → 1209 linhas) para o novo
+  `RemoteLogicHelpers.kt` (92 linhas), mesmo pacote e assinaturas,
+  sem mudança de comportamento; os demais arquivos seguem um por vez
+  com CI verde entre eles.
+
 - **Lacunas do ZIP do AI Studio no APK (bloco 42)**: idioma do app
   protegido em **todas** as 20 folhas modais (16 sem proteção +
   4 inline trocadas pelo helper `LocalizedSheetContent`, contexto
