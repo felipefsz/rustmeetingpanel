@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -37,7 +36,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,13 +44,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -80,7 +76,10 @@ fun TutorialSheet(onDismiss: () -> Unit) {
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     containerColor = MaterialTheme.colorScheme.background,
     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-  ) { TutorialContent(context) }
+  ) {
+    LocalizedSheetContent(context) { TutorialContent(context)
+    }
+  }
 }
 
 @Composable
@@ -98,10 +97,9 @@ fun TutorialContent(context: android.content.Context = LocalContext.current) {
       Triple("timer", R.string.tutorial_timer_title, R.string.tutorial_timer_body) to ext.ministry,
       Triple("trouble", R.string.tutorial_trouble_title, R.string.tutorial_trouble_body) to ext.wine,
     )
-  CompositionLocalProvider(
-      LocalContext provides context,
-      LocalConfiguration provides context.resources.configuration,
-    ) {
+  // Mesmo helper da folha: TutorialContent também é usado fora dela
+  // (prévia/teste) com o contexto passado por parâmetro.
+  LocalizedSheetContent(context) {
       Column(
         modifier =
           Modifier.fillMaxWidth()
@@ -113,34 +111,26 @@ fun TutorialContent(context: android.content.Context = LocalContext.current) {
             .testTag("tutorial_sheet"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Box(
-            Modifier.size(44.dp).clip(CircleShape).background(ext.treasures.copy(alpha = 0.16f)),
-            contentAlignment = Alignment.Center,
-          ) {
-            Icon(
-              Icons.AutoMirrored.Rounded.HelpOutline,
-              contentDescription = null,
-              tint = ext.tealAccent,
-              modifier = Modifier.size(24.dp),
-            )
-          }
-          Spacer(Modifier.width(12.dp))
-          Column(Modifier.weight(1f)) {
-            Text(
-              stringResource(R.string.tutorial_eyebrow),
-              style = MaterialTheme.typography.labelMedium,
-              fontWeight = FontWeight.Bold,
-              color = ext.tealAccent,
-            )
-            Text(
-              stringResource(R.string.tutorial_title),
-              style = MaterialTheme.typography.headlineSmall,
-              fontWeight = FontWeight.Bold,
-              modifier = Modifier.semantics { heading() },
-            )
-          }
-        }
+        SheetHeaderRow(
+          context = context,
+          eyebrow = context.str(R.string.tutorial_eyebrow),
+          title = context.str(R.string.tutorial_title),
+          onClose = null,
+          titleStyle = MaterialTheme.typography.headlineSmall,
+          leading = {
+            Box(
+              Modifier.size(44.dp).clip(CircleShape).background(ext.treasures.copy(alpha = 0.16f)),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                Icons.AutoMirrored.Rounded.HelpOutline,
+                contentDescription = null,
+                tint = ext.tealAccent,
+                modifier = Modifier.size(24.dp),
+              )
+            }
+          },
+        )
         Text(
           stringResource(R.string.tutorial_intro),
           style = MaterialTheme.typography.bodyMedium,

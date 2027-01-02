@@ -167,6 +167,9 @@ import com.example.ui.remote.MiniPlayerBar
 import com.example.ui.remote.MoreTab
 import com.example.ui.remote.NativeTab
 import com.example.ui.remote.PartsTab
+import com.example.ui.remote.PullRefreshGate
+import com.example.ui.remote.pullRefreshGate
+import com.example.ui.remote.pullRefreshOwnsIndicator
 import com.example.ui.remote.MiniOverlayMaximizedDialog
 import com.example.ui.remote.PersistentNoAirBar
 import com.example.ui.remote.Poster
@@ -205,6 +208,7 @@ import com.example.ui.theme.ensureContrast
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -955,6 +959,94 @@ fun RemoteNativeScreen(
     ingestMutex.withLock { ingestStateJsonLocked(json, receiptWallMs) }
   }
   ingestStateJsonRef = ::ingestStateJson
+
+  // Pull-to-refresh de Partes/Mídias (bloco 42): o pai é o dono
+  // (single-flight, sem gate de papel — só-ver também atualiza a
+  // leitura). É SÓ um GET /api/state pelo ingest de sempre: nunca
+  // forceReconnect (derrubaria o SSE) nem POST /api/refresh (isso é
+  // trocar semana e baixa mídia no PC). Com POST otimista em voo,
+  // espera o ack (teto ~10 s) p/ não reverter a tela com estado
+  // velho; o gate é RE-CHECADO depois do fetch (POST iniciado
+  // durante a busca, SSE que adiantou e troca de host descartam o
+  // resultado). Espera estourada avisa ação em andamento — não
+  // culpa a conexão. Falha só avisa; estado fica como está.
+  // Prévia: desabilitado. [pullRefreshStatus] alimenta o liveRegion
+  // do gesto (atualizando/atualizado/falha).
+  var pullRefreshing by remember(host) { mutableStateOf(false) }
+  var pullRefreshStatus by remember(host) { mutableStateOf("") }
+  // Geração dona do indicador: finally de refresh velho (host
+  // trocou, outro começou) nunca zera o refresh novo.
+  var pullRefreshGeneration by remember { mutableLongStateOf(0L) }
+  val currentHost = rememberUpdatedState(host)
+  fun onPullRefresh() {
+    if (previewState != null || pullRefreshing) return
+    pullRefreshing = true
+    pullRefreshStatus = context.str(R.string.pull_refresh_updating)
+    val generation = ++pullRefreshGeneration
+    val originHost = host
+    val revisionAtStart = lastSseRevision
+    scope.launch {
+      try {
+        val deadlineMs = System.currentTimeMillis() + 10_000L
+        while (
+          pendingPosts > 0 &&
+            currentHost.value == originHost &&
+            System.currentTimeMillis() < deadlineMs
+        ) {
+          delay(100)
+        }
+        if (currentHost.value != originHost) return@launch
+        if (pendingPosts > 0) {
+          val msg = context.str(R.string.pull_refresh_busy)
+          pullRefreshStatus = msg
+          showNotice(msg)
+          return@launch
+        }
+        val json =
+          try {
+            api.fetchState(originHost)
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Exception) {
+            null
+          }
+        if (json == null) {
+          val msg = context.str(R.string.pull_refresh_failed)
+          pullRefreshStatus = msg
+          showNotice(msg)
+          return@launch
+        }
+        when (
+          pullRefreshGate(
+            originHost = originHost,
+            currentHost = currentHost.value,
+            pendingPosts = pendingPosts,
+            fetchedRevision = json.optLong("revision", 0L),
+            revisionAtStart = revisionAtStart,
+            currentRevision = lastSseRevision,
+          )
+        ) {
+          PullRefreshGate.INGEST -> {
+            ingestStateJson(json, System.currentTimeMillis())
+            pullRefreshStatus = context.str(R.string.pull_refresh_updated)
+          }
+          // SSE já trouxe estado mais novo: p/ quem puxou, atualizou.
+          PullRefreshGate.DISCARD_STALE ->
+            pullRefreshStatus = context.str(R.string.pull_refresh_updated)
+          PullRefreshGate.DISCARD_BUSY -> {
+            val msg = context.str(R.string.pull_refresh_busy)
+            pullRefreshStatus = msg
+            showNotice(msg)
+          }
+          PullRefreshGate.DISCARD_HOST_CHANGED -> Unit
+        }
+      } finally {
+        if (pullRefreshOwnsIndicator(generation, pullRefreshGeneration)) {
+          pullRefreshing = false
+        }
+      }
+    }
+  }
 
   // SSE + revalidação de sessão só com a tela em STARTED: em segundo
   // plano não gasta rede/CPU/bateria; ao voltar, reconecta e o state
@@ -1925,6 +2017,10 @@ fun RemoteNativeScreen(
                           focusSongNumber = searchFocusSongNumber,
                           focusSongOccurrence = searchFocusSongOccurrence,
                           focusNonce = searchFocusNonce,
+                          isRefreshing = pullRefreshing,
+                          onPullRefresh = ::onPullRefresh,
+                          pullRefreshEnabled = previewState == null,
+                          pullRefreshStatus = pullRefreshStatus,
                         )
 
                       NativeTab.PARTS ->
@@ -1945,6 +2041,10 @@ fun RemoteNativeScreen(
                           onActionBarHeight = actionBarHeightStable,
                           focusPartId = searchFocusPartId,
                           focusNonce = searchFocusNonce,
+                          isRefreshing = pullRefreshing,
+                          onPullRefresh = ::onPullRefresh,
+                          pullRefreshEnabled = previewState == null,
+                          pullRefreshStatus = pullRefreshStatus,
                           post = stablePost,
                         )
 
@@ -2482,8 +2582,9 @@ fun RemoteNativeScreen(
           val haptics = LocalHapticFeedback.current
           AlertDialog(
             onDismissRequest = { pendingLiveSearch = null },
-            title = { Text(pendingLive.item.title) },
+            title = { LocalizedSheetContent(context) { Text(pendingLive.item.title) } },
             text = {
+              LocalizedSheetContent(context) {
               Text(
                 context.str(R.string.search_confirm_body, pendingLive.detail) +
                   if (!confirmEnabled && pendingLive.nextCuePartId != null) {
@@ -2492,8 +2593,10 @@ fun RemoteNativeScreen(
                     ""
                   }
               )
+              }
             },
             confirmButton = {
+              LocalizedSheetContent(context) {
               Button(
                 enabled = confirmEnabled,
                 onClick = {
@@ -2545,13 +2648,16 @@ fun RemoteNativeScreen(
               ) {
                 Text(context.str(R.string.search_confirm_action))
               }
+              }
             },
             dismissButton = {
+              LocalizedSheetContent(context) {
               TextButton(
                 onClick = { pendingLiveSearch = null },
                 modifier = Modifier.heightIn(min = 48.dp),
               ) {
                 Text(context.str(R.string.common_cancel))
+              }
               }
             },
           )
@@ -2697,8 +2803,9 @@ fun RemoteNativeScreen(
           val confirmEnabled = volumeCueConfirmEnabled(pendingVolume, currentState)
           AlertDialog(
             onDismissRequest = { pendingVolumeCue = null },
-            title = { Text(stringResource(R.string.volume_keys_confirm_title)) },
+            title = { LocalizedSheetContent(context) { Text(stringResource(R.string.volume_keys_confirm_title)) } },
             text = {
+              LocalizedSheetContent(context) {
               Text(
                 context.str(
                   if (pendingVolume.direction == VolumeCueDirection.NEXT)
@@ -2712,8 +2819,10 @@ fun RemoteNativeScreen(
                     ""
                   }
               )
+              }
             },
             confirmButton = {
+              LocalizedSheetContent(context) {
               Button(
                 onClick = {
                   // Revalida o alvo congelado no toque: alvo mudou,
@@ -2745,13 +2854,16 @@ fun RemoteNativeScreen(
               ) {
                 Text(stringResource(R.string.volume_keys_confirm_action))
               }
+              }
             },
             dismissButton = {
+              LocalizedSheetContent(context) {
               TextButton(
                 onClick = { pendingVolumeCue = null },
                 modifier = Modifier.heightIn(min = 48.dp),
               ) {
                 Text(stringResource(R.string.common_cancel))
+              }
               }
             },
           )
@@ -2763,9 +2875,10 @@ fun RemoteNativeScreen(
             currentState.overlay.video.title.ifBlank { context.str(R.string.phase_media) }
           AlertDialog(
             onDismissRequest = { confirmHideLiveMedia = false },
-            title = { Text(stringResource(R.string.media_hide_confirm_title)) },
-            text = { Text(stringResource(R.string.media_hide_confirm_body, liveTitle)) },
+            title = { LocalizedSheetContent(context) { Text(stringResource(R.string.media_hide_confirm_title)) } },
+            text = { LocalizedSheetContent(context) { Text(stringResource(R.string.media_hide_confirm_body, liveTitle)) } },
             confirmButton = {
+              LocalizedSheetContent(context) {
               Button(
                 onClick = {
                   confirmHideLiveMedia = false
@@ -2786,13 +2899,16 @@ fun RemoteNativeScreen(
               ) {
                 Text(stringResource(R.string.home_hide))
               }
+              }
             },
             dismissButton = {
+              LocalizedSheetContent(context) {
               TextButton(
                 onClick = { confirmHideLiveMedia = false },
                 modifier = Modifier.heightIn(min = 48.dp),
               ) {
                 Text(stringResource(R.string.common_cancel))
+              }
               }
             },
           )

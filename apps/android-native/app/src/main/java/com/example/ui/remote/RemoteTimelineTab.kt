@@ -76,6 +76,7 @@ import com.example.core.RemoteTimelineSegment
 import com.example.core.pacingInfo
 import com.example.core.pendingAutomation
 import com.example.core.timelinePreselectedId
+import com.example.ui.LocalizedSheetContent
 import com.example.ui.pacingTexts
 import com.example.ui.shell.glassBorder
 import com.example.ui.str
@@ -482,6 +483,7 @@ internal fun TimelineTab(
     AlertDialog(
       onDismissRequest = { confirm = null },
       title = {
+        LocalizedSheetContent(context) {
         Text(
           context.str(
             if (seg.kind == "opening" || seg.kind == "closing")
@@ -489,15 +491,19 @@ internal fun TimelineTab(
             else R.string.timeline_put_on_air_q
           )
         )
+        }
       },
       text = {
+        LocalizedSheetContent(context) {
         Text(
           if (seg.id == "closing-comments" && !closingCommentsUnlocked(s.timeline))
             seg.title.ifBlank { seg.id } + "\n\n" + context.str(R.string.closing_locked)
           else seg.title.ifBlank { seg.id }
         )
+        }
       },
       confirmButton = {
+        LocalizedSheetContent(context) {
         if (seg.id != "closing-comments" || closingCommentsUnlocked(s.timeline))
         TextButton(
           onClick = {
@@ -552,9 +558,12 @@ internal fun TimelineTab(
             )
           )
         }
+        }
       },
       dismissButton = {
+        LocalizedSheetContent(context) {
         TextButton(onClick = { confirm = null }) { Text(context.str(R.string.common_cancel)) }
+        }
       },
     )
   }

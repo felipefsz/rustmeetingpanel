@@ -78,6 +78,7 @@ import com.example.core.stopwatchSeconds
 import com.example.core.timerModeCapabilities
 import com.example.core.timerOvertimeSeconds
 import com.example.core.timerRemainingSeconds
+import com.example.ui.LocalizedSheetContent
 import com.example.ui.str
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.PanelRadius
@@ -685,9 +686,10 @@ internal fun SpeakerTimerOverlay(
   if (confirmReset) {
     AlertDialog(
       onDismissRequest = { confirmReset = false },
-      title = { Text(context.str(R.string.timer_reset_confirm_title)) },
-      text = { Text(context.str(R.string.timer_reset_confirm_body)) },
+      title = { LocalizedSheetContent(context) { Text(context.str(R.string.timer_reset_confirm_title)) } },
+      text = { LocalizedSheetContent(context) { Text(context.str(R.string.timer_reset_confirm_body)) } },
       confirmButton = {
+        LocalizedSheetContent(context) {
         TextButton(
           onClick = {
             confirmReset = false
@@ -698,13 +700,16 @@ internal fun SpeakerTimerOverlay(
         ) {
           Text(context.str(R.string.timer_reset))
         }
+        }
       },
       dismissButton = {
+        LocalizedSheetContent(context) {
         TextButton(
           onClick = { confirmReset = false },
           modifier = Modifier.heightIn(min = 48.dp),
         ) {
           Text(context.str(R.string.common_cancel))
+        }
         }
       },
     )

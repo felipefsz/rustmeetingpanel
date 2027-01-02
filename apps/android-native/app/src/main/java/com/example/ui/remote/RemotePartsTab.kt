@@ -87,6 +87,8 @@ import com.example.core.partIsQrActive
 import com.example.core.partIsStudyActive
 import com.example.core.resourceForPart
 import com.example.network.RemoteResponse
+import com.example.ui.LocalizedSheetContent
+import com.example.ui.SheetHeaderRow
 import com.example.ui.OperatePoster
 import com.example.ui.shell.glassAlpha
 import com.example.ui.shell.glassBorder
@@ -127,6 +129,11 @@ internal fun PartsTab(
   // marca a borda, SEM selecionar no PC (select continua no toque).
   focusPartId: String = "",
   focusNonce: Int = 0,
+  // Pull-to-refresh (bloco 42): estado/busca do pai; aqui só o gesto.
+  isRefreshing: Boolean = false,
+  onPullRefresh: () -> Unit = {},
+  pullRefreshEnabled: Boolean = false,
+  pullRefreshStatus: String = "",
   post: Poster,
 ) {
   val context = LocalContext.current
@@ -498,17 +505,35 @@ internal fun PartsTab(
     }
   }
 
+  RemotePullToRefresh(
+    isRefreshing = isRefreshing,
+    onRefresh = onPullRefresh,
+    enabled = pullRefreshEnabled,
+    testTag = "parts_pull_refresh",
+    indicatorTopPadding = topPadding,
+    statusLabel = pullRefreshStatus,
+  ) {
   Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
     if (programAll.isEmpty()) {
-      Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-        EmptyStateCard(
-          icon = Icons.AutoMirrored.Rounded.List,
-          title = context.str(R.string.empty_parts_title),
-          body = context.str(R.string.empty_parts_body),
-          actionLabel = context.str(R.string.empty_parts_cta),
-          onAction = onOpenWeek,
-          modifier = Modifier.testTag("empty_parts_card"),
-        )
+      // Vazio rolável: sem isto o pull-to-refresh não tem gesto
+      // justamente quando a lista está vazia (bloco 42).
+      LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+        item(key = "parts_empty_state", contentType = "empty") {
+          Box(
+            Modifier.fillParentMaxHeight().fillMaxWidth()
+              .padding(top = topPadding, bottom = bottomPadding),
+            contentAlignment = Alignment.Center,
+          ) {
+            EmptyStateCard(
+              icon = Icons.AutoMirrored.Rounded.List,
+              title = context.str(R.string.empty_parts_title),
+              body = context.str(R.string.empty_parts_body),
+              actionLabel = context.str(R.string.empty_parts_cta),
+              onAction = onOpenWeek,
+              modifier = Modifier.testTag("empty_parts_card"),
+            )
+          }
+        }
       }
     } else if (isTablet) {
       Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -594,12 +619,14 @@ internal fun PartsTab(
       }
     }
   }
+  }
   details?.let { part ->
     val livePart = programAll.firstOrNull { it.id == part.id } ?: part
     ModalBottomSheet(
       onDismissRequest = { details = null },
       sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
+      LocalizedSheetContent(context) {
       Column(
         Modifier
           .fillMaxWidth()
@@ -610,17 +637,16 @@ internal fun PartsTab(
           .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Text(
-          livePart.section.uppercase(),
-          style = MaterialTheme.typography.labelMedium,
-          fontWeight = FontWeight.Bold,
-          color = ensureContrast(sectionColor(livePart.sectionKey, ext), MaterialTheme.colorScheme.surfaceContainerLow, 4.5f),
-        )
-        Text(
-          livePart.title,
-          style = MaterialTheme.typography.titleLarge,
-          fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.onSurface,
+        SheetHeaderRow(
+          context = context,
+          eyebrow = livePart.section,
+          title = livePart.title,
+          onClose = { details = null },
+          closeTestTag = "part_detail_close_button",
+          // Identidade da parte não corta com reticências.
+          titleMaxLines = 6,
+          eyebrowColor =
+            ensureContrast(sectionColor(livePart.sectionKey, ext), MaterialTheme.colorScheme.surfaceContainerLow, 4.5f),
         )
         if (livePart.durationLabel.isNotBlank()) {
           Text(
@@ -687,6 +713,7 @@ internal fun PartsTab(
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
           ) { Text(context.str(R.string.parts_select_only)) }
         }
+      }
       }
     }
   }

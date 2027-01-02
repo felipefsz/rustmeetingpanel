@@ -1,6 +1,5 @@
 <resources>
     <string name="app_name">Meeting Panel</string>
-    <string name="app_subtitle">Controle remoto da reunião</string>
 
     <!-- Carrossel de boas-vindas / tutorial -->
     <string name="onboarding_skip">Pular</string>
@@ -33,12 +32,6 @@
     <string name="quick_reconnect_eyebrow">PRONTO NA REDE</string>
     <string name="quick_reconnect_button">Reconectar em 1 toque</string>
 
-    <string name="step_1_bold">1.</string>
-    <string name="step_1_text">No PC, ligue a rede local e gere o QR de pareamento.</string>
-    <string name="step_2_bold">2.</string>
-    <string name="step_2_text">Escaneie o QR aqui, busque na rede ou digite o IP do PC.</string>
-    <string name="step_3_bold">3.</string>
-    <string name="step_3_text">Mesmo Wi-Fi nos dois aparelhos.</string>
 
     <string name="roles_guide_title">Papéis de acesso e segurança na LAN</string>
     <string name="role_operate_title">Operar · 12 horas</string>
@@ -53,10 +46,8 @@
     <string name="discover_lan_button">Procurar PC na rede</string>
     <string name="discover_lan_scanning">Buscando PCs…</string>
     <string name="discover_lan_results_title">PCs encontrados agora</string>
-    <string name="discover_lan_use_hint">Toque para selecionar; se ainda não pareou, use o QR.</string>
     <string name="discover_lan_none">Nenhum PC respondeu na porta 9387 deste Wi-Fi. Confira se a rede local está ligada no programa do PC.</string>
 
-    <string name="target_label">Link do QR ou IP do PC</string>
     <string name="target_placeholder">192.168.0.10 ou link do QR</string>
     <string name="connect_button">Conectar</string>
     <string name="connecting_button">Conectando…</string>
@@ -99,7 +90,6 @@
 
     <!-- Leitor de QR -->
     <string name="qr_title">Escanear QR do PC</string>
-    <string name="qr_preparing">Preparando o leitor de QR (Google Play Services)… Se não abrir, cole o link do QR.</string>
     <string name="qr_hint">Aponte a câmera para o QR Code na tela do Meeting Panel no PC. A leitura é feita localmente no aparelho.</string>
     <string name="qr_permission_title">Permissão de câmera necessária</string>
     <string name="qr_permission_body">A câmera é usada apenas para ler o QR Code de pareamento localmente, sem enviar imagens.</string>
@@ -260,7 +250,6 @@
     <string name="timer_scheduled_cancel">Cancelar</string>
     <string name="undo_action">Desfazer</string>
     <string name="undo_done">Desfeito.</string>
-    <string name="pending_sending">Enviando…</string>
     <string name="qr_zoom_in">Aproximar</string>
     <string name="qr_zoom_out">Afastar</string>
     <string name="qr_paste_link">Colar link do QR</string>
@@ -270,18 +259,15 @@
     <string name="language_portuguese">Português</string>
     <string name="language_english">English</string>
     <string name="language_body">Vale para este aparelho e aplica na hora.</string>
-    <string name="more_device_section">Aparelho</string>
     <string name="tab_timeline">Roteiro</string>
     <string name="seal_polling">PC responde</string>
     <string name="seal_live">Ao vivo</string>
-    <string name="seal_updating">Atualizando</string>
     <string name="seal_no_connection">Sem conexão</string>
     <string name="seal_connecting">Conectando…</string>
     <string name="seal_operate">Operação</string>
     <string name="seal_view_only">Somente leitura</string>
     <string name="seal_on_air">No ar</string>
     <string name="seal_nothing_on_air">Nada no ar</string>
-    <string name="seal_media_fallback">mídia</string>
     <string name="phase_running">Em andamento</string>
     <string name="phase_waiting">Aguardando</string>
     <string name="phase_complete">Concluída</string>
@@ -335,8 +321,6 @@
     <string name="notice_opening_comments">Comentários iniciais</string>
     <string name="notice_closing_comments">Comentários finais</string>
     <string name="notice_hidden">Ocultado</string>
-    <string name="home_now">Agora</string>
-    <string name="home_update_now">Atualizar agora</string>
     <string name="home_program_updated">Programa atualizado.</string>
     <string name="home_quick_actions">Acionamento rápido</string>
     <string name="home_cover_yeartext">Capa + texto do ano</string>
@@ -492,8 +476,6 @@
     <string name="week_calendar">Calendário</string>
     <string name="week_previous">Anterior</string>
     <string name="week_this">Esta semana</string>
-    <string name="week_date">Data: %1$s</string>
-    <string name="week_pick_date">Escolher data no calendário</string>
     <string name="calendar_prev_month">Mês anterior</string>
     <string name="calendar_next_month">Próximo mês</string>
     <string name="calendar_week_short">Sem</string>
@@ -514,7 +496,6 @@
     <string name="week_load">Carregar semana</string>
     <string name="week_refresh_current">Atualizar semana atual</string>
     <string name="refresh_in_progress">Atualizando semana e baixando mídias…</string>
-    <string name="week_use_date">Usar esta data</string>
     <string name="week_live_title">Reunião em andamento</string>
     <string name="week_no_local_meeting">Sem reunião local nesta semana</string>
     <string name="week_live_body">Carregar outra semana agora troca o programa no meio da reunião.</string>
@@ -557,7 +538,6 @@
     <string name="media_unavailable">indisponível</string>
     <string name="media_your_copy">sua cópia</string>
     <string name="media_on_air_suffix">no ar</string>
-    <string name="media_overview_hint">Toque seleciona; segure para detalhes.</string>
     <string name="media_on_air_hide">No ar — tirar do ar</string>
     <string name="pacing_disabled">Desativada</string>
     <string name="pacing_auto_disabled">Ritmo automático desativado</string>
@@ -573,7 +553,6 @@
     <string name="mark_convention">Congresso · %1$s → %2$s · sem reunião local</string>
     <string name="mark_assembly_named">Assembleia %1$s · %2$s · sem reunião local</string>
     <string name="mark_assembly">Assembleia · %1$s · sem reunião local</string>
-    <string name="mark_visit">Visita · %1$s</string>
     <string name="err_pairing_cookie">Pareamento não gravou a sessão neste aparelho. Gere um novo QR no PC e tente de novo.</string>
     <string name="err_session_or_permission">Sessão expirada ou sem permissão. Pareie de novo pelo QR no PC.</string>
     <string name="err_too_many_attempts">Muitas tentativas. Aguarde um minuto e tente de novo.</string>
@@ -639,9 +618,7 @@
     <string name="media_image">Imagem</string>
     <string name="media_update">Atualizar</string>
     <string name="media_show_action">Exibir</string>
-    <string name="seal_on_air_title">No ar: %1$s</string>
     <string name="seal_rehearsal">ENSAIO</string>
-    <string name="home_now_eyebrow">AGORA</string>
     <string name="media_image_eyebrow">IMAGEM</string>
     <string name="parts_selected">Selecionada</string>
     <string name="song_selected_cd">Selecionado</string>
@@ -672,7 +649,6 @@
     <string name="no_air_bar_pause_cd">Pausar</string>
     <string name="no_air_bar_resume_cd">Retomar</string>
     <string name="no_air_bar_undo">Desfazer</string>
-    <string name="no_air_bar_next_cd">Próximo passo guiado</string>
     <string name="more_preflight_section">Prontidão</string>
     <string name="more_appearance_section">Aparência e aparelho</string>
     <string name="seal_active_cd">ativo</string>
@@ -699,7 +675,6 @@
     <string name="media_state_title_hidden">Título oculto</string>
     <string name="media_title_images_only">Só para imagens</string>
     <string name="media_title_tap_hide">Toque para ocultar o título</string>
-    <string name="media_title_tap_show">Mostrar título no OBS</string>
     <string name="media_show_hint_hide">Toque para tirar do ar</string>
     <string name="media_show_hint_swap">Trocar pela selecionada</string>
     <string name="media_show_hint_selected">Mídia selecionada no OBS</string>
@@ -719,7 +694,6 @@
     <string name="empty_timeline_body">Selecione uma semana com programa para acompanhar os tempos.</string>
     <string name="media_preview_error">Falha ao carregar prévia</string>
     <string name="media_preview_badge">Prévia local</string>
-    <string name="media_swipe_hint">Deslize para trocar</string>
     <string name="notif_action_hide">Ocultar</string>
     <string name="more_open_settings">Configurações e informações</string>
     <string name="a11y_state_on_air">No ar</string>
@@ -733,9 +707,7 @@
     <string name="timer_auto_cover">Auto-capa ao zerar</string>
     <string name="timer_auto_cover_body">Mostra a capa %1$ds após zerar (0s exibe na hora).</string>
     <string name="lt_quick_configure">Configurar</string>
-    <string name="lt_quick_empty">Nenhuma lower third preenchida. Toque em Configurar.</string>
     <string name="lt_open_shortcut">Lower thirds</string>
-    <string name="lt_open_shortcut_body">Editar textos, lote no ar e layout das faixas.</string>
     <string name="media_filter_all">Todas</string>
     <string name="media_filter_videos">Vídeos</string>
     <string name="media_filter_images">Imagens</string>
@@ -777,7 +749,6 @@
     <string name="part_image_removed">Imagem removida nesta parte.</string>
     <string name="part_study_activated">Dados opcionais ativados.</string>
     <string name="part_study_removed">Dados opcionais removidos.</string>
-    <string name="qr_manage_cd">Gerenciar QR</string>
     <string name="qr_manager_title">Códigos QR</string>
     <string name="qr_manager_eyebrow">RECURSO E QR</string>
     <string name="qr_manager_empty">Nenhum QR disponível ainda. Adicione um link personalizado abaixo.</string>
@@ -852,7 +823,6 @@
     <string name="timer_schedule_choice_body">Iniciar agora começa a contagem já. Programar deixa para zerar às %1$s (horário da reunião). Fechar não faz nada.</string>
     <string name="timer_start_now">Iniciar agora</string>
     <string name="timer_cancel_scheduled">Cancelar programação</string>
-    <string name="next_cue_label">Próxima deixa</string>
     <string name="next_cue_prepare">Preparar próxima: %1$s</string>
     <string name="next_cue_air">Exibir próxima: %1$s</string>
     <string name="next_cue_last">Última parte do programa</string>
@@ -883,10 +853,7 @@
     <string name="guided_advance_confirm_title">Passar para a próxima etapa?</string>
     <string name="guided_advance_confirm_body">“%1$s” é a próxima etapa da reunião. Passar agora?</string>
     <string name="guided_advance_confirm_action">Passar agora</string>
-    <string name="category_expand_cd">Expandir %1$s</string>
-    <string name="category_collapse_cd">Recolher %1$s</string>
     <string name="miniplayer_expand_cd">Maximizar mídia no ar</string>
-    <string name="miniplayer_title">Miniplayer</string>
     <string name="home_timer_card">Relógio da parte</string>
     <string name="settings_section_security">Segurança e sistema</string>
     <string name="settings_section_help">Ajuda e prévia</string>
@@ -930,7 +897,6 @@
     <string name="connect_step1">Mesmo Wi-Fi no PC e no celular</string>
     <string name="connect_step2">No PC, gere o QR Operar ou Só ver</string>
     <string name="connect_step3">Escaneie e controle do celular</string>
-    <string name="more_help_section">Ajuda</string>
     <string name="tutorial_subtitle">Conectar, operar, mídias, partes e temporizador</string>
     <string name="legal_terms_title">Termos de uso</string>
     <string name="legal_privacy_title">Privacidade</string>
@@ -946,7 +912,6 @@
     <string name="legal_updated_body">Uma atualização mudou os termos de uso/privacidade. Leia e aceite para continuar usando o aplicativo.</string>
     <string name="legal_welcome_title">Bem-vindo ao Meeting Panel</string>
     <string name="legal_welcome_body">Projeto gratuito e não oficial, feito por voluntários para apoiar as reuniões da sua congregação. Antes de começar, leia os termos e a privacidade.</string>
-    <string name="legal_close">Fechar</string>
     <string name="legal_terms_body">1. O Meeting Panel é gratuito, de código aberto e feito por voluntários. Não é produto oficial das Testemunhas de Jeová, não é publicado nem endossado pela Watch Tower Bible and Tract Society e não substitui o JW Library nem o jw.org.\n\n2. Textos, publicações, imagens, vídeos, cânticos, capas e marcas das fontes oficiais pertencem aos seus titulares. O aplicativo só exibe esse conteúdo no seu aparelho, para uso na sua congregação. Não venda nem redistribua o conteúdo, não o publique como seu e respeite os termos dos sites oficiais.\n\n3. Use com a ciência de quem coordena o áudio/vídeo local e confira sempre o que está no ar: quem opera responde pelo que aparece na tela. A conexão com o PC é pela rede local, sem criptografia (HTTP): use só rede confiável e pareie só com o PC da sua congregação. Não colete dados de outras pessoas nem grave/transmita reuniões sem autorização.\n\n4. O código original é MIT; componentes de terceiros seguem as próprias licenças (aba Licenças). A MIT não concede direitos sobre conteúdo ou marcas de terceiros.\n\n5. O aplicativo é fornecido "como está", sem garantia. Se os termos mudarem numa atualização, eles serão mostrados de novo para aceite.</string>
     <string name="legal_privacy_body">Local-first: sem conta, sem nuvem e sem telemetria do projeto. No celular ficam só os PCs salvos, preferências do aparelho e a versão dos termos aceita; nenhum token de pareamento é gravado nas preferências.\n\nPela rede, o aplicativo fala com o PC pareado na sua rede local (HTTP sem criptografia — use rede confiável) e, ao verificar atualização, com o GitHub. Conteúdo oficial é buscado pelo PC, não pelo celular.\n\nPara apagar: despareie o PC no aplicativo ou apague os dados do app nas configurações do Android. Documento completo: PRIVACY.md no projeto.</string>
     <string name="legal_licenses_intro">Código original do Meeting Panel: MIT. Componentes de terceiros, cada um na sua licença:</string>
@@ -980,7 +945,6 @@
     <string name="history_entry_cd">%1$s, %2$s %3$s</string>
     <string name="history_eyebrow">RITMO E HISTÓRICO</string>
     <string name="history_trend_header">Evolução do ritmo</string>
-    <string name="history_trend_hint">Últimas %1$d reuniões medidas (linha zero = planejado)</string>
     <string name="history_trend_cd">Gráfico de evolução do ritmo: %1$d reuniões recentes, média %2$s</string>
     <string name="history_copy_summary">Copiar resumo</string>
     <string name="history_share_summary">Compartilhar</string>
@@ -1062,7 +1026,6 @@
     <string name="search_open_cd">Abrir busca rápida</string>
     <string name="search_placeholder">Buscar partes, mídias, cânticos, QR ou ações…</string>
     <string name="search_privacy_note">Busca local neste aparelho — nada é enviado pela rede.</string>
-    <string name="search_recent_header">Recentes nesta sessão</string>
     <string name="search_result_cd">%1$s, %2$s. %3$s</string>
     <string name="search_song_format">Cântico %1$d</string>
     <string name="search_title">Busca rápida</string>
@@ -1076,24 +1039,18 @@
     <string name="search_confirm_cover_body">Põe a capa no ar agora.</string>
     <string name="search_confirm_timer_start_body">Inicia o temporizador agora.</string>
     <string name="search_confirm_timer_pause_body">Pausa o temporizador agora.</string>
-    <string name="shortcut_history_long">Abrir histórico e ritmo</string>
-    <string name="shortcut_history_short">Histórico</string>
     <string name="shortcut_parts_long">Abrir partes da reunião</string>
     <string name="shortcut_parts_short">Partes</string>
-    <string name="shortcut_search_long">Abrir busca rápida local</string>
-    <string name="shortcut_search_short">Busca</string>
     <string name="shortcut_timer_long">Abrir modo só temporizador</string>
     <string name="shortcut_timer_short">Tempo</string>
     <string name="speaker_timer_close">Fechar</string>
     <string name="speaker_timer_close_cd">Fechar modo só temporizador</string>
-    <string name="speaker_timer_open_cd">Abrir modo só temporizador em tela cheia</string>
     <string name="speaker_timer_overtime_announce">Tempo excedido +%1$s</string>
     <string name="speaker_timer_paused">Pausado</string>
     <string name="speaker_timer_running">Em andamento</string>
     <string name="speaker_timer_announce_start">Temporizador iniciado, faltam %1$s</string>
     <string name="speaker_timer_announce_one_minute">Falta um minuto</string>
     <string name="speaker_timer_announce_finished">Tempo encerrado</string>
-    <string name="speaker_timer_readout_cd">%1$s. %2$s</string>
     <string name="vibrate_on_timer_end_body">Toque duplo discreto quando o temporizador regressivo chegar a zero. Ao ligar, um pulso de teste confirma. Desligado por padrão; nunca vibra na prévia.</string>
     <string name="vibrate_on_timer_end_title">Vibrar ao fim do temporizador</string>
     <string name="search_opens_parts">Abre a aba Partes e destaca este item, sem selecionar no PC</string>
@@ -1142,7 +1099,6 @@
     <string name="volume_keys_confirm_action">Pôr no ar</string>
     <string name="volume_keys_confirm_changed">O alvo mudou desde que este diálogo abriu. Feche e aperte o volume de novo.</string>
     <!-- Bloco 41: prévia aproximada do overlay (AI Studio bloco 5 corrigido) -->
-    <string name="mini_preview_section">Prévia do overlay</string>
     <string name="mini_preview_hidden">Oculto</string>
     <string name="mini_preview_cover">Capa</string>
     <string name="mini_preview_yeartext">Texto do ano</string>
@@ -1150,7 +1106,6 @@
     <string name="mini_preview_qr">QR Code</string>
     <string name="mini_preview_resource">Recurso</string>
     <string name="mini_preview_nothing_on_air">Nada no ar</string>
-    <string name="mini_preview_tap_hint">Toque para abrir os controles deste modo</string>
     <string name="mini_preview_expand_cd">Expandir prévia aproximada do overlay</string>
     <string name="mini_preview_open_control">Abrir controle</string>
     <string name="mini_preview_pinch_hint">Arraste para fechar · pinça para zoom</string>
@@ -1170,7 +1125,6 @@
     <string name="mini_preview_quick_yeartext">Texto do ano</string>
     <string name="mini_preview_quick_timer">Temporizador</string>
     <string name="mini_preview_quick_next">Próxima deixa</string>
-    <string name="mini_preview_quick_hide">Ocultar</string>
     <string name="mini_preview_approx">Prévia aproximada</string>
     <string name="mini_preview_approx_cd">Prévia aproximada do overlay, pode diferir do OBS</string>
     <string name="mini_preview_live_section">Ação ao vivo — confirma antes</string>
@@ -1178,5 +1132,11 @@
     <string name="mini_preview_confirm_yeartext_body">Põe o texto do ano no ar agora.</string>
     <string name="mini_preview_confirm_timer_body">Põe o temporizador no ar agora.</string>
     <string name="search_action_overlay_preview">Abrir prévia aproximada do overlay</string>
+    <string name="sheet_close_cd">Fechar</string>
+    <string name="pull_refresh_action">Atualizar</string>
+    <string name="pull_refresh_failed">Não foi possível atualizar agora. Confira a conexão com o PC.</string>
+    <string name="pull_refresh_busy">Uma ação ainda está em andamento. Tente atualizar de novo em instantes.</string>
+    <string name="pull_refresh_updating">Atualizando…</string>
+    <string name="pull_refresh_updated">Atualizado</string>
 </resources>
 

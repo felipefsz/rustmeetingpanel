@@ -67,7 +67,8 @@ import com.example.core.availableQrResources
 import com.example.core.createQrBitmap
 import com.example.core.qrActionBody
 import com.example.core.qrCustomItemsSettingsBody
-import com.example.ui.shell.FloatingBackButton
+import com.example.ui.LocalizedSheetContent
+import com.example.ui.SheetHeaderRow
 import com.example.ui.shell.glassBorder
 import com.example.ui.str
 import com.example.ui.theme.LocalMeetingPanelColors
@@ -130,6 +131,7 @@ internal fun QrManagerSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
+    LocalizedSheetContent(context) {
     Column(
       Modifier
         .fillMaxWidth()
@@ -140,26 +142,15 @@ internal fun QrManagerSheet(
         .padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      SheetHeaderRow(
+        context = context,
+        eyebrow = context.str(R.string.qr_manager_eyebrow),
+        title = context.str(R.string.qr_manager_title),
+        onClose = onDismiss,
+        backIcon = true,
       ) {
-        FloatingBackButton(onDismiss, stringResource(R.string.nav_back_cd))
-        Column(Modifier.weight(1f)) {
-          Text(
-            stringResource(R.string.qr_manager_eyebrow),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = ext.tealAccent,
-          )
-          Text(
-            stringResource(R.string.qr_manager_title),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-          )
-        }
         if (qrLive) {
-          Seal(stringResource(R.string.seal_on_air), true)
+          Seal(context.str(R.string.seal_on_air), true)
         }
       }
 
@@ -377,22 +368,27 @@ internal fun QrManagerSheet(
         }
       }
     }
+    }
   }
 
   pendingDelete?.let { item ->
     AlertDialog(
       onDismissRequest = { pendingDelete = null },
-      title = { Text(stringResource(R.string.common_delete)) },
-      text = { Text(item.title) },
+      title = { LocalizedSheetContent(context) { Text(stringResource(R.string.common_delete)) } },
+      text = { LocalizedSheetContent(context) { Text(item.title) } },
       confirmButton = {
+        LocalizedSheetContent(context) {
         Button(onClick = {
           val updated = s.settings.qrCustomItems.filterNot { it.id == item.id }
           post("/api/settings", qrCustomItemsSettingsBody(updated), context.str(R.string.qr_custom_deleted))
           pendingDelete = null
         }) { Text(stringResource(R.string.common_delete)) }
+        }
       },
       dismissButton = {
+        LocalizedSheetContent(context) {
         OutlinedButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.common_cancel)) }
+        }
       },
     )
   }
@@ -416,6 +412,7 @@ internal fun QrManagerSheet(
       onDismissRequest = { customDialogItem = null },
       sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
+      LocalizedSheetContent(context) {
       Column(
         Modifier
           .fillMaxWidth()
@@ -427,25 +424,13 @@ internal fun QrManagerSheet(
           .testTag("qr_custom_sheet"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          FloatingBackButton({ customDialogItem = null }, stringResource(R.string.nav_back_cd))
-          Column(Modifier.weight(1f)) {
-            Text(
-              stringResource(R.string.qr_manager_eyebrow),
-              style = MaterialTheme.typography.labelMedium,
-              fontWeight = FontWeight.Bold,
-              color = ext.tealAccent,
-            )
-            Text(
-              stringResource(if (isNewCustom) R.string.qr_custom_add else R.string.qr_custom_edit),
-              style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Bold,
-            )
-          }
-        }
+        SheetHeaderRow(
+          context = context,
+          eyebrow = context.str(R.string.qr_manager_eyebrow),
+          title = context.str(if (isNewCustom) R.string.qr_custom_add else R.string.qr_custom_edit),
+          onClose = { customDialogItem = null },
+          backIcon = true,
+        )
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
           Text(
@@ -607,6 +592,7 @@ internal fun QrManagerSheet(
           shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.fillMaxWidth().heightIn(min = PanelControl.fieldBoxHeight).testTag("qr_custom_save_button"),
         ) { Text(stringResource(R.string.common_save), fontWeight = FontWeight.Bold) }
+      }
       }
     }
   }

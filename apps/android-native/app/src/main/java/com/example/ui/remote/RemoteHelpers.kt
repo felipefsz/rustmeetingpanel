@@ -106,6 +106,7 @@ import com.example.core.meetingTimeToday
 import com.example.core.nextCueTarget
 import com.example.core.stopwatchSeconds
 import com.example.core.timerRemainingSeconds
+import com.example.ui.LocalizedSheetContent
 import com.example.ui.str
 import com.example.ui.theme.LocalMeetingPanelColors
 import com.example.ui.theme.MeetingPanelColors
@@ -970,9 +971,10 @@ internal fun GuidedActionButton(
   if (askAdvance) {
     AlertDialog(
       onDismissRequest = { askAdvance = false },
-      title = { Text(context.str(R.string.guided_advance_confirm_title)) },
-      text = { Text(context.str(R.string.guided_advance_confirm_body, step.sub)) },
+      title = { LocalizedSheetContent(context) { Text(context.str(R.string.guided_advance_confirm_title)) } },
+      text = { LocalizedSheetContent(context) { Text(context.str(R.string.guided_advance_confirm_body, step.sub)) } },
       confirmButton = {
+        LocalizedSheetContent(context) {
         TextButton(
           onClick = {
             askAdvance = false
@@ -984,12 +986,15 @@ internal fun GuidedActionButton(
           },
           modifier = Modifier.heightIn(min = 48.dp).testTag("guided_advance_confirm"),
         ) { Text(context.str(R.string.guided_advance_confirm_action)) }
+        }
       },
       dismissButton = {
+        LocalizedSheetContent(context) {
         TextButton(
           onClick = { askAdvance = false },
           modifier = Modifier.heightIn(min = 48.dp),
         ) { Text(context.str(R.string.common_cancel)) }
+        }
       },
     )
   }
@@ -997,9 +1002,10 @@ internal fun GuidedActionButton(
     val zeroAt = if (scheduled) scheduledZeroAtMs else targetMs
     AlertDialog(
       onDismissRequest = { askSchedule = false },
-      title = { Text(context.str(R.string.timer_schedule_choice_title)) },
-      text = { Text(context.str(R.string.timer_schedule_choice_body, hhmmOf(zeroAt))) },
+      title = { LocalizedSheetContent(context) { Text(context.str(R.string.timer_schedule_choice_title)) } },
+      text = { LocalizedSheetContent(context) { Text(context.str(R.string.timer_schedule_choice_body, hhmmOf(zeroAt))) } },
       confirmButton = {
+        LocalizedSheetContent(context) {
         TextButton(
           onClick = {
             askSchedule = false
@@ -1008,8 +1014,10 @@ internal fun GuidedActionButton(
           },
           modifier = Modifier.heightIn(min = 48.dp).testTag("guided_timer_start_now"),
         ) { Text(context.str(R.string.timer_start_now)) }
+        }
       },
       dismissButton = {
+        LocalizedSheetContent(context) {
         Row {
           if (scheduled) {
             TextButton(
@@ -1035,6 +1043,7 @@ internal fun GuidedActionButton(
             onClick = { askSchedule = false },
             modifier = Modifier.heightIn(min = 48.dp),
           ) { Text(context.str(R.string.common_cancel)) }
+        }
         }
       },
     )

@@ -4,6 +4,41 @@ Versão: SemVer disciplinado (minor ao fechar camada, patch para correções, ma
 
 ## v2.8.0 (em desenvolvimento, ainda não publicada)
 
+- **Lacunas do ZIP do AI Studio no APK (bloco 42)**: idioma do app
+  protegido em **todas** as 20 folhas modais (16 sem proteção +
+  4 inline trocadas pelo helper `LocalizedSheetContent`, contexto
+  capturado fora da folha) e nos slots dos AlertDialog/Dialog —
+  folha/diálogo é janela nova e o `stringResource` voltava ao
+  idioma do sistema. Cabeçalho padrão `SheetHeaderRow` (eyebrow em
+  caixa alta no locale do app, título heading, saída 48 dp) em
+  **todas** as 20 folhas, preservando voltar/fechar, testTags e
+  ações (Histórico mantém o botão de atualizar como ação do
+  cabeçalho; fonte grande empilha as ações abaixo do título). **Pull-to-refresh em
+  Partes e Mídias**: só `GET /api/state` pelo ingest de sempre
+  (nunca `forceReconnect` nem `POST /api/refresh`), single-flight
+  no pai, espera POST otimista (teto ~10 s), descarta se o SSE
+  adiantou a revisão, falha só avisa, sem gate de papel (só-ver
+  atualiza a leitura), desabilitado na prévia, ação acessível
+  "Atualizar" com liveRegion (atualizando/atualizado/falha),
+  respiro p/ o indicador não tampar a busca, reduzir movimento
+  respeitado e vazio rolável; no Histórico o gesto disputaria o
+  arrastar-pra-fechar da folha, então lá continua o botão. Testes
+  perdidos de volta: whitelist do filtro do histórico, histórico
+  com fonte 200%, render do pull-to-refresh e idioma dentro da
+  folha. Strings PT/EN 1100/1100. Resíduos da auditoria completa:
+  2 testes Compose da paleta de busca (filtra/seleciona e estado
+  vazio; Android 318 `@Test`), strings mortas removidas só com
+  prova de não uso (Android 45; web 30 chaves PT/EN + 7 só do
+  fallback embutido + 52 literais EN, com guarda nova em
+  `tests/check-i18n.cjs`), rotas corrigidas nos docs (50 rotas
+  `/api/*`, 55 pares método+rota) e contagem Rust recontada sem
+  rodar (323 listados via `-- --list`; testes de socket abririam
+  porta efêmera fora do pool aprovado).
+
+- CI run 228: thumb da prévia aproximada com testTag antes do
+  clear e relógio do teste ajustado (correção de teste do bloco
+  41, sem mudança de comportamento).
+
 - **Prévia aproximada do overlay no APK (bloco 41, AI Studio
   bloco 5 corrigido)**: miniatura 16:9 na barra "No ar" (split
   estreito fica só o botão expandir, sem espremer o resumo) +

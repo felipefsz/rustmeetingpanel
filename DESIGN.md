@@ -348,7 +348,7 @@ superfície própria com os mesmos tokens/paleta: pílulas flutuantes sem
 fundo sólido atrás das barras, edge-to-edge com status transparente
 (véu glass) e pílula acima da navegação do sistema, alvos ≥48dp,
 tablet master-detail e animações sem bounce; paridade de operação com
-o painel (faltam widget, TalkBack auditado em aparelho e blur real). A escala mobile é
+o painel (widget entregue no bloco 40; faltam TalkBack auditado em aparelho e blur real). Cabeçalho de folha padrão (`SheetHeaderRow`: eyebrow, título heading, fechar 48dp) e pull-to-refresh em Partes/Mídias com indicador abaixo da barra glass (bloco 42). A escala mobile é
 de celular de verdade (corpo 15px, cards com padding 14px e gaps de 12px,
 alvos de toque ≥44px que nunca encolhem com a fonte pequena); no painel, o
 tamanho da fonte é configuração do programa (Configurações › Geral, aplicada

@@ -82,7 +82,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,7 +91,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -424,10 +422,7 @@ internal fun HomeSettingsSheet(
   ) {
     // Sheet é outra janela: sem re-prover, stringResource volta ao
     // idioma do sistema (configurações inicial em PT com app em EN).
-    CompositionLocalProvider(
-      LocalContext provides context,
-      LocalConfiguration provides context.resources.configuration,
-    ) {
+    LocalizedSheetContent(context) {
     Column(
       modifier =
         Modifier
@@ -439,10 +434,15 @@ internal fun HomeSettingsSheet(
           .padding(bottom = 28.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      Text(
-        text = stringResource(R.string.settings_sheet_title),
-        style = MaterialTheme.typography.headlineSmall,
-        color = MaterialTheme.colorScheme.onBackground,
+      SheetHeaderRow(
+        context = context,
+        // Sem eyebrow inventado e sem rebaixar: título era
+        // headlineSmall antes do cabeçalho padrão.
+        eyebrow = null,
+        title = context.str(R.string.settings_sheet_title),
+        onClose = onDismiss,
+        closeTestTag = "home_settings_close_button",
+        titleStyle = MaterialTheme.typography.headlineSmall,
       )
 
       CollapsibleCategory(

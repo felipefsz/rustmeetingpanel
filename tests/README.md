@@ -42,9 +42,12 @@ para `tests/scratch/` e não é commitado). Scripts em `package.json`.
 
 ## Rust
 
-- Rust: `cargo test --locked` na raiz — 321 testes verdes em
-  2026-12-26 (315 unitários no crate + 6 de integração em
-  `tests/native_client_integration.rs`).
+- Rust: `cargo test --locked` na raiz — 323 testes listados em
+  2027-01-02 (`--offline -- --list`, sem rodar: testes de socket
+  abrem porta efêmera fora do pool aprovado; 317 unitários no crate
+  + 6 de integração em `tests/native_client_integration.rs`).
+  Último verde completo local: 321 em 2026-12-26 (315+6); o verde
+  atual é o do CI.
 - `fault-injection.cjs` (falha induzida hermética: kill -9 no timer e
   no debounce, upstream 500 via proxy local, escrita falhando e disco
   cheio em tmpfs; precisa do binário, `cargo build && npm run
@@ -58,12 +61,17 @@ para `tests/scratch/` e não é commitado). Scripts em `package.json`.
   GitHub; a cópia local pode defasar, pois a integração não edita
   workflows): 6 jobs — `build-test` Windows/Ubuntu (build release +
   test + clippy `-D warnings`), `audit`, `frontend checks`, `deny` e
-  `android (APK)`; última verde conferida: run #217 (`d02acdd`).
+  `android (APK)`; CI: run 229 é a do bloco 42 (só baixar com
+  verde conferido). Android: 318 testes `@Test` em
+  `apps/android-native/app/src/test` (bloco 42 incluiu whitelist
+  do filtro do histórico, histórico fonte 200%, pull-to-refresh
+  Partes/Mídias, idioma dentro da folha e os 2 da paleta de busca
+  — filtra/seleciona e estado vazio).
   Atenção: `CHANGELOG.md` sozinho não dispara o CI (filtro de paths);
   mudança só em doc pode precisar de um arquivo que dispare junto.
 - Fixtures: ver `tests/fixtures/README.md` e `tests/fixtures/wol/README.md`.
 
-## Também na suíte (inventário 2026-12-26)
+## Também na suíte (inventário 2027-01-02)
 - Estáticos/contrato: `a11y-static.cjs`, `autostart-static.cjs`,
   `closing-gate.cjs`, `favicon-cache.cjs`, `legal-onboarding.cjs`
   (onboarding/termos), `live-protections-static.cjs`,

@@ -90,6 +90,8 @@ import com.example.core.meetingTypeBody
 import com.example.network.RemoteApi
 import com.example.ui.OpeningSongRow
 import com.example.ui.LegalSheet
+import com.example.ui.LocalizedSheetContent
+import com.example.ui.SheetHeaderRow
 import com.example.ui.TutorialSheet
 import com.example.ui.shell.PanelSegmentedControl
 import com.example.ui.shell.glassBorder
@@ -492,16 +494,19 @@ internal fun MoreTab(
       confirmSwitch?.let { profile ->
         AlertDialog(
           onDismissRequest = { confirmSwitch = null },
-          title = { Text(context.str(R.string.more_switch_congregation_q)) },
+          title = { LocalizedSheetContent(context) { Text(context.str(R.string.more_switch_congregation_q)) } },
           text = {
+            LocalizedSheetContent(context) {
             Text(
               context.str(
                 R.string.more_switch_congregation_body,
                 profile.congregationName.ifBlank { profile.name },
               )
             )
+            }
           },
           confirmButton = {
+            LocalizedSheetContent(context) {
             TextButton(
               onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -513,9 +518,12 @@ internal fun MoreTab(
                 confirmSwitch = null
               }
             ) { Text(context.str(R.string.more_switch)) }
+            }
           },
           dismissButton = {
+            LocalizedSheetContent(context) {
             TextButton(onClick = { confirmSwitch = null }) { Text(context.str(R.string.common_cancel)) }
+            }
           },
         )
       }
@@ -767,18 +775,19 @@ private fun PreflightTile(host: String, modifier: Modifier = Modifier) {
       onDismissRequest = { open = false },
       sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
+      LocalizedSheetContent(context) {
       Column(
         Modifier.fillMaxWidth().sheetCap().imePadding().verticalScroll(rememberScrollState())
           .padding(horizontal = 16.dp).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Text(
-          context.str(R.string.more_checklist_eyebrow),
-          style = MaterialTheme.typography.labelMedium,
-          fontWeight = FontWeight.Bold,
-          color = ext.tealAccent,
+        SheetHeaderRow(
+          context = context,
+          eyebrow = context.str(R.string.more_checklist_eyebrow),
+          title = context.str(R.string.more_checklist),
+          onClose = { open = false },
+          closeTestTag = "more_checklist_close_button",
         )
-        Text(context.str(R.string.more_checklist), style = MaterialTheme.typography.titleLarge)
         when {
           loading -> Row(verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(20.dp))
@@ -862,6 +871,7 @@ private fun PreflightTile(host: String, modifier: Modifier = Modifier) {
           shape = RoundedCornerShape(PanelRadius.button),
           modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) { Text(context.str(R.string.more_check_again)) }
+      }
       }
     }
   }

@@ -296,6 +296,14 @@ internal enum class HistoryStatusFilter {
   BEHIND,
 }
 
+/**
+ * Whitelist do filtro salvo no aparelho: só nome exato do enum vale;
+ * qualquer outro valor (versão antiga, dado corrompido) volta p/
+ * ALL em vez de quebrar ou filtrar errado (bloco 42).
+ */
+internal fun historyStatusFilterFromSaved(saved: String?): HistoryStatusFilter =
+  HistoryStatusFilter.entries.firstOrNull { it.name == saved } ?: HistoryStatusFilter.ALL
+
 internal data class BehindPartInsight(
   val title: String,
   val occurrences: Int,

@@ -114,6 +114,8 @@ import com.example.core.displaySongs
 import com.example.core.meetingIsWeekend
 import com.example.network.AndroidSessionCookieStore
 import com.example.network.TargetResolver
+import com.example.ui.LocalizedSheetContent
+import com.example.ui.SheetHeaderRow
 import com.example.ui.MediaEditorSheet
 import com.example.ui.MediaOverviewSheet
 import com.example.ui.MediaSceneButton
@@ -166,6 +168,11 @@ internal fun MediaTab(
   focusSongNumber: Int = -1,
   focusSongOccurrence: Int = 0,
   focusNonce: Int = 0,
+  // Pull-to-refresh (bloco 42): estado/busca do pai; aqui só o gesto.
+  isRefreshing: Boolean = false,
+  onPullRefresh: () -> Unit = {},
+  pullRefreshEnabled: Boolean = false,
+  pullRefreshStatus: String = "",
 ) {
   val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
@@ -1183,6 +1190,14 @@ internal fun MediaTab(
     }
   }
 
+  RemotePullToRefresh(
+    isRefreshing = isRefreshing,
+    onRefresh = onPullRefresh,
+    enabled = pullRefreshEnabled,
+    testTag = "media_pull_refresh",
+    indicatorTopPadding = topPadding,
+    statusLabel = pullRefreshStatus,
+  ) {
   Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
     if (isTablet) {
       Spacer(Modifier.height(topPadding))
@@ -1202,15 +1217,24 @@ internal fun MediaTab(
       mediaActionsHeader()
       Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (allItems.isEmpty()) {
-          Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
-            EmptyStateCard(
-              icon = Icons.Rounded.Image,
-              title = context.str(R.string.empty_media_title),
-              body = context.str(R.string.empty_media_body),
-              actionLabel = if (canOperate) context.str(R.string.empty_media_cta) else null,
-              onAction = if (canOperate) ({ editorTarget = null; showEditor = true }) else null,
-              modifier = Modifier.testTag("empty_media_card"),
-            )
+          // Vazio rolável: sem isto o pull-to-refresh não tem gesto
+          // justamente quando não há mídia (bloco 42).
+          LazyColumn(Modifier.weight(1f).fillMaxSize()) {
+            item(key = "media_empty_state_tablet", contentType = "empty") {
+              Box(
+                Modifier.fillParentMaxHeight().fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+              ) {
+                EmptyStateCard(
+                  icon = Icons.Rounded.Image,
+                  title = context.str(R.string.empty_media_title),
+                  body = context.str(R.string.empty_media_body),
+                  actionLabel = if (canOperate) context.str(R.string.empty_media_cta) else null,
+                  onAction = if (canOperate) ({ editorTarget = null; showEditor = true }) else null,
+                  modifier = Modifier.testTag("empty_media_card"),
+                )
+              }
+            }
           }
         } else {
           mediaGrid(Modifier.weight(1f).fillMaxSize())
@@ -1292,6 +1316,8 @@ internal fun MediaTab(
   }
 
 
+  }
+
   // Preview maximizado (tela cheia, igual painel): toque no preview ou
   // botão ⛶ abre; sair fácil — voltar, botão fechar, arrastar p/ baixo
   // ou toque alterna controles. Tempo/controles na mesma âncora única.
@@ -1307,6 +1333,7 @@ internal fun MediaTab(
       onDismissRequest = { fullscreenPreview = false },
       properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
     ) {
+      LocalizedSheetContent(context) {
       Box(
         Modifier.fillMaxSize().background(Color(0xFF0E1011))
           .testTag("media_preview_fullscreen"),
@@ -1608,6 +1635,7 @@ internal fun MediaTab(
           }
         }
       }
+      }
     }
   }
 
@@ -1616,15 +1644,22 @@ internal fun MediaTab(
       onDismissRequest = { details = null },
       sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
+      LocalizedSheetContent(context) {
       Column(
         Modifier.fillMaxWidth().sheetCap().imePadding().verticalScroll(rememberScrollState())
           .padding(horizontal = 16.dp).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Text(
-          if (item.isImage) context.str(R.string.media_image_eyebrow) else context.str(R.string.media_eyebrow),
-          style = MaterialTheme.typography.labelMedium,
-          fontWeight = FontWeight.Bold,
+        SheetHeaderRow(
+          context = context,
+          eyebrow =
+            if (item.isImage) context.str(R.string.media_image_eyebrow)
+            else context.str(R.string.media_eyebrow),
+          title = item.title.ifBlank { item.name },
+          onClose = { details = null },
+          closeTestTag = "media_detail_close_button",
+          // Identidade da mídia não corta com reticências.
+          titleMaxLines = 6,
         )
         Box(
           Modifier.fillMaxWidth().height(210.dp)
@@ -1654,7 +1689,6 @@ internal fun MediaTab(
             }
           }
         }
-        Text(item.title.ifBlank { item.name }, style = MaterialTheme.typography.titleLarge)
         if (item.partTitle.isNotBlank()) Text(item.partTitle)
         Text(if (item.available) context.str(R.string.media_local_copy_ready) else context.str(R.string.media_online_only))
         if (item.durationSeconds > 0) Text(context.str(R.string.media_duration, fmt(item.durationSeconds)))
@@ -1716,6 +1750,7 @@ internal fun MediaTab(
           }
         }
       }
+      }
     }
   }
 
@@ -1772,9 +1807,10 @@ internal fun MediaTab(
       is LiveMediaConfirm.Hide ->
         AlertDialog(
           onDismissRequest = { liveConfirm = null },
-          title = { Text(stringResource(R.string.media_hide_confirm_title)) },
-          text = { Text(stringResource(R.string.media_hide_confirm_body, pending.currentTitle)) },
+          title = { LocalizedSheetContent(context) { Text(stringResource(R.string.media_hide_confirm_title)) } },
+          text = { LocalizedSheetContent(context) { Text(stringResource(R.string.media_hide_confirm_body, pending.currentTitle)) } },
           confirmButton = {
+            LocalizedSheetContent(context) {
             TextButton(
               onClick = {
                 liveConfirm = null
@@ -1782,16 +1818,20 @@ internal fun MediaTab(
                 post("/api/video", JSONObject().put("action", "stop"), context.str(R.string.media_hidden))
               }
             ) { Text(context.str(R.string.home_hide), color = ext.wine) }
+            }
           },
           dismissButton = {
+            LocalizedSheetContent(context) {
             TextButton(onClick = { liveConfirm = null }) { Text(context.str(R.string.common_cancel)) }
+            }
           },
         )
       is LiveMediaConfirm.Swap ->
         AlertDialog(
           onDismissRequest = { liveConfirm = null },
-          title = { Text(stringResource(R.string.media_swap_confirm_title)) },
+          title = { LocalizedSheetContent(context) { Text(stringResource(R.string.media_swap_confirm_title)) } },
           text = {
+            LocalizedSheetContent(context) {
             Text(
               stringResource(
                 R.string.media_swap_confirm_body,
@@ -1799,17 +1839,22 @@ internal fun MediaTab(
                 pending.item.title.ifBlank { pending.item.name },
               )
             )
+            }
           },
           confirmButton = {
+            LocalizedSheetContent(context) {
             TextButton(
               onClick = {
                 liveConfirm = null
                 playItem(pending.item)
               }
             ) { Text(context.str(R.string.media_update)) }
+            }
           },
           dismissButton = {
+            LocalizedSheetContent(context) {
             TextButton(onClick = { liveConfirm = null }) { Text(context.str(R.string.common_cancel)) }
+            }
           },
         )
     }
@@ -1818,15 +1863,18 @@ internal fun MediaTab(
   deleteTarget?.let { item ->
     AlertDialog(
       onDismissRequest = { if (!deleting) deleteTarget = null },
-      title = { Text(context.str(R.string.media_delete_q)) },
+      title = { LocalizedSheetContent(context) { Text(context.str(R.string.media_delete_q)) } },
       text = {
+        LocalizedSheetContent(context) {
         Text(
           context.str(R.string.media_delete_body, item.title.ifBlank { item.name }) +
             if (item.sourceId.isNotBlank()) context.str(R.string.media_delete_official_note)
             else ""
         )
+        }
       },
       confirmButton = {
+        LocalizedSheetContent(context) {
         TextButton(
           enabled = !deleting,
           onClick = {
@@ -1851,10 +1899,13 @@ internal fun MediaTab(
             color = ext.wine,
           )
         }
+        }
       },
       dismissButton = {
+        LocalizedSheetContent(context) {
         TextButton(enabled = !deleting, onClick = { deleteTarget = null }) {
           Text(context.str(R.string.common_cancel))
+        }
         }
       },
     )

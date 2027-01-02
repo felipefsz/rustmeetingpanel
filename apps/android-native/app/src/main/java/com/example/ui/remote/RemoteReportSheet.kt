@@ -82,6 +82,8 @@ import com.example.core.buildMeetingReportDocument
 import com.example.core.buildMeetingReportText
 import com.example.core.meetingReportPdfFileName
 import com.example.network.RemoteApi
+import com.example.ui.LocalizedSheetContent
+import com.example.ui.SheetHeaderRow
 import com.example.ui.appLocale
 import com.example.ui.sheetCap
 import com.example.ui.str
@@ -316,19 +318,19 @@ internal fun MeetingReportSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
+    LocalizedSheetContent(context) {
     Column(
       Modifier.fillMaxWidth().sheetCap().imePadding().verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp).padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-          context.str(R.string.report_eyebrow),
-          style = MaterialTheme.typography.labelMedium,
-          fontWeight = FontWeight.Bold,
-          color = ext.tealAccent,
-          modifier = Modifier.weight(1f),
-        )
+      SheetHeaderRow(
+        context = context,
+        eyebrow = context.str(R.string.report_eyebrow),
+        title = context.str(R.string.report_title),
+        onClose = onDismiss,
+        closeTestTag = "report_close_button",
+      ) {
         if (generating && hasReport) {
           CircularProgressIndicator(Modifier.size(16.dp))
           Spacer(Modifier.width(6.dp))
@@ -336,13 +338,12 @@ internal fun MeetingReportSheet(
             context.str(R.string.report_generating),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
           )
         }
       }
-      Text(context.str(R.string.report_title), style = MaterialTheme.typography.titleLarge)
       if (!hasReport) {
         Text(
           context.str(R.string.report_empty),
@@ -565,6 +566,7 @@ internal fun MeetingReportSheet(
         }
       }
       Spacer(Modifier.height(2.dp))
+    }
     }
   }
 }

@@ -82,7 +82,8 @@ import com.example.core.lowerLayoutBody
 import com.example.core.lowerPositionsBody
 import com.example.core.speakerHasContent
 import com.example.core.speakerSlotIndices
-import com.example.ui.shell.FloatingBackButton
+import com.example.ui.LocalizedSheetContent
+import com.example.ui.SheetHeaderRow
 import com.example.ui.shell.glassBorder
 import com.example.ui.str
 import com.example.ui.theme.LocalMeetingPanelColors
@@ -304,10 +305,13 @@ internal fun LowerThirdSheet(
   onNotice: (String) -> Unit = {},
   onDismiss: () -> Unit,
 ) {
+  // Capturado fora da folha (janela nova) p/ o idioma do app valer dentro.
+  val context = LocalContext.current
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
+    LocalizedSheetContent(context) {
     Column(
       Modifier
         .fillMaxWidth()
@@ -319,18 +323,15 @@ internal fun LowerThirdSheet(
         .padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        FloatingBackButton(onDismiss, stringResource(R.string.nav_back_cd))
-        Text(
-          stringResource(R.string.lt_section),
-          style = MaterialTheme.typography.titleLarge,
-          fontWeight = FontWeight.Bold,
-        )
-      }
+      SheetHeaderRow(
+        context = context,
+        eyebrow = null,
+        title = context.str(R.string.lt_section),
+        onClose = onDismiss,
+        backIcon = true,
+      )
       LowerCard(s = s, canOperate = canOperate, post = post, onNotice = onNotice)
+    }
     }
   }
 }
@@ -740,6 +741,7 @@ internal fun LowerThirdEditSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
+    LocalizedSheetContent(context) {
     Column(
       Modifier
         .fillMaxWidth()
@@ -752,17 +754,13 @@ internal fun LowerThirdEditSheet(
         .testTag("lt_edit_sheet"),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        FloatingBackButton(onDismiss, stringResource(R.string.nav_back_cd))
-        Text(
-          context.str(R.string.lt_edit, slotIndex + 1),
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.Bold,
-        )
-      }
+      SheetHeaderRow(
+        context = context,
+        eyebrow = context.str(R.string.lt_section),
+        title = context.str(R.string.lt_edit, slotIndex + 1),
+        onClose = onDismiss,
+        backIcon = true,
+      )
 
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
@@ -883,6 +881,7 @@ internal fun LowerThirdEditSheet(
         shape = RoundedCornerShape(PanelRadius.button),
         modifier = Modifier.fillMaxWidth().heightIn(min = PanelControl.fieldBoxHeight).testTag("lt_edit_save_button"),
       ) { Text(context.str(R.string.common_save)) }
+    }
     }
   }
 }

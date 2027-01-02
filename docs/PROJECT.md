@@ -208,7 +208,7 @@ meetingpanel/
 
 ## 7. APIs e Rotas HTTP
 
-Principais rotas HTTP (~45 no total); o inventário completo e atual está em
+Principais rotas HTTP (50 rotas `/api/*`, 55 pares método+rota); o inventário completo e atual está em
 `docs/API-INVENTORY.md` (inclui `/api/session`, `/api/congregations`, `/api/profiles`, `/api/backup*`, `/api/diagnostics`, `/api/rehearsal`, `/api/cache/prune`, `/api/obs/scenes`):
 
 ### GET /api/health

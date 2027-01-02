@@ -30,7 +30,7 @@ deve perceber a troca, exceto por não precisar mais de PowerShell nem de polít
 
 ## Princípios
 
-1. **Contrato congelado.** As rotas `/api/*` da época (24; hoje ~45 — ver docs/API-INVENTORY.md) e os formatos de resposta atuais são a
+1. **Contrato congelado.** As rotas `/api/*` da época (24; hoje 50 rotas `/api/*`, 55 pares método+rota — ver docs/API-INVENTORY.md) e os formatos de resposta atuais são a
    especificação. Qualquer mudança de formato é decisão separada, fora da migração.
 2. **Paridade antes de elegância.** Primeiro o Rust responde igual ao PowerShell (inclusive
    mensagens de erro e códigos); refatorar o desenho vem depois do corte.

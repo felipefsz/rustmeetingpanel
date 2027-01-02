@@ -139,7 +139,7 @@ O indicador verde do cabecalho confirma a comunicacao com o servidor local. Ele 
 
 ## Rotas HTTP
 
-As rotas `/api/*` retornam JSON (~45 rotas; inventario completo e atual em `docs/API-INVENTORY.md` — a tabela abaixo e parcial/historica). Rotas novas pos-corte incluem `/api/session`, `/api/congregations`, `/api/profiles`, `/api/backup`, `/api/backup/restore`, `/api/backup/undo`, `/api/diagnostics`, `/api/rehearsal`, `/api/cache/prune` e `/api/obs/scenes`. No PowerShell aceitam somente `127.0.0.1`; no Rust, clientes remotos na LAN exigem sessao pareada e papel compativel (ver `src/auth.rs`). As rotas de interface e arquivos estáticos retornam HTML, texto ou mídia conforme o caso.
+As rotas `/api/*` retornam JSON (50 rotas `/api/*`, 55 pares método+rota; inventario completo e atual em `docs/API-INVENTORY.md` — a tabela abaixo e parcial/historica). Rotas novas pos-corte incluem `/api/session`, `/api/congregations`, `/api/profiles`, `/api/backup`, `/api/backup/restore`, `/api/backup/undo`, `/api/diagnostics`, `/api/rehearsal`, `/api/cache/prune` e `/api/obs/scenes`. No PowerShell aceitam somente `127.0.0.1`; no Rust, clientes remotos na LAN exigem sessao pareada e papel compativel (ver `src/auth.rs`). As rotas de interface e arquivos estáticos retornam HTML, texto ou mídia conforme o caso.
 
 | Rota | Metodo | Corpo | Uso |
 | --- | --- | --- | --- |
@@ -387,7 +387,7 @@ No Rust os modulos espelham o dominio em `src/` (`main`, `store`,
 `ops`, `action`, `refresh`, `sources`, `calendar`, `media`, `download`,
 `upload`, `playlist`, `timeline`, `events`, `auth`, `pairing`, `obs`,
 `selfupdate`, `tray`, `clock` via jiff, entre outros); testes com
-`cargo test` na raiz (321 testes verdes em 2026-12-26: 315 unitarios + 6 de integracao).
+`cargo test` na raiz (323 testes listados em 2027-01-02 via `-- --list`, sem rodar localmente — testes de socket abrem porta efemera fora do pool aprovado: 317 unitarios + 6 de integracao; ultimo verde completo 321 em 2026-12-26, 315+6; verde atual e o do CI). Android: 318 testes `@Test` (bloco 42, 2027-01-02; CI run 229 e a deste bloco, so baixar com verde conferido); strings Android PT/EN 1100/1100 (45 mortas removidas na auditoria do bloco 42); web 993 chaves PT/EN + 517 literais EN (30 chaves e 52 literais mortos removidos; guarda em `tests/check-i18n.cjs`).
 
 ## Interface
 

@@ -63,7 +63,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +72,8 @@ import com.example.R
 import com.example.core.RemoteState
 import com.example.data.DeviceStorage
 import com.example.network.RemoteApi
+import com.example.ui.LocalizedSheetContent
+import com.example.ui.SheetHeaderRow
 import com.example.ui.sheetCap
 import com.example.ui.str
 import com.example.ui.theme.LocalMeetingPanelColors
@@ -134,7 +135,7 @@ internal fun MeetingHistorySheet(
   // Restaura preferência local do filtro de status (sem armazenar tokens).
   LaunchedEffect(deviceStorage) {
     val saved = runCatching { deviceStorage.historyStatusFilter.first() }.getOrDefault("ALL")
-    HistoryStatusFilter.entries.firstOrNull { it.name == saved }?.let { statusFilter = it }
+    statusFilter = historyStatusFilterFromSaved(saved)
   }
 
   LaunchedEffect(host, refreshTick, isPreview) {
@@ -371,9 +372,10 @@ internal fun MeetingHistorySheet(
   if (confirmClearLocal) {
     AlertDialog(
       onDismissRequest = { confirmClearLocal = false },
-      title = { Text(context.str(R.string.history_clear_local_title)) },
-      text = { Text(context.str(R.string.history_clear_local_body)) },
+      title = { LocalizedSheetContent(context) { Text(context.str(R.string.history_clear_local_title)) } },
+      text = { LocalizedSheetContent(context) { Text(context.str(R.string.history_clear_local_body)) } },
       confirmButton = {
+        LocalizedSheetContent(context) {
         TextButton(
           onClick = {
             confirmClearLocal = false
@@ -388,10 +390,13 @@ internal fun MeetingHistorySheet(
         ) {
           Text(context.str(R.string.history_clear_local_confirm), color = ext.wine)
         }
+        }
       },
       dismissButton = {
+        LocalizedSheetContent(context) {
         TextButton(onClick = { confirmClearLocal = false }) {
           Text(context.str(R.string.common_cancel))
+        }
         }
       },
     )
@@ -401,9 +406,10 @@ internal fun MeetingHistorySheet(
     val targetLabel = target.dateRange.ifBlank { target.date }.ifBlank { "—" }
     AlertDialog(
       onDismissRequest = { pendingDeleteEntry = null },
-      title = { Text(context.str(R.string.history_delete_entry_title)) },
-      text = { Text(context.getString(R.string.history_delete_entry_body, targetLabel)) },
+      title = { LocalizedSheetContent(context) { Text(context.str(R.string.history_delete_entry_title)) } },
+      text = { LocalizedSheetContent(context) { Text(context.getString(R.string.history_delete_entry_body, targetLabel)) } },
       confirmButton = {
+        LocalizedSheetContent(context) {
         TextButton(
           onClick = {
             pendingDeleteEntry = null
@@ -417,10 +423,13 @@ internal fun MeetingHistorySheet(
         ) {
           Text(context.str(R.string.history_delete_entry_confirm), color = ext.wine)
         }
+        }
       },
       dismissButton = {
+        LocalizedSheetContent(context) {
         TextButton(onClick = { pendingDeleteEntry = null }) {
           Text(context.str(R.string.common_cancel))
+        }
         }
       },
     )
@@ -432,6 +441,7 @@ internal fun MeetingHistorySheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
   ) {
+    LocalizedSheetContent(context) {
       Column(
           Modifier
             .fillMaxWidth()
@@ -443,23 +453,16 @@ internal fun MeetingHistorySheet(
             .testTag("meeting_history_sheet"),
           verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-              Text(
-                context.str(R.string.history_eyebrow),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = ext.tealAccent,
-              )
-              Text(
-                context.str(R.string.history_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() },
-              )
-            }
+          // Sem pull-to-refresh aqui: dentro da folha o gesto
+          // disputaria o arrastar-pra-fechar (dismiss) — atualizar
+          // continua no botão, como nas outras folhas.
+          SheetHeaderRow(
+            context = context,
+            eyebrow = context.str(R.string.history_eyebrow),
+            title = context.str(R.string.history_title),
+            onClose = onDismiss,
+            closeTestTag = "history_close_button",
+          ) {
             IconButton(
               onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -477,12 +480,6 @@ internal fun MeetingHistorySheet(
                   tint = ext.tealAccent,
                 )
               }
-            }
-            IconButton(
-              onClick = onDismiss,
-              modifier = Modifier.size(48.dp).testTag("history_close_button"),
-            ) {
-              Icon(Icons.Rounded.Close, contentDescription = context.str(R.string.legal_close))
             }
           }
 
@@ -886,5 +883,6 @@ internal fun MeetingHistorySheet(
             modifier = Modifier.padding(top = 4.dp),
           )
       }
+    }
   }
 }

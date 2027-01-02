@@ -98,6 +98,7 @@ import com.example.core.pendingSeekBaseSeconds
 import com.example.core.playbackSpeedForDrift
 import com.example.core.relativeSeekTargetSeconds
 import com.example.network.TargetResolver
+import com.example.ui.LocalizedSheetContent
 import com.example.ui.shell.glassAlpha
 import com.example.ui.shell.glassBorder
 import com.example.ui.shell.glassSurfaceColor
@@ -814,6 +815,7 @@ internal fun MiniPlayerBar(
       onDismissRequest = { maximized = false },
       properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+      LocalizedSheetContent(context) {
       Box(
         Modifier.fillMaxSize().background(Color(0xFF0E1011)).testTag("miniplayer_fullscreen")
       ) {
@@ -1210,6 +1212,7 @@ internal fun MiniPlayerBar(
             }
           }
         }
+      }
       }
     }
   }

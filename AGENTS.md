@@ -202,7 +202,7 @@ local diferente.
   do GitHub do projeto com digest SHA-256 da API, health-check e
   rollback (`.old.exe`); sem digest, falha fechado; nenhum token
   embutido (Alpha baixa o ZIP via nightly.link).
-- Valide com `cargo test` na raiz (321 testes verdes em 2026-12-26: 315 unitários + 6 de integração; última CI verde conferida: run #217, `d02acdd`, 6/6) e clippy `-D warnings`;
+- Valide com `cargo test` na raiz (323 testes listados em 2027-01-02 (`cargo test --locked --offline -- --list`: 317 unitários + 6 de integração; não rodados localmente porque testes de socket abrem porta efêmera fora do pool aprovado — último verde completo: 321 em 2026-12-26, 315+6; verde atual é o do CI); CI: run 229 é a do bloco 42 (só baixar com verde conferido)) e clippy `-D warnings`;
   dependência nova exige justificativa em `docs/DEPENDENCIES.md` e aviso em
   `THIRD-PARTY-NOTICES.md`.
 

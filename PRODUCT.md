@@ -73,7 +73,7 @@ As decisões são sustentadas por `README.md`, `docs/PROJECT.md`,
 `docs/TECHNICAL-DOCUMENTATION.md`, `docs/RUST-MIGRATION.md` e
 `docs/APP-PLAN.md`, os fluxos existentes em `src/` (`src/*.rs` +
 `src/web/`), a suíte de regressão em `tests/` e os testes Rust
-(`cargo test` na raiz; 321 testes verdes; última CI verde conferida: run #217, `d02acdd`, 6/6). O projeto também possui exemplos reais de reuniões,
+(`cargo test` na raiz; 323 testes listados em 2027-01-02 (`cargo test --locked --offline -- --list`: 317 unitários + 6 de integração; não rodados localmente porque testes de socket abrem porta efêmera fora do pool aprovado — último verde completo: 321 em 2026-12-26, 315+6; verde atual é o do CI); CI: run 229 é a do bloco 42 (só baixar com verde conferido)). O projeto também possui exemplos reais de reuniões,
 playlists, mídia e uso no OBS documentados e testados localmente.
 
 ## Product Principles

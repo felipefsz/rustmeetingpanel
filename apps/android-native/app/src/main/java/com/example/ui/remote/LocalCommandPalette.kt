@@ -90,9 +90,10 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.RemoteState
 import com.example.core.displaySongs
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.BorderStroke
+import com.example.ui.LocalizedSheetContent
+import com.example.ui.SheetHeaderRow
 import com.example.ui.sheetCap
 import com.example.ui.str
 import com.example.ui.theme.LocalMeetingPanelColors
@@ -591,10 +592,7 @@ internal fun LocalCommandPaletteSheet(
     // Folha é outra janela: re-prover contexto localizado (mesmo
     // padrão das outras folhas) p/ stringResource não voltar ao
     // idioma do sistema.
-    CompositionLocalProvider(
-      LocalContext provides context,
-      LocalConfiguration provides context.resources.configuration,
-    ) {
+    LocalizedSheetContent(context) {
       Column(
         Modifier
           .fillMaxWidth()
@@ -603,32 +601,15 @@ internal fun LocalCommandPaletteSheet(
           .navigationBarsPadding()
           .testTag("local_search_sheet"),
       ) {
-        Row(
-          Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Column(Modifier.weight(1f)) {
-            Text(
-              context.str(R.string.search_eyebrow),
-              style = MaterialTheme.typography.labelMedium,
-              fontWeight = FontWeight.Bold,
-              color = ext.tealAccent,
-            )
-            Text(
-              context.str(R.string.search_title),
-              style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Bold,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-          IconButton(
-            onClick = onDismiss,
-            modifier = Modifier.size(48.dp).testTag("local_search_close"),
-          ) {
-            Icon(Icons.Rounded.Close, contentDescription = context.str(R.string.common_cancel))
-          }
-        }
+        SheetHeaderRow(
+          context = context,
+          eyebrow = context.str(R.string.search_eyebrow),
+          title = context.str(R.string.search_title),
+          onClose = onDismiss,
+          modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+          closeTestTag = "local_search_close",
+          titleMaxLines = 1,
+        )
 
       OutlinedTextField(
         value = query,

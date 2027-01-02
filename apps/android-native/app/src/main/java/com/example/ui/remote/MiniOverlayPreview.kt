@@ -87,6 +87,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.core.RemoteState
 import com.example.core.nextCueTarget
+import com.example.ui.LocalizedSheetContent
 import com.example.ui.shell.glassAlpha
 import com.example.ui.shell.glassBorder
 import com.example.ui.shell.systemNavBottomPadding
@@ -244,6 +245,7 @@ internal fun MiniOverlayMaximizedDialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
+    LocalizedSheetContent(context) {
     Box(
       Modifier.fillMaxSize().background(Color(0xFF0E1011)).testTag("mini_overlay_fullscreen")
     ) {
@@ -555,6 +557,7 @@ internal fun MiniOverlayMaximizedDialog(
         }
       }
     }
+    }
   }
 
   // Confirmação de ação ao vivo com alvo congelado (padrão bloco 39).
@@ -564,8 +567,9 @@ internal fun MiniOverlayMaximizedDialog(
       previewLiveConfirmEnabled(frozen, nextCueTarget(state)?.id)
     AlertDialog(
       onDismissRequest = { pendingLive = null },
-      title = { Text(frozen.title) },
+      title = { LocalizedSheetContent(context) { Text(frozen.title) } },
       text = {
+        LocalizedSheetContent(context) {
         Text(
           context.str(R.string.search_confirm_body, frozen.detail) +
             if (!confirmEnabled && frozen.nextCuePartId != null) {
@@ -574,8 +578,10 @@ internal fun MiniOverlayMaximizedDialog(
               ""
             }
         )
+        }
       },
       confirmButton = {
+        LocalizedSheetContent(context) {
         Button(
           enabled = confirmEnabled,
           onClick = {
@@ -591,13 +597,16 @@ internal fun MiniOverlayMaximizedDialog(
         ) {
           Text(context.str(R.string.search_confirm_action))
         }
+        }
       },
       dismissButton = {
+        LocalizedSheetContent(context) {
         TextButton(
           onClick = { pendingLive = null },
           modifier = Modifier.heightIn(min = 48.dp),
         ) {
           Text(context.str(R.string.common_cancel))
+        }
         }
       },
     )

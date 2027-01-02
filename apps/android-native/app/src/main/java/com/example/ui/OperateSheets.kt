@@ -109,7 +109,6 @@ import com.example.core.weekLoadIsLive
 import com.example.network.RemoteApi
 import com.example.network.RemoteApiException
 import com.example.network.RemoteResponse
-import com.example.ui.shell.FloatingBackButton
 import com.example.ui.shell.PanelSegmentedControl
 import com.example.ui.shell.glassBorder
 import com.example.ui.shell.glassSurfaceColor
@@ -136,28 +135,6 @@ import org.json.JSONObject
  */
 
 typealias OperatePoster = suspend (String, JSONObject, Long) -> Result<RemoteResponse>
-
-@Composable
-private fun SheetHead(eyebrow: String, title: String, onBack: (() -> Unit)? = null) {
-  val ext = LocalMeetingPanelColors.current
-  Row(
-    modifier = Modifier.fillMaxWidth(),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
-    if (onBack != null) FloatingBackButton(onBack, stringResource(R.string.nav_back_cd))
-    Column(modifier = Modifier.weight(1f)) {
-      Text(
-        eyebrow,
-        style = MaterialTheme.typography.labelMedium,
-        color = ext.tealAccent,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 0.8.sp,
-      )
-      Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-    }
-  }
-}
 
 @Composable
 private fun BusyButton(
@@ -330,15 +307,18 @@ fun WeekSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
+    LocalizedSheetContent(context) {
     Column(
       Modifier.fillMaxWidth().sheetCap().imePadding().verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp).padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      SheetHead(
-        context.str(R.string.week_eyebrow),
-        context.str(R.string.guided_choose_week),
-        onBack = onDismiss,
+      SheetHeaderRow(
+        context = context,
+        eyebrow = context.str(R.string.week_eyebrow),
+        title = context.str(R.string.guided_choose_week),
+        onClose = onDismiss,
+        backIcon = true,
       )
       Text(
         context.str(
@@ -554,6 +534,7 @@ fun WeekSheet(
         }
       }
     }
+    }
   }
 
 
@@ -561,30 +542,38 @@ fun WeekSheet(
     AlertDialog(
       onDismissRequest = { confirm = null },
       title = {
+        LocalizedSheetContent(context) {
         Text(
           if (isLive) context.str(R.string.week_live_title)
           else context.str(R.string.week_no_local_meeting)
         )
+        }
       },
       text = {
+        LocalizedSheetContent(context) {
         Text(
           (specialMarks.map { it.label }.distinct() +
             if (isLive) listOf(context.str(R.string.week_live_body))
             else emptyList())
             .joinToString(" · ") + context.str(R.string.week_load_anyway_q)
         )
+        }
       },
       confirmButton = {
+        LocalizedSheetContent(context) {
         TextButton(onClick = { confirm = null; load(id, confirmLive = isLive) }) {
           Text(context.str(R.string.week_load_anyway))
         }
+        }
       },
       dismissButton = {
+        LocalizedSheetContent(context) {
         TextButton(onClick = {
           confirm = null
           val labels = specialMarks.map { it.label }.distinct()
           if (labels.isNotEmpty()) onNotice(labels.joinToString(" · "))
         }) { Text(context.str(R.string.week_stay)) }
+        }
       },
     )
   }
@@ -642,12 +631,19 @@ fun OpeningSongSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
+    LocalizedSheetContent(context) {
     Column(
       Modifier.fillMaxWidth().sheetCap().imePadding()
         .padding(horizontal = 16.dp).padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      SheetHead(context.str(R.string.song_weekend_eyebrow), context.str(R.string.song_opening_title), onDismiss)
+      SheetHeaderRow(
+        context = context,
+        eyebrow = context.str(R.string.song_weekend_eyebrow),
+        title = context.str(R.string.song_opening_title),
+        onClose = onDismiss,
+        backIcon = true,
+      )
       OutlinedTextField(
         value = query,
         onValueChange = { query = it },
@@ -805,6 +801,7 @@ fun OpeningSongSheet(
         }
       }
     }
+    }
   }
 }
 
@@ -863,15 +860,19 @@ fun MediaEditorSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
+    LocalizedSheetContent(context) {
     Column(
       Modifier.fillMaxWidth().sheetCap().imePadding().verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp).padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      SheetHead(
-        context.str(R.string.media_eyebrow),
-        if (edited == null) context.str(R.string.media_add) else context.str(R.string.media_edit),
-        onDismiss,
+      SheetHeaderRow(
+        context = context,
+        eyebrow = context.str(R.string.media_eyebrow),
+        title =
+          if (edited == null) context.str(R.string.media_add) else context.str(R.string.media_edit),
+        onClose = onDismiss,
+        backIcon = true,
       )
       if (edited?.official == true) {
         NoteCard(context.str(R.string.media_official_note))
@@ -1011,6 +1012,7 @@ fun MediaEditorSheet(
             }
         }
       }
+    }
     }
   }
 }
@@ -1231,12 +1233,19 @@ fun MediaOverviewSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
+    LocalizedSheetContent(context) {
     Column(
       Modifier.fillMaxWidth().sheetCap().imePadding()
         .padding(horizontal = 16.dp).padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      SheetHead(context.str(R.string.media_overview_eyebrow), context.str(R.string.media_overview), onDismiss)
+      SheetHeaderRow(
+        context = context,
+        eyebrow = context.str(R.string.media_overview_eyebrow),
+        title = context.str(R.string.media_overview),
+        onClose = onDismiss,
+        backIcon = true,
+      )
       OutlinedTextField(
         value = query,
         onValueChange = { query = it },
@@ -1535,6 +1544,7 @@ fun MediaOverviewSheet(
           )
         }
       }
+    }
     }
   }
 }

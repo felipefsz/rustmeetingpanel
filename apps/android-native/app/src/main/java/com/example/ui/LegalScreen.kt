@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -230,11 +231,14 @@ fun LegalGateScreen(firstRun: Boolean, onAccept: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LegalSheet(onDismiss: () -> Unit) {
+  // Capturado fora da folha (janela nova) p/ o idioma do app valer dentro.
+  val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
+    LocalizedSheetContent(context) {
     Column(
       modifier =
         Modifier
@@ -245,24 +249,22 @@ fun LegalSheet(onDismiss: () -> Unit) {
           .testTag("legal_sheet"),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Text(
-        stringResource(R.string.legal_about_title),
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
+      SheetHeaderRow(
+        context = context,
+        // Sem eyebrow: "Sobre" repetia o título.
+        eyebrow = null,
+        title = context.str(R.string.legal_about_title),
+        onClose = onDismiss,
+        closeTestTag = "legal_close_button",
       )
       Text(
         stringResource(R.string.legal_version, Legal.TERMS_VERSION),
         style = MaterialTheme.typography.labelMedium,
         color = ext.muted,
       )
+      // Só o X do cabeçalho fecha (sem X + botão Fechar duplicados).
       LegalTabsContent(modifier = Modifier.height(420.dp))
-      Button(
-        onClick = onDismiss,
-        shape = RoundedCornerShape(999.dp),
-        modifier = Modifier.fillMaxWidth().height(50.dp),
-      ) {
-        Text(stringResource(R.string.legal_close), fontWeight = FontWeight.Bold)
-      }
+    }
     }
   }
 }

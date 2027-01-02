@@ -6,7 +6,7 @@
 
 Painel local para anunciar, no OBS Studio, a capa da semana, as partes das reuniões, o relógio, mídia e até quatro pessoas. O conteúdo oficial pode ser carregado em português ou inglês.
 
-> **Estado atual:** v2.7.0 publicada; código em **v2.8.0 (em desenvolvimento, ainda não publicada)** — backend **Rust oficial** (Cargo na raiz, `meetingpanel.exe` único) e remote Android nativo Kotlin/Compose (`/remote` web só como reserva). PowerShell v1.1.0 arquivado em `legacy/ps1/` e como pacote baixável nas Releases. Testes Rust: 321 verdes no `cargo test` (315 unitários + 6 de integração, 2026-12-26); última CI verde conferida: run #217 (`d02acdd`, 6/6).
+> **Estado atual:** v2.7.0 publicada; código em **v2.8.0 (em desenvolvimento, ainda não publicada)** — backend **Rust oficial** (Cargo na raiz, `meetingpanel.exe` único) e remote Android nativo Kotlin/Compose (`/remote` web só como reserva). PowerShell v1.1.0 arquivado em `legacy/ps1/` e como pacote baixável nas Releases. Testes Rust: 323 testes listados em 2027-01-02 (`cargo test --locked --offline -- --list`: 317 unitários + 6 de integração; não rodados localmente porque testes de socket abrem porta efêmera fora do pool aprovado — último verde completo: 321 em 2026-12-26, 315+6; verde atual é o do CI); CI: run 229 é a do bloco 42 (só baixar com verde conferido).
 
 ## Como iniciar
 

@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.foundation.clickable
@@ -27,7 +26,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -42,10 +40,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +56,8 @@ import com.example.core.liveSettingsBody
 import com.example.core.UpdateChannel
 import com.example.core.meetingTypeBody
 import com.example.ui.LanguageSelector
+import com.example.ui.LocalizedSheetContent
+import com.example.ui.SheetHeaderRow
 import com.example.ui.shell.PanelSegmentedControl
 import com.example.ui.shell.glassBorder
 import com.example.ui.str
@@ -119,10 +117,7 @@ internal fun RemoteSettingsInfoSheet(
   ) {
     // Sheet é outra janela: sem re-prover, stringResource dentro dele
     // (ex.: seção de atualização) volta ao idioma do sistema.
-    CompositionLocalProvider(
-      LocalContext provides context,
-      LocalConfiguration provides context.resources.configuration,
-    ) {
+    LocalizedSheetContent(context) {
     Column(
       Modifier
         .fillMaxWidth()
@@ -133,30 +128,13 @@ internal fun RemoteSettingsInfoSheet(
         .padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Column(Modifier.weight(1f)) {
-          Text(
-            context.str(R.string.remote_settings_eyebrow),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = ext.tealAccent,
-          )
-          Text(
-            context.str(R.string.remote_settings_title),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-          )
-        }
-        IconButton(
-          onClick = onDismiss,
-          modifier = Modifier.testTag("remote_settings_close_button"),
-        ) {
-          Icon(Icons.Rounded.Close, contentDescription = context.str(R.string.common_cancel))
-        }
-      }
+      SheetHeaderRow(
+        context = context,
+        eyebrow = context.str(R.string.remote_settings_eyebrow),
+        title = context.str(R.string.remote_settings_title),
+        onClose = onDismiss,
+        closeTestTag = "remote_settings_close_button",
+      )
 
       CollapsibleCategory(
         title = context.str(R.string.remote_settings_controls_section),

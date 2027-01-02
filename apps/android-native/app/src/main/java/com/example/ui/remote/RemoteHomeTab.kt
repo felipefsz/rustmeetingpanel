@@ -89,6 +89,7 @@ import com.example.core.timerRemainingSeconds
 import com.example.core.refreshCurrentBody
 import com.example.core.timerModeCapabilities
 import com.example.core.timerOvertimeSeconds
+import com.example.ui.LocalizedSheetContent
 import com.example.ui.OpeningSongRow
 import com.example.ui.str
 import com.example.ui.shell.glassBorder
@@ -764,9 +765,10 @@ internal fun TimerCard(
   if (confirmReset) {
     AlertDialog(
       onDismissRequest = { confirmReset = false },
-      title = { Text(stringResource(R.string.timer_reset_confirm_title)) },
-      text = { Text(stringResource(R.string.timer_reset_confirm_body)) },
+      title = { LocalizedSheetContent(context) { Text(stringResource(R.string.timer_reset_confirm_title)) } },
+      text = { LocalizedSheetContent(context) { Text(stringResource(R.string.timer_reset_confirm_body)) } },
       confirmButton = {
+        LocalizedSheetContent(context) {
         TextButton(
           onClick = {
             confirmReset = false
@@ -774,9 +776,12 @@ internal fun TimerCard(
             post("/api/timer", JSONObject().put("action", "reset"), null)
           }
         ) { Text(context.str(R.string.timer_reset), color = ext.wine) }
+        }
       },
       dismissButton = {
+        LocalizedSheetContent(context) {
         TextButton(onClick = { confirmReset = false }) { Text(context.str(R.string.common_cancel)) }
+        }
       },
     )
   }

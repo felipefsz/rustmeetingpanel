@@ -1,4 +1,4 @@
-# Paridade painel × Android nativo — inventário (atualizado 2026-12-26)
+# Paridade painel × Android nativo — inventário (atualizado 2027-01-02)
 
 Referência-mãe: o **painel** (`DESIGN.md`, `src/web/panel.css`, `ui-kit.css`).
 O /remote web já distorce um pouco do painel; o app da IA do Google lembrava,
@@ -42,7 +42,7 @@ podia `/api/refresh`, `/api/weekend-opening-song`, `/api/media`
 2/4/8/12/999 (card 12, botão 8), tablet master-detail em Mídias.
 
 Bloco 7 (2026-12-20): EN completo nas strings nativas (`values-en`;
-hoje 1078/1078 strings PT/EN), lower thirds lote 1–4 + layout (slots 2/4,
+hoje 1100/1100 strings PT/EN), lower thirds lote 1–4 + layout (slots 2/4,
 distribuição split/manual, nomes longos, posição aplicar-a-todas e por
 slot, largura só leitura como no web), QR com zoom +/− e colar link
 (lanterna já existia), selo de ritmo + reiniciar (2 toques) + automação
@@ -116,9 +116,16 @@ telas e pendente avisa na conexão. Busca destaca item na aba sem
 selecionar no PC, confirmação ao vivo congela alvo. Pendente de
 prova: CI (compilar/testes) e aparelho real — TalkBack da busca/
 marcos, orçamento/máscara de atalhos do launcher, paisagem com
-fonte 2x no só-temporizador e vibração. Pull-to-refresh ficou fora;
-widget/volume entraram no bloco 40 e a prévia aproximada do
-overlay no bloco 41.
+fonte 2x no só-temporizador e vibração. Widget/volume entraram
+no bloco 40, a prévia aproximada do overlay no bloco 41 e o
+pull-to-refresh no bloco 42.
+
+Bloco 37 (AI Studio bloco 1, só higiene): dependências Android
+atualizadas (OkHttp 5.3.2, Lifecycle 2.10, Activity Compose
+1.13.1, DataStore 1.3), 24 chaves ao vivo de configurações
+otimistas sem esperar o eco, clipboard sem API depreciada,
+backup/transferência fechados, idioma fora do Compose por
+espelho síncrono, `!!` zerado no código principal.
 
 Bloco 38 (AI Studio bloco 2, corrigido): **Histórico e ritmo** na aba
 Mais — leitura pareada de `/api/history` (só-ver: congregação ativa;
@@ -157,3 +164,20 @@ camada sobre qualquer cena, capa/texto do ano na variante real
 controles rápidos vinho AO VIVO com confirmação congelada só p/
 operar. Pendente de prova: CI e aparelho — fidelidade visual
 contra o OBS, TalkBack do palco, paisagem/fonte grande.
+
+Bloco 42 (lacunas do ZIP do AI Studio): idioma do app protegido
+nas 20 folhas modais e nos AlertDialog/Dialog via
+`LocalizedSheetContent` (contexto capturado fora da janela nova;
+antes 16 folhas voltavam ao idioma do sistema por dentro),
+cabeçalho padrão `SheetHeaderRow` em todas as 20 folhas
+(voltar/fechar e testTags preservados; fonte grande empilha as
+ações do Relatório/Histórico) e **pull-to-refresh em
+Partes/Mídias** — só
+`GET /api/state` pelo ingest, single-flight no pai, espera POST
+otimista até ~10 s, descarta se o SSE adiantou, falha só avisa,
+sem gate de papel, prévia desabilitada, ação acessível
+"Atualizar", vazio rolável; Histórico mantém botão (o gesto
+disputaria o dismiss da folha). Strings PT/EN 1100/1100. CI: run
+229 é a deste bloco — só baixar com verde conferido. Pendente de
+prova: CI e aparelho — gesto nas duas abas (incl. vazio/tablet),
+TalkBack da ação Atualizar, fonte 200% nos cabeçalhos novos.

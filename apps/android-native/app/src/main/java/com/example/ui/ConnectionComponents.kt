@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -753,10 +754,13 @@ private fun AliasEditDialog(
   onSave: (String) -> Unit,
 ) {
   var text by remember(pc.host) { mutableStateOf(pc.alias) }
+  // Capturado fora do diálogo (janela nova) p/ o idioma do app valer dentro.
+  val context = LocalContext.current
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text(stringResource(R.string.edit_alias_title)) },
+    title = { LocalizedSheetContent(context) { Text(stringResource(R.string.edit_alias_title)) } },
     text = {
+      LocalizedSheetContent(context) {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
           text = pc.host,
@@ -771,21 +775,26 @@ private fun AliasEditDialog(
           modifier = Modifier.fillMaxWidth().testTag("alias_input_field"),
         )
       }
+      }
     },
     confirmButton = {
+      LocalizedSheetContent(context) {
       Button(
         onClick = { onSave(text) },
         modifier = Modifier.minimumInteractiveComponentSize().testTag("alias_save_button"),
       ) {
         Text(stringResource(R.string.edit_alias_save))
       }
+      }
     },
     dismissButton = {
+      LocalizedSheetContent(context) {
       TextButton(
         onClick = onDismiss,
         modifier = Modifier.minimumInteractiveComponentSize().testTag("alias_cancel_button"),
       ) {
         Text(stringResource(R.string.edit_alias_cancel))
+      }
       }
     },
   )

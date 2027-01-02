@@ -91,13 +91,22 @@ Comando: `gradle :app:assembleRelease :app:testDebugUnitTest` em
 `apps/android-native/` (JDK 17+ e Android SDK no runner). Tamanho
 atual: ~3,5 MB (R8 + shrink ligados; teto do Andrey: 50 MB, o mais
 leve possível sem remover biblioteca nativa que funciona).
-**Atenção:** o repo não tem `gradle/wrapper/gradle-wrapper.jar` (só o
-script `gradlew` + `gradle-wrapper.properties`), então `./gradlew` ainda
-não roda — o job do CI usa `gradle/actions/setup-gradle` (Gradle 9.3.1).
-Ao abrir no Android Studio, commite o jar gerado (+ `gradlew.bat`) e aí
-`./gradlew` passa a valer local e no CI. O job Android vigente é o do
-`rust.yml` no GitHub (6 jobs, run #217 verde em 2026-12-26, APK
-debug-signed sem secrets).
+**Atenção:** o repo não tem `gradle/wrapper/gradle-wrapper.jar` nem
+`gradlew.bat` (só o script `gradlew` + `gradle-wrapper.properties`
+apontando p/ Gradle 9.3.1), então `./gradlew` ainda não roda — o job
+do CI usa `gradle/actions/setup-gradle` (Gradle 9.3.1). Conferido em
+2027-01-02: a distribuição local do Gradle 9.3.1 **não** traz um
+`gradle-wrapper.jar` pronto p/ copiar (só
+`lib/gradle-wrapper-shared-9.3.1.jar` e
+`lib/plugins/gradle-wrapper-main-9.3.1.jar`, que não são o jar do
+wrapper), e o jar vindo de ZIP de terceiros não entra sem
+verificação. Caminho certo: gerar com o próprio Gradle/Android
+Studio (`gradle wrapper --gradle-version 9.3.1`, fora deste ambiente
+— Gradle local aqui abriria porta fora do pool aprovado), conferir
+o SHA-256 publicado do wrapper, commitar jar + `gradlew.bat` juntos
+e aí `./gradlew` passa a valer local e no CI. O job Android vigente é o do
+`rust.yml` no GitHub (6 jobs; CI run 229 é a do bloco 42 — só
+baixar com verde conferido; APK debug-signed sem secrets).
 
 ## 5. Primeira instalação
 

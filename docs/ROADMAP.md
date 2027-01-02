@@ -1,6 +1,6 @@
 # Roteiro — Meeting Panel (pública v2.7.0; código v2.8.0 em desenvolvimento)
 
-Atualizado 2026-12-26 (v2.7.0 publicada; 2.8.0 em desenvolvimento, ainda não publicada; última CI verde conferida: run #217, `d02acdd`, 6/6). Rust oficial na `main`, PS1 legado em `legacy/ps1/`. Camadas 0–5 fechadas no essencial. Funcional primeiro; remote Android nativo Kotlin/Compose ativo (`/remote` web só como reserva).
+Atualizado 2027-01-02 (v2.7.0 publicada; 2.8.0 em desenvolvimento, ainda não publicada; CI: run 229 é a do bloco 42, só baixar com verde conferido). Rust oficial na `main`, PS1 legado em `legacy/ps1/`. Camadas 0–5 fechadas no essencial. Funcional primeiro; remote Android nativo Kotlin/Compose ativo (`/remote` web só como reserva).
 
 Versão (SemVer disciplinado, como praticado): minor ao fechar
 camada ou bloco substancial — 2.1 = Camada 1 (não publicada separada),
@@ -116,8 +116,13 @@ sobe versão.
 - [x] Android nativo retomado e entregue em blocos (apps/android-native,
       Kotlin/Compose sem WebView): paridade com o painel, checklist,
       notificação do timer, biometria opt-in, tablet master-detail,
-      onboarding/termos, circuito automático, relatório em PDF e
-      self-update por canal. Falta só o que depende de aparelho/PC do
+      onboarding/termos, circuito automático, relatório em PDF,
+      self-update por canal, histórico e ritmo (bloco 38), busca
+      rápida/só-temporizador/atalhos (39), widget da tela inicial e
+      botões de volume (40), prévia aproximada do overlay (41),
+      idioma protegido em toda folha/diálogo, cabeçalho padrão de
+      folha e pull-to-refresh em Partes/Mídias (42). Strings PT/EN
+      1100/1100. Falta só o que depende de aparelho/PC do
       Andrey (prova em reunião real) e a keystore definitiva dele
       (APK atual sai debug-signed, sem secrets).
 - [~] Janela desktop nativa em Rust sem WebView (`docs/APP-RUST-PLAN.md`):

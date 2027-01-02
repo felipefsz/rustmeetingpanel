@@ -100,4 +100,30 @@ for (const [code, file] of Object.entries(files)) {
     `panel.html PT without EN translation: ${[...missing].sort().join(" | ")}`);
 }
 
+// Dead entries (bloco 42 audit): a catalog key/PT literal that no
+// source file mentions can only be reached by dynamic key building,
+// which this codebase does not do (no uiText(`...`), no
+// getIdentifier-style lookup; t()/translateValue() take literals).
+// Catalogs themselves are excluded from the corpus so a value that
+// only exists inside the catalog does not keep itself alive.
+{
+  const corpusFiles = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(js|html|rs)$/.test(entry.name)) corpusFiles.push(full);
+    }
+  };
+  walk(path.join(root, "src"));
+  const corpus = corpusFiles
+    .filter((file) => !file.endsWith(path.join("web", "i18n.js")))
+    .map((file) => fs.readFileSync(file, "utf8"))
+    .join("\n");
+  const deadKeys = Object.keys(catalogs.pt.keys).filter((key) => !corpus.includes(key));
+  assert.deepEqual(deadKeys, [], `Dead i18n keys: ${deadKeys.join(", ")}`);
+  const deadStrings = Object.keys(catalogs.en.strings || {}).filter((key) => !corpus.includes(key));
+  assert.deepEqual(deadStrings, [], `Dead EN strings literals: ${deadStrings.join(" | ")}`);
+}
+
 console.log("I18n catalog checks passed.");

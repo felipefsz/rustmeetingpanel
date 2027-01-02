@@ -155,7 +155,7 @@ Base: `http://<ip-privado-do-pc>:9387`. Sem CORS (de propósito). Erros da
 API: HTTP 4xx com JSON `{ok:false, error:"<mensagem pt-BR>", errorCode:"<código>"}`;
 método errado em rota conhecida = 405 `methodNotAllowed` + `allowedMethods`;
 `/api/*` desconhecida = 404 JSON. Inventário completo: `docs/API-INVENTORY.md`
-(36 rotas `/api/*`); abaixo, só o subconjunto que o celular enxerga.
+(50 rotas `/api/*`, 55 pares método+rota — contagem conferida em 2027-01-02; o número antigo deste handoff era 36); abaixo, só o subconjunto que o celular enxerga.
 
 ### 4.1 Pareamento
 

@@ -59,8 +59,9 @@ import com.example.core.createQrBitmap
 import com.example.core.partProgramAddBody
 import com.example.core.partProgramDeleteBody
 import com.example.core.partProgramUpdateBody
+import com.example.ui.LocalizedSheetContent
 import com.example.ui.OperatePoster
-import com.example.ui.shell.FloatingBackButton
+import com.example.ui.SheetHeaderRow
 import com.example.ui.shell.glassBorder
 import com.example.ui.str
 import com.example.ui.theme.LocalMeetingPanelColors
@@ -138,6 +139,7 @@ internal fun PartEditorSheet(
     onDismissRequest = { if (!busy) onDismiss() },
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
+    LocalizedSheetContent(context) {
     Column(
       Modifier
         .fillMaxWidth()
@@ -148,25 +150,13 @@ internal fun PartEditorSheet(
         .padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        FloatingBackButton({ if (!busy) onDismiss() }, stringResource(R.string.nav_back_cd))
-        Column(Modifier.weight(1f)) {
-          Text(
-            context.str(R.string.parts_program_fallback).uppercase(),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = ext.tealAccent,
-          )
-          Text(
-            stringResource(if (isNew) R.string.part_new_title else R.string.part_edit_title),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-          )
-        }
-      }
+      SheetHeaderRow(
+        context = context,
+        eyebrow = context.str(R.string.parts_program_fallback),
+        title = context.str(if (isNew) R.string.part_new_title else R.string.part_edit_title),
+        onClose = { if (!busy) onDismiss() },
+        backIcon = true,
+      )
 
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
@@ -608,14 +598,16 @@ internal fun PartEditorSheet(
         ) { Text(stringResource(R.string.common_delete)) }
       }
     }
+    }
   }
 
   if (confirmDelete && part != null) {
     AlertDialog(
       onDismissRequest = { confirmDelete = false },
-      title = { Text(stringResource(R.string.common_delete)) },
-      text = { Text(stringResource(R.string.part_delete_confirm)) },
+      title = { LocalizedSheetContent(context) { Text(stringResource(R.string.common_delete)) } },
+      text = { LocalizedSheetContent(context) { Text(stringResource(R.string.part_delete_confirm)) } },
       confirmButton = {
+        LocalizedSheetContent(context) {
         TextButton(
           onClick = {
             confirmDelete = false
@@ -634,9 +626,12 @@ internal fun PartEditorSheet(
             }
           },
         ) { Text(stringResource(R.string.common_delete), color = ext.wine) }
+        }
       },
       dismissButton = {
+        LocalizedSheetContent(context) {
         TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.common_cancel)) }
+        }
       },
     )
   }

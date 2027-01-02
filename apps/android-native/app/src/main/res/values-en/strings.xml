@@ -2,7 +2,6 @@
 <!-- EN (bloco 7): mesmo catálogo de values/, sem reformatar o PT. -->
 <resources>
     <string name="app_name">Meeting Panel</string>
-    <string name="app_subtitle">Meeting remote control</string>
     <string name="onboarding_skip">Skip</string>
     <string name="onboarding_close">Close</string>
     <string name="onboarding_prev">Back</string>
@@ -27,12 +26,6 @@
     <string name="wifi_status_offline">No Wi-Fi</string>
     <string name="quick_reconnect_eyebrow">READY ON THE NETWORK</string>
     <string name="quick_reconnect_button">Reconnect in 1 tap</string>
-    <string name="step_1_bold">1.</string>
-    <string name="step_1_text">On the PC, turn on the local network and generate the pairing QR.</string>
-    <string name="step_2_bold">2.</string>
-    <string name="step_2_text">Scan the QR here, search the network or type the PC IP.</string>
-    <string name="step_3_bold">3.</string>
-    <string name="step_3_text">Same Wi-Fi on both devices.</string>
     <string name="roles_guide_title">Access roles and LAN security</string>
     <string name="role_operate_title">Operate · 12 hours</string>
     <string name="role_operate_body">Controls the timer, items and live display.</string>
@@ -45,9 +38,7 @@
     <string name="discover_lan_button">Find PC on the network</string>
     <string name="discover_lan_scanning">Searching for PCs…</string>
     <string name="discover_lan_results_title">PCs found now</string>
-    <string name="discover_lan_use_hint">Tap to select; if not paired yet, use the QR.</string>
     <string name="discover_lan_none">No PC answered on port 9387 of this Wi-Fi. Check that the local network is on in the PC program.</string>
-    <string name="target_label">QR link or PC IP</string>
     <string name="target_placeholder">192.168.0.10 or QR link</string>
     <string name="connect_button">Connect</string>
     <string name="connecting_button">Connecting…</string>
@@ -82,7 +73,6 @@
     <string name="err_qr_invalid">The scanned QR does not belong to Meeting Panel on the local network.</string>
     <string name="err_qr_camera">Could not read the QR. Allow the camera or paste the QR link.</string>
     <string name="qr_title">Scan PC QR</string>
-    <string name="qr_preparing">Preparing the QR reader (Google Play Services)… If it does not open, paste the QR link.</string>
     <string name="qr_hint">Point the camera at the QR code on the Meeting Panel screen on the PC. Scanning happens locally on the device.</string>
     <string name="qr_permission_title">Camera permission needed</string>
     <string name="qr_permission_body">The camera is used only to read the pairing QR code locally, without sending images.</string>
@@ -229,7 +219,6 @@
     <string name="timer_scheduled_cancel">Cancel</string>
     <string name="undo_action">Undo</string>
     <string name="undo_done">Undone.</string>
-    <string name="pending_sending">Sending…</string>
     <string name="qr_zoom_in">Zoom in</string>
     <string name="qr_zoom_out">Zoom out</string>
     <string name="qr_paste_link">Paste QR link</string>
@@ -239,18 +228,15 @@
     <string name="language_portuguese">Português</string>
     <string name="language_english">English</string>
     <string name="language_body">Applies to this device, right away.</string>
-    <string name="more_device_section">Device</string>
     <string name="tab_timeline">Timeline</string>
     <string name="seal_polling">PC responding</string>
     <string name="seal_live">Live</string>
-    <string name="seal_updating">Updating</string>
     <string name="seal_no_connection">No connection</string>
     <string name="seal_connecting">Connecting…</string>
     <string name="seal_operate">Operate</string>
     <string name="seal_view_only">View only</string>
     <string name="seal_on_air">On air</string>
     <string name="seal_nothing_on_air">Nothing on air</string>
-    <string name="seal_media_fallback">media</string>
     <string name="phase_running">In progress</string>
     <string name="phase_waiting">Waiting</string>
     <string name="phase_complete">Completed</string>
@@ -304,8 +290,6 @@
     <string name="notice_opening_comments">Opening comments</string>
     <string name="notice_closing_comments">Closing comments</string>
     <string name="notice_hidden">Hidden</string>
-    <string name="home_now">Now</string>
-    <string name="home_update_now">Update now</string>
     <string name="home_program_updated">Program updated.</string>
     <string name="home_quick_actions">Quick actions</string>
     <string name="home_cover_yeartext">Cover + year text</string>
@@ -461,8 +445,6 @@
     <string name="week_calendar">Calendar</string>
     <string name="week_previous">Previous</string>
     <string name="week_this">This week</string>
-    <string name="week_date">Date: %1$s</string>
-    <string name="week_pick_date">Pick a date on the calendar</string>
     <string name="calendar_prev_month">Previous month</string>
     <string name="calendar_next_month">Next month</string>
     <string name="calendar_week_short">Wk</string>
@@ -483,7 +465,6 @@
     <string name="week_load">Load week</string>
     <string name="week_refresh_current">Refresh current week</string>
     <string name="refresh_in_progress">Updating week and downloading media…</string>
-    <string name="week_use_date">Use this date</string>
     <string name="week_live_title">Meeting in progress</string>
     <string name="week_no_local_meeting">No local meeting this week</string>
     <string name="week_live_body">Loading another week now swaps the program mid-meeting.</string>
@@ -526,7 +507,6 @@
     <string name="media_unavailable">unavailable</string>
     <string name="media_your_copy">your copy</string>
     <string name="media_on_air_suffix">on air</string>
-    <string name="media_overview_hint">Tap to select; hold for details.</string>
     <string name="media_on_air_hide">On air — take off air</string>
     <string name="pacing_disabled">Disabled</string>
     <string name="pacing_auto_disabled">Automatic pacing disabled</string>
@@ -542,7 +522,6 @@
     <string name="mark_convention">Convention · %1$s → %2$s · no local meeting</string>
     <string name="mark_assembly_named">Assembly %1$s · %2$s · no local meeting</string>
     <string name="mark_assembly">Assembly · %1$s · no local meeting</string>
-    <string name="mark_visit">Visit · %1$s</string>
     <string name="err_pairing_cookie">Pairing didn\'t save the session on this device. Generate a new QR code on the PC and try again.</string>
     <string name="err_session_or_permission">Session expired or no permission. Pair again with the QR code on the PC.</string>
     <string name="err_too_many_attempts">Too many attempts. Wait a minute and try again.</string>
@@ -608,9 +587,7 @@
     <string name="media_image">Image</string>
     <string name="media_update">Update</string>
     <string name="media_show_action">Show</string>
-    <string name="seal_on_air_title">On air: %1$s</string>
     <string name="seal_rehearsal">REHEARSAL</string>
-    <string name="home_now_eyebrow">NOW</string>
     <string name="media_image_eyebrow">IMAGE</string>
     <string name="parts_selected">Selected</string>
     <string name="song_selected_cd">Selected</string>
@@ -640,7 +617,6 @@
     <string name="no_air_bar_pause_cd">Pause</string>
     <string name="no_air_bar_resume_cd">Resume</string>
     <string name="no_air_bar_undo">Undo</string>
-    <string name="no_air_bar_next_cd">Next guided step</string>
     <string name="more_preflight_section">Readiness</string>
     <string name="more_appearance_section">Appearance and device</string>
     <string name="seal_active_cd">active</string>
@@ -667,7 +643,6 @@
     <string name="media_state_title_hidden">Title hidden</string>
     <string name="media_title_images_only">Images only</string>
     <string name="media_title_tap_hide">Tap to hide the title</string>
-    <string name="media_title_tap_show">Show title on OBS</string>
     <string name="media_show_hint_hide">Tap to take off air</string>
     <string name="media_show_hint_swap">Swap to selected</string>
     <string name="media_show_hint_selected">Selected media on OBS</string>
@@ -687,7 +662,6 @@
     <string name="empty_timeline_body">Select a week with a program to track pacing and timing.</string>
     <string name="media_preview_error">Preview unavailable</string>
     <string name="media_preview_badge">Local preview</string>
-    <string name="media_swipe_hint">Swipe to switch</string>
     <string name="notif_action_hide">Hide</string>
     <string name="more_open_settings">Settings &amp; info</string>
     <string name="a11y_state_on_air">On air</string>
@@ -700,9 +674,7 @@
     <string name="timer_auto_cover">Auto-cover at zero</string>
     <string name="timer_auto_cover_body">Shows the cover %1$ds after reaching zero (0s shows right away).</string>
     <string name="lt_quick_configure">Configure</string>
-    <string name="lt_quick_empty">No lower thirds filled in yet. Tap Configure.</string>
     <string name="lt_open_shortcut">Lower thirds</string>
-    <string name="lt_open_shortcut_body">Edit names, batch on air, and slot layout.</string>
     <string name="media_filter_all">All</string>
     <string name="media_filter_videos">Videos</string>
     <string name="media_filter_images">Images</string>
@@ -744,7 +716,6 @@
     <string name="part_image_removed">Image removed from this part.</string>
     <string name="part_study_activated">Optional study details enabled.</string>
     <string name="part_study_removed">Optional study details hidden.</string>
-    <string name="qr_manage_cd">Manage QR</string>
     <string name="qr_manager_title">QR codes</string>
     <string name="qr_manager_eyebrow">RESOURCE &amp; QR</string>
     <string name="qr_manager_empty">No QR resources available yet. Add a custom link below.</string>
@@ -819,7 +790,6 @@
     <string name="timer_schedule_choice_body">Start now begins counting right away. Scheduling makes it reach zero at %1$s (meeting time). Closing does nothing.</string>
     <string name="timer_start_now">Start now</string>
     <string name="timer_cancel_scheduled">Cancel schedule</string>
-    <string name="next_cue_label">Next cue</string>
     <string name="next_cue_prepare">Prepare next: %1$s</string>
     <string name="next_cue_air">Show next: %1$s</string>
     <string name="next_cue_last">Last part of the program</string>
@@ -850,10 +820,7 @@
     <string name="guided_advance_confirm_title">Move to the next step?</string>
     <string name="guided_advance_confirm_body">“%1$s” is the next step of the meeting. Move now?</string>
     <string name="guided_advance_confirm_action">Move now</string>
-    <string name="category_expand_cd">Expand %1$s</string>
-    <string name="category_collapse_cd">Collapse %1$s</string>
     <string name="miniplayer_expand_cd">Maximize on-air media</string>
-    <string name="miniplayer_title">Miniplayer</string>
     <string name="home_timer_card">Part clock</string>
     <string name="settings_section_security">Security &amp; system</string>
     <string name="settings_section_help">Help &amp; preview</string>
@@ -897,7 +864,6 @@
     <string name="connect_step1">Same Wi-Fi on PC and phone</string>
     <string name="connect_step2">On the PC, generate the Operate or View-only QR</string>
     <string name="connect_step3">Scan it and control from your phone</string>
-    <string name="more_help_section">Help</string>
     <string name="tutorial_subtitle">Connect, run, media, parts and timer</string>
     <string name="legal_terms_title">Terms of Use</string>
     <string name="legal_privacy_title">Privacy</string>
@@ -913,7 +879,6 @@
     <string name="legal_updated_body">An update changed the terms of use/privacy. Read and accept to keep using the app.</string>
     <string name="legal_welcome_title">Welcome to Meeting Panel</string>
     <string name="legal_welcome_body">A free, unofficial project made by volunteers to support your congregation\'s meetings. Before you start, read the terms and privacy.</string>
-    <string name="legal_close">Close</string>
     <string name="legal_terms_body">1. Meeting Panel is free, open source, and made by volunteers. It is not an official product of Jehovah\'s Witnesses, is not published or endorsed by the Watch Tower Bible and Tract Society, and does not replace JW Library or jw.org.\n\n2. Texts, publications, images, videos, songs, covers, and trademarks from official sources belong to their owners. The app only displays that content on your device, for use in your congregation. Do not sell or redistribute the content, do not publish it as your own, and respect the official sites\' terms.\n\n3. Use it with the knowledge of whoever coordinates local audio/video, and always check what is on air: the operator is responsible for what appears on screen. The connection to the PC is over the local network, unencrypted (HTTP): use only a trusted network and pair only with your congregation\'s PC. Do not collect other people\'s data or record/stream meetings without authorization.\n\n4. The original code is MIT; third-party components follow their own licenses (Licenses tab). MIT grants no rights over third-party content or trademarks.\n\n5. The app is provided "as is", without warranty. If the terms change in an update, they will be shown again for acceptance.</string>
     <string name="legal_privacy_body">Local-first: no account, no cloud, no project telemetry. The phone stores only saved PCs, device preferences, and the accepted terms version; no pairing token is stored in preferences.\n\nOn the network, the app talks to the paired PC on your local network (unencrypted HTTP — use a trusted network) and, when checking for updates, to GitHub. Official content is fetched by the PC, not the phone.\n\nTo delete: unpair the PC in the app or clear the app data in Android settings. Full document: PRIVACY.md in the project.</string>
     <string name="legal_licenses_intro">Meeting Panel original code: MIT. Third-party components, each under its own license:</string>
@@ -947,7 +912,6 @@
     <string name="history_entry_cd">%1$s, %2$s %3$s</string>
     <string name="history_eyebrow">PACING &amp; HISTORY</string>
     <string name="history_trend_header">Pacing trend</string>
-    <string name="history_trend_hint">Last %1$d measured meetings (zero line = planned)</string>
     <string name="history_trend_cd">Pacing trend chart: %1$d recent meetings, average %2$s</string>
     <string name="history_copy_summary">Copy summary</string>
     <string name="history_share_summary">Share</string>
@@ -1029,7 +993,6 @@
     <string name="search_open_cd">Open quick search</string>
     <string name="search_placeholder">Search parts, media, songs, QR or actions…</string>
     <string name="search_privacy_note">Local search on this device — nothing is sent over the network.</string>
-    <string name="search_recent_header">Recent in this session</string>
     <string name="search_result_cd">%1$s, %2$s. %3$s</string>
     <string name="search_song_format">Song %1$d</string>
     <string name="search_title">Quick search</string>
@@ -1043,24 +1006,18 @@
     <string name="search_confirm_cover_body">Puts the cover on air right now.</string>
     <string name="search_confirm_timer_start_body">Starts the timer right now.</string>
     <string name="search_confirm_timer_pause_body">Pauses the timer right now.</string>
-    <string name="shortcut_history_long">Open history and pacing</string>
-    <string name="shortcut_history_short">History</string>
     <string name="shortcut_parts_long">Open meeting parts</string>
     <string name="shortcut_parts_short">Parts</string>
-    <string name="shortcut_search_long">Open local quick search</string>
-    <string name="shortcut_search_short">Search</string>
     <string name="shortcut_timer_long">Open speaker timer mode</string>
     <string name="shortcut_timer_short">Timer</string>
     <string name="speaker_timer_close">Close</string>
     <string name="speaker_timer_close_cd">Close speaker timer</string>
-    <string name="speaker_timer_open_cd">Open fullscreen speaker timer</string>
     <string name="speaker_timer_overtime_announce">Overtime +%1$s</string>
     <string name="speaker_timer_paused">Paused</string>
     <string name="speaker_timer_running">Running</string>
     <string name="speaker_timer_announce_start">Timer started, %1$s remaining</string>
     <string name="speaker_timer_announce_one_minute">One minute remaining</string>
     <string name="speaker_timer_announce_finished">Time is up</string>
-    <string name="speaker_timer_readout_cd">%1$s. %2$s</string>
     <string name="vibrate_on_timer_end_body">A subtle double buzz when the countdown reaches zero. Turning it on plays a test pulse. Off by default; never buzzes in preview.</string>
     <string name="vibrate_on_timer_end_title">Vibrate when timer ends</string>
     <string name="search_opens_parts">Opens the Parts tab and highlights this item, without selecting it on the PC</string>
@@ -1109,7 +1066,6 @@
     <string name="volume_keys_confirm_action">Put on air</string>
     <string name="volume_keys_confirm_changed">The target changed since this dialog opened. Close it and press volume again.</string>
     <!-- Bloco 41: prévia aproximada do overlay (AI Studio bloco 5 corrigido) -->
-    <string name="mini_preview_section">Overlay preview</string>
     <string name="mini_preview_hidden">Hidden</string>
     <string name="mini_preview_cover">Cover</string>
     <string name="mini_preview_yeartext">Year text</string>
@@ -1117,7 +1073,6 @@
     <string name="mini_preview_qr">QR Code</string>
     <string name="mini_preview_resource">Resource</string>
     <string name="mini_preview_nothing_on_air">Nothing on air</string>
-    <string name="mini_preview_tap_hint">Tap to open controls for this mode</string>
     <string name="mini_preview_expand_cd">Expand approximate overlay preview</string>
     <string name="mini_preview_open_control">Open control</string>
     <string name="mini_preview_pinch_hint">Swipe down to close · pinch to zoom</string>
@@ -1137,7 +1092,6 @@
     <string name="mini_preview_quick_yeartext">Year text</string>
     <string name="mini_preview_quick_timer">Timer</string>
     <string name="mini_preview_quick_next">Next cue</string>
-    <string name="mini_preview_quick_hide">Hide</string>
     <string name="mini_preview_approx">Approximate preview</string>
     <string name="mini_preview_approx_cd">Approximate overlay preview, may differ from OBS</string>
     <string name="mini_preview_live_section">Live action — confirms first</string>
@@ -1145,5 +1099,11 @@
     <string name="mini_preview_confirm_yeartext_body">Puts the year text on air now.</string>
     <string name="mini_preview_confirm_timer_body">Puts the timer on air now.</string>
     <string name="search_action_overlay_preview">Open approximate overlay preview</string>
+    <string name="sheet_close_cd">Close</string>
+    <string name="pull_refresh_action">Refresh</string>
+    <string name="pull_refresh_failed">Couldn\'t refresh right now. Check the connection to the PC.</string>
+    <string name="pull_refresh_busy">An action is still in progress. Try refreshing again in a moment.</string>
+    <string name="pull_refresh_updating">Refreshing…</string>
+    <string name="pull_refresh_updated">Refreshed</string>
 </resources>
 

@@ -6,14 +6,17 @@ público/observável — stack interna não pública não é afirmada) e o que
 faz sentido pro Meeting Panel. Escopo atual: Windows, Linux e APK
 Android; iOS depois.
 
-**Estado 2027-01-01: remote nativo entregue em blocos (até o 38)** em
+**Estado 2027-01-02: remote nativo entregue em blocos (até o 42)** em
 `apps/android-native/` — telas Início/Roteiro/Mídias/Partes/Mais
 100% Compose sem WebView (`/remote` só reserva), Atualizar visível com
 animação de instalação, preview de mídia, long-press, animações sem
 bounce, tablet, timer na notificação, troca de congregação p/ operar,
 QR/deep link, onboarding/termos, circuito automático, relatório em
-PDF e Histórico e ritmo (bloco 38). Última CI verde conferida antes
-do bloco 38: run #223 (6/6, APK debug-signed). Assinatura definitiva: passo dele em
+PDF, Histórico e ritmo (bloco 38), busca rápida/só-temporizador/
+atalhos (39), widget/volume (40), prévia aproximada do overlay
+(41) e lacunas do ZIP — idioma em toda folha/diálogo, cabeçalho
+padrão e pull-to-refresh em Partes/Mídias (42). CI: run 229 é a
+do bloco 42 (só baixar com verde conferido; APK debug-signed). Assinatura definitiva: passo dele em
 `apps/android-native/KEYSTORE.md` (nenhuma chave definitiva no repo).
 
 ## Decisão de base (críticos seniores, 2026-12-20)
@@ -118,7 +121,7 @@ Com APK: telas/gestos/permissões novos. Nada de OTA de código.
    (barra dirige as abas web existentes; Mais nativa; Mídias/Lower com
    segmento; voltar hierárquico/minimiza; teclado esconde a barra).
 3. Telas nativas 1:1 com o painel; WebView sai. **Feito** (blocos 1–36).
-4. Polimento: widget entregue (bloco 40), prévia aproximada do overlay (bloco 41); TalkBack auditado em aparelho segue aberto;
+4. Polimento: widget entregue (bloco 40), prévia aproximada do overlay (bloco 41), idioma/cabeçalho/pull-to-refresh (bloco 42); TalkBack auditado em aparelho segue aberto;
    tile, notificação ao vivo e tablet entregues.
 5. iOS futuro via KMP/Compose Multiplatform — decisão dele.
 
@@ -138,4 +141,6 @@ chaves ao vivo em settings; só-ver continua barrado e o restante
 QR de presença, Wear OS.
 (Entregues depois: só-temporizador e vibração no bloco 39;
 widget e botões de volume no bloco 40; prévia aproximada do
-overlay em miniatura no bloco 41.)
+overlay em miniatura no bloco 41; pull-to-refresh em
+Partes/Mídias, idioma protegido em toda folha/diálogo e
+cabeçalho padrão de folha no bloco 42.)

@@ -66,6 +66,9 @@ import com.example.core.UpdateChannel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.ui.LocalizedSheetContent
+import com.example.ui.SheetHeaderRow
+import com.example.ui.str
 import com.example.ui.remote.findReportActivity
 import com.example.ui.shell.consumeTouches
 import com.example.ui.theme.LocalMeetingPanelColors
@@ -292,6 +295,9 @@ fun UpdateSheet(
   onRefreshInstallPermission: () -> Unit = {},
 ) {
   val offer = state.offer ?: return
+  // Capturado no topo, fora da folha (janela nova): é ele que o
+  // LocalizedSheetContent/SheetHeaderRow usam dentro dela.
+  val context = LocalContext.current
   val ext = LocalMeetingPanelColors.current
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -299,6 +305,7 @@ fun UpdateSheet(
     shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
     containerColor = MaterialTheme.colorScheme.surface,
   ) {
+    LocalizedSheetContent(context) {
     Column(
       modifier =
         Modifier
@@ -310,16 +317,14 @@ fun UpdateSheet(
           .padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Text(
-        text = stringResource(R.string.update_sheet_eyebrow).uppercase(),
-        style = MaterialTheme.typography.labelSmall,
-        color = ext.muted,
-      )
-      Text(
-        text = stringResource(R.string.update_sheet_title, offer.displayVersion),
-        style = MaterialTheme.typography.headlineSmall,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.semantics { heading() },
+      SheetHeaderRow(
+        context = context,
+        eyebrow = context.str(R.string.update_sheet_eyebrow),
+        title = context.str(R.string.update_sheet_title, offer.displayVersion),
+        onClose = onDismiss,
+        closeTestTag = "update_sheet_close_button",
+        // Hierarquia de antes do cabeçalho padrão (não rebaixar).
+        titleStyle = MaterialTheme.typography.headlineSmall,
       )
       Text(
         text =
@@ -471,6 +476,7 @@ fun UpdateSheet(
       ) {
         Text(stringResource(R.string.update_open_github))
       }
+    }
     }
   }
 }

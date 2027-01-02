@@ -1,6 +1,6 @@
 # Pendências dos críticos (não ignorar)
 
-Atualizado 2026-12-26 (v2.7.0 publicada; 2.8.0 em desenvolvimento, ainda não publicada; última CI verde conferida: run #217, `d02acdd`, 6/6; camadas 0–5 fechadas no essencial, remote Android nativo entregue em blocos). Varredura original do port: 2026-12-14. Itens riscados
+Atualizado 2027-01-02 (v2.7.0 publicada; 2.8.0 em desenvolvimento, ainda não publicada; CI: run 229 é a do bloco 42, só baixar com verde conferido; camadas 0–5 fechadas no essencial, remote Android nativo entregue em blocos até o 42). Varredura original do port: 2026-12-14. Itens riscados
 foram verificados no código/testes; o restante é o que falta de verdade.
 
 ## Engenharia
@@ -229,3 +229,14 @@ foram verificados no código/testes; o restante é o que falta de verdade.
   (excluído não ressuscita), então atalho novo de versão futura não
   aparece sozinho para quem já tem lista salva; falta migração que
   adicione só ações novas sem ressuscitar excluídas.
+- [ ] Modularização Android (dívida registrada na auditoria do bloco
+  42, 2027-01-02): arquivos grandes seguem como estão —
+  `RemoteNativeScreen.kt` (~3,3 mil linhas), `RemoteMediaTab.kt`
+  (~1,9 mil), `OperateSheets.kt` (~1,6 mil), `MiniPlayer.kt`
+  (~1,2 mil, incl. `SyncedMutedVideo`). Mover composables entre
+  arquivos do mesmo pacote só com prova de multiset de linhas
+  **e** compilação/teste na mesma rodada; sem Gradle local neste
+  ambiente (porta fora do pool), mover às cegas arrisca
+  import/visibilidade `private` quebrados só descobertos no CI.
+  Fazer em bloco próprio, um arquivo por vez, com CI verde entre
+  eles — não junto de mudança de comportamento.
